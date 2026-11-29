@@ -2864,3 +2864,11 @@ Fixed by chain round 4 item 32: an "anstatt" is read as "statt" wherever a wish 
 | Point | Why still open | When due |
 |---|---|---|
 | „anstatt" does not match a card option named with „statt" (`api/domain/menu/wishes.py` `_without_swapped`, `_names`) | Deep review of chain round 4 item 26 (27.11.2026), as on main: „Nudeln anstatt Reis" is asked about on a card with „Nudeln statt Reis" (the safe direction). | when a call log shows it |
+
+## Open Points from Reviews (archive, the judge of spoken orders reads corrections, fixed 29.11.2026)
+
+Fixed by chain round 4 item 43: `evals/heard.py` `positions` keeps a sentence whole that takes a number back (`takes_a_number_back`, the conversation's rule without the name search), so "die 23, quatsch, die 24" and "die 23, ich meine die 24" are asked about. The third sentence of the row, "die 23, also die 24", was no longer wrong: since #1098 the conversation cuts it as well. The test of `positions` against `position_parts` holds judge and conversation together, 25 sentences more.
+
+| Point | Why still open | When due |
+|---|---|---|
+| The judge of spoken orders does not read corrections (`evals/heard.py` `positions`) | Deep review of chain round 4 item 31 (28.11.2026), as on main: the judge cuts "die 23, quatsch, die 24", "die 23, ich meine die 24" and "die 23, also die 24" into positions where the conversation keeps the sentence whole and asks, so `order_verdict` rates such a call right. The speech kit's spoken orders (`api/telephony/speech_spike.py` `spoken_orders`) never say a correction, so no run is rated wrong today. | before the speech kit speaks corrections or rates real recorded calls |
