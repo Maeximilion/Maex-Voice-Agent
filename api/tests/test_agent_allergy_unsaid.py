@@ -235,7 +235,7 @@ def test_a_table_is_asked_about_as_well(session, state):
         ([SAID], "WICHTIG !!! Zwiebelallergie"),
         ([SAID], "WICHTIG !!! Kunde ist allergisch gegen Zwiebeln"),
         ([SAID], "WICHTIG !!! Allergie (Gast): Zwiebeln"),
-        ([SAID], "WICHTIG !!! Allergie 2013 Zwiebeln"),
+        ([SAID], "WICHTIG !!! Allergie \u2013 Zwiebeln"),
         ([SAID], "WICHTIG !!! Allergie gegen: Zwiebeln"),
         ([SAID], "WICHTIG !!! Allergie: die Zwiebeln"),
         ([SAID], "WICHTIG !!! Unverträglichkeit: Zwiebeln"),

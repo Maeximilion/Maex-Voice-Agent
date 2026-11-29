@@ -1760,10 +1760,12 @@ UNNAMED_ALLERGY = ToolResult(
 # readers of a guest's sentence do not read it.
 _NOTED_AS_ALLERGY = re.compile(
     r"(?:allergi|unverträglich|intoleran)\w*\s*(?:\([^)]*\)\s*)?"
-    r"(?:(?:gegen|auf)\s*)?(?::|\s[-–—])([^.;!?\n]*)",
+    r"(?:(?:gegen|auf)\s*)?(?::|\s[-\u2013\u2014])([^.;!?\n]*)",
     re.IGNORECASE,
 )
-_BETWEEN = re.compile(r",|/|&|\s[-–—]\s|\b(?:und|oder|sowie)\b", re.IGNORECASE)
+_BETWEEN = re.compile(
+    r",|/|&|\s[-\u2013\u2014]\s|\b(?:und|oder|sowie)\b", re.IGNORECASE
+)
 _CLAUSES = re.compile(r"[.,;:!?\n]")
 _WORD = re.compile(r"\w+")
 
