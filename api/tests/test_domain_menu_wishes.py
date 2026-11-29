@@ -1228,7 +1228,7 @@ def test_a_joined_number_keeps_the_allergy_of_another_position(session, tenant_i
     parts = position_parts(session, tenant_id, said, now=NOW)
     first = search_menu(session, tenant_id, parts[0], now=NOW, split_check=False)
     assert [h.number for h in first.results] == ["24"]
-    assert first.wish.kind == "allergy"
+    assert first.wish is not None and first.wish.kind == "allergy"
     with pytest.raises((Ambiguous, NotFound)):
         search_menu(session, tenant_id, parts[1], now=NOW, split_check=False)
 
