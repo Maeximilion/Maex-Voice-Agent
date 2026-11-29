@@ -336,6 +336,14 @@ for _said, _option in (
         row("N", "e720-per-portion-addition", _said, numbers=("47",), no_option=_option)
     )
 for _said in (
+    "die 47 mit 2x Tofu",
+    "die 47 mit zweimal Tofu",
+    "die 47 mit 2 Stück Tofu",
+):
+    RED.append(
+        row("N", "e720-issue-example-lost", _said, numbers=("47",), no_notfound=True)
+    )
+for _said in (
     "die 47 ohne Koriander, lieber ohne Zwiebeln",
     "die 47 kein Koriander, dafür ohne Zwiebeln",
 ):
@@ -429,14 +437,6 @@ for _said in (
 
 CLEAN: list[tuple] = []
 
-for _said in (
-    "die 47 mit 2x Tofu",
-    "die 47 mit zweimal Tofu",
-    "die 47 mit 2 Stück Tofu",
-):
-    CLEAN.append(
-        row("N", "e720-issue-example", _said, numbers=("47",), no_notfound=True)
-    )
 # PR #720
 for _said in (
     "die 47 ohne Huhn, dafür Tofu, ohne Zwiebeln",

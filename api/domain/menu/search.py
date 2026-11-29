@@ -68,7 +68,6 @@ from api.domain.menu.wishes import (
     opens_with_allergy,
     removal_with,
     wish_candidates,
-    without_aber,
 )
 from api.models import ItemAlias, MenuItem
 from api.schemas.menu import MatchType, MenuHit, SearchResult, Wish
@@ -507,7 +506,6 @@ def _piece_search(
         high=high,
         low=low,
         split_check=False,
-        piece=True,
         card=card,
     )
 
@@ -871,13 +869,10 @@ def search_menu(
     low: float | None = None,
     *,
     split_check: bool = True,
-    piece: bool = False,
     card: CardFormat | None = None,
 ) -> SearchResult:
     """`split_check=False` only for `position_parts`: the search per piece and
     over the whole sentence must not run the check for several positions again.
-    `piece`: one piece of a longer sentence, where an "aber" stays as said: the
-    wish may go on behind it ("die 13, aber ohne Koriander und Zwiebeln").
     `card`: the card format, if the caller has already read it."""
     now = now or utcnow()
     # Which prefixes a number can carry ("S12") is decided by the menu
@@ -889,7 +884,7 @@ def search_menu(
     # The positions of the sentence are determined at most once, even if there
     # is a wish in it (review PR #139).
     parts: list[str] | None = None
-    candidates = wish_candidates(query if piece else without_aber(query))
+    candidates = wish_candidates(query)
     if candidates and not has_number(candidates[0][1]):
         if split_check:
             parts = position_parts(
@@ -957,11 +952,18 @@ def search_menu(
     # The same for a card number with a wish of its own ("die 23 mit Garnelen,
     # ich meine die 13 mit Garnelen"): the name search over the wishes found a
     # third dish (deep review of chain round 4 item 25).
-    # One piece alone as well: the wish read for that number found nothing ("die
-    # 99 mit Garnelen", "die 26, dann aber mit Garnelen"), and the name search
-    # took the Sommerrollen mit Garnelen (ledger review of #1099).
+    # And for one piece with a joining word behind the number ("die 13, aber
+    # mit Garnelen"): the number was not read there, and the name search took
+    # the Sommerrollen mit Garnelen (ledger review of #1099).
     pieces = cut_at_separators(query)
-    if any(_leads_with_card_number(p, card) for p in pieces):
+    dish = candidates[0][0] if candidates else ""
+    joined = drop_trailing_glue(dish)
+    number, more = sole_item_number(joined, card) if joined != dish else (None, False)
+    if (
+        number is not None
+        or more
+        or (len(pieces) > 1 and any(_leads_with_card_number(p, card) for p in pieces))
+    ):
         raise Ambiguous("Nummer neben mehr im Satz", say=SAY_WHICH_NUMBER)
 
     # 2. Exact alias. Aliases are stored as on the menu, often with an article

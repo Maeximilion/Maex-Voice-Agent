@@ -346,6 +346,10 @@ zur freien Notiz: die Zugabe ist `option` oder `unknown`, das Weglassen steht in
 Zugabe ohne Preis. Eine Menge im Wunsch („ohne Zwiebeln, zweimal") bleibt bei
 der Position, nicht im Hinweis. Eine Frage nach den Allergenen („welche
 Allergene sind drin") ist kein Wunsch, sondern der Allergenpfad.
+A joining word between a number and its wish („die 13, aber ohne Koriander", „die
+13 und mit Reis") is asked about, never taken for the dish named like the wish
+(„die 13, aber mit Garnelen"): behind it may stand a second dish, half of a number
+(„die drei und") or a heard letter („dann" = d) (ledger review of #1099).
 Gehört der „Wunsch" zum Namen („Sommerrollen mit Garnelen"), ist er keiner.
 Steht im Wunsch eine Zahl („Nummer 23 mit 2 Soßen"), gilt Regel A und die Suche
 fragt nach der einen Nummer. Nennt der Satz mehrere Positionen, wird zuerst

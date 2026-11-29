@@ -1298,56 +1298,6 @@ def wish_candidates(text: str) -> list[tuple[str, str, str]]:
     return candidates
 
 
-_ABER = re.compile(r"\baber\b", re.IGNORECASE)
-# What may join a second dish to the one in front of the "aber".
-_JOINS_DISHES = re.compile(r"[,.;:!?]|\b(?:und|oder|sowie)\b", re.IGNORECASE)
-
-
-def without_aber(text: str) -> str:
-    """ "die 13, aber ohne Koriander" -> "die 13, ohne Koriander": the "aber"
-    in front of a wish is no part of the dish (docs/24, deep review of item
-    26). Only for one dish and one wish that can hide nothing else: a removal
-    or an addition of one word, "Nudeln statt Reis", or an allergy up to its
-    word or its one ingredient. Anything longer may name a second dish, and
-    any other joining word may belong to the number ("die drei und", "die 26
-    dann" = 26d), so the sentence stays as said and the search asks (ledger
-    review of #1099)."""
-    found = _ABER.search(text)
-    if found is None:
-        return text
-    dish = text[: found.start()].strip(" ,.;")
-    rest = text[found.end() :].strip(" ,.;")
-    wish = _clean(rest)
-    if _JOINS_DISHES.search(dish) or _JOINS_DISHES.search(wish):
-        return text
-    said = _words(dish)
-    words = [word for word in _words(wish) if word not in ("bitte", "dann")]
-    # "zwei Pho Bo, eine aber ..." is a part of the portions, "drei, aber ..."
-    # may be the answer to how many.
-    if not said or len(words) < 2 or said[-1] in _ARTICLES:
-        return text
-    if len(said) == 1 and parse_cardinal(said[0]) in range(1, 10):
-        return text
-    swap = words[1:] if words[0] == "mit" else words
-    if not (
-        (len(words) == 2 and words[0] in _REMOVE | _ADD)
-        or (len(swap) == 3 and swap[1] in _INSTEAD)
-        or _only_an_allergy(words)
-    ):
-        return text
-    return f"{dish}, {rest}"
-
-
-def _only_an_allergy(words: list[str]) -> bool:
-    """ "ich habe eine Erdnussallergie", "meine Frau ist allergisch gegen
-    Erdnüsse": no word that could name a dish next to it."""
-    ends = _is_allergy(words[-1]) or (
-        words[-2] in _PREPOSITIONS and any(map(_is_allergy, words))
-    )
-    other = _WISHED | _ORDER_VERBS | {"die", "der", "das", "den", "dem"}
-    return ends and words[0] in _CLAUSE_OPENERS and not other & set(words)
-
-
 def _is_separator(char: str) -> bool:
     return char == "," or char.isspace()
 

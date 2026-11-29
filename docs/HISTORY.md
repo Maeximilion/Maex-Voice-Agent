@@ -2846,6 +2846,8 @@ Fixed by chain round 4 item 26: a "statt" swaps out the one word after it, what 
 
 Fixed by chain round 4 item 33: `wish_candidates` drops the joining words at the end of the dish part („aber", „und", „dann", „bitte", „dafür"), as it already did for the end of each wish segment, so „die 41, aber ohne Koriander" searches the dish „die 41".
 
+Reverted by the ledger review of #1099 (29.11.2026): dropping the joining words made sentences definite that asked before (a second dish or allergen lost, „dann" as a heard d, „die drei und"). The row is back in docs/24 with the sentences a new reading must ask about or keep; two guards stay (`search._leads_with_card_number`, the number question behind a joining word).
+
 | Point | Why still open | When due |
 |---|---|---|
 | A leading „aber" stays in the dish part (`api/domain/menu/search.py` `search_menu`, the first of `wish_candidates`) | Deep review of chain round 4 item 26 (27.11.2026), as on main: „die 41, aber mit Nudeln statt Reis" and „die 41, aber ohne Koriander" search the dish „die 41, aber" and find nothing, so the guest is asked for the number. | with the next wish change |
