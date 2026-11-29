@@ -457,7 +457,8 @@ eine Sesamallergie") (Maxi, 15.11.2026, #736, #763)
      ("WICHTIG !!! Allergie: Zwiebeln"). Compared by letter or by the word's
      stem with the guest's kept sentences, without what they only want left
      out or added ("ohne Zwiebeln", "mit Tofu"); an answer to the question
-     counts whole, and the guest's own sentence on a note is theirs. Such a
+     counts whole, also one with a health word ("Ohne Zwiebeln, wegen der
+     Allergie.", `ConversationState.allergy_answers`), and the guest's own sentence on a note is theirs. Such a
      draft goes back once per turn; sent again, the core asks "Worauf genau
      soll die Küche achten?" and ends the turn, and when it was asked in the
      turn before, the team takes the call. A draft of a guest who named no

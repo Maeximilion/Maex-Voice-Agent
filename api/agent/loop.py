@@ -2286,6 +2286,10 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
         ):
             kept.remove(plain)
         state.allergy_said = kept
+        if asked or unheard:
+            state.allergy_answers.append(said)
+        # Only of sentences still kept.
+        state.allergy_answers = [a for a in state.allergy_answers if a in kept]
     # An answer to the model's question ("Gegen Erdnüsse.") is new health
     # information too: a read-back before it lacks it (Codex PR #788, P1).
     return armed or asked or unheard

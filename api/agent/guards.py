@@ -1783,7 +1783,8 @@ def allergy_unnamed(state: ConversationState) -> bool:
         bool(state.allergy_said)
         and SAY_ASK_ALLERGY not in asked
         and all(
-            mentions_allergy(_guest_words(said))
+            said not in state.allergy_answers
+            and mentions_allergy(_guest_words(said))
             and not reacts_to(said)
             and not _letters(
                 _without_wishes(_without_dish_names(state, said, plain_only=True))
@@ -1803,10 +1804,19 @@ def unsaid_allergy(state: ConversationState, call: ToolCall) -> ToolResult | Non
     answer counts whole, so an allergy they did name is never lost."""
     if call.name not in NOTED:
         return None
+    # Without a health word it was kept as an answer.
+    answers = {
+        said
+        for said in state.allergy_said
+        if said in state.allergy_answers or not speaks_of_health(said)
+    }
     carried = " ".join(
-        " ".join([_without_wishes(said), *reacts_to(said)])
-        if speaks_of_health(said)
-        else said
+        " ".join(
+            [
+                said if said in answers else _without_wishes(said),
+                *reacts_to(said),
+            ]
+        )
         for said in state.allergy_said
     )
     letters = _letters(carried)
@@ -1846,7 +1856,15 @@ def _allergies_in(note: str) -> list[str]:
     found = []
     for match in _NOTED_AS_ALLERGY.finditer(re.sub(r"\(.*?\)", " ", note)):
         first, *rest = (part.strip() for part in _BETWEEN.split(match.group(1)))
-        found += [first, *(p for p in rest if len(p.split()) < 3 and p[:1].isupper())]
+        found.append(first)
+        for part in rest:
+            words = part.split()
+            if (
+                0 < len(words) < 3
+                and words[-1][0].isupper()
+                and fold(words[0]) not in _REMOVE
+            ):
+                found.append(part)
     for clause in _CLAUSES.split(note):
         for said in _not_denied(clause):
             found += _BETWEEN.split(_ingredient(said) or "")

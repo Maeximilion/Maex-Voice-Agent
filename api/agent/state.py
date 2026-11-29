@@ -187,6 +187,9 @@ class ConversationState(BaseModel):
     # denial clears it. At most `ALLERGY_SAID_MAX` sentences that name
     # nothing; one that names what someone reacts to always stays (#940).
     allergy_said: list[str] = Field(default_factory=list)
+    # Those of `allergy_said` that answer a question about the allergy: they
+    # count whole, whatever their words (`guards.unsaid_allergy`). Never sent.
+    allergy_answers: list[str] = Field(default_factory=list)
     # The dishes of one sentence that each came with an allergy and no
     # ingredient, as the core says them ("Nummer 23 Frühlingsrollen"), two or
     # more, named in front of the question about them

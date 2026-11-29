@@ -188,6 +188,51 @@ def test_a_model_that_insists_lets_the_core_ask_then_the_team(
     assert stored(session) == []
 
 
+@pytest.mark.parametrize(
+    ("answer", "note"),
+    [
+        ("Ohne Zwiebeln, wegen der Allergie.", REMOVAL_AS_ALLERGY),
+        ("Meine Allergie, also ohne Kiwi.", "WICHTIG !!! Allergie: Kiwi"),
+        ("Die Zwiebeln, dagegen bin ich allergisch.", REMOVAL_AS_ALLERGY),
+        ("Mit Kiwi komme ich nicht klar.", "WICHTIG !!! Allergie: Kiwi"),
+        ("Eine Kokosallergie.", "WICHTIG !!! Allergie: Kokosnüsse"),
+    ],
+)
+@pytest.mark.parametrize("talked_over", [False, True])
+def test_an_answer_counts_whole_even_with_a_health_word(
+    session, state, cart, draft, answer, note, talked_over
+):
+    """Known as the answer, not guessed from its words: else a guest who was
+    asked and answered was refused again, and the call ended with the team."""
+    run(session, state, SAID, search(), cart("ohne Zwiebeln", SAY_ASK_ALLERGY))
+    if talked_over:
+        guards.note_unheard(state, SAY_ASK_ALLERGY)
+    run(session, state, answer, draft(note), LLMTurn(say=SAY_ALLERGY_NOTED))
+
+    assert stored(session) == [note]
+
+
+def test_an_answer_that_names_nothing_is_not_asked_again(session, state, cart, draft):
+    run(session, state, SAID, search(), cart("ohne Zwiebeln", SAY_ASK_ALLERGY))
+    run(session, state, "Ich habe halt eine Allergie.", LLMTurn(say=SAY_ALLERGY_NOTED))
+    words = "WICHTIG !!! Gast sagte: Ich habe halt eine Allergie"
+    run(session, state, "Das wars.", draft(words), LLMTurn(say="Passt das so?"))
+
+    assert stored(session) == [words]
+
+
+def test_an_answer_taken_back_counts_no_more(session, state, cart):
+    run(session, state, SAID, search(), cart("ohne Zwiebeln", SAY_ASK_ALLERGY))
+    run(session, state, "Ich habe halt eine Allergie.", LLMTurn(say=SAY_ASK_ALLERGY))
+    run(session, state, "Keine.", LLMTurn(say="Gern."))
+    assert state.allergy_said == []
+
+    result, _ = run(
+        session, state, "Doch, ich habe eine Allergie.", LLMTurn(say=SAY_ALLERGY_NOTED)
+    )
+    assert result.say == [f"{SAY_ALLERGY_NOTED} {SAY_ASK_ALLERGY}"]
+
+
 def test_a_guest_who_cannot_say_still_gets_the_order(session, state, cart, draft):
     """Asked once, the guest's words on the note are enough (Maxi, 15.11.2026)."""
     run(session, state, SAID, search(), cart("ohne Zwiebeln", SAY_ASK_ALLERGY))
@@ -238,6 +283,7 @@ def test_a_table_is_asked_about_as_well(session, state):
         ([SAID], "WICHTIG !!! Allergie \u2013 Zwiebeln"),
         ([SAID], "WICHTIG !!! Allergie gegen: Zwiebeln"),
         ([SAID], "WICHTIG !!! Allergie: die Zwiebeln"),
+        ([SAID, "Gegen Erdnuss."], "WICHTIG !!! Allergie: Erdnuss, rote Zwiebeln"),
         ([SAID], "WICHTIG !!! Unverträglichkeit: Zwiebeln"),
         # An allergen letter the removal licenses for the note is no allergy.
         (
@@ -299,7 +345,11 @@ def test_a_note_about_an_allergy_the_guest_did_not_name_is_refused(said, note):
             ["Die 13 ohne Zwiebeln, gegen Tomaten bin ich allergisch."],
             "WICHTIG !!! Allergie: Tomaten, ohne Zwiebeln",
         ),
-        # A remark behind the allergy names none.
+        # A remark behind the allergy names none, nor does a removal.
+        (
+            ["Ich habe eine Kiwiallergie."],
+            "WICHTIG !!! Allergie: Kiwi, Lauch weglassen",
+        ),
         (
             ["Ich habe eine Kiwiallergie."],
             "WICHTIG !!! Allergie: Kiwi (Kunde), bitte beachten",
@@ -335,6 +385,53 @@ def test_a_note_about_an_allergy_the_guest_did_not_name_is_refused(said, note):
 )
 def test_an_allergy_the_guest_named_is_never_refused_away(said, note):
     assert guards.unsaid_allergy(armed(*said), noted(note)) is None
+
+
+# The form the guest names it in: plural ("Zwiebeln") and compound ("Zwiebel").
+FORMS = [
+    "Ich habe eine {stem}allergie.",
+    "Ich habe eine {stem}-Allergie.",
+    "Ich bin {stem}allergiker.",
+    "Ich bin allergisch gegen {name}.",
+    "Ich bin auf {name} allergisch.",
+    "Ich vertrage keine {name}.",
+    "{name} vertrage ich nicht.",
+    "Ich reagiere auf {name}.",
+    "Ich darf keine {name} essen.",
+    "Ich bin allergisch gegen Sesam und {name}.",
+    "Meine Frau hat eine {stem}allergie.",
+    "Mein Sohn verträgt keine {name}.",
+    "Die 13 ohne Lauch und ich habe eine {stem}allergie",
+    "Die 13 ohne Lauch, {name} vertrage ich nicht.",
+    "Ohne {name}, dagegen bin ich allergisch.",
+    "Ich habe eine Allergie, also bitte keine {name}.",
+]
+
+
+@pytest.mark.parametrize("form", FORMS)
+@pytest.mark.parametrize(
+    ("name", "stem"),
+    [
+        ("Zwiebeln", "Zwiebel"),
+        ("Erdnüsse", "Erdnuss"),
+        ("Äpfel", "Apfel"),
+        ("Eier", "Ei"),
+        ("Kiwis", "Kiwi"),
+        ("Milch", "Milch"),
+        ("E 621", "E 621"),
+    ],
+)
+def test_a_named_allergy_passes_or_is_asked_about_and_then_passes(name, stem, form):
+    """The side that matters most: refused away it would be lost. Where the
+    core cannot tell it from a removal, it asks, and the answer passes."""
+    said = form.format(name=name, stem=stem)
+    note = noted(f"WICHTIG !!! Allergie: {name}")
+
+    if guards.unsaid_allergy(armed(said), note) is not None:
+        assert guards.allergy_unnamed(armed(said))
+    for answer in (f"{name}.", f"Gegen {name}.", f"Ohne {name}, wegen der Allergie."):
+        state = armed(said, answer, allergy_answers=[answer])
+        assert guards.unsaid_allergy(state, note) is None
 
 
 def test_an_allergen_named_without_a_health_word_counts():
