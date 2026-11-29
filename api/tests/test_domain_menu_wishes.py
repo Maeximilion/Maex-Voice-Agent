@@ -1217,6 +1217,50 @@ def test_a_dish_named_twice_around_a_wish_is_not_one_portion(session, tenant_id,
     assert result.match_type == "ambiguous"
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Ente knusprig, die 13 aber mit Reis",
+        "Ente knusprig und die 13 aber ohne Koriander",
+        "eine Ente knusprig und die 13 aber ich habe eine Erdnussallergie",
+        "die Frühlingsrollen und die 24 aber ich habe eine Erdnussallergie",
+    ],
+)
+def test_a_number_with_a_joined_wish_beside_a_name_is_asked(session, tenant_id, said):
+    """Ledger review of #1099: with the joining word kept in the dish part, the
+    number was not read there, and the name in front of it was taken alone."""
+    with pytest.raises(Ambiguous):
+        suche(session, tenant_id, said)
+
+
+def test_a_joined_number_keeps_the_allergy_of_another_position(session, tenant_id):
+    said = "zweimal die 24 mit Erdnussallergie, einmal die 13, aber ohne Koriander"
+    said += ", danke"
+    parts = position_parts(session, tenant_id, said, now=NOW)
+    first = search_menu(session, tenant_id, parts[0], now=NOW, split_check=False)
+    assert [h.number for h in first.results] == ["24"]
+    assert first.wish.kind == "allergy"
+    with pytest.raises((Ambiguous, NotFound)):
+        search_menu(session, tenant_id, parts[1], now=NOW, split_check=False)
+
+
+@pytest.mark.parametrize(
+    "said", ["die 13 bitte ohne Koriander", "Hallo, die 13 bitte ohne Koriander"]
+)
+def test_a_bitte_behind_the_number_hides_nothing(session, tenant_id, said):
+    result = suche(session, tenant_id, said)
+    assert [h.number for h in result.results] == ["13"]
+    assert (result.wish.kind, result.wish.text) == ("note", "ohne Koriander")
+
+
+@pytest.mark.parametrize(
+    ("said", "dish"),
+    [("Haberkorn ohne Koriander", "Haberkorn"), ("aber ohne Koriander", "aber")],
+)
+def test_the_dish_part_of_a_sentence_without_a_dish_word(said, dish):
+    assert wish_candidates(said)[0][0] == dish
+
+
 def add_dishes(session, tenant_id, *numbers: str) -> None:
     for number in numbers:
         session.add(
@@ -1269,13 +1313,24 @@ def test_a_heard_letter_in_front_of_a_wish_is_asked(session, tenant_id, said):
         "die 99 und mit Salami",
         "zweimal die 13 und mit Garnelen",
         "die 13 dann aber mit Garnelen und Salami",
+        # Only the first wish counts, every joining word, a wish with a number
+        # of its own, and a prefix of the card.
+        "die 13 aber mit Sommerrollen mit Garnelen",
+        "die 13 dafür mit Sommerrollen mit Garnelen",
+        "die 13 aber mit 2 Garnelen",
+        "S12 und mit 2 Garnelen",
+        "Sommerrollen, äh, S12. Aber mit Garnelen",
     ],
 )
 def test_a_wish_never_becomes_the_dish_of_a_number(session, tenant_id, said):
     """Ledger review of #1099: the wish found nothing for the number, and the
     name search over the whole sentence took the dish named like the wish."""
+    add_dishes(session, tenant_id, "S12")
     with pytest.raises((Ambiguous, NotFound)):
         suche(session, tenant_id, said)
+    # What the dispatcher calls for a part.
+    with pytest.raises((Ambiguous, NotFound)):
+        search_menu(session, tenant_id, said, now=NOW, split_check=False)
 
 
 @pytest.mark.parametrize(
@@ -1284,6 +1339,11 @@ def test_a_wish_never_becomes_the_dish_of_a_number(session, tenant_id, said):
         "die 23, quatsch, die 3 und mit Reis",
         "die 23 ohne Karotten, quatsch, die 3 und ohne Koriander",
         "die 23, quatsch, die 24, aber mit Garnelen",
+        # The number with the joining word stands in the piece that takes back.
+        "die 23, die 13, aber ohne Koriander doch die 24",
+        "23, 13, dann mit zwei Eiern doch die 24",
+        "die 23, die 99 aber mit Reis doch die 24",
+        "die 23, bitte die 13 aber mit Reis die 24",
     ],
 )
 def test_a_number_taken_back_before_a_joined_wish_is_asked(session, tenant_id, said):

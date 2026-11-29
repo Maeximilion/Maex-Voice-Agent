@@ -497,7 +497,9 @@ def _piece_search(
     low: float | None,
     card: CardFormat,
 ) -> Callable[[str], SearchResult]:
-    """The search for one piece of a sentence, without the split check."""
+    """The search for one piece of a sentence, without the split check. The
+    number question stays for the sentence itself: as an answer for a piece it
+    would change where the sentence is cut (ledger review of #1099)."""
     return partial(
         search_menu,
         session,
@@ -506,6 +508,7 @@ def _piece_search(
         high=high,
         low=low,
         split_check=False,
+        number_check=False,
         card=card,
     )
 
@@ -535,8 +538,31 @@ def _takes_a_number_back(
     and a card number behind words of its own counts as one after the piece
     ("die 23, sorry, Pho Bo die 13"). "also" takes nothing back: "die 13,
     also die 24" is as often "and also" as a correction (Codex PR #1098)."""
-    leads = [_leads_with_card_number(piece, card) for piece in pieces]
-    heads = [_words_before_card_number(piece, card) for piece in pieces]
+    plain = _number_places(pieces, card, joined=False)
+    joined = _number_places(pieces, card, joined=True)
+    return _takes_back(search, pieces, *plain) or (
+        # A number with a joining word behind it counts as one too, and as none:
+        # either reading keeps the sentence whole (ledger review of #1099).
+        joined != plain and _takes_back(search, pieces, *joined)
+    )
+
+
+def _number_places(
+    pieces: list[str], card: CardFormat, *, joined: bool
+) -> tuple[list[bool], list[str | None]]:
+    return (
+        [_leads_with_card_number(piece, card, joined=joined) for piece in pieces],
+        [_words_before_card_number(piece, card, joined=joined) for piece in pieces],
+    )
+
+
+def _takes_back(
+    search: Callable[[str], SearchResult],
+    pieces: list[str],
+    leads: list[bool],
+    heads: list[str | None],
+) -> bool:
+    """The reading of `_takes_a_number_back`, with the numbers already found."""
     # Read once from each end instead of again for each piece (docs/24): is
     # there a card number in a piece after this one, and a number before it.
     after = [False] * len(pieces)
@@ -588,11 +614,14 @@ def _says_i_mean(words: list[str]) -> bool:
     )
 
 
-def _leads_with_card_number(piece: str, card: CardFormat) -> bool:
+def _leads_with_card_number(
+    piece: str, card: CardFormat, *, joined: bool = True
+) -> bool:
     """Is the piece a card number, alone ("die 24") or with a wish of its own
     behind it ("die 24 mit Reis")? The second is a position of its own since
     docs/24 (own test PR #139), so "die 23, quatsch, die 24 mit Reis" still
-    takes the 23 back and asks."""
+    takes the 23 back and asks. `joined`: also with a joining word in front of
+    the wish ("die 3 und mit Reis")."""
     ref, more = sole_item_number(piece, card)
     if ref is not None or more:
         return True
@@ -600,10 +629,30 @@ def _leads_with_card_number(piece: str, card: CardFormat) -> bool:
     candidates = wish_candidates(piece)
     if not candidates:
         return False
-    # Without the joining words behind it: "die 23, quatsch, die 3 und mit Reis"
-    # must not book the 23 (ledger review of #1099).
-    dish = drop_trailing_glue(candidates[0][0])
-    return sole_item_number(dish, card)[0] is not None
+    dish = candidates[0][0]
+    return (
+        sole_item_number(drop_trailing_glue(dish) if joined else dish, card)[0]
+        is not None
+    )
+
+
+def _joined_number(dish: str, card: CardFormat) -> bool:
+    """A card number in the dish part of a sentence, with a joining word between
+    it and the wish ("die 13, aber" of "die 13, aber mit Reis")? The joining word
+    hides it from the search (docs/24)."""
+    joined = drop_trailing_glue(dish)
+    if joined == dish:
+        return False
+    number, more = sole_item_number(joined, card)
+    return number is not None or more or _number_beside_more(joined, card)
+
+
+def _number_beside_more(text: str, card: CardFormat, joined: bool = True) -> bool:
+    """A piece that leads with a card number, and another piece beside it."""
+    pieces = cut_at_separators(text)
+    return len(pieces) > 1 and any(
+        _leads_with_card_number(piece, card, joined=joined) for piece in pieces
+    )
 
 
 # What stands in front of a card number said with its own word: "die 24",
@@ -611,7 +660,9 @@ def _leads_with_card_number(piece: str, card: CardFormat) -> bool:
 _CARD_NUMBER_LEADS = frozenset({"die", "nummer", "nr"})
 
 
-def _words_before_card_number(piece: str, card: CardFormat) -> str | None:
+def _words_before_card_number(
+    piece: str, card: CardFormat, *, joined: bool = True
+) -> str | None:
     """ "doch die 24", "ich meine die 13 mit Allergie", "ich meine 24": the words
     in front of a card number, alone or with a wish of its own behind it; None
     when the piece holds no such number behind words of its own."""
@@ -628,7 +679,7 @@ def _words_before_card_number(piece: str, card: CardFormat) -> str | None:
             i
             and number_after[i]
             and fold(word).strip(".") in _CARD_NUMBER_LEADS
-            and _leads_with_card_number(" ".join(words[i:]), card)
+            and _leads_with_card_number(" ".join(words[i:]), card, joined=joined)
         ):
             return " ".join(words[:i])
     # Without its article only when the number reading takes the whole piece
@@ -800,6 +851,7 @@ def _search_with_wish(
     high: float,
     low: float,
     card: CardFormat,
+    number_check: bool,
 ) -> SearchResult | None:
     """Search the dish without the wish, then classify the wish for it (T-4.10).
 
@@ -847,6 +899,14 @@ def _search_with_wish(
         if any(names_it(h.name, candidates[0][2]) for h in found.results):
             return None
         return found.model_copy(update={"wish": open_wish(candidates[0][1])})
+    # "Ente knusprig, die 13 aber mit Reis": the joining word hides the number,
+    # and the search of the dish part takes the name alone.
+    if (
+        number_check
+        and found.match_type != "exact_number"
+        and _joined_number(dish, card)
+    ):
+        raise Ambiguous("Nummer neben mehr im Satz", say=SAY_WHICH_NUMBER)
     for _, wish, segment in candidates[first:]:
         if names_it(hit.name, segment):
             continue
@@ -869,10 +929,12 @@ def search_menu(
     low: float | None = None,
     *,
     split_check: bool = True,
+    number_check: bool = True,
     card: CardFormat | None = None,
 ) -> SearchResult:
     """`split_check=False` only for `position_parts`: the search per piece and
     over the whole sentence must not run the check for several positions again.
+    `number_check=False` only for `_piece_search`.
     `card`: the card format, if the caller has already read it."""
     now = now or utcnow()
     # Which prefixes a number can carry ("S12") is decided by the menu
@@ -892,7 +954,15 @@ def search_menu(
             )
         if parts is None or len(parts) <= 1:
             found = _search_with_wish(
-                session, tenant_id, candidates, max_results, now, high, low, card
+                session,
+                tenant_id,
+                candidates,
+                max_results,
+                now,
+                high,
+                low,
+                card,
+                number_check,
             )
             if found is not None:
                 return found
@@ -955,14 +1025,8 @@ def search_menu(
     # And for one piece with a joining word behind the number ("die 13, aber
     # mit Garnelen"): the number was not read there, and the name search took
     # the Sommerrollen mit Garnelen (ledger review of #1099).
-    pieces = cut_at_separators(query)
-    dish = candidates[0][0] if candidates else ""
-    joined = drop_trailing_glue(dish)
-    number, more = sole_item_number(joined, card) if joined != dish else (None, False)
-    if (
-        number is not None
-        or more
-        or (len(pieces) > 1 and any(_leads_with_card_number(p, card) for p in pieces))
+    if _number_beside_more(query, card, joined=number_check) or (
+        number_check and candidates and _joined_number(candidates[0][0], card)
     ):
         raise Ambiguous("Nummer neben mehr im Satz", say=SAY_WHICH_NUMBER)
 
