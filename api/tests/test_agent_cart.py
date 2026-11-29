@@ -860,6 +860,67 @@ def test_refused_cart_stops_the_answer_and_tells_the_model(session, state):
     assert llm.calls[1][1]["called"] == ["cart"]
 
 
+@pytest.mark.parametrize(
+    ("said", "whole"),
+    [
+        # `abholung_0082`: the sentence lost was the one of the missing number,
+        # in its part, next to the read-back of the dish found.
+        ("Zweimal die 99 und Pho Bo.", True),
+        # Nothing to read back: the sentences stand in the parts alone.
+        ("die 99 und die 98", False),
+        ("die 13", True),
+        ("die 99", True),
+    ],
+)
+def test_a_search_with_a_sentence_of_its_own_hides_the_question(
+    session, tenant_id, state, said, whole
+):
+    """Next to "Was darf es sein?" a real model read back the dish found and
+    never said "Die Nummer 99 habe ich nicht auf der Karte", and the order was
+    lost (#1101; Maxi, 29.11.2026: "Drop answered_say then")."""
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Was darf es sein?"),
+            LLMTurn(tool_call=ToolCall("search_menu", {"query": said})),
+            LLMTurn(say="Gern."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW)
+
+    loop.run_turn(state, "Etwas zum Abholen bitte")
+    loop.run_turn(state, said)
+
+    seen, result = llm.calls[2][1], json.loads(llm.calls[2][2])
+    parts = result.get("data", {}).get("positions", [])
+    assert ("say" in result) is whole
+    assert whole or [bool(part["say"]) for part in parts] == [True, True]
+    assert "answered_say" not in seen
+    assert "last_say" not in seen
+    assert seen["guest_said"] == said
+
+
+def test_a_refused_cart_after_a_search_shows_the_question(session, state):
+    """What the core refuses has a hint for the model and no sentence for the
+    guest: the hop shows the question, whatever the search before it said
+    (#1101)."""
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Was darf es sein?"),
+            LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"})),
+            LLMTurn(say="Gern.", cart=[line(str(uuid.uuid4()))]),
+            LLMTurn(say="Einen Moment."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW)
+
+    loop.run_turn(state, "Etwas zum Abholen bitte")
+    loop.run_turn(state, "die 13")
+
+    assert "answered_say" not in llm.calls[2][1]
+    assert json.loads(llm.calls[3][2])["tool"] == "cart"
+    assert llm.calls[3][1]["answered_say"] == "Was darf es sein?"
+
+
 @pytest.mark.parametrize(("drafted", "created"), [(1, 0), (2, 1)])
 def test_draft_that_differs_from_the_cart_of_the_same_answer_is_refused(
     session, tenant_id, state, drafted, created

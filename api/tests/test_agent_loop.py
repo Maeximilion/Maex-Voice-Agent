@@ -1234,7 +1234,8 @@ def test_last_sentence_reaches_the_next_turn_and_a_tool_hop_as_answered(session,
             LLMTurn(say="Gern."),
         ]
     )
-    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+    # Open: the status has no sentence of its own to say (#1101).
+    loop = ConversationLoop(session, llm, "system", now=OPEN_NOW, clock=clock_from([0]))
 
     loop.run_turn(state, "Einen Tisch bitte")
     loop.run_turn(state, "Für vier")
@@ -1267,15 +1268,90 @@ def test_last_sentence_reaches_the_next_turn_and_a_tool_hop_as_answered(session,
     on_hop = loop._prompt_state(state, guest_said="Um sieben")
     assert "answered_say" not in on_hop
     assert "unheard_say" not in on_hop
-    # NOW is eight in the morning: closed, and known for the rest of the call.
+    # Six in the evening: open, and known for the rest of the call.
     assert hop["service"] == {
-        "is_open": False,
-        "pickup_enabled": False,
-        "delivery_enabled": False,
+        "is_open": True,
+        "pickup_enabled": True,
+        "delivery_enabled": True,
         "reservations_enabled": True,
     }
     assert third["last_say"] == "Und um wie viel Uhr?"
     assert third["service"] == hop["service"]
+
+
+TOMORROW_AT_SEVEN = "2026-09-16T19:00:00+02:00"
+
+
+def test_hops_of_a_table_keep_the_question_the_guest_answered(session, state):
+    """What #1052 won (`aufnahme_0001`, `_0002`, `_0004`, `_0005`): no result on
+    the way to a table carries a sentence, so the model still sees what "Für
+    vier" answers, also after a call the core or the tool refused (#1101)."""
+    name = {"guest_name": "Mueller", "phone": CALLER}
+    table = {"reserved_for": TOMORROW_AT_SEVEN, "party_size": 4}
+    state.slots["phone"] = CALLER
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Für wie viele Personen?"),
+            LLMTurn(tool_call=ToolCall("check_slot", table)),
+            # Refused by the core: nobody said this name.
+            LLMTurn(tool_call=ToolCall("create_reservation", {**table, **name})),
+            # Refused by the tool: no such field.
+            LLMTurn(tool_call=ToolCall("check_slot", {"party_size": 4})),
+            LLMTurn(say="Auf welchen Namen?"),
+            LLMTurn(
+                tool_call=ToolCall("create_reservation", {**table, **name}),
+                state_patch={"guest_name": "Mueller"},
+            ),
+            LLMTurn(say="Passt das so?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=OPEN_NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Einen Tisch morgen um 19 Uhr bitte")
+    loop.run_turn(state, "Für vier")
+    loop.run_turn(state, "Auf den Namen Mueller")
+
+    hops = [(call[1], json.loads(call[2])) for call in llm.calls if call[2][0] == "{"]
+    assert [(said["tool"], said["ok"]) for _, said in hops] == [
+        ("check_slot", True),
+        ("create_reservation", False),
+        ("check_slot", False),
+        ("create_reservation", True),
+    ]
+    assert all("say" not in said for _, said in hops)
+    assert [seen["answered_say"] for seen, _ in hops] == [
+        "Für wie viele Personen?",
+        "Für wie viele Personen?",
+        "Für wie viele Personen?",
+        "Auf welchen Namen?",
+    ]
+
+
+def test_a_question_comes_back_on_the_hop_after_a_tool_sentence(session, state):
+    """A hop is judged by the one result the model reads on it (#1101): next to
+    the status of a closed restaurant the question is out of sight, next to the
+    free table that follows "Für vier" has it again."""
+    table = {"reserved_for": TOMORROW_AT_SEVEN, "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Für wie viele Personen?"),
+            LLMTurn(tool_call=ToolCall(name="get_service_status")),
+            LLMTurn(tool_call=ToolCall("check_slot", table)),
+            LLMTurn(say="Auf welchen Namen?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Einen Tisch morgen um 19 Uhr bitte")
+    loop.run_turn(state, "Für vier")
+
+    closed, free = llm.calls[2], llm.calls[3]
+    assert "say" in json.loads(closed[2])
+    assert "answered_say" not in closed[1]
+    assert "last_say" not in closed[1]
+    assert closed[1]["guest_said"] == "Für vier"
+    assert "say" not in json.loads(free[2])
+    assert free[1]["answered_say"] == "Für wie viele Personen?"
 
 
 def test_model_sees_what_the_guest_called_for_on_the_next_turn(session, state):

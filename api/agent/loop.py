@@ -592,7 +592,9 @@ class ConversationLoop:
         aturn = guards.begin_allergen_turn(
             state, user_text, kept=kept, pending=pending, asked_before=asked_before
         )
-        pending_input = user_text
+        # The result the model reads next, of the tool named last in `called`;
+        # None: the guest's sentence.
+        hop: ToolResult | None = None
         # Ein Feld zählt höchstens einmal je Kundenzug: ohne das könnte ein Modell,
         # das denselben Fehlversuch über mehrere Tool-Hops hinweg noch einmal
         # meldet (erst beim Tool-Aufruf, dann noch einmal in der Antwort), die
@@ -639,10 +641,13 @@ class ConversationLoop:
                     # model no longer knows what the result is for.
                     self._prompt_state(
                         state,
-                        None if pending_input is user_text else user_text,
+                        None if hop is None else user_text,
                         called,
+                        hop,
                     ),
-                    pending_input,
+                    user_text
+                    if hop is None
+                    else _tool_result_as_input(called[-1], hop, zone),
                     # Only what is left: a call that hangs is cut off
                     # there instead of after the client's own, longer
                     # limit. Not named at all without a deadline, so a
@@ -741,7 +746,7 @@ class ConversationLoop:
                     # A handover does not act on the order: dropped, the
                     # model announced the team with nothing behind it (#655).
                     if not (turn.tool_call and turn.tool_call.name in _COMPLAINT_TOOLS):
-                        pending_input = _tool_result_as_input(CART, refused, zone)
+                        hop = refused
                         continue
 
             if turn.tool_call is None:
@@ -891,7 +896,7 @@ class ConversationLoop:
                             and not guards.own_allergens(aturn, state, say)
                         )
                         called.append(SAY)
-                        pending_input = _tool_result_as_input(SAY, refused, zone)
+                        hop = refused
                         continue
                     # Rows 4 and 6, a second time: the table where a dish was
                     # looked up, the team for a question left open before
@@ -961,7 +966,7 @@ class ConversationLoop:
                         seconds_left=self._left_in_turn(turn_started),
                     )
                     called.append(SAY)
-                    pending_input = _tool_result_as_input(SAY, refused, zone)
+                    hop = refused
                     continue
                 say = guards.ask_for_the_dish(state, say)
                 # What the guest hears decides which offered dishes count as
@@ -1227,7 +1232,7 @@ class ConversationLoop:
                 and told not in allergen_says
             ):
                 allergen_says.append(told)
-            pending_input = _tool_result_as_input(turn.tool_call.name, result, zone)
+            hop = result
 
         return self._outage(state, SAY_STUCK, user_text, open_table)
 
@@ -1540,6 +1545,7 @@ class ConversationLoop:
         state: ConversationState,
         guest_said: str | None = None,
         called: list[str] | None = None,
+        hop: ToolResult | None = None,
     ) -> dict[str, Any]:
         data = state.to_prompt_json()
         if guest_said:
@@ -1550,11 +1556,14 @@ class ConversationLoop:
             # vier" not yet in `slots` loses its question (Codex PR #291), but
             # not as `last_say`: next to a tool result a real model said that
             # again word for word instead of the read-back the tool had just
-            # delivered (13.10.2026). What the guest did not hear
+            # delivered (13.10.2026). And not next to a sentence the tool has
+            # for the guest: a real model answered the old question and left
+            # the tool's sentence out, the order with it (#1101, Maxi
+            # 29.11.2026). What the guest did not hear
             # (`guards.note_unheard`) stays off hops: one more sentence next
             # to a tool result, not measured on a real model yet.
             answered = data.pop("last_say", None)
-            if answered:
+            if answered and not (hop and _has_a_say(hop)):
                 data["answered_say"] = answered
             data.pop("unheard_say", None)
         if called:
@@ -2536,6 +2545,14 @@ def _remedy_card(card: str, offer: RemedyOffer) -> str:
     and the order the remedy is for (#888 S8)."""
     remedy = card.format(remedy=f"{offer.name}, {spoken_euro(offer.remedy_cents)}")
     return f"{remedy} {SUMMARY_REMEDY_ORDER} {offer.order}."
+
+
+def _has_a_say(result: ToolResult) -> bool:
+    """A sentence for the guest in what the model reads of `result`: its own,
+    or one of a part of a search that split (`dispatch._search_menu`), where
+    the sentence a real model left out stood (#1101)."""
+    parts = result.data.get("positions") or []
+    return bool(result.say) or any(part.get("say") for part in parts)
 
 
 def _tool_result_as_input(name: str, result: ToolResult, zone: tzinfo) -> str:
