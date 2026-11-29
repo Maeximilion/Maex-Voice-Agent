@@ -44,11 +44,14 @@ import sys
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from api.domain.menu.numberwords import CardFormat, canonical_card, find_quantity
+from api.domain.menu.normalize import normalize_query
+from api.domain.menu.numberwords import CardFormat, canonical_card, find_quantity, fold
 from api.domain.menu.split import raw_pieces, split_positions
+from api.domain.menu.wishes import has_number, wish_candidates
 from evals.number_eval import CARD, MENU_ITEMS, resolve
 
 
@@ -125,17 +128,87 @@ def positions(heard: str, menu: Menu = EVAL) -> list[str]:
     and the search asks. A piece that is a dish name is not looked up here:
     this judge has no name search, so such a sentence stays whole, which is
     the cautious verdict.
+
+    A sentence that takes a number back ("die 23, quatsch, die 24") stays whole
+    before anything is cut, as there (`takes_a_number_back`).
     """
+    pieces = raw_pieces(heard)
+    if takes_a_number_back(pieces, menu):
+        return [heard.strip()]
     parts = split_positions(heard)
     if len(parts) > 1:
         return [position for part in parts for position in positions(part, menu)]
-    pieces = raw_pieces(heard)
     if len(pieces) <= 1:
         return parts
     for piece in pieces:
         if resolve(piece, menu.card) in ("?", "name"):
             return parts
     return pieces
+
+
+# As in `search`: what makes a number a correction next to "ich", and what
+# stands in front of a card number said with its own word.
+_MEANT = frozenset({"mein", "meine", "meinte"})
+_NUMBER_LEADS = frozenset({"die", "nummer", "nr"})
+
+
+def takes_a_number_back(pieces: list[str], menu: Menu = EVAL) -> bool:
+    """Does a piece behind a number correct it ("die 23, quatsch, die 24", "die
+    23, ich meine die 24")? The rule of `search._takes_a_number_back`, written
+    again because that one searches the menu in the database; the test of
+    `positions` against the conversation holds the two together. Without the
+    name search every word of its own counts as one that hits no dish, so a
+    dish name between two numbers is a question here: the cautious verdict."""
+    number = [_opens_with_number(piece, menu) for piece in pieces]
+    heads = [_words_before_number(piece, menu) for piece in pieces]
+    before = False
+    for k, piece in enumerate(pieces):
+        behind_number = before
+        before = before or number[k] or has_number(piece)
+        if not behind_number:
+            continue
+        words = [fold(word).strip(".,;:!?") for word in piece.split()]
+        if any({a, b} & _MEANT and "ich" in (a, b) for a, b in pairwise(words)):
+            return True
+        # "doch zweimal die 24": only the words in front of the number correct.
+        head = heads[k]
+        if head is not None:
+            if normalize_query(head):
+                return True
+            continue
+        # "quatsch" between two numbers; with a quantity of its own ("zwei
+        # Cola") it is no correction.
+        after = any(number[k + 1 :]) or any(h is not None for h in heads[k + 1 :])
+        if after and not (number[k] or has_number(piece)) and normalize_query(piece):
+            return True
+    return False
+
+
+def _opens_with_number(piece: str, menu: Menu) -> bool:
+    """A card number, alone or with a wish of its own ("die 24 mit Reis")."""
+    wishes = wish_candidates(piece)
+    return resolve(piece, menu.card) != "name" or (
+        bool(wishes) and resolve(wishes[0][0], menu.card) not in ("?", "name")
+    )
+
+
+def _words_before_number(piece: str, menu: Menu) -> str | None:
+    """The words in front of a card number in a piece ("doch" of "doch die 24",
+    "ich meine" of "ich meine 24"), None without one."""
+    words = piece.split()
+    tails = [" ".join(words[i:]) for i in range(len(words))]
+    for i, word in enumerate(words):
+        leads = fold(word).strip(".") in _NUMBER_LEADS
+        if i and leads and _opens_with_number(tails[i], menu):
+            return " ".join(words[:i])
+    # Without its article only as this very number: in "ist zwölf" the word in
+    # front is a heard letter of it (S12).
+    whole = resolve(piece, menu.card)
+    if whole not in ("?", "name"):
+        for i in range(1, len(words)):
+            if resolve(tails[i], menu.card) == whole:
+                return " ".join(words[:i])
+    return None
 
 
 def order_verdict(
