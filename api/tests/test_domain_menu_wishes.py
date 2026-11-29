@@ -1169,9 +1169,19 @@ def test_a_name_with_a_joined_wish_is_offered_not_taken(session, tenant_id, said
     assert result.match_type == "ambiguous"
 
 
-@pytest.mark.parametrize("said", ["zwei mit Salami", "ich nehme zwei mit Garnelen"])
+@pytest.mark.parametrize(
+    "said",
+    [
+        "zwei mit Salami",
+        "ich nehme zwei mit Garnelen",
+        # A "bitte" hides no number from the search.
+        "zwei bitte mit Garnelen",
+        "die 24 bitte mit 5 Garnelen",
+        "einmal die 24 bitte mit zwei Garnelen",
+    ],
+)
 def test_a_count_with_a_wish_is_still_a_dish_by_name(session, tenant_id, said):
-    """Without a joining word nothing changes: the two is a quantity here."""
+    """Without a word that hides the number nothing changes."""
     assert suche(session, tenant_id, said).match_type == "fuzzy_single"
 
 
@@ -1344,11 +1354,18 @@ def test_a_wish_never_becomes_the_dish_of_a_number(session, tenant_id, said):
         "23, 13, dann mit zwei Eiern doch die 24",
         "die 23, die 99 aber mit Reis doch die 24",
         "die 23, bitte die 13 aber mit Reis die 24",
+        # Kept whole, the search took the 13 and lost the lettered number.
+        "die 13, ich vertrage keine Milch, die 35a aber extra scharf",
+        "die 13, ich vertrage keine Milch und die 45g, aber ohne Reis",
     ],
 )
 def test_a_number_taken_back_before_a_joined_wish_is_asked(session, tenant_id, said):
     add_dishes(session, tenant_id, "3")
-    assert position_parts(session, tenant_id, said, now=NOW) == [said]
+    with pytest.raises((Ambiguous, NotFound)):
+        for part in position_parts(session, tenant_id, said, now=NOW):
+            result = search_menu(session, tenant_id, part, now=NOW, split_check=False)
+            # No part in front of the question is taken.
+            assert result.match_type == "ambiguous", (part, result.results)
     with pytest.raises(Ambiguous):
         suche(session, tenant_id, said)
 

@@ -2846,7 +2846,7 @@ Fixed by chain round 4 item 26: a "statt" swaps out the one word after it, what 
 
 Fixed by chain round 4 item 33: `wish_candidates` drops the joining words at the end of the dish part („aber", „und", „dann", „bitte", „dafür"), as it already did for the end of each wish segment, so „die 41, aber ohne Koriander" searches the dish „die 41".
 
-Reverted by the ledger review of #1099 (29.11.2026): dropping the joining words made sentences definite that asked before (a second dish or allergen lost, „dann" as a heard d, „die drei und"). The row is back in docs/24 with the sentences a new reading must ask about or keep; two guards stay (`search._leads_with_card_number`, the number question behind a joining word).
+Reverted by the ledger review of #1099 (29.11.2026): dropping the joining words made sentences definite that asked before (a second dish or allergen lost, „dann" as a heard d, „die drei und"). The row is back in docs/24 with the sentences a new reading must ask about or keep; two guards stay (a number with a joining word that may be taken back asks, `search._takes_a_number_back` with `joined`, and one in front of its wish is asked for, `search._joined_number`).
 
 | Point | Why still open | When due |
 |---|---|---|

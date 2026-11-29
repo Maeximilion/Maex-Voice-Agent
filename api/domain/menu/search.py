@@ -362,10 +362,14 @@ def _position_parts(
     if len(pieces) > 1:
         # Read the menu once for all parts, pieces and spans (review PR #155).
         card = card if card is not None else card_format(session, tenant_id)
-        if _takes_a_number_back(
-            _piece_search(session, tenant_id, now, high, low, card), pieces, card
-        ):
+        search = _piece_search(session, tenant_id, now, high, low, card)
+        if _takes_a_number_back(search, pieces, card):
             return [query]
+        # With a joining word behind the number ("die 23, quatsch, die 3 und mit
+        # Reis") the cut booked the 23. Kept whole, the search could still take
+        # one number of it, so the sentence asks (ledger review of #1099).
+        if _takes_a_number_back(search, pieces, card, joined=True):
+            raise Ambiguous("Nummer neben mehr im Satz", say=SAY_WHICH_NUMBER)
     parts = split_positions(query, inner=inner)
     if len(parts) > 1:
         card = card if card is not None else card_format(session, tenant_id)
@@ -514,7 +518,11 @@ def _piece_search(
 
 
 def _takes_a_number_back(
-    search: Callable[[str], SearchResult], pieces: list[str], card: CardFormat
+    search: Callable[[str], SearchResult],
+    pieces: list[str],
+    card: CardFormat,
+    *,
+    joined: bool = False,
 ) -> bool:
     """A piece that hits no dish, behind a number and before a card number or
     ending in one, may take the first number back ("die 23, ne, die 24", "die
@@ -537,32 +545,13 @@ def _takes_a_number_back(
     mein die 24", "die 23, die 24 meine ich", "die 23, die 24, meine ich");
     and a card number behind words of its own counts as one after the piece
     ("die 23, sorry, Pho Bo die 13"). "also" takes nothing back: "die 13,
-    also die 24" is as often "and also" as a correction (Codex PR #1098)."""
-    plain = _number_places(pieces, card, joined=False)
-    joined = _number_places(pieces, card, joined=True)
-    return _takes_back(search, pieces, *plain) or (
-        # A number with a joining word behind it counts as one too, and as none:
-        # either reading keeps the sentence whole (ledger review of #1099).
-        joined != plain and _takes_back(search, pieces, *joined)
-    )
+    also die 24" is as often "and also" as a correction (Codex PR #1098).
 
-
-def _number_places(
-    pieces: list[str], card: CardFormat, *, joined: bool
-) -> tuple[list[bool], list[str | None]]:
-    return (
-        [_leads_with_card_number(piece, card, joined=joined) for piece in pieces],
-        [_words_before_card_number(piece, card, joined=joined) for piece in pieces],
-    )
-
-
-def _takes_back(
-    search: Callable[[str], SearchResult],
-    pieces: list[str],
-    leads: list[bool],
-    heads: list[str | None],
-) -> bool:
-    """The reading of `_takes_a_number_back`, with the numbers already found."""
+    `joined`: a number with a joining word in front of its wish counts too;
+    False where that changes nothing."""
+    leads, heads = _number_places(pieces, card, joined=joined)
+    if joined and (leads, heads) == _number_places(pieces, card, joined=False):
+        return False
     # Read once from each end instead of again for each piece (docs/24): is
     # there a card number in a piece after this one, and a number before it.
     after = [False] * len(pieces)
@@ -614,6 +603,16 @@ def _says_i_mean(words: list[str]) -> bool:
     )
 
 
+def _number_places(
+    pieces: list[str], card: CardFormat, *, joined: bool
+) -> tuple[list[bool], list[str | None]]:
+    """Per piece: is it a card number, and the words in front of one in it."""
+    return (
+        [_leads_with_card_number(piece, card, joined=joined) for piece in pieces],
+        [_words_before_card_number(piece, card, joined=joined) for piece in pieces],
+    )
+
+
 def _leads_with_card_number(
     piece: str, card: CardFormat, *, joined: bool = True
 ) -> bool:
@@ -639,12 +638,15 @@ def _leads_with_card_number(
 def _joined_number(dish: str, card: CardFormat) -> bool:
     """A card number in the dish part of a sentence, with a joining word between
     it and the wish ("die 13, aber" of "die 13, aber mit Reis")? The joining word
-    hides it from the search (docs/24)."""
+    hides it from the search (docs/24). A "bitte" alone hides nothing ("zwei bitte
+    mit Garnelen")."""
     joined = drop_trailing_glue(dish)
-    if joined == dish:
-        return False
-    number, more = sole_item_number(joined, card)
-    return number is not None or more or _number_beside_more(joined, card)
+    read = sole_item_number(joined, card)
+    if read != (None, False) and read != sole_item_number(dish, card):
+        return True
+    return _number_beside_more(joined, card) and not _number_beside_more(
+        dish, card, joined=False
+    )
 
 
 def _number_beside_more(text: str, card: CardFormat, joined: bool = True) -> bool:
