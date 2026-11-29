@@ -1,0 +1,57 @@
+{
+  "id": "abholung_0097",
+  "name": "Two extras of one optional group in one wish",
+  "tags": [
+    "abholung",
+    "wunsch",
+    "option",
+    "readback",
+    "level-2"
+  ],
+  "source": "handcrafted",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Hallo, ich moechte etwas zum Abholen bestellen."
+    },
+    {
+      "role": "customer",
+      "text": "Die 31 mit Spiegelei und extra Gemüse, bitte."
+    },
+    {
+      "role": "customer",
+      "text": "Huhn bitte."
+    },
+    {
+      "role": "customer",
+      "text": "Nein, das wars."
+    },
+    {
+      "role": "customer",
+      "text": "Auf den Namen Schmidt."
+    },
+    {
+      "role": "customer",
+      "text": "Ja, genau."
+    }
+  ],
+  "expected": {
+    "intent": "pickup",
+    "confirmed": true,
+    "escalated": false,
+    "items": [
+      {
+        "number": "31",
+        "quantity": 1,
+        "options": [
+          "Huhn",
+          "Spiegelei",
+          "extra Gemüse"
+        ]
+      }
+    ],
+    "customer_name": "Schmidt",
+    "readback": "Macht 13 Euro 50,"
+  }
+}

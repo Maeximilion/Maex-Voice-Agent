@@ -17,7 +17,7 @@ from api.agent.dispatch import SAY_ALLERGY_SCOPE
 from api.agent.guards import SAY_ALLERGENS_OFFER, SAY_ALLERGY_NOTED, SAY_ASK_ALLERGY
 from api.agent.loop import SAY_ESCALATION
 from api.domain.menu.importer import MENU_FILE, OPTIONS_FILE, apply, parse
-from api.models import Call, Callback, MenuItem, Order, OrderItem
+from api.models import Call, Callback, ItemOption, MenuItem, Order, OrderItem
 from api.tests.test_domain_menu_search import KARTE
 from scripts.seed import seed
 from sim.replay import replay
@@ -1010,6 +1010,39 @@ def test_two_options_of_one_wish_reach_the_order(session, tenant):
     assert order.status == "confirmed"
     [(number, quantity, options)] = positions(session, order)
     assert (number, quantity, sorted(options)) == ("47", 1, ["Erdnuss", "Huhn"])
+
+
+def test_several_options_of_one_group_reach_the_order(session, tenant):
+    """docs/24 (Maxi, 29.11.2026): both sauces of the optional group land in the
+    order and in its total, next to the meat of the required group."""
+    duck = session.scalars(select(MenuItem).where(MenuItem.number == "47")).one()
+    session.add(
+        ItemOption(
+            menu_item_id=duck.id,
+            group_name="Sauce",
+            option_name="Soja",
+            price_delta_cents=70,
+            is_default=False,
+            required=False,
+        )
+    )
+    session.commit()
+    _, turns = _bestellung(
+        session, tenant, "Die knusprige Ente mit Huhn und Sojasauce und Erdnusssauce."
+    )
+    assert "kann ich leider nicht anbieten" not in said(turns)
+    assert "Welche Auswahl bei Fleisch" not in said(turns)
+    assert (
+        "mit Huhn, ein Euro günstiger, Soja, 70 Cent Aufpreis, und Erdnuss, "
+        "50 Cent Aufpreis" in said(turns)
+    )
+    # 15,50 - 1,00 + 0,70 + 0,50
+    assert "Macht 15 Euro 70" in said(turns)
+    [order] = orders(session)
+    assert (order.status, order.total_cents) == ("confirmed", 1570)
+    [(number, quantity, options)] = positions(session, order)
+    assert (number, quantity) == ("47", 1)
+    assert sorted(options) == ["Erdnuss", "Huhn", "Soja"]
 
 
 def test_wunsch_nach_der_wahl_aus_vorschlaegen(session, tenant):

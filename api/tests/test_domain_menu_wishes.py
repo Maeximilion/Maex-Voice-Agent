@@ -242,6 +242,67 @@ def test_two_options_through_the_search(session, tenant_id):
     assert result.wish.option == "Huhn, ein Euro günstiger, und Nudeln, 3 Euro Aufpreis"
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "die knusprige Ente mit Reis und Nudeln",
+        "zweimal die knusprige Ente mit Reis und Nudeln, bitte",
+        "die 47 mit Reis und Nudeln",
+    ],
+)
+def test_several_options_of_one_group_through_the_search(session, tenant_id, said):
+    """docs/24 (deep review of #1076): the group Beilage is optional."""
+    result = suche(session, tenant_id, said)
+    assert [h.number for h in result.results] == ["47"]
+    assert [(o.group, o.option) for o in result.wish.options] == [
+        ("Beilage", "Reis"),
+        ("Beilage", "Nudeln"),
+    ]
+    assert result.wish.option == "Reis und Nudeln, 3 Euro Aufpreis"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A required group takes one.
+        "die knusprige Ente mit Ente und Huhn",
+        # A quantity inside the wish or behind it is dropped from its words.
+        "die knusprige Ente mit Reis und zweimal Nudeln",
+        "die knusprige Ente mit Reis und 2 Portionen Nudeln",
+        "die knusprige Ente mit Reis und Nudeln, zweimal",
+        # A word that corrects, also in front of the wish.
+        "nein, die 47 mit Reis und Nudeln",
+        "die knusprige Ente, quatsch, mit Reis und Nudeln",
+        "die knusprige Ente mit Reis, Nudeln",
+    ],
+)
+def test_several_options_that_are_not_definite_through_the_search(
+    session, tenant_id, said, monkeypatch
+):
+    """The answer is the one without the new reading, whatever that is."""
+
+    def answer():
+        try:
+            return suche(session, tenant_id, said).model_dump()
+        except (Ambiguous, NotFound) as error:
+            return (type(error), error.say)
+
+    now = answer()
+    monkeypatch.setattr(search, "may_take_several", lambda sentence, dish: False)
+    assert now == answer()
+    assert "'options': [{'group'" not in str(now)
+
+
+@pytest.mark.latency
+def test_several_options_stay_in_the_latency_budget(session, tenant_id):
+    assert (
+        p95_ms(
+            lambda: suche(session, tenant_id, "die knusprige Ente mit Reis und Nudeln")
+        )
+        < 300
+    )
+
+
 def test_teil_des_namens_ist_kein_wunsch(session, tenant_id):
     """ "Sommerrollen mit Garnelen" heisst so - "mit Garnelen" ist kein Wunsch."""
     result = suche(session, tenant_id, "Sommerrollen mit Garnelen")
@@ -810,7 +871,8 @@ def test_two_options_keep_a_removal_next_to_them():
 @pytest.mark.parametrize(
     "said",
     [
-        # Two options of one group: one dish takes one of them.
+        # Two options of one group, without the search's word that the whole
+        # sentence may name several (`may_take_several`).
         "mit Reis und Nudeln",
         "mit Ente und Huhn",
         # One of the two is not on the card (D8).
@@ -843,6 +905,171 @@ def test_options_that_share_a_word_are_not_two():
         ),
     ]
     assert wish_of("mit gebratener Reis", groups).kind == "unknown"
+
+
+# Dish 31 of the eval card plus a second optional group: the register import
+# puts every extra into one optional group "Extras".
+EXTRAS = [
+    OptionGroup(
+        group="Fleisch",
+        required=True,
+        options=[
+            OptionOut(name="Huhn", price_delta_cents=0, default=True),
+            OptionOut(name="Rind", price_delta_cents=100, default=False),
+        ],
+    ),
+    *card(
+        ("Extras", [("Spiegelei", 150), ("extra Gemüse", 150), ("Wan-Tan", 200)]),
+        ("Soße", [("Erdnuss", 50), ("Soja", 0)]),
+    ),
+]
+
+
+def several(text: str, groups: list[OptionGroup] | None = None) -> Wish:
+    """As the search classifies a sentence that may name several options."""
+    wish = classify_wish(text, groups or EXTRAS, several=True)
+    assert wish is not None
+    return wish
+
+
+@pytest.mark.parametrize(
+    ("said", "names"),
+    [
+        # docs/24, Maxi 29.11.2026: "Yes, when definite".
+        ("mit Spiegelei und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        # Read back in the order said, not the card's.
+        ("mit extra Gemüse und Spiegelei", ["extra Gemüse", "Spiegelei"]),
+        ("mit Spiegelei, und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        ("mit Spiegelei und mit extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        ("mit Spiegelei und noch extra Gemüse dazu", ["Spiegelei", "extra Gemüse"]),
+        ("bitte mit Spiegelei und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        ("gerne mit Spiegelei und extra Gemüse, bitte", ["Spiegelei", "extra Gemüse"]),
+        ("extra Spiegelei und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        ("mit Wan-Tan und Spiegelei", ["Wan-Tan", "Spiegelei"]),
+        (
+            "mit Spiegelei und extra Gemüse und Wan-Tan",
+            ["Spiegelei", "extra Gemüse", "Wan-Tan"],
+        ),
+        # Beside one option of a required group, and named as a compound.
+        (
+            "mit Rind und Spiegelei und extra Gemüse",
+            ["Rind", "Spiegelei", "extra Gemüse"],
+        ),
+        ("mit Erdnusssoße und Sojasoße", ["Erdnuss", "Soja"]),
+    ],
+)
+def test_several_options_of_one_optional_group(said, names):
+    wish = several(said)
+    assert wish.kind == "option"
+    assert [o.option for o in wish.options or []] == names
+    # Each with its own delta, no delta and no group of the whole.
+    assert (wish.group, wish.price_delta_cents, wish.note) == (None, None, None)
+
+
+def test_several_options_are_read_back_each_with_its_delta():
+    wish = several("mit Spiegelei und extra Gemüse")
+    assert wish.option == (
+        "Spiegelei, ein Euro 50 Aufpreis, und extra Gemüse, ein Euro 50 Aufpreis"
+    )
+    assert [(o.group, o.price_delta_cents) for o in wish.options or []] == [
+        ("Extras", 150),
+        ("Extras", 150),
+    ]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A required group takes exactly one.
+        "mit Huhn und Rind",
+        "mit Huhn und Rind und Spiegelei und extra Gemüse",
+        # An alternative or a correction, spelled out.
+        "mit Spiegelei oder extra Gemüse",
+        "mit Spiegelei, nein, extra Gemüse",
+        "mit Spiegelei, nee, extra Gemüse",
+        "mit Spiegelei und doch lieber extra Gemüse",
+        "mit Spiegelei, quatsch, extra Gemüse",
+        "mit Spiegelei, sondern extra Gemüse",
+        "mit Spiegelei und nur extra Gemüse",
+        "mit Spiegelei und zwar extra Gemüse",
+        "mit Spiegelei, ich meine extra Gemüse",
+        "mit Spiegelei beziehungsweise extra Gemüse",
+        "mit Spiegelei statt extra Gemüse",
+        "mit Spiegelei anstatt extra Gemüse",
+        "mit Wan-Tan statt Reis, Spiegelei und extra Gemüse",
+        # A correction without a word for it, or with a joining word: the ear
+        # drops an "äh", and "dafür", "dann", "aber" may swap.
+        "mit Spiegelei, extra Gemüse",
+        "mit Spiegelei extra Gemüse",
+        "mit Spiegelei, mit extra Gemüse",
+        "mit Spiegelei, noch extra Gemüse",
+        "mit Spiegelei. Und extra Gemüse",
+        "mit Spiegelei? Und extra Gemüse",
+        "mit Spiegelei und ... extra Gemüse",
+        "mit Spiegelei und - extra Gemüse",
+        "mit Spiegelei und, extra Gemüse",
+        "mit Spiegelei und dafür extra Gemüse",
+        "mit Spiegelei und dann extra Gemüse",
+        "mit Spiegelei, aber extra Gemüse",
+        "mit Spiegelei und aber extra Gemüse",
+        "mit Spiegelei als extra Gemüse",
+        "mit Spiegelei und extra Gemüse dafür",
+        "mit Spiegelei und extra Gemüse dann",
+        "dafür mit Spiegelei und extra Gemüse",
+        "mit Spiegelei, extra Gemüse und Wan-Tan",
+        "mit Spiegelei und Huhn, extra Gemüse",
+        # "und die" may begin the next dish.
+        "mit Spiegelei und die Wan-Tan",
+        # The sentence goes on or breaks off.
+        "mit Spiegelei und extra Gemüse und noch",
+        "mit Spiegelei und extra Gemüse mit",
+        # The same option twice.
+        "mit Spiegelei und Spiegelei",
+        "mit Spiegelei und extra Gemüse und Spiegelei",
+        # A word nothing explains, a denial, a named group.
+        "mit Spiegelei und extra Gemüse und Pommes",
+        "mit Spiegelei und extra Gemüse nicht",
+        "mit Spiegelei und extra Gemüse als Extras",
+        "mit Erdnuss Soße und Soja Soße",
+    ],
+)
+def test_several_options_that_are_not_definite_stay_declined(said):
+    assert several(said) == wish_of(said, EXTRAS)
+    assert several(said).options is None
+
+
+def test_options_that_share_words_or_stand_in_two_groups_stay_declined():
+    rice = card(("Extras", [("Reis", 0), ("gebratener Reis", 150), ("Ei", 100)]))
+    assert several("mit gebratener Reis und Ei", rice).kind == "unknown"
+    twice = card(("Extras", [("Reis", 0), ("Ei", 100)]), ("Beilage", [("Reis", 0)]))
+    assert several("mit Reis und Ei", twice).kind == "unknown"
+
+
+@pytest.mark.parametrize("name", ["Nudeln statt Reis", "nur Nudeln"])
+def test_a_correction_word_in_an_option_name_stays_declined(name):
+    """As on main: "statt Reis" may reach over the "und" ("Nudeln statt Reis und
+    Spiegelei"), whatever the card calls the option."""
+    assert not wishes.may_take_several(f"die 47 mit {name} und Spiegelei", "die 47")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "mit Spiegelei und extra Gemüse, ohne Zwiebeln",
+        "mit Spiegelei und extra Gemüse, aber kein Gemüse",
+        "ohne Zwiebeln, dafür mit Spiegelei und extra Gemüse",
+        "ohne Huhn, lieber Spiegelei und extra Gemüse",
+        "mit Spiegelei und extra Gemüse, ich habe eine Erdnussallergie",
+        "mit Spiegelei und extra Gemüse, ich habe keine Allergie",
+        "ich habe keine Allergie, mit Spiegelei und extra Gemüse",
+        "mit Spiegelei und extra Gemüse ohne Zwiebeln, allergisch gegen Sesam",
+        "ohne Zwiebeln",
+        "mit Huhn und Spiegelei",
+        "mit Spiegelei",
+    ],
+)
+def test_removals_allergies_and_single_options_read_as_before(said):
+    assert classify_wish(said, EXTRAS, several=True) == classify_wish(said, EXTRAS)
 
 
 def test_a_single_option_carries_no_list():

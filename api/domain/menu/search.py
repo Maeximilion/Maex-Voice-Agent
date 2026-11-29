@@ -62,6 +62,7 @@ from api.domain.menu.split import (
 from api.domain.menu.wishes import (
     classify_wish,
     has_number,
+    may_take_several,
     names_it,
     open_wish,
     opens_with_allergy,
@@ -788,6 +789,7 @@ def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem |
 def _search_with_wish(
     session: Session,
     tenant_id: uuid.UUID,
+    query: str,
     candidates: list[tuple[str, str, str]],
     max_results: int,
     now: datetime,
@@ -841,10 +843,11 @@ def _search_with_wish(
         if any(names_it(h.name, candidates[0][2]) for h in found.results):
             return None
         return found.model_copy(update={"wish": open_wish(candidates[0][1])})
-    for _, wish, segment in candidates[first:]:
+    for said, wish, segment in candidates[first:]:
         if names_it(hit.name, segment):
             continue
-        classified = classify_wish(wish, hit.option_groups)
+        several = may_take_several(query, said)
+        classified = classify_wish(wish, hit.option_groups, several)
         if classified is None:
             # A denied allergy and nothing else ("ich habe keine Allergie").
             return found
@@ -886,7 +889,15 @@ def search_menu(
             )
         if parts is None or len(parts) <= 1:
             found = _search_with_wish(
-                session, tenant_id, candidates, max_results, now, high, low, card
+                session,
+                tenant_id,
+                query,
+                candidates,
+                max_results,
+                now,
+                high,
+                low,
+                card,
             )
             if found is not None:
                 return found

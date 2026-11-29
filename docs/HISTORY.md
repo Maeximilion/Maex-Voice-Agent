@@ -2874,3 +2874,11 @@ Fixed by chain round 4 item 43: `evals/heard.py` `positions` keeps a sentence wh
 | Point | Why still open | When due |
 |---|---|---|
 | The judge of spoken orders does not read corrections (`evals/heard.py` `positions`) | Deep review of chain round 4 item 31 (28.11.2026), as on main: the judge cuts "die 23, quatsch, die 24", "die 23, ich meine die 24" and "die 23, also die 24" into positions where the conversation keeps the sentence whole and asks, so `order_verdict` rates such a call right. The speech kit's spoken orders (`api/telephony/speech_spike.py` `spoken_orders`) never say a correction, so no run is rated wrong today. | before the speech kit speaks corrections or rates real recorded calls |
+
+## Open Points from Reviews (archive, several options of one optional group, fixed 30.11.2026)
+
+Fixed by chain round 4 item 45 (Maxi, popup of 29.11.2026: "Yes, when definite"): `classify_wish` takes several options of one optional group when each is definite (`wishes._each_wanted`, `may_take_several`): joined by "und" alone, each said once, in a sentence without a removal, an allergy, a quantity behind the dish or a word that corrects. A required group stays at one option.
+
+| Point | Why still open | When due |
+|---|---|---|
+| Two options of one optional group are declined (`api/domain/menu/wishes.py` `_classify`) | Deep review of #1076 (27.11.2026): `classify_wish` takes one option per group, while `validation._options` limits only required groups and the register import puts every extra into one optional „Extras" group, so „mit Spiegelei und extra Gemüse" hears „kann ich leider nicht anbieten". Kept on the safe side for Maxi's decision (#1067). | Maxi's decision on #1067 |

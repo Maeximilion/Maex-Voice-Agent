@@ -51,8 +51,8 @@ class MenuHit(BaseModel):
 
 
 class WishOption(_WithoutEmpty):
-    """One option of a wish that names two from different groups, each from
-    `item_options` ("mit Huhn und Nudeln", Codex PR #139)."""
+    """One option of a wish that names two or more, each from `item_options`
+    ("mit Huhn und Nudeln", Codex PR #139)."""
 
     group: str
     option: str
@@ -83,7 +83,8 @@ class Wish(_WithoutEmpty):
     # Bei `open` nach einem Gericht: die Gruppen, in denen die Option steht
     # (Reis als Beilage und als Extra) - der Agent fragt, welche.
     groups: list[str] | None = None
-    # Two or more options from different groups: each one here, while
+    # Two or more options, several of one optional group among them only when
+    # each is definite (`wishes._each_wanted`): each one here, while
     # `option` reads them back as one, each with its delta ("Huhn, ein Euro
     # günstiger, und Nudeln, 3 Euro Aufpreis"), and `group` and
     # `price_delta_cents` stay empty.
