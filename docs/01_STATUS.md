@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 29.11.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.69.135
+> Status: 30.11.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.69.136
 
 ---
 
@@ -183,6 +183,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v2.69.136 · 30.11.2026:** Chain round 4 item 36: ledger review of #1093, #1097 and #1099; #1099 is reverted (it lost dishes and allergens and took wrong numbers), its tests stay as a test list in docs/24; wrong bookings it had hidden and older plain-sentence defects are in #1110
 - **v2.69.135 · 29.11.2026:** Tests that took outbox and audit rows ordered by created_at no longer depend on that order (clock steps back); product reads that do are a row in docs/24
 - **v2.69.134 · 29.11.2026:** Chain round 4 item 43 (docs/24): the judge of spoken orders (`evals/heard.py`) keeps a spoken correction whole, as the conversation does ("die 23, quatsch, die 24" is asked about, "die 23, also die 24" stays two dishes); the real-model runs of 28.11.2026 are not recorded, no report names its commit (new docs/24 row).
 - **v2.69.133 · 29.11.2026:** Chain round 4 item 35: three rules from the night of 28.11 in `/chain` and the chain brief file: no brief waives the deep review of an `xhigh` diff (ship lane checks it), no closing keyword before an issue left open (ship lane reads `closingIssuesReferences`), a refused `clear_session` is retried after 2 minutes, at most five times.
