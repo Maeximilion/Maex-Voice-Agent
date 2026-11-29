@@ -1759,9 +1759,11 @@ UNNAMED_ALLERGY = ToolResult(
 # The form the prompt gives a note ("WICHTIG !!! Allergie (Frau): Sesam"): the
 # readers of a guest's sentence do not read it.
 _NOTED_AS_ALLERGY = re.compile(
-    r"allergi\w*\s*(?:\([^)]*\)\s*)?(?::|\s[-–—])([^.;!?\n]*)", re.IGNORECASE
+    r"(?:allergi|unverträglich|intoleran)\w*\s*(?:\([^)]*\)\s*)?"
+    r"(?:(?:gegen|auf)\s*)?(?::|\s[-–—])([^.;!?\n]*)",
+    re.IGNORECASE,
 )
-_BETWEEN = re.compile(r",|/|&|\b(?:und|oder|sowie)\b", re.IGNORECASE)
+_BETWEEN = re.compile(r",|/|&|\s[-–—]\s|\b(?:und|oder|sowie)\b", re.IGNORECASE)
 _CLAUSES = re.compile(r"[.,;:!?\n]")
 _WORD = re.compile(r"\w+")
 
@@ -1818,7 +1820,11 @@ def unsaid_allergy(state: ConversationState, call: ToolCall) -> ToolResult | Non
         for named in _allergies_in(_without_the_guests_words(state, note))
         if not (
             _letters(named) & letters
-            or any(_same_word(plain(named), word) for word in words)
+            or any(
+                _same_word(plain(noun), word)
+                for noun in _nouns(named)
+                for word in words
+            )
         )
     ]
     if not unsaid:
@@ -1830,21 +1836,25 @@ def unsaid_allergy(state: ConversationState, call: ToolCall) -> ToolResult | Non
 
 
 def _allergies_in(note: str) -> list[str]:
-    """What a note names as an allergy, each by its last word ("rote
-    Zwiebeln"): in the prompt's form and as the wish parser reads one
-    ("Zwiebelallergie"). A removal behind it ("Allergie: Erdnuss, ohne
-    Zwiebeln") is none."""
-    found = [
-        part
-        for match in _NOTED_AS_ALLERGY.finditer(note)
-        for n, part in enumerate(_BETWEEN.split(match.group(1)))
-        if n == 0 or fold(part.strip()).split(" ")[0] not in _REMOVE
-    ]
+    """What a note names as an allergy: in the prompt's form and as the wish
+    parser reads one ("Zwiebelallergie"). Behind the first of a list only a
+    noun counts, not a removal ("Allergie: Erdnuss, ohne Zwiebeln") and not a
+    remark ("Allergie: Nüsse, bitte beachten").
+    shortcut: a note in neither form ("WICHTIG !!! Zwiebeln") is not read."""
+    found = []
+    for match in _NOTED_AS_ALLERGY.finditer(re.sub(r"\(.*?\)", " ", note)):
+        first, *rest = (part.strip() for part in _BETWEEN.split(match.group(1)))
+        found += [first, *(p for p in rest if len(p.split()) < 3 and p[:1].isupper())]
     for clause in _CLAUSES.split(note):
         for said in _not_denied(clause):
-            found.extend(_BETWEEN.split(_ingredient(said) or ""))
-    named = (_WORD.findall(re.sub(r"\(.*?\)", " ", part)) for part in found)
-    return list(dict.fromkeys(words[-1] for words in named if words))
+            found += _BETWEEN.split(_ingredient(said) or "")
+    return list(dict.fromkeys(part.strip() for part in found if _WORDS.search(part)))
+
+
+def _nouns(part: str) -> list[str]:
+    """The nouns of a named allergy, else its words ("die Zwiebeln")."""
+    words = _WORD.findall(part)
+    return [w for w in words if w[0].isupper()] or words
 
 
 def _without_wishes(said: str) -> str:

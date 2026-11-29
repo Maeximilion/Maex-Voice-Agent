@@ -235,7 +235,10 @@ def test_a_table_is_asked_about_as_well(session, state):
         ([SAID], "WICHTIG !!! Zwiebelallergie"),
         ([SAID], "WICHTIG !!! Kunde ist allergisch gegen Zwiebeln"),
         ([SAID], "WICHTIG !!! Allergie (Gast): Zwiebeln"),
-        ([SAID], "WICHTIG !!! Allergie - Zwiebeln"),
+        ([SAID], "WICHTIG !!! Allergie 2013 Zwiebeln"),
+        ([SAID], "WICHTIG !!! Allergie gegen: Zwiebeln"),
+        ([SAID], "WICHTIG !!! Allergie: die Zwiebeln"),
+        ([SAID], "WICHTIG !!! Unverträglichkeit: Zwiebeln"),
         # An allergen letter the removal licenses for the note is no allergy.
         (
             ["Die 13 ohne Erdnuss, ich habe eine Allergie."],
@@ -295,6 +298,19 @@ def test_a_note_about_an_allergy_the_guest_did_not_name_is_refused(said, note):
         (
             ["Die 13 ohne Zwiebeln, gegen Tomaten bin ich allergisch."],
             "WICHTIG !!! Allergie: Tomaten, ohne Zwiebeln",
+        ),
+        # A remark behind the allergy names none.
+        (
+            ["Ich habe eine Kiwiallergie."],
+            "WICHTIG !!! Allergie: Kiwi (Kunde), bitte beachten",
+        ),
+        (
+            ["Ich habe eine Kiwiallergie."],
+            "WICHTIG !!! Allergie: Kiwi - gilt für alle Gerichte",
+        ),
+        (
+            ["Ich habe eine Nussallergie."],
+            "WICHTIG !!! Allergie: Nüsse für alle Gerichte",
         ),
         # The answer to the question counts whole, whatever its words.
         ([SAID, "Gegen die Zwiebeln."], REMOVAL_AS_ALLERGY),
