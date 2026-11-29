@@ -1155,7 +1155,14 @@ def test_an_allergy_before_an_aber_keeps_its_ingredient(
 
 
 @pytest.mark.parametrize(
-    "said", ["Pho Bo, aber ohne Koriander", "zwei Pho Bo, aber einmal ohne Koriander"]
+    "said",
+    [
+        "Pho Bo, aber ohne Koriander",
+        "zwei Pho Bo, aber einmal ohne Koriander",
+        # The number named instead of the dish is not dropped either.
+        "Ente knusprig oder die 13, aber ohne Reis",
+        "Frühlingsrollen, doch die 24, aber ohne Koriander",
+    ],
 )
 def test_a_name_with_a_joined_wish_is_offered_not_taken(session, tenant_id, said):
     result = suche(session, tenant_id, said)

@@ -515,6 +515,13 @@ _FRAGMENTS = [
     "ein und zwanzig", "vierzig sieben", "zwei hundert", "Nummer Z 1000",
     "Nummer 23 mit Reis", "für 8,50", "um 19 Uhr", "tausend", "Pho Bo",
 ]  # fmt: skip
+# Each one was needed to catch a wrong rewrite of a changed condition that no
+# other sentence here caught (mutants of the ledger review of #1093).
+_REVIEWED = [
+    "nochmal es zwölf", "diesmal es drei und zwanzig", "nochmal Nummer es zwanzig",
+    "Ente es 1000", "es1000", "die 23 dreißigmal, a", "30, a nummer",
+    "der zwanzig 2 hundert x hundert", "s12 und12", "und12 s12",
+]  # fmt: skip
 _SEPARATORS = [" ", " ", ", ", " und ", ". ", " oder ", " äh "]
 
 
@@ -531,11 +538,7 @@ def _generated(count: int, seed: int) -> list[str]:
 
 @cache
 def _sentences() -> list[str]:
-    # "nochmal" ends in "mal" and holds no number: no clean lead, so the "es" in
-    # front of a number is no letter name (ledger review of #1093: no other
-    # sentence here needs that check).
-    nochmal = ["nochmal es zwölf", "diesmal es drei und zwanzig"]
-    return [*_corpus(), *_generated(4000, 29), *nochmal]
+    return [*_corpus(), *_generated(4000, 29), *_REVIEWED]
 
 
 def _rests(sentence: str) -> list[str]:
