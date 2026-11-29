@@ -62,7 +62,9 @@ def _events(session, order_id) -> list[OutboxEvent]:
                 OutboxEvent.event_type == ORDER_CONFIRMED,
                 OutboxEvent.payload["order_id"].astext == str(order_id),
             )
-            .order_by(OutboxEvent.created_at)
+            .order_by(
+                OutboxEvent.payload["revision"].as_integer(), OutboxEvent.created_at
+            )
         )
     )
 
@@ -235,8 +237,9 @@ def test_nochmal_senden_nach_versuch_legt_neuen_bon_an(session, tenant_id, call_
     resend_order(session, tenant_id, order_id)  # schon pending: nichts mehr
 
     events = _events(session, order_id)
-    assert [e.status for e in events] == ["failed", "pending"]
-    assert events[1].payload["correction_reason"] is None
+    assert sorted(e.status for e in events) == ["failed", "pending"]
+    (new,) = [e for e in events if e.status == "pending"]
+    assert new.payload["correction_reason"] is None
 
 
 # --- Ereignisstrom ----------------------------------------------------------------
