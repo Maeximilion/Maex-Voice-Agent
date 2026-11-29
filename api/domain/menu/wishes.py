@@ -1292,7 +1292,7 @@ def wish_candidates(text: str) -> list[tuple[str, str, str]]:
         end = tokens[starts[n + 1]].start() if n + 1 < len(starts) else len(text)
         # "mit Salami, aber" - das Bindewort vor dem naechsten Wunsch gehoert
         # nicht zum Satzteil, sonst traefe es den Namen nie (Codex PR #139).
-        segment = drop_trailing_glue(_clean(text[at:end]))
+        segment = _drop_trailing_glue(_clean(text[at:end]))
         if dish and wish:
             candidates.append((dish, wish, segment))
     return candidates
@@ -1315,7 +1315,7 @@ def _cut_tail(pattern: re.Pattern[str], text: str) -> str:
     return text if found is None else text[: _separators_start(text, found.start())]
 
 
-def drop_trailing_glue(text: str) -> str:
+def _drop_trailing_glue(text: str) -> str:
     """Without the joining words at the end and the separators around them:
     "mit Salami, aber" -> "mit Salami". A word counts only behind a separator;
     read from the end, word by word."""
@@ -1769,7 +1769,7 @@ def _with_allergy(
     if not _CLAUSE_OPENERS & set(_words(clause)):
         before = max(text.rfind(mark, 0, word_at) for mark in ",.;!?")
         clause = text[before + 1 : clause_end]
-    head = _clean(drop_trailing_glue(text[: tokens[start].start()]).strip())
+    head = _clean(_drop_trailing_glue(text[: tokens[start].start()]).strip())
     after = _denial(words, named, start)
     if after is not None:
         tail = text[tokens[after].start() :] if after < len(tokens) else ""
@@ -1903,7 +1903,7 @@ def _theirs_behind_a_denial(text: str, groups: list[OptionGroup]) -> Wish | None
     # reading (review #207, regression of #735).
     start = _clause_start(words, named[0], nearest=True)
     end = max(tokens[start].start(), len(before) - len(sentence))
-    head = _clean(drop_trailing_glue(text[:end]))
+    head = _clean(_drop_trailing_glue(text[:end]))
     if not _plain_removals(head, groups):
         return None
     # A whitelist, not guards: the clause is one person and one single-word
@@ -2140,7 +2140,7 @@ def _group_phrases(
     Beilage"), and a group without a word is never named (deep review of
     #1076)."""
     names = sorted(
-        ((tuple(_as_statt(_words(group.group))), group.group) for group in groups),
+        ((tuple(_words(group.group)), group.group) for group in groups),
         key=lambda name: -len(name[0]),
     )
     phrases = []

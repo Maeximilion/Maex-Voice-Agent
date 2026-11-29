@@ -239,7 +239,7 @@ REFERENCE = {
             text,
             flags=re.IGNORECASE,
         ),
-        wishes.drop_trailing_glue,
+        wishes._drop_trailing_glue,
         ["aber", "und", "Und", "dafür", "dafuer", "dann", "bitte", "Hund"],
     ),
     "bitte at the end": (

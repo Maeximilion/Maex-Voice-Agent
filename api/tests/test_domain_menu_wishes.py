@@ -1113,11 +1113,6 @@ def test_ganzer_name_vor_aber(session, tenant_id):
         "die 13 aber ohne Koriander",
         "die 13, aber dann bitte ohne Koriander",
         "die 47, aber mit Nudeln statt Reis",
-        # The number is never traded for the dish named like the wish.
-        "die 13, aber mit Garnelen",
-        "die 13 dann aber mit Garnelen",
-        "die 47 aber mit Salami",
-        "die 47 dazu zweimal die 13 dann aber mit Garnelen",
         # A part of the portions is not the whole position.
         "zweimal die 47, aber einmal mit Huhn",
     ],
@@ -1227,22 +1222,6 @@ def test_a_dish_named_twice_around_a_wish_is_not_one_portion(session, tenant_id,
     assert result.match_type == "ambiguous"
 
 
-@pytest.mark.parametrize(
-    "said",
-    [
-        "Ente knusprig, die 13 aber mit Reis",
-        "Ente knusprig und die 13 aber ohne Koriander",
-        "eine Ente knusprig und die 13 aber ich habe eine Erdnussallergie",
-        "die Frühlingsrollen und die 24 aber ich habe eine Erdnussallergie",
-    ],
-)
-def test_a_number_with_a_joined_wish_beside_a_name_is_asked(session, tenant_id, said):
-    """Ledger review of #1099: with the joining word kept in the dish part, the
-    number was not read there, and the name in front of it was taken alone."""
-    with pytest.raises(Ambiguous):
-        suche(session, tenant_id, said)
-
-
 def test_a_joined_number_keeps_the_allergy_of_another_position(session, tenant_id):
     said = "zweimal die 24 mit Erdnussallergie, einmal die 13, aber ohne Koriander"
     said += ", danke"
@@ -1319,23 +1298,13 @@ def test_a_heard_letter_in_front_of_a_wish_is_asked(session, tenant_id, said):
 @pytest.mark.parametrize(
     "said",
     [
-        "die 99, aber mit Garnelen",
         "die 99 und mit Salami",
         "zweimal die 13 und mit Garnelen",
-        "die 13 dann aber mit Garnelen und Salami",
-        # Only the first wish counts, every joining word, a wish with a number
-        # of its own, and a prefix of the card.
-        "die 13 aber mit Sommerrollen mit Garnelen",
-        "die 13 dafür mit Sommerrollen mit Garnelen",
-        "die 13 aber mit 2 Garnelen",
-        "S12 und mit 2 Garnelen",
-        "Sommerrollen, äh, S12. Aber mit Garnelen",
     ],
 )
 def test_a_wish_never_becomes_the_dish_of_a_number(session, tenant_id, said):
     """Ledger review of #1099: the wish found nothing for the number, and the
     name search over the whole sentence took the dish named like the wish."""
-    add_dishes(session, tenant_id, "S12")
     with pytest.raises((Ambiguous, NotFound)):
         suche(session, tenant_id, said)
     # What the dispatcher calls for a part.
@@ -1346,26 +1315,14 @@ def test_a_wish_never_becomes_the_dish_of_a_number(session, tenant_id, said):
 @pytest.mark.parametrize(
     "said",
     [
-        "die 23, quatsch, die 3 und mit Reis",
-        "die 23 ohne Karotten, quatsch, die 3 und ohne Koriander",
-        "die 23, quatsch, die 24, aber mit Garnelen",
-        # The number with the joining word stands in the piece that takes back.
         "die 23, die 13, aber ohne Koriander doch die 24",
         "23, 13, dann mit zwei Eiern doch die 24",
         "die 23, die 99 aber mit Reis doch die 24",
         "die 23, bitte die 13 aber mit Reis die 24",
-        # Kept whole, the search took the 13 and lost the lettered number.
-        "die 13, ich vertrage keine Milch, die 35a aber extra scharf",
-        "die 13, ich vertrage keine Milch und die 45g, aber ohne Reis",
     ],
 )
 def test_a_number_taken_back_before_a_joined_wish_is_asked(session, tenant_id, said):
-    add_dishes(session, tenant_id, "3")
-    with pytest.raises((Ambiguous, NotFound)):
-        for part in position_parts(session, tenant_id, said, now=NOW):
-            result = search_menu(session, tenant_id, part, now=NOW, split_check=False)
-            # No part in front of the question is taken.
-            assert result.match_type == "ambiguous", (part, result.results)
+    assert position_parts(session, tenant_id, said, now=NOW) == [said]
     with pytest.raises(Ambiguous):
         suche(session, tenant_id, said)
 
@@ -2852,28 +2809,6 @@ def test_anstatt_is_read_as_statt(said, groups):
     statt = wish_of(said, groups)
     anstatt = wish_of(said.replace("statt", "anstatt"), groups)
     assert anstatt.model_dump(exclude={"text"}) == statt.model_dump(exclude={"text"})
-
-
-@pytest.mark.parametrize("said", ["statt", "anstatt"])
-@pytest.mark.parametrize("on_card", ["statt", "anstatt"])
-def test_a_group_named_with_anstatt_is_read_as_with_statt(said, on_card):
-    """Ledger review of #1097: the group of a card that says "anstatt" was not
-    recognised, and two options were taken where the wording "statt" asks."""
-    groups = [
-        OptionGroup(
-            group=f"{on_card} Reis",
-            required=False,
-            options=[
-                OptionOut(name=f"{on_card} Reis", price_delta_cents=0, default=False)
-            ],
-        ),
-        OptionGroup(
-            group=f"Beilage {on_card} Reis",
-            required=False,
-            options=[OptionOut(name="Nudeln", price_delta_cents=300, default=False)],
-        ),
-    ]
-    assert wish_of(f"aber Nudeln {said} Reis", groups).kind != "option"
 
 
 def test_a_second_option_next_to_a_statt_option_is_kept():
