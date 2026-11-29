@@ -1856,7 +1856,7 @@ def _allergies_in(note: str) -> list[str]:
 def _nouns(part: str) -> list[str]:
     """The nouns of a named allergy, else its words ("die Zwiebeln")."""
     words = _WORD.findall(part)
-    return [w for w in words if w[0].isupper()] or words
+    return [w for w in words if len(w) > 2 and w[0].isupper()] or words
 
 
 def _without_wishes(said: str) -> str:
@@ -1902,8 +1902,12 @@ def plain(text: str) -> str:
 def _same_word(a: str, b: str) -> bool:
     """Does one word begin with the other but for its ending ("Zwiebeln" and
     "Zwiebelallergie")?"""
-    return len(min(a, b, key=len)) > 2 and (
-        a.startswith(b[: max(4, len(b) - 2)]) or b.startswith(a[: max(4, len(a) - 2)])
+    return a == b or (
+        len(min(a, b, key=len)) > 2
+        and (
+            a.startswith(b[: max(4, len(b) - 2)])
+            or b.startswith(a[: max(4, len(a) - 2)])
+        )
     )
 
 

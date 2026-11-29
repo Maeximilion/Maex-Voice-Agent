@@ -316,6 +316,9 @@ def test_a_note_about_an_allergy_the_guest_did_not_name_is_refused(said, note):
         ([SAID, "Gegen die Zwiebeln."], REMOVAL_AS_ALLERGY),
         ([SAID, "Ohne Zwiebeln."], REMOVAL_AS_ALLERGY),
         ([SAID, "Kiwi."], "WICHTIG !!! Allergie: Kiwi"),
+        # A letter and a number are the ingredient, no noun in front of it.
+        ([SAID, "Gegen E 621."], "WICHTIG !!! Allergie: E 621"),
+        ([SAID, "B 12."], "WICHTIG !!! Allergie: B 12"),
         # The guest's own words on the note, removal and all.
         ([SAID], f"WICHTIG !!! {SAID}"),
         ([SAID, "Gegen Erdnuss."], f"WICHTIG !!! Allergie: {SAID} Gegen Erdnuss."),
