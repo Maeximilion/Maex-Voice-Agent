@@ -19,7 +19,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from api.core.errors import Ambiguous, NotFound
-from api.domain.menu import wishes
+from api.domain.menu import search, wishes
 from api.domain.menu.details import get_item_details
 from api.domain.menu.importer import (
     ALIASES_FILE,
@@ -1106,45 +1106,225 @@ def test_ganzer_name_vor_aber(session, tenant_id):
     assert (result.wish.kind, result.wish.text) == ("note", "ohne Zwiebeln")
 
 
-def test_leading_aber_before_an_option_stays_out_of_the_dish(session, tenant_id):
-    """docs/24, deep review of chain round 4 item 26: "die 47, aber mit Nudeln
-    statt Reis" searched the dish "die 47, aber", found nothing and asked for
-    the number. The "aber" joins the wish, it is no part of the dish."""
-    result = suche(session, tenant_id, "die 47, aber mit Nudeln statt Reis")
-    assert [h.number for h in result.results] == ["47"]
-    assert (result.wish.kind, result.wish.option) == ("option", "Nudeln")
-
-
 @pytest.mark.parametrize(
-    "gesagt",
+    "said",
     [
         "die 13, aber ohne Koriander",
         "die 13 aber ohne Koriander",
-        "Pho Bo, aber ohne Koriander",
-        # A run of joining words before the wish.
         "die 13, aber dann bitte ohne Koriander",
+        "die 47, aber mit Nudeln statt Reis",
+        # A part of the portions is not the whole position.
+        "zweimal die 47, aber einmal mit Huhn",
     ],
 )
-def test_leading_aber_before_a_note_stays_out_of_the_dish(session, tenant_id, gesagt):
-    result = suche(session, tenant_id, gesagt)
+def test_a_joining_word_in_front_of_a_wish_asks(session, tenant_id, said):
+    """docs/24: "aber" is no part of the dish, but a reading that drops it also
+    lost dishes and allergies (ledger review of #1099), so the sentence asks."""
+    with pytest.raises((Ambiguous, NotFound)):
+        suche(session, tenant_id, said)
+
+
+@pytest.mark.parametrize(
+    ("said", "number", "wish"),
+    [
+        (
+            "die 13 mit Allergie gegen Erdnüsse, aber keine Zwiebeln",
+            "13",
+            "WICHTIG !!! Allergie: Erdnüsse. Keine Zwiebeln",
+        ),
+        (
+            "die 47 mit Erdnussallergie, aber Nudeln statt Reis",
+            "47",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+    ],
+)
+def test_an_allergy_before_an_aber_keeps_its_ingredient(
+    session, tenant_id, said, number, wish
+):
+    """Second round of the ledger review: reading the "aber" away joined the
+    allergy with the wish behind it, and its ingredient was lost."""
+    result = suche(session, tenant_id, said)
+    assert [h.number for h in result.results] == [number]
+    assert (result.wish.kind, result.wish.text) == ("allergy", wish)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Pho Bo, aber ohne Koriander",
+        "zwei Pho Bo, aber einmal ohne Koriander",
+        # The number named instead of the dish is not dropped either.
+        "Ente knusprig oder die 13, aber ohne Reis",
+        "Frühlingsrollen, doch die 24, aber ohne Koriander",
+    ],
+)
+def test_a_name_with_a_joined_wish_is_offered_not_taken(session, tenant_id, said):
+    result = suche(session, tenant_id, said)
+    assert result.match_type == "ambiguous"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "zwei mit Salami",
+        "ich nehme zwei mit Garnelen",
+        # A "bitte" hides no number from the search.
+        "zwei bitte mit Garnelen",
+        "die 24 bitte mit 5 Garnelen",
+        "einmal die 24 bitte mit zwei Garnelen",
+    ],
+)
+def test_a_count_with_a_wish_is_still_a_dish_by_name(session, tenant_id, said):
+    """Without a word that hides the number nothing changes."""
+    assert suche(session, tenant_id, said).match_type == "fuzzy_single"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "die 13, dafür ohne Koriander und Ente",
+        "die 13, und ohne Koriander und Ente",
+        "die 13 und ohne Reis die Ente",
+        "die 13, aber ohne Reis die Ente",
+        "die 13, dafür ohne Koriander. Die Ente",
+        "die 13, aber ohne Koriander und Ente, bitte",
+        "die 13, dafür ohne Koriander und die Ente, ich habe keine Allergie",
+        "die 13 und mit Erdnussallergie die Ente",
+        "die 13 und ich habe eine Erdnussallergie und die Ente",
+        # A removal or a second allergen is no dish of its own.
+        "die 13, aber ohne Koriander und Pilze",
+        "die 13, aber ich bin allergisch gegen Erdnüsse und Garnelen",
+    ],
+)
+def test_nothing_behind_a_joined_wish_is_lost_or_added(session, tenant_id, said):
+    """Ledger review of #1099: without its joining word the dish in front was
+    definite, the second dish went into the kitchen note, an allergy onto the
+    wrong dish, or a removed ingredient became a dish. The sentence asks."""
+    with pytest.raises((Ambiguous, NotFound)):
+        parts = position_parts(session, tenant_id, said, now=NOW)
+        assert parts == [said]
+        search_menu(session, tenant_id, said, now=NOW, split_check=False)
+    with pytest.raises((Ambiguous, NotFound)) as asked:
+        suche(session, tenant_id, said)
+    assert asked.value.say != search.SAY_IN_TURN
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Ente, aber ohne Reis und die Ente mit Nudeln",
+        "Pho Bo, aber ohne Koriander und Pho Bo",
+    ],
+)
+def test_a_dish_named_twice_around_a_wish_is_not_one_portion(session, tenant_id, said):
+    result = suche(session, tenant_id, said)
+    assert result.match_type == "ambiguous"
+
+
+def test_a_joined_number_keeps_the_allergy_of_another_position(session, tenant_id):
+    said = "zweimal die 24 mit Erdnussallergie, einmal die 13, aber ohne Koriander"
+    said += ", danke"
+    parts = position_parts(session, tenant_id, said, now=NOW)
+    first = search_menu(session, tenant_id, parts[0], now=NOW, split_check=False)
+    assert [h.number for h in first.results] == ["24"]
+    assert first.wish is not None and first.wish.kind == "allergy"
+    with pytest.raises((Ambiguous, NotFound)):
+        search_menu(session, tenant_id, parts[1], now=NOW, split_check=False)
+
+
+@pytest.mark.parametrize(
+    "said", ["die 13 bitte ohne Koriander", "Hallo, die 13 bitte ohne Koriander"]
+)
+def test_a_bitte_behind_the_number_hides_nothing(session, tenant_id, said):
+    result = suche(session, tenant_id, said)
     assert [h.number for h in result.results] == ["13"]
     assert (result.wish.kind, result.wish.text) == ("note", "ohne Koriander")
 
 
 @pytest.mark.parametrize(
-    ("gesagt", "gericht"),
+    ("said", "dish"),
+    [("Haberkorn ohne Koriander", "Haberkorn"), ("aber ohne Koriander", "aber")],
+)
+def test_the_dish_part_of_a_sentence_without_a_dish_word(said, dish):
+    assert wish_candidates(said)[0][0] == dish
+
+
+def add_dishes(session, tenant_id, *numbers: str) -> None:
+    for number in numbers:
+        session.add(
+            MenuItem(
+                tenant_id=tenant_id,
+                number=number,
+                name=f"Testgericht {number}",
+                category="Extra",
+                price_cents=400,
+            )
+        )
+    session.flush()
+
+
+@pytest.mark.parametrize(
+    "said",
     [
-        ("die 41, aber mit Nudeln statt Reis", "die 41"),
-        ("die 41, aber ohne Koriander", "die 41"),
-        ("Pho Bo aber bitte ohne Koriander", "Pho Bo"),
-        # A word that only holds "aber" is no joining word.
-        ("Haberkorn ohne Koriander", "Haberkorn"),
-        # Nothing in front of the "aber": the dish part stays as it was.
-        ("aber ohne Koriander", "aber"),
+        "die drei und ohne Koriander",
+        "die 3, und dann mit Nudeln",
+        "Nummer drei, äh, und bitte ohne Koriander",
+        "die drei. Und ohne Koriander",
+        "die hundert und ohne Koriander",
+        "die hundertdrei und ohne Koriander",
     ],
 )
-def test_the_dish_part_ends_before_its_joining_words(gesagt, gericht):
-    assert wish_candidates(gesagt)[0][0] == gericht
+def test_a_number_cut_off_at_its_und_is_asked(session, tenant_id, said):
+    """Ledger review of #1099: the "drei und" of a "drei und zwanzig" the ear
+    cut off lost its "und" in front of a wish, and the 3 was taken."""
+    add_dishes(session, tenant_id, "3", "100", "103")
+    with pytest.raises(Ambiguous):
+        suche(session, tenant_id, said)
+
+
+@pytest.mark.parametrize(
+    "said", ["die 13 dann ohne Koriander", "Nummer 13, dann keine Zwiebeln"]
+)
+def test_a_heard_letter_in_front_of_a_wish_is_asked(session, tenant_id, said):
+    """Ledger review of #1099: the ear writes "dann" for a spoken d, and the 13
+    was taken where the 13d was said (`numberwords._HEARD_SUFFIXES`)."""
+    add_dishes(session, tenant_id, "13d")
+    result = suche(session, tenant_id, said)
+    assert result.match_type == "ambiguous"
+    assert {h.number for h in result.results} == {"13", "13d"}
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "die 99 und mit Salami",
+        "zweimal die 13 und mit Garnelen",
+    ],
+)
+def test_a_wish_never_becomes_the_dish_of_a_number(session, tenant_id, said):
+    """Ledger review of #1099: the wish found nothing for the number, and the
+    name search over the whole sentence took the dish named like the wish."""
+    with pytest.raises((Ambiguous, NotFound)):
+        suche(session, tenant_id, said)
+    # What the dispatcher calls for a part.
+    with pytest.raises((Ambiguous, NotFound)):
+        search_menu(session, tenant_id, said, now=NOW, split_check=False)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "die 23, die 13, aber ohne Koriander doch die 24",
+        "23, 13, dann mit zwei Eiern doch die 24",
+        "die 23, die 99 aber mit Reis doch die 24",
+        "die 23, bitte die 13 aber mit Reis die 24",
+    ],
+)
+def test_a_number_taken_back_before_a_joined_wish_is_asked(session, tenant_id, said):
+    assert position_parts(session, tenant_id, said, now=NOW) == [said]
+    with pytest.raises(Ambiguous):
+        suche(session, tenant_id, said)
 
 
 def test_aber_with_no_wish_behind_it_still_asks(session, tenant_id):
