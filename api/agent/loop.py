@@ -1556,10 +1556,10 @@ class ConversationLoop:
             # vier" not yet in `slots` loses its question (Codex PR #291), but
             # not as `last_say`: next to a tool result a real model said that
             # again word for word instead of the read-back the tool had just
-            # delivered (13.10.2026). And not next to a sentence the tool has
-            # for the guest: a real model answered the old question and left
-            # the tool's sentence out, the order with it (#1101, Maxi
-            # 29.11.2026). What the guest did not hear
+            # delivered (13.10.2026). And not next to a `say`: with the question
+            # in sight a real model spoke the `say` of a split search, left out
+            # the one of the part not found, and the order was lost (#1101, Maxi
+            # 29.11.2026). A read-back is no `say`. What the guest did not hear
             # (`guards.note_unheard`) stays off hops: one more sentence next
             # to a tool result, not measured on a real model yet.
             answered = data.pop("last_say", None)
@@ -2548,9 +2548,9 @@ def _remedy_card(card: str, offer: RemedyOffer) -> str:
 
 
 def _has_a_say(result: ToolResult) -> bool:
-    """A sentence for the guest in what the model reads of `result`: its own,
-    or one of a part of a search that split (`dispatch._search_menu`), where
-    the sentence a real model left out stood (#1101)."""
+    """A `say` in what the model reads of `result`: its own, or one of a part
+    of a search that split (`dispatch._search_menu`), where the sentence a real
+    model left out stood (#1101)."""
     parts = result.data.get("positions") or []
     return bool(result.say) or any(part.get("say") for part in parts)
 

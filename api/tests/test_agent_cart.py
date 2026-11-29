@@ -11,10 +11,11 @@ loop with a menu, driven by a model that reads nothing but the state.
 
 import json
 import uuid
+from datetime import timedelta
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import Session
 
 from api.agent.dispatch import SAY_ALLERGY_SCOPE, ToolResult
@@ -27,6 +28,7 @@ from api.agent.guards import (
     SAY_ALLERGY_NOTED,
     begin_turn,
     note_said,
+    note_unheard,
     refusal,
     take_cart,
 )
@@ -860,6 +862,23 @@ def test_refused_cart_stops_the_answer_and_tells_the_model(session, state):
     assert llm.calls[1][1]["called"] == ["cart"]
 
 
+QUESTION = "Was darf es sein?"
+
+
+def search(said):
+    return LLMTurn(tool_call=ToolCall("search_menu", {"query": said}))
+
+
+def hops(session, state, said, *turns):
+    """`QUESTION`, then the guest's answer and what the model does on it: each
+    request of that turn as the model gets it, (state, result)."""
+    llm = FakeLLM([LLMTurn(say=QUESTION), *turns, LLMTurn(say="Einen Moment.")])
+    loop = ConversationLoop(session, llm, "system", now=NOW)
+    loop.run_turn(state, "Etwas zum Abholen bitte")
+    loop.run_turn(state, said)
+    return [(seen, tool_result(read)) for _, seen, read in llm.calls[1:]]
+
+
 @pytest.mark.parametrize(
     ("said", "whole"),
     [
@@ -868,6 +887,8 @@ def test_refused_cart_stops_the_answer_and_tells_the_model(session, state):
         ("Zweimal die 99 und Pho Bo.", True),
         # Nothing to read back: the sentences stand in the parts alone.
         ("die 99 und die 98", False),
+        # The sentence of the whole alone, no part has one.
+        ("die 13 und die 23", True),
         ("die 13", True),
         ("die 99", True),
     ],
@@ -878,19 +899,8 @@ def test_a_search_with_a_sentence_of_its_own_hides_the_question(
     """Next to "Was darf es sein?" a real model read back the dish found and
     never said "Die Nummer 99 habe ich nicht auf der Karte", and the order was
     lost (#1101; Maxi, 29.11.2026: "Drop answered_say then")."""
-    llm = FakeLLM(
-        [
-            LLMTurn(say="Was darf es sein?"),
-            LLMTurn(tool_call=ToolCall("search_menu", {"query": said})),
-            LLMTurn(say="Gern."),
-        ]
-    )
-    loop = ConversationLoop(session, llm, "system", now=NOW)
+    _, (seen, result) = hops(session, state, said, search(said))
 
-    loop.run_turn(state, "Etwas zum Abholen bitte")
-    loop.run_turn(state, said)
-
-    seen, result = llm.calls[2][1], json.loads(llm.calls[2][2])
     parts = result.get("data", {}).get("positions", [])
     assert ("say" in result) is whole
     assert whole or [bool(part["say"]) for part in parts] == [True, True]
@@ -899,26 +909,89 @@ def test_a_search_with_a_sentence_of_its_own_hides_the_question(
     assert seen["guest_said"] == said
 
 
-def test_a_refused_cart_after_a_search_shows_the_question(session, state):
+def test_parts_that_are_sold_out_hide_the_question(session, tenant_id, state):
+    """Found and out: both parts are ok and each has its sentence, the whole
+    has none (#1101)."""
+    out = MenuItem.number.in_(["13", "23"])
+    session.execute(
+        update(MenuItem).where(out).values(sold_out_until=NOW + timedelta(days=1))
+    )
+    session.commit()
+    said = "die 13 und die 23"
+    _, (seen, read) = hops(session, state, said, search(said))
+
+    assert "say" not in read
+    assert [(p["ok"], bool(p["say"])) for p in read["data"]["positions"]] == [
+        (True, True),
+        (True, True),
+    ]
+    assert "answered_say" not in seen
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        LLMTurn(say="Gern.", cart=[line(str(uuid.uuid4()))]),
+        LLMTurn(say="Ihre Abholung ist bestätigt, der Abholcode lautet 8842."),
+        LLMTurn(say="Die 13 enthält Erdnüsse."),
+        LLMTurn(
+            tool_call=ToolCall(
+                "draft_order", {"type": "pickup", "items": [line(str(uuid.uuid4()))]}
+            )
+        ),
+        # An unknown tool: neither a sentence nor a hint.
+        LLMTurn(tool_call=ToolCall("nope")),
+    ],
+)
+def test_a_refusal_after_a_search_shows_the_question(session, state, refused):
     """What the core refuses has a hint for the model and no sentence for the
     guest: the hop shows the question, whatever the search before it said
     (#1101)."""
+    _, (searched, _), (seen, read) = hops(
+        session, state, "die 13", search("die 13"), refused
+    )
+
+    assert "answered_say" not in searched
+    assert read["ok"] is False
+    assert "say" not in read
+    assert seen["answered_say"] == QUESTION
+
+
+def test_a_search_after_a_refused_cart_hides_the_question(session, state):
+    """Not sticky the other way round: a hop that showed the question is no
+    reason for the next one to show it (#1101). And the refusal carries the
+    name of what was refused, also next to a tool call."""
+    asked = ToolCall("get_service_status")
+    _, (seen, read), (after, found) = hops(
+        session,
+        state,
+        "die 13",
+        LLMTurn(tool_call=asked, cart=[line(str(uuid.uuid4()))]),
+        search("die 13"),
+    )
+
+    assert read["tool"] == "cart"
+    assert seen["called"] == ["cart"]
+    assert seen["answered_say"] == QUESTION
+    assert "say" in found
+    assert "answered_say" not in after
+
+
+def test_a_sentence_not_heard_stays_off_a_hop_with_a_sentence(session, state):
+    """#1040 on a hop with a `say`: neither the part heard nor the part not
+    heard (#1101)."""
     llm = FakeLLM(
-        [
-            LLMTurn(say="Was darf es sein?"),
-            LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"})),
-            LLMTurn(say="Gern.", cart=[line(str(uuid.uuid4()))]),
-            LLMTurn(say="Einen Moment."),
-        ]
+        [LLMTurn(say=f"Gern. {QUESTION}"), search("die 13"), LLMTurn(say="Gern.")]
     )
     loop = ConversationLoop(session, llm, "system", now=NOW)
 
     loop.run_turn(state, "Etwas zum Abholen bitte")
+    note_unheard(state, QUESTION)
     loop.run_turn(state, "die 13")
 
-    assert "answered_say" not in llm.calls[2][1]
-    assert json.loads(llm.calls[3][2])["tool"] == "cart"
-    assert llm.calls[3][1]["answered_say"] == "Was darf es sein?"
+    assert llm.calls[1][1]["unheard_say"] == QUESTION
+    assert "say" in json.loads(llm.calls[2][2])
+    assert not {"answered_say", "last_say", "unheard_say"} & llm.calls[2][1].keys()
 
 
 @pytest.mark.parametrize(("drafted", "created"), [(1, 0), (2, 1)])

@@ -566,7 +566,7 @@ sieben" or "am Samstag" need one. It is the same clock the tools get. While a gu
 runs over several tool calls, the input of a request is the last tool result; the state
 then also carries `guest_said`, the sentence the turn began with, `answered_say`, the
 sentence of the last turn those words answer (`last_say` under its own name, below; not
-next to a result with a `say`), and
+next to a result with a `say`, its own or of a part), and
 `called`, the names of the tools the model has called in this turn (a refused call and a
 refused `cart` included). All three are gone with the next turn. Without `called` a real model asked `get_service_status` again on its
 own result until the hop limit (seen 07.10.2026).
@@ -583,20 +583,22 @@ transcript:
   "Ja, passt" with a confirmation and a pickup code it made up. A state without `last_say`
   is the start of a call, which is the only place the model greets (and not at all with
   `greeted`). An offer of several dishes is therefore in sight for the one turn that
-  answers it, by name and card number, never with an id; the order still takes only dishes
+  answers it (not on a hop with a `say`, below), by name and card number, never with an id; the order still takes only dishes
   the core knows (`guards.take_cart`). On a tool hop it is no `last_say`: next to a tool
   result a real model said it again word for word instead of the read-back the tool had
   delivered. It stands there as `answered_say` (an agent sentence, like every `_say` key),
   so a "Für vier" the model did not write into `slots` before the tool call keeps its
-  question (Codex PR #291). Only next to a result without a sentence for the guest, its
-  own `say` or one of a part of a split search (#1101, Maxi 29.11.2026: "Drop
-  answered_say then"): next to "Was darf es sein?" a real model answered that question
-  with the dish found and left out "Die Nummer 99 habe ich nicht auf der Karte", and the
-  order was lost (`abholung_0082`, 4 of 4 runs). Judged per hop, on the one result the
-  model reads: the next result without a sentence shows the question again, and so does
-  a call the core refused, which carries a hint and no `say`. The price: an answer the
-  model has not written into `slots` ("Für vier" next to "Um sieben geht es leider
-  nicht, halb acht ginge") has lost its question on that hop, as before #1052.
+  question (Codex PR #291). Only next to a result without a `say`, its own or one of a
+  part of a split search (#1101, Maxi 29.11.2026: "Drop answered_say then"): with "Was
+  darf es sein?" in sight a real model spoke the `say` of the split ("Gern, Nummer 13 Pho
+  Bo."), left out the one of the part ("Die Nummer 99 habe ich nicht auf der Karte"), and
+  the order was lost (`abholung_0082`, 4 of 4 runs; without it 4 of 4 booked). Judged per
+  hop, on the one result the model reads: the next result without a `say` shows the
+  question again, and so does a call the core refused, which carries a hint. A `readback`
+  is no `say`: the question stays next to it (#1114). The price, as before #1052: on a hop
+  with a `say` an answer the model has not written down yet has lost its question, a
+  "Für vier" next to "Um sieben geht es leider nicht", and a "Die zweite" next to a
+  search (docs/24).
 - `unheard_say`: on the phone, what the guest had not heard to its end when they spoke: they
   talked over it, or spoke before it began to play (`guards.note_unheard`, docs/20 §4).
   `last_say` then keeps only the part heard, or is absent mid-call (with `greeted`, so no
