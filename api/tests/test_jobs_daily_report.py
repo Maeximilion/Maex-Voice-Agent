@@ -72,7 +72,7 @@ def test_one_report_a_day_with_count_and_oldest_day(session, tenant_id, call_id)
 
     # Still unmarked the next day: a new report, now with yesterday's order too.
     assert report(session, NOW + DAY) == 1
-    assert _reports(session)[-1].payload["count"] == 3
+    assert sorted(r.payload["count"] for r in _reports(session)) == [2, 3]
 
 
 @pytest.mark.parametrize(
@@ -148,7 +148,7 @@ def test_a_report_the_dispatcher_gave_up_on_is_queued_again_after_an_hour(
 
     _fail_reports(session, NOW - timedelta(hours=2))
     assert report(session, NOW) == 1
-    assert [e.status for e in _reports(session)] == ["failed", "pending"]
+    assert sorted(e.status for e in _reports(session)) == ["failed", "pending"]
 
 
 def test_the_hour_is_local_time_not_utc(session, tenant_id, call_id):

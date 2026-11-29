@@ -1321,7 +1321,9 @@ def test_a_new_standard_under_todays_card_names_the_operator(session, tenant_id)
 
     (card,) = staff.open_cards(session, tenant_id, TUESDAY)
     assert staff.changed_by(session, tenant_id, [card]) == {card.id: "operator"}
-    event, payload = _events(session, tenant_id)[-1]
+    ((event, payload),) = [
+        e for e in _events(session, tenant_id) if e[1].get("standard")
+    ]
     assert (event, payload["standard"], payload["today"]) == (
         TEAM_PHONE_CHANGED,
         True,
