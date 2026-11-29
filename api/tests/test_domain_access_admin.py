@@ -367,5 +367,5 @@ def test_every_third_wrong_admin_pin_and_a_sign_out_push_to_owner_and_ops(
     assert not _refused(session, access.session_id, "0006", later).ended
     assert len(_pushes(session)) == 1
     assert _refused(session, access.session_id, "0007", later).ended
-    last = _pushes(session)[-1]
+    (last,) = [p for p in _pushes(session) if p.payload["ended"]]
     assert last.payload == {"failures": 5, "device": "Tablet", "ended": True}

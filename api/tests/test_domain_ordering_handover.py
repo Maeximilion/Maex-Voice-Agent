@@ -78,7 +78,9 @@ def _events(session, order_id, event_type=ORDER_CONFIRMED) -> list[OutboxEvent]:
                 OutboxEvent.event_type == event_type,
                 OutboxEvent.payload["order_id"].astext == str(order_id),
             )
-            .order_by(OutboxEvent.created_at)
+            .order_by(
+                OutboxEvent.payload["revision"].as_integer(), OutboxEvent.created_at
+            )
             .execution_options(populate_existing=True)
         )
     )
@@ -294,9 +296,12 @@ def test_resending_a_corrected_slip_keeps_korrektur(session, tenant_id, order_id
 
     resend_order(session, tenant_id, order_id)
 
-    *_, resent = _events(session, order_id)
-    assert resent.id != uuid.UUID(second["id"])
-    assert resent.payload["revision"] == 1
+    # Two slips of revision 1: the failed one and the resent one.
+    (resent,) = [
+        e
+        for e in _events(session, order_id)
+        if e.payload["revision"] == 1 and e.id != uuid.UUID(second["id"])
+    ]
     assert resent.payload["correction_reason"] == "wrong_quantity"
 
 

@@ -147,7 +147,10 @@ def test_an_open_order_joins_the_open_card_of_its_call(session, tenant_id, call_
     assert task.summary == f"{first.summary} {ORDER_TEXT}"
     assert again.summary == task.summary
     assert session.scalar(select(func.count()).select_from(Callback)) == 1
-    pushes = session.scalars(select(OutboxEvent).order_by(OutboxEvent.created_at)).all()
+    # By content: `created_at` is the database clock, which can step back.
+    pushes = sorted(
+        session.scalars(select(OutboxEvent)), key=lambda e: e.payload["reason"]
+    )
     assert [(e.event_type, e.payload["reason"]) for e in pushes] == [
         ("callback.created", "human_requested"),
         ("callback.created", "order_open"),
@@ -614,8 +617,8 @@ def test_a_complaint_that_joins_makes_the_card_a_complaint(session, tenant_id, c
     assert task.callback_id == first.callback_id
     assert task.reason == "complaint"
     assert task.summary == f"Gast will X. Kunde hat sich beschwert. {OPEN_ORDER}"
-    pushes = session.scalars(select(OutboxEvent).order_by(OutboxEvent.created_at))
-    assert [e.payload["reason"] for e in pushes] == ["out_of_scope", "complaint"]
+    pushes = session.scalars(select(OutboxEvent))
+    assert sorted(e.payload["reason"] for e in pushes) == ["complaint", "out_of_scope"]
 
 
 def test_the_kitchen_marker_survives_a_join_that_fills_the_card(

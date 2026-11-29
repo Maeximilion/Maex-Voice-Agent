@@ -309,7 +309,7 @@ def test_the_slip_of_the_new_revision_shows_the_new_address(session, tenant_id, 
     payload = session.scalars(
         select(OutboxEvent.payload)
         .where(OutboxEvent.event_type == ORDER_CONFIRMED)
-        .order_by(OutboxEvent.created_at.desc())
+        .order_by(OutboxEvent.payload["revision"].as_integer().desc())
         .limit(1)
     ).one()
     assert payload["revision"] == 1
