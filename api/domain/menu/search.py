@@ -62,9 +62,11 @@ from api.domain.menu.split import (
 from api.domain.menu.wishes import (
     classify_wish,
     has_number,
+    mentions_allergy,
     names_it,
     open_wish,
     opens_with_allergy,
+    opens_with_wish,
     removal_with,
     wish_candidates,
 )
@@ -400,6 +402,13 @@ def _position_parts(
     # Pommes" names the same dish with other words (Codex PR #127, P1).
     said: dict[uuid.UUID, set[str]] = {}
 
+    def clearly_a_dish(piece: str) -> bool:
+        try:
+            found = search(piece)
+        except (Ambiguous, NotFound):
+            return False
+        return found.match_type in CLEAR_MATCHES and bool(found.results)
+
     def whole(rest: list[str]) -> list[str]:
         """The sentence kept whole. The name search strips every number, so a
         piece with an unclear number further on ("einmal Suppe, und 30", where
@@ -410,6 +419,15 @@ def _position_parts(
         sentence carries a wish."""
         if any(sole_item_number(piece, card)[1] for piece in rest):
             raise Ambiguous("Nummer nicht eindeutig", say=SAY_WHICH_NUMBER)
+        # A dish named behind a wish ("die 13, keine Zwiebeln und Ente", "die 13,
+        # dafür ohne Koriander, Ente") would stay in the wish: the 13 was taken
+        # with the kitchen note "keine Zwiebeln und Ente", and the Ente was
+        # lost. A further wish ("und kein Reis") names an ingredient, and an
+        # allergy is never put behind a question (ledger review of #1099).
+        if wish_candidates(query[: spans[i][1]]) and not mentions_allergy(query):
+            for piece in rest:
+                if not opens_with_wish(piece) and clearly_a_dish(piece):
+                    raise Ambiguous("Gericht hinter einem Wunsch", say=SAY_IN_TURN)
         numbers = [sole_item_number(p, card)[0] is not None for p in pieces]
         # A wish or an allergy behind the number belongs to its dish ("Die 13,
         # meine Frau hat eine Erdnussallergie"): kept whole, the search reads

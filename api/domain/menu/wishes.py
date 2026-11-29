@@ -33,6 +33,7 @@ from api.domain.menu.numberwords import (
     CardFormat,
     canonical_card,
     fold,
+    hesitation,
     parse_cardinal,
     sole_item_number,
 )
@@ -1289,7 +1290,9 @@ def wish_candidates(text: str) -> list[tuple[str, str, str]]:
         at = tokens[start].start()
         # "die 41, aber ohne Koriander": the joining word in front of the wish
         # is no part of the dish either (docs/24, deep review of item 26).
-        dish = _drop_trailing_glue(text[:at].strip(" ,.;"))
+        dish = text[:at].strip(" ,.;")
+        if not _cut_off_number(words, start):
+            dish = _drop_trailing_glue(dish)
         wish = _clean(text[at:])
         end = tokens[starts[n + 1]].start() if n + 1 < len(starts) else len(text)
         # "mit Salami, aber" - das Bindewort vor dem naechsten Wunsch gehoert
@@ -1298,6 +1301,22 @@ def wish_candidates(text: str) -> list[tuple[str, str, str]]:
         if dish and wish:
             candidates.append((dish, wish, segment))
     return candidates
+
+
+def _cut_off_number(words: list[str], start: int) -> bool:
+    """Do the joining words in front of `start` begin with an "und" right behind
+    a unit ("die drei und ohne Koriander")? Then it may be the first half of a
+    "drei und zwanzig" the ear cut off, so the "und" stays with the number and
+    the search asks (ledger review of #1099). Only a pause may stand between
+    the two: "die drei bitte und ohne Koriander" is the 3."""
+    i = start - 1
+    first = ""
+    while i > 0 and (words[i] == "," or words[i] in _LEAD_FILLER):
+        first = first if words[i] == "," else words[i]
+        i -= 1
+    while i > 0 and (words[i] == "," or hesitation(words[i])):
+        i -= 1
+    return first == "und" and parse_cardinal(words[i]) in range(1, 10)
 
 
 def _is_separator(char: str) -> bool:
@@ -2378,6 +2397,12 @@ def opens_with_allergy(text: str) -> bool:
             continue
         return _is_allergy(word) or word == "gegen"
     return False
+
+
+def opens_with_wish(text: str) -> bool:
+    """Does the part begin with a wish word: "und kein Reis", "extra Käse"?"""
+    lead = next((w for w in _words(text) if w not in _LEAD_FILLER), "")
+    return lead in _WISHED
 
 
 def has_number(wish: str) -> bool:

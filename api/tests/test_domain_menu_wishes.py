@@ -1155,6 +1155,102 @@ def test_aber_with_no_wish_behind_it_still_asks(session, tenant_id):
         suche(session, tenant_id, "die 13, aber")
 
 
+@pytest.mark.parametrize(
+    "gesagt",
+    [
+        # Since the "dafür" and "und" left the dish part (PR #1099).
+        "die 13, dafür ohne Koriander und Ente",
+        "die 13, dafür ohne Koriander, Ente",
+        "die 13, und ohne Koriander und Ente",
+        "die 13, und dann ohne Koriander und die Ente",
+        "zweimal die 13, dafür ohne Koriander und Ente",
+        "die 13, ja aber ohne Koriander und Ente",
+        "die 13 und keine Zwiebeln und Ente",
+        "die 13, dafür keine Zwiebeln und Ente",
+        "die 13, dafür ohne Koriander und Pilze und Ente",
+        # Older than PR #1099, the same loss.
+        "die 13, keine Zwiebeln und Ente",
+        "die 13, keine Zwiebeln, Ente",
+        "die 13, also ohne Koriander und Ente",
+        "Pho Bo, gerne ohne Koriander und Ente",
+        "Pho Bo, keine Zwiebeln und Ente",
+        "die 13, keine Zwiebeln und Ente ohne Reis",
+    ],
+)
+def test_a_dish_behind_a_wish_is_never_lost_in_its_note(session, tenant_id, gesagt):
+    """Ledger review of #1099: the 13 was taken with the kitchen note "ohne
+    Koriander und Ente", and the Ente was gone. The sentence asks."""
+    with pytest.raises(Ambiguous):
+        position_parts(session, tenant_id, gesagt, now=NOW)
+    with pytest.raises(Ambiguous):
+        suche(session, tenant_id, gesagt)
+
+
+@pytest.mark.parametrize(
+    ("gesagt", "note"),
+    [
+        ("die 13, keine Zwiebeln und Koriander", "keine Zwiebeln und Koriander"),
+        ("die 13, dafür ohne Koriander, Zwiebeln", "ohne Koriander, Zwiebeln"),
+        ("die 13, keine Zwiebeln und kein Reis", "keine Zwiebeln und kein Reis"),
+        # A removal names its ingredient, also where a dish is called so.
+        ("die 13, keine Zwiebeln und keine Ente", "keine Zwiebeln und keine Ente"),
+    ],
+)
+def test_a_list_of_removals_stays_one_note(session, tenant_id, gesagt, note):
+    result = suche(session, tenant_id, gesagt)
+    assert [h.number for h in result.results] == ["13"]
+    assert (result.wish.kind, result.wish.text) == ("note", note)
+
+
+def test_an_allergy_behind_a_dish_is_kept_next_to_a_dish_name(session, tenant_id):
+    """An allergy is never lost to a question about the order: an ingredient
+    may be called like a dish."""
+    gesagt = "die 13, ich bin allergisch gegen Erdnüsse und Ente"
+    result = suche(session, tenant_id, gesagt)
+    assert [h.number for h in result.results] == ["13"]
+    assert result.wish.kind == "allergy"
+
+
+@pytest.mark.parametrize(
+    "gesagt",
+    [
+        "die drei und ohne Koriander",
+        "die 3, und dann mit Nudeln",
+        "Nummer drei, äh, und bitte ohne Koriander",
+        "die drei. Und ohne Koriander",
+        "die hundert drei und ohne Koriander",
+    ],
+)
+def test_a_number_cut_off_at_its_und_is_asked(session, tenant_id, gesagt):
+    """Ledger review of #1099: the "drei und" of a "drei und zwanzig" the ear
+    cut off lost its "und" in front of a wish, and the 3 was taken."""
+    session.add(
+        MenuItem(
+            tenant_id=tenant_id,
+            number="3",
+            name="Wan Tan",
+            category="Vorspeisen",
+            price_cents=400,
+        )
+    )
+    session.flush()
+    with pytest.raises(Ambiguous):
+        suche(session, tenant_id, gesagt)
+
+
+@pytest.mark.parametrize(
+    ("gesagt", "gericht"),
+    [
+        ("die drei bitte und ohne Koriander", "die drei"),
+        ("die drei, aber ohne Koriander", "die drei"),
+        ("die 13 und ohne Koriander", "die 13"),
+        ("die drei und zwanzig und ohne Koriander", "die drei und zwanzig"),
+    ],
+)
+def test_a_whole_number_still_loses_its_joining_words(gesagt, gericht):
+    assert wish_candidates(gesagt)[0][0] == gericht
+
+
 @pytest.mark.parametrize("gesagt", ["allergiefrei", "ist das allergenfrei"])
 def test_allergiefrei_ist_keine_eigene_allergie(gesagt):
     """Codex PR #139, P2: "allergiefrei?" fragt nach dem Gericht (Allergenpfad),
