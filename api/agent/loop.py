@@ -611,6 +611,9 @@ class ConversationLoop:
         allergy_hint_given = guards.SAY_ASK_ALLERGY_DISH in (
             f"{state.last_say or ''} {state.unheard_say or ''}"
         )
+        # The draft with an allergy the guest did not name went back once in
+        # this turn (`guards.unsaid_allergy`).
+        unsaid_hint_given = False
         # The core's allergen sentences of this turn, one per dish looked up:
         # the only allergen words the guest hears (#669, #717, rule 1).
         allergen_says: list[str] = []
@@ -930,6 +933,23 @@ class ConversationLoop:
                     # answers.
                     say = " ".join(allergen_says)
                 elif open_turn:
+                    if (
+                        kept
+                        and guards.allergy_unnamed(state)
+                        and not escalation.is_question(user_text)
+                        and not state.offered_items
+                        and "?" not in say
+                    ):
+                        # An allergy without its ingredient, and the model asks
+                        # nothing (#1107): the core does, never next to another
+                        # question or before the choice of a dish (the draft
+                        # asks then). In place of the offer, which answers a
+                        # question nobody asked.
+                        say = (
+                            guards.SAY_ASK_ALLERGY
+                            if say == guards.SAY_ALLERGENS_OFFER
+                            else f"{say} {guards.SAY_ASK_ALLERGY}"
+                        )
                     # Rows 2 and 4: what the guest said may stay untaken.
                     if guards.left_twice(aturn, state, say):
                         # The second turn in a row that leaves the question
@@ -1041,6 +1061,26 @@ class ConversationLoop:
                 refused = guards.claims_in_a_note(state, call)
             if refused is None:
                 refused = _callback_reason_refused(call)
+            if refused is None and call.name in guards.NOTED:
+                unsaid = guards.unsaid_allergy(state, call)
+                if guards.allergy_unnamed(state) or (unsaid and unsaid_hint_given):
+                    # Nothing is drafted on an allergy the guest did not name
+                    # (#1107): asked for it, in the core's words. A model that
+                    # insists right after the answer ends with the team.
+                    if unsaid and guards.SAY_ASK_ALLERGY in (state.last_say or ""):
+                        return self._note_to_team(
+                            state,
+                            call,
+                            lead=None,
+                            card=f"{SUMMARY_NOTE_TO_CLEAR}.",
+                            open_table=open_table,
+                        )
+                    return self._ask_which_allergy(
+                        state, call, unsaid, self._left_in_turn(turn_started)
+                    )
+                if unsaid:
+                    refused, unsaid_hint_given = unsaid, True
+                    open_table = self._draft_on_card(state, call, open_table)
             if refused is None and (missing := guards.unnoted_allergy(state, call)):
                 if allergy_hint_given:
                     # Sent again without it: the core writes the guest's own
@@ -1744,6 +1784,31 @@ class ConversationLoop:
             state, lead=lead, table=table, card=card, reason="out_of_scope"
         )
 
+    def _ask_which_allergy(
+        self,
+        state: ConversationState,
+        call: ToolCall,
+        unsaid: ToolResult | None,
+        seconds_left: float | None,
+    ) -> TurnResult:
+        """The draft `call` is held back and the turn ends with the question
+        what the kitchen must look out for (#1107). The order stays in the
+        `cart`, also one the model drafted without it."""
+        refused = unsaid or guards.UNNAMED_ALLERGY
+        log_refused(
+            self._session,
+            state.call_id,
+            state.tenant_id,
+            call.name,
+            refused,
+            seconds_left=seconds_left,
+        )
+        self._draft_on_card(state, call, None)
+        apply_tool_result(state, call.name, refused, call.args)
+        say = guards.ask_for_the_dish(state, guards.SAY_ASK_ALLERGY)
+        guards.note_said(state, say)
+        return TurnResult(state=state, say=[say])
+
     def _draft_on_card(
         self, state: ConversationState, call: ToolCall, open_table: str | None
     ) -> str | None:
@@ -2267,7 +2332,7 @@ def _names_something(said: str) -> bool:
 
 def _differs(old: str, said: str) -> bool:
     """Do two kept sentences differ in more than case and punctuation?"""
-    return _WORD.findall(_plain(old)) != _WORD.findall(_plain(said))
+    return _WORD.findall(guards.plain(old)) != _WORD.findall(guards.plain(said))
 
 
 def _keeps_a_name(said: str) -> bool:
@@ -2341,7 +2406,7 @@ def _names_health(state: ConversationState, text: str) -> bool:
     ingredients = {w for sentence in state.allergy_said for w in _ingredients(sentence)}
     return any(
         word.startswith(ingredient) or (len(word) >= 4 and ingredient.startswith(word))
-        for word in _WORD.findall(_plain(text))
+        for word in _WORD.findall(guards.plain(text))
         for ingredient in ingredients
     )
 
@@ -2359,14 +2424,6 @@ _WORD = re.compile(r"\w+")
 _ALLERGY_SUFFIX = re.compile(r"^(\w{3,}?)(?:allergi|unvertraglich|intoleran)")
 
 
-def _plain(text: str) -> str:
-    """`text` folded as `_stems` folds it, without dropping a word."""
-    folded = text.casefold().replace("ß", "ss")
-    for umlaut, plain in (("ä", "a"), ("ö", "o"), ("ü", "u")):
-        folded = folded.replace(umlaut, plain)
-    return folded
-
-
 def _ingredients(sentence: str) -> set[str]:
     """The short words a guest's sentence about their health names as what
     they react to (#764): the words after "gegen", "auf" or "kein" up to the
@@ -2376,7 +2433,7 @@ def _ingredients(sentence: str) -> set[str]:
     shortcut: a short name after such a word ("auf den Namen Kim") counts
     too; the card then gets the sentence of its reason, the safe side."""
     found: set[str] = set()
-    for clause in re.split(r"[.,;:!?]", _plain(sentence)):
+    for clause in re.split(r"[.,;:!?]", guards.plain(sentence)):
         words = _WORD.findall(clause)
         for n, word in enumerate(words):
             if (match := _ALLERGY_SUFFIX.match(word)) is not None:

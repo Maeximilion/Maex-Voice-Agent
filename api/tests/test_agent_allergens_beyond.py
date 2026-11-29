@@ -1391,7 +1391,9 @@ def test_a_stated_allergy_is_no_allergen_question(session, known_tenant, said):
     )
 
     assert not result.ended
-    assert result.say == [guards.SAY_ALLERGY_NOTED]
+    # Without its ingredient the allergy is asked about (#1107).
+    ask = "" if "Erdnuss" in said else f" {guards.SAY_ASK_ALLERGY}"
+    assert result.say == [guards.SAY_ALLERGY_NOTED + ask]
     assert session.scalars(select(Callback)).all() == []
     assert state.stage != "transferred"
 

@@ -29,7 +29,8 @@ that insists ends in the handoff to the team, not in a booking.
 - The guest's allergy (Maxi, 15.11.2026): the model writes it as a note on
   the dish, the order or the table. A guest who named one in this call gets
   no draft without such a note: the first one goes back with a hint
-  (`unnoted_allergy`).
+  (`unnoted_allergy`), and no note names one the guest's words do not carry
+  (`unsaid_allergy`). One who named no ingredient is asked (`allergy_unnamed`).
 """
 
 import re
@@ -67,10 +68,18 @@ from api.agent.state import (
 from api.domain.menu.details import SAY_ALLERGENS_LEAD, say_allergens
 from api.domain.menu.items import option_key
 from api.domain.menu.normalize import normalize_query
-from api.domain.menu.numberwords import canonical_card, find_numbers, spoken_card
+from api.domain.menu.numberwords import (
+    canonical_card,
+    find_numbers,
+    fold,
+    spoken_card,
+)
 from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.search import CLEAR_MATCHES
 from api.domain.menu.wishes import (
+    _ADD,
+    _CLAUSE_OPENERS,
+    _REMOVE,
     HEALTH_NOTE_RE,
     _ingredient,
     mentions_allergy,
@@ -169,6 +178,19 @@ _HINT_LATER_ORDER = (
 _HINT_LATER_TABLE = (
     " Schreib „WICHTIG !!! “ und dahinter die Worte des Gastes an den Tisch "
     "und ruf denselben Schritt noch einmal auf."
+)
+# A note names an allergy the guest's words do not carry (#1107).
+HINT_UNSAID_ALLERGY = (
+    "Abgelehnt: ein `note` nennt als Allergie „{unsaid}“, das hat der Gast nicht "
+    "als Allergie genannt. Er sagte dazu: „{said}“. Was er nur weglassen will, "
+    "schreib als „ohne …“ ohne WICHTIG. Hat er nicht gesagt, wogegen er "
+    "allergisch ist, sag nur „{ask}“ Hat er eine Allergie verneint, lass den "
+    "Hinweis weg."
+)
+# The same when the guest named no ingredient at all: the core asks.
+HINT_UNNAMED_ALLERGY = (
+    "Abgelehnt: der Gast hat nicht gesagt, wogegen er allergisch ist. Der Kern "
+    "fragt ihn danach."
 )
 HINT_NOTE_CLAIM = (
     "Abgelehnt: ein `note` sagt etwas über ein Gericht (frei von etwas, sicher, "
@@ -1729,6 +1751,148 @@ def unnoted_allergy(state: ConversationState, call: ToolCall) -> ToolResult | No
     )
     hint = HINT_UNNOTED_LATER.format(said=quoted) + where
     return ToolResult(ok=False, error_code="invalid_input", hint=hint)
+
+
+UNNAMED_ALLERGY = ToolResult(
+    ok=False, error_code="invalid_input", hint=HINT_UNNAMED_ALLERGY
+)
+# The form the prompt gives a note ("WICHTIG !!! Allergie (Frau): Sesam"): the
+# readers of a guest's sentence do not read it.
+_NOTED_AS_ALLERGY = re.compile(
+    r"allergi\w*\s*(?:\([^)]*\)\s*)?(?::|\s[-–—])([^.;!?\n]*)", re.IGNORECASE
+)
+_BETWEEN = re.compile(r",|/|&|\b(?:und|oder|sowie)\b", re.IGNORECASE)
+_CLAUSES = re.compile(r"[.,;:!?\n]")
+_WORD = re.compile(r"\w+")
+
+
+def allergy_unnamed(state: ConversationState) -> bool:
+    """Did the guest speak of an allergy without an ingredient ("Die 13 ohne
+    Zwiebeln, ich habe eine Allergie."), and were they not asked for it in the
+    sentence they answer? Then the core asks (#1107, Maxi 27.11.2026: "just
+    ask the customer again more specific"). Any other answer to the question
+    is kept (`loop._note_allergy_said`) and ends it: a guest who cannot say
+    gets the order with their own words on it. An allergy in words the readers
+    do not know ("auf Zwiebeln allergisch") is asked about once, never lost."""
+    asked = f"{state.last_say or ''} {state.unheard_say or ''}"
+    return (
+        bool(state.allergy_said)
+        and SAY_ASK_ALLERGY not in asked
+        and all(
+            mentions_allergy(_guest_words(said))
+            and not reacts_to(said)
+            and not _letters(
+                _without_wishes(_without_dish_names(state, said, plain_only=True))
+            )
+            for said in state.allergy_said
+        )
+    )
+
+
+def unsaid_allergy(state: ConversationState, call: ToolCall) -> ToolResult | None:
+    """A note of a draft names an allergy the guest's words do not carry: a
+    removal ("ohne Zwiebeln") or a wish next to an allergy without its
+    ingredient, or one nobody named (#1107). Compared by allergen letter or by
+    the word's stem with what the guest said about their health, an answer to
+    the question whole; the guest's own sentences on a note are theirs. Wrong
+    only towards asking once more: the hint and the core ask the guest, whose
+    answer counts whole, so an allergy they did name is never lost."""
+    if call.name not in NOTED:
+        return None
+    carried = " ".join(
+        " ".join([_without_wishes(said), *reacts_to(said)])
+        if speaks_of_health(said)
+        else said
+        for said in state.allergy_said
+    )
+    letters = _letters(carried)
+    for said in state.allergy_said:
+        letters |= reacts_to(said)
+    if not state.allergy_said:
+        # Said without a health word ("Bei Nüssen kriege ich keine Luft").
+        letters |= set(state.allergens_said)
+    words = _WORD.findall(plain(carried))
+    unsaid = [
+        named
+        for note in _notes(call)
+        for named in _allergies_in(_without_the_guests_words(state, note))
+        if not (
+            _letters(named) & letters
+            or any(_same_word(plain(named), word) for word in words)
+        )
+    ]
+    if not unsaid:
+        return None
+    hint = HINT_UNSAID_ALLERGY.format(
+        unsaid=", ".join(unsaid), said=_said(state), ask=SAY_ASK_ALLERGY
+    )
+    return ToolResult(ok=False, error_code="invalid_input", hint=hint)
+
+
+def _allergies_in(note: str) -> list[str]:
+    """What a note names as an allergy, each by its last word ("rote
+    Zwiebeln"): in the prompt's form and as the wish parser reads one
+    ("Zwiebelallergie"). A removal behind it ("Allergie: Erdnuss, ohne
+    Zwiebeln") is none."""
+    found = [
+        part
+        for match in _NOTED_AS_ALLERGY.finditer(note)
+        for n, part in enumerate(_BETWEEN.split(match.group(1)))
+        if n == 0 or fold(part.strip()).split(" ")[0] not in _REMOVE
+    ]
+    for clause in _CLAUSES.split(note):
+        for said in _not_denied(clause):
+            found.extend(_BETWEEN.split(_ingredient(said) or ""))
+    named = (_WORD.findall(re.sub(r"\(.*?\)", " ", part)) for part in found)
+    return list(dict.fromkeys(words[-1] for words in named if words))
+
+
+def _without_wishes(said: str) -> str:
+    """A guest's sentence without what they only want left out or added
+    ("ohne Zwiebeln, Koriander", "mit Tofu"), up to where the guest speaks of
+    themselves or their health again ("ich habe ...", "Erdnussallergie"). A
+    "keine" that names the allergy ("ich vertrage keine Milch", "Allergie,
+    also bitte keine Nüsse") is no removal."""
+    kept = []
+    for sentence in SENTENCE.split(said):
+        dropping = False
+        words = sentence.split()
+        for n, word in enumerate(words):
+            bare = fold(word.strip(" ,.;:!?"))
+            if bare in _CLAUSE_OPENERS or speaks_of_health(word):
+                dropping = False
+            elif bare in _REMOVE | _ADD and (
+                bare in _ADD
+                or bare == "ohne"
+                or not speaks_of_health(" ".join(words[max(n - 6, 0) : n + 1]))
+            ):
+                dropping = True
+            if not dropping:
+                kept.append(word)
+    return " ".join(kept)
+
+
+def _without_the_guests_words(state: ConversationState, note: str) -> str:
+    """`note` without the guest's own sentences about their health, which the
+    prompt asks the model to quote: theirs, not the model's reading."""
+    for said in state.allergy_said:
+        quoted = said.strip().rstrip(" .")
+        if quoted and speaks_of_health(said):
+            note = re.sub(re.escape(quoted), " ", note, flags=re.IGNORECASE)
+    return note
+
+
+def plain(text: str) -> str:
+    """Folded so that "Äpfel" and "Apfelallergie" share their letters."""
+    return text.casefold().translate(str.maketrans("äöü", "aou")).replace("ß", "ss")
+
+
+def _same_word(a: str, b: str) -> bool:
+    """Does one word begin with the other but for its ending ("Zwiebeln" and
+    "Zwiebelallergie")?"""
+    return len(min(a, b, key=len)) > 2 and (
+        a.startswith(b[: max(4, len(b) - 2)]) or b.startswith(a[: max(4, len(a) - 2)])
+    )
 
 
 def named_allergy_question(state: ConversationState) -> str | None:

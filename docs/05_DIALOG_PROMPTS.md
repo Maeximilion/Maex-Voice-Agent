@@ -237,7 +237,12 @@ up (`guards.is_open`)
        sentence brought several dishes with an allergy and no ingredient,
        the core names all of them in front of the second one ("Zur Nummer
        23 Frühlingsrollen und Nummer 13 Pho Bo: Worauf genau ..."), and
-       the model writes each answer on its dish (`guards.ask_for_the_dish`). Any other
+       the model writes each answer on its dish (`guards.ask_for_the_dish`).
+       A guest who names an allergy without its ingredient ("Die 13 ohne
+       Zwiebeln, ich habe eine Allergie.") and asks nothing hears that
+       question behind the core's sentence, or in place of the offer, when
+       the model does not ask it (`guards.allergy_unnamed`, #1107): never
+       next to another question, nor before an open choice of a dish. Any other
        sentence of the model goes back once with a hint, a second one
        becomes the offer sentence, or the team when a question was left
        open the turn before (rule 5)
@@ -446,7 +451,20 @@ eine Sesamallergie") (Maxi, 15.11.2026, #736, #763)
      the guest's own words, which the hint asks for, cover it; an ingredient
      word counts at the start of a note's word only ("Erbsen" is not in
      "Kichererbsen"). A note counts what it asks for ("kein Sesam"), not
-     an allergy it denies. So a second
+     an allergy it denies. The other way round a note
+     may name only an allergy the guest's words carry (`guards.unsaid_allergy`,
+     #1107): the real model noted the removal next to an unnamed allergy
+     ("WICHTIG !!! Allergie: Zwiebeln"). Compared by letter or by the word's
+     stem with the guest's kept sentences, without what they only want left
+     out or added ("ohne Zwiebeln", "mit Tofu"); an answer to the question
+     counts whole, and the guest's own sentence on a note is theirs. Such a
+     draft goes back once per turn; sent again, the core asks "Worauf genau
+     soll die Küche achten?" and ends the turn, and when it was asked in the
+     turn before, the team takes the call. A draft of a guest who named no
+     ingredient and was not asked is held back for the same question; after
+     any answer to it the guest's words on the note are enough. An allergy
+     the guest named is never lost: wrong only towards asking once more. So
+     a second
      allergy said after the read-back ("Ach, und meine Frau verträgt keinen
      Sesam.") does not pass on the first one's note. The draft goes back
      once with only the sentences no note covers; the hint asks for the
