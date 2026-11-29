@@ -1283,48 +1283,54 @@ TOMORROW_AT_SEVEN = "2026-09-16T19:00:00+02:00"
 
 
 def test_hops_of_a_table_keep_the_question_the_guest_answered(session, state):
-    """What #1052 won (`aufnahme_0001`, `_0002`, `_0004`, `_0005`): no result on
-    the way to a table carries a sentence, so the model still sees what "Für
-    vier" answers, also after a call the core or the tool refused (#1101)."""
-    name = {"guest_name": "Mueller", "phone": CALLER}
+    """What #1052 won (`aufnahme_0001`, `_0002`, `_0004`, `_0005`), as a real
+    model played the first of them on 28.11.2026: no result on the way to the
+    table carries a sentence, a call the core or the tool refused and a
+    sentence the core held included, so every hop shows the question (#1101)."""
     table = {"reserved_for": TOMORROW_AT_SEVEN, "party_size": 4}
-    state.slots["phone"] = CALLER
+    earlier = {**table, "reserved_for": "2026-09-16T18:30:00+02:00"}
     llm = FakeLLM(
         [
-            LLMTurn(say="Für wie viele Personen?"),
-            LLMTurn(tool_call=ToolCall("check_slot", table)),
-            # Refused by the core: nobody said this name.
-            LLMTurn(tool_call=ToolCall("create_reservation", {**table, **name})),
-            # Refused by the tool: no such field.
-            LLMTurn(tool_call=ToolCall("check_slot", {"party_size": 4})),
-            LLMTurn(say="Auf welchen Namen?"),
+            LLMTurn(say="Was kann ich für Sie tun?"),
+            LLMTurn(tool_call=ToolCall("check_slot", table), state_patch=table),
             LLMTurn(
-                tool_call=ToolCall("create_reservation", {**table, **name}),
+                tool_call=ToolCall("create_reservation", {**table, "phone": CALLER})
+            ),
+            LLMTurn(say="Unter welchem Namen soll der Tisch reserviert werden?"),
+            LLMTurn(tool_call=ToolCall("check_slot", earlier)),
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+            LLMTurn(say="Auf welchen Namen?"),
+            LLMTurn(tool_call=ToolCall("check_slot", table)),
+            LLMTurn(
+                tool_call=ToolCall(
+                    "create_reservation",
+                    {**table, "guest_name": "Mueller", "phone": CALLER},
+                ),
                 state_patch={"guest_name": "Mueller"},
             ),
             LLMTurn(say="Passt das so?"),
         ]
     )
+    state.slots["phone"] = CALLER
     loop = ConversationLoop(session, llm, "system", now=OPEN_NOW, clock=clock_from([0]))
 
-    loop.run_turn(state, "Einen Tisch morgen um 19 Uhr bitte")
-    loop.run_turn(state, "Für vier")
-    loop.run_turn(state, "Auf den Namen Mueller")
+    loop.run_turn(state, "Guten Tag")
+    loop.run_turn(state, "Ich hätte gern einen Tisch für vier morgen um 19 Uhr.")
+    loop.run_turn(state, "Auf den Namen Mueller.")
 
     hops = [(call[1], json.loads(call[2])) for call in llm.calls if call[2][0] == "{"]
-    assert [(said["tool"], said["ok"]) for _, said in hops] == [
+    assert [(read["tool"], read["ok"]) for _, read in hops] == [
         ("check_slot", True),
         ("create_reservation", False),
-        ("check_slot", False),
+        ("say", False),
+        ("check_slot", True),
+        ("create_reservation", False),
+        ("check_slot", True),
         ("create_reservation", True),
     ]
-    assert all("say" not in said for _, said in hops)
-    assert [seen["answered_say"] for seen, _ in hops] == [
-        "Für wie viele Personen?",
-        "Für wie viele Personen?",
-        "Für wie viele Personen?",
-        "Auf welchen Namen?",
-    ]
+    assert all("say" not in read for _, read in hops)
+    asked = ["Was kann ich für Sie tun?"] * 5 + ["Auf welchen Namen?"] * 2
+    assert [seen["answered_say"] for seen, _ in hops] == asked
 
 
 def test_a_question_comes_back_on_the_hop_after_a_tool_sentence(session, state):
