@@ -408,11 +408,15 @@ def test_token_sieht_auch_direkte_aenderungen_in_der_db(session, tenant_id):
 
 def events(session, tenant_id) -> list[tuple[str, dict]]:
     rows = session.scalars(
-        select(OutboxEvent)
-        .where(OutboxEvent.tenant_id == tenant_id)
-        .order_by(OutboxEvent.created_at)
+        select(OutboxEvent).where(OutboxEvent.tenant_id == tenant_id)
     )
-    return [(row.event_type, row.payload) for row in rows]
+    return _in_any_order([(row.event_type, row.payload) for row in rows])
+
+
+def _in_any_order(pushes: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
+    """Sorted by content: `created_at` is the database clock, which can step
+    back, so it does not tell the order the switches were tapped in."""
+    return sorted(pushes, key=lambda p: (p[0], sorted(p[1].items())))
 
 
 def test_every_call_mode_change_pushes_once_to_the_owner_and_ops(session, tenant_id):
@@ -420,11 +424,13 @@ def test_every_call_mode_change_pushes_once_to_the_owner_and_ops(session, tenant
     switches.set_mode(session, tenant_id, "overflow")
     switches.pause_ai(session, tenant_id)
     switches.resume_ai(session, tenant_id)
-    assert events(session, tenant_id) == [
-        (CALL_MODE_CHANGED, {"from": "shadow", "to": "overflow"}),
-        (CALL_MODE_CHANGED, {"from": "overflow", "to": "paused"}),
-        (CALL_MODE_CHANGED, {"from": "paused", "to": "overflow"}),
-    ]
+    assert events(session, tenant_id) == _in_any_order(
+        [
+            (CALL_MODE_CHANGED, {"from": "shadow", "to": "overflow"}),
+            (CALL_MODE_CHANGED, {"from": "overflow", "to": "paused"}),
+            (CALL_MODE_CHANGED, {"from": "paused", "to": "overflow"}),
+        ]
+    )
 
 
 def test_a_mode_tap_that_changes_nothing_pushes_nothing(session, tenant_id):
@@ -467,10 +473,12 @@ def test_pause_and_switch_on_push_the_mode_that_holds_under_a_window(
     set_mode(session, tenant_id, "shadow")
     switches.pause_ai(session, tenant_id, now=now)
     switches.resume_ai(session, tenant_id, now=now)
-    assert events(session, tenant_id) == [
-        (CALL_MODE_CHANGED, {"from": "primary", "to": "paused"}),
-        (CALL_MODE_CHANGED, {"from": "paused", "to": "primary"}),
-    ]
+    assert events(session, tenant_id) == _in_any_order(
+        [
+            (CALL_MODE_CHANGED, {"from": "primary", "to": "paused"}),
+            (CALL_MODE_CHANGED, {"from": "paused", "to": "primary"}),
+        ]
+    )
     assert [e.payload for e in audit(session, tenant_id)] == [
         {"from": "shadow", "to": "paused"},
         {"from": "paused", "to": "shadow"},

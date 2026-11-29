@@ -72,7 +72,9 @@ def _tickets(session, order_id) -> list[OutboxEvent]:
                 OutboxEvent.event_type == ORDER_CONFIRMED,
                 OutboxEvent.payload["order_id"].astext == str(order_id),
             )
-            .order_by(OutboxEvent.created_at)
+            .order_by(
+                OutboxEvent.payload["revision"].as_integer(), OutboxEvent.created_at
+            )
             .execution_options(populate_existing=True)
         )
     )

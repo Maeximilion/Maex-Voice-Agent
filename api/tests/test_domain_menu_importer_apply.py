@@ -285,9 +285,7 @@ def test_a_surcharge_changes_only_with_the_price_switch(session, tenant_id):
     assert with_switch.options_changed == 1
     assert option_delta(session, "Ente") == 300
     [*_, entry] = session.scalars(
-        select(AuditLog)
-        .where(AuditLog.action == "menu.imported")
-        .order_by(AuditLog.created_at)
+        select(AuditLog).where(AuditLog.action == "menu.imported").order_by(AuditLog.id)
     ).all()
     assert entry.payload["option_price_changes"] == [
         {"number": "47", "group": "Fleisch", "option": "Ente", "from": 250, "to": 300}
