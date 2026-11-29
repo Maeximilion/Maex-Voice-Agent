@@ -311,3 +311,40 @@ def test_a_number_that_may_be_cut_asks_on_a_menu_with_both_halves(heard):
 def test_a_number_said_whole_stays_right_on_a_menu_with_both_halves():
     for heard in ("die drei und zwanzig", "die dreiundzwanzig", "die 23"):
         assert order_verdict([["23", 1]], heard, HALVES_MENU)["verdict"] == "right"
+
+
+TWO_DISHES = Menu.from_rows([("23", "Vorspeisen"), ("24", "Vorspeisen")])
+
+
+@pytest.mark.parametrize(
+    "heard",
+    [
+        "die 23, quatsch, die 24",
+        "die 23, ich meine die 24",
+        # The marker behind the number it corrects to, and without a comma.
+        "die 23, die 24 meine ich",
+        "die 23, doch zweimal die 24",
+        "die 23, quatsch, die 24 mit Reis",
+    ],
+)
+def test_a_spoken_correction_is_asked_about_never_taken_as_two_dishes(heard):
+    """docs/24: the conversation keeps such a sentence whole and asks. Cut into
+    two positions, the judge called a call right that took the 23 back, or wrong
+    where nothing was booked."""
+    for expect in ([["23", 1], ["24", 1]], [["24", 1]]):
+        result = order_verdict(expect, heard, TWO_DISHES)
+        assert (result["verdict"], result["positions_right"]) == ("asked", 0)
+
+
+@pytest.mark.parametrize(
+    "heard",
+    [
+        # "and also" as often as a correction (Codex PR #1098): the
+        # conversation books both, so the judge does as well.
+        "die 23, also die 24",
+        "die 23, bitte die 24",
+    ],
+)
+def test_words_that_take_no_number_back_leave_both_dishes(heard):
+    result = order_verdict([["23", 1], ["24", 1]], heard, TWO_DISHES)
+    assert (result["verdict"], result["positions_right"]) == ("right", 2)
