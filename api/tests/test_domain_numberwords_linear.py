@@ -531,7 +531,11 @@ def _generated(count: int, seed: int) -> list[str]:
 
 @cache
 def _sentences() -> list[str]:
-    return [*_corpus(), *_generated(4000, 29)]
+    # "nochmal" ends in "mal" and holds no number: no clean lead, so the "es" in
+    # front of a number is no letter name (ledger review of #1093: no other
+    # sentence here needs that check).
+    nochmal = ["nochmal es zwölf", "diesmal es drei und zwanzig"]
+    return [*_corpus(), *_generated(4000, 29), *nochmal]
 
 
 def _rests(sentence: str) -> list[str]:

@@ -33,7 +33,6 @@ from api.domain.menu.numberwords import (
     CardFormat,
     canonical_card,
     fold,
-    hesitation,
     parse_cardinal,
     sole_item_number,
 )
@@ -1288,35 +1287,65 @@ def wish_candidates(text: str) -> list[tuple[str, str, str]]:
     candidates = []
     for n, start in enumerate(starts):
         at = tokens[start].start()
-        # "die 41, aber ohne Koriander": the joining word in front of the wish
-        # is no part of the dish either (docs/24, deep review of item 26).
         dish = text[:at].strip(" ,.;")
-        if not _cut_off_number(words, start):
-            dish = _drop_trailing_glue(dish)
         wish = _clean(text[at:])
         end = tokens[starts[n + 1]].start() if n + 1 < len(starts) else len(text)
         # "mit Salami, aber" - das Bindewort vor dem naechsten Wunsch gehoert
         # nicht zum Satzteil, sonst traefe es den Namen nie (Codex PR #139).
-        segment = _drop_trailing_glue(_clean(text[at:end]))
+        segment = drop_trailing_glue(_clean(text[at:end]))
         if dish and wish:
             candidates.append((dish, wish, segment))
     return candidates
 
 
-def _cut_off_number(words: list[str], start: int) -> bool:
-    """Do the joining words in front of `start` begin with an "und" right behind
-    a unit ("die drei und ohne Koriander")? Then it may be the first half of a
-    "drei und zwanzig" the ear cut off, so the "und" stays with the number and
-    the search asks (ledger review of #1099). Only a pause may stand between
-    the two: "die drei bitte und ohne Koriander" is the 3."""
-    i = start - 1
-    first = ""
-    while i > 0 and (words[i] == "," or words[i] in _LEAD_FILLER):
-        first = first if words[i] == "," else words[i]
-        i -= 1
-    while i > 0 and (words[i] == "," or hesitation(words[i])):
-        i -= 1
-    return first == "und" and parse_cardinal(words[i]) in range(1, 10)
+_ABER = re.compile(r"\baber\b", re.IGNORECASE)
+# What may join a second dish to the one in front of the "aber".
+_JOINS_DISHES = re.compile(r"[,.;:!?]|\b(?:und|oder|sowie)\b", re.IGNORECASE)
+
+
+def without_aber(text: str) -> str:
+    """ "die 13, aber ohne Koriander" -> "die 13, ohne Koriander": the "aber"
+    in front of a wish is no part of the dish (docs/24, deep review of item
+    26). Only for one dish and one wish that can hide nothing else: a removal
+    or an addition of one word, "Nudeln statt Reis", or an allergy up to its
+    word or its one ingredient. Anything longer may name a second dish, and
+    any other joining word may belong to the number ("die drei und", "die 26
+    dann" = 26d), so the sentence stays as said and the search asks (ledger
+    review of #1099)."""
+    found = _ABER.search(text)
+    if found is None:
+        return text
+    dish = text[: found.start()].strip(" ,.;")
+    rest = text[found.end() :].strip(" ,.;")
+    wish = _clean(rest)
+    if _JOINS_DISHES.search(dish) or _JOINS_DISHES.search(wish):
+        return text
+    said = _words(dish)
+    words = [word for word in _words(wish) if word not in ("bitte", "dann")]
+    # "zwei Pho Bo, eine aber ..." is a part of the portions, "drei, aber ..."
+    # may be the answer to how many.
+    if not said or len(words) < 2 or said[-1] in _ARTICLES:
+        return text
+    if len(said) == 1 and parse_cardinal(said[0]) in range(1, 10):
+        return text
+    swap = words[1:] if words[0] == "mit" else words
+    if not (
+        (len(words) == 2 and words[0] in _REMOVE | _ADD)
+        or (len(swap) == 3 and swap[1] in _INSTEAD)
+        or _only_an_allergy(words)
+    ):
+        return text
+    return f"{dish}, {rest}"
+
+
+def _only_an_allergy(words: list[str]) -> bool:
+    """ "ich habe eine Erdnussallergie", "meine Frau ist allergisch gegen
+    Erdnüsse": no word that could name a dish next to it."""
+    ends = _is_allergy(words[-1]) or (
+        words[-2] in _PREPOSITIONS and any(map(_is_allergy, words))
+    )
+    other = _WISHED | _ORDER_VERBS | {"die", "der", "das", "den", "dem"}
+    return ends and words[0] in _CLAUSE_OPENERS and not other & set(words)
 
 
 def _is_separator(char: str) -> bool:
@@ -1336,7 +1365,7 @@ def _cut_tail(pattern: re.Pattern[str], text: str) -> str:
     return text if found is None else text[: _separators_start(text, found.start())]
 
 
-def _drop_trailing_glue(text: str) -> str:
+def drop_trailing_glue(text: str) -> str:
     """Without the joining words at the end and the separators around them:
     "mit Salami, aber" -> "mit Salami". A word counts only behind a separator;
     read from the end, word by word."""
@@ -1790,7 +1819,7 @@ def _with_allergy(
     if not _CLAUSE_OPENERS & set(_words(clause)):
         before = max(text.rfind(mark, 0, word_at) for mark in ",.;!?")
         clause = text[before + 1 : clause_end]
-    head = _clean(_drop_trailing_glue(text[: tokens[start].start()]).strip())
+    head = _clean(drop_trailing_glue(text[: tokens[start].start()]).strip())
     after = _denial(words, named, start)
     if after is not None:
         tail = text[tokens[after].start() :] if after < len(tokens) else ""
@@ -1924,7 +1953,7 @@ def _theirs_behind_a_denial(text: str, groups: list[OptionGroup]) -> Wish | None
     # reading (review #207, regression of #735).
     start = _clause_start(words, named[0], nearest=True)
     end = max(tokens[start].start(), len(before) - len(sentence))
-    head = _clean(_drop_trailing_glue(text[:end]))
+    head = _clean(drop_trailing_glue(text[:end]))
     if not _plain_removals(head, groups):
         return None
     # A whitelist, not guards: the clause is one person and one single-word
@@ -2161,7 +2190,7 @@ def _group_phrases(
     Beilage"), and a group without a word is never named (deep review of
     #1076)."""
     names = sorted(
-        ((tuple(_words(group.group)), group.group) for group in groups),
+        ((tuple(_as_statt(_words(group.group))), group.group) for group in groups),
         key=lambda name: -len(name[0]),
     )
     phrases = []
@@ -2397,12 +2426,6 @@ def opens_with_allergy(text: str) -> bool:
             continue
         return _is_allergy(word) or word == "gegen"
     return False
-
-
-def opens_with_wish(text: str) -> bool:
-    """Does the part begin with a wish word: "und kein Reis", "extra Käse"?"""
-    lead = next((w for w in _words(text) if w not in _LEAD_FILLER), "")
-    return lead in _WISHED
 
 
 def has_number(wish: str) -> bool:

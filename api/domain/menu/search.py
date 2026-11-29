@@ -61,14 +61,14 @@ from api.domain.menu.split import (
 )
 from api.domain.menu.wishes import (
     classify_wish,
+    drop_trailing_glue,
     has_number,
-    mentions_allergy,
     names_it,
     open_wish,
     opens_with_allergy,
-    opens_with_wish,
     removal_with,
     wish_candidates,
+    without_aber,
 )
 from api.models import ItemAlias, MenuItem
 from api.schemas.menu import MatchType, MenuHit, SearchResult, Wish
@@ -402,13 +402,6 @@ def _position_parts(
     # Pommes" names the same dish with other words (Codex PR #127, P1).
     said: dict[uuid.UUID, set[str]] = {}
 
-    def clearly_a_dish(piece: str) -> bool:
-        try:
-            found = search(piece)
-        except (Ambiguous, NotFound):
-            return False
-        return found.match_type in CLEAR_MATCHES and bool(found.results)
-
     def whole(rest: list[str]) -> list[str]:
         """The sentence kept whole. The name search strips every number, so a
         piece with an unclear number further on ("einmal Suppe, und 30", where
@@ -419,15 +412,6 @@ def _position_parts(
         sentence carries a wish."""
         if any(sole_item_number(piece, card)[1] for piece in rest):
             raise Ambiguous("Nummer nicht eindeutig", say=SAY_WHICH_NUMBER)
-        # A dish named behind a wish ("die 13, keine Zwiebeln und Ente", "die 13,
-        # dafür ohne Koriander, Ente") would stay in the wish: the 13 was taken
-        # with the kitchen note "keine Zwiebeln und Ente", and the Ente was
-        # lost. A further wish ("und kein Reis") names an ingredient, and an
-        # allergy is never put behind a question (ledger review of #1099).
-        if wish_candidates(query[: spans[i][1]]) and not mentions_allergy(query):
-            for piece in rest:
-                if not opens_with_wish(piece) and clearly_a_dish(piece):
-                    raise Ambiguous("Gericht hinter einem Wunsch", say=SAY_IN_TURN)
         numbers = [sole_item_number(p, card)[0] is not None for p in pieces]
         # A wish or an allergy behind the number belongs to its dish ("Die 13,
         # meine Frau hat eine Erdnussallergie"): kept whole, the search reads
@@ -523,6 +507,7 @@ def _piece_search(
         high=high,
         low=low,
         split_check=False,
+        piece=True,
         card=card,
     )
 
@@ -615,7 +600,12 @@ def _leads_with_card_number(piece: str, card: CardFormat) -> bool:
         return True
     # Only the first cut: the dish in front of the earliest wish word.
     candidates = wish_candidates(piece)
-    return bool(candidates) and sole_item_number(candidates[0][0], card)[0] is not None
+    if not candidates:
+        return False
+    # Without the joining words behind it: "die 23, quatsch, die 3 und mit Reis"
+    # must not book the 23 (ledger review of #1099).
+    dish = drop_trailing_glue(candidates[0][0])
+    return sole_item_number(dish, card)[0] is not None
 
 
 # What stands in front of a card number said with its own word: "die 24",
@@ -881,10 +871,13 @@ def search_menu(
     low: float | None = None,
     *,
     split_check: bool = True,
+    piece: bool = False,
     card: CardFormat | None = None,
 ) -> SearchResult:
     """`split_check=False` only for `position_parts`: the search per piece and
     over the whole sentence must not run the check for several positions again.
+    `piece`: one piece of a longer sentence, where an "aber" stays as said: the
+    wish may go on behind it ("die 13, aber ohne Koriander und Zwiebeln").
     `card`: the card format, if the caller has already read it."""
     now = now or utcnow()
     # Which prefixes a number can carry ("S12") is decided by the menu
@@ -896,7 +889,7 @@ def search_menu(
     # The positions of the sentence are determined at most once, even if there
     # is a wish in it (review PR #139).
     parts: list[str] | None = None
-    candidates = wish_candidates(query)
+    candidates = wish_candidates(query if piece else without_aber(query))
     if candidates and not has_number(candidates[0][1]):
         if split_check:
             parts = position_parts(
@@ -964,8 +957,11 @@ def search_menu(
     # The same for a card number with a wish of its own ("die 23 mit Garnelen,
     # ich meine die 13 mit Garnelen"): the name search over the wishes found a
     # third dish (deep review of chain round 4 item 25).
+    # One piece alone as well: the wish read for that number found nothing ("die
+    # 99 mit Garnelen", "die 26, dann aber mit Garnelen"), and the name search
+    # took the Sommerrollen mit Garnelen (ledger review of #1099).
     pieces = cut_at_separators(query)
-    if len(pieces) > 1 and any(_leads_with_card_number(p, card) for p in pieces):
+    if any(_leads_with_card_number(p, card) for p in pieces):
         raise Ambiguous("Nummer neben mehr im Satz", say=SAY_WHICH_NUMBER)
 
     # 2. Exact alias. Aliases are stored as on the menu, often with an article
