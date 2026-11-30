@@ -2874,3 +2874,82 @@ Fixed by chain round 4 item 43: `evals/heard.py` `positions` keeps a sentence wh
 | Point | Why still open | When due |
 |---|---|---|
 | The judge of spoken orders does not read corrections (`evals/heard.py` `positions`) | Deep review of chain round 4 item 31 (28.11.2026), as on main: the judge cuts "die 23, quatsch, die 24", "die 23, ich meine die 24" and "die 23, also die 24" into positions where the conversation keeps the sentence whole and asks, so `order_verdict` rates such a call right. The speech kit's spoken orders (`api/telephony/speech_spike.py` `spoken_orders`) never say a correction, so no run is rated wrong today. | before the speech kit speaks corrections or rates real recorded calls |
+
+## What's Next and Open Decisions (archive, finished rows, 30.11.2026)
+
+Moved unchanged from `docs/01_STATUS.md` by the weekly STATUS upkeep (#562): done or decided rows older than one month.
+
+14. **T-11.1 done 27.10.2026** (#368, #369 on main). Real-model run on main 18a725f (qwen3.6-35b-a3b): cases 33/56, targets 2/29. It showed the model looking up allergens when the guest only named an allergy, which ended the order with the team in 11 of 15 allergy cases (full text: docs/HISTORY.md)
+
+- **C2** ~~Research voice platform, evaluate, PoC on test number~~ done differently on 07.10.2026: the comparison ran in Claude Code and ended with the own voice layer (E1 flipped). Left for Maxi: access to the pilot's router for step 2 of T-10.1 (a new IP telephone, a VPN to the router, one of the three numbers), the rule catalogue for complaints (D19), and later the accounts for the paid speech services
+
+## STATUS upkeep (archive, changelog entries 24.11. and 25.11.2026, 30.11.2026)
+
+Moved unchanged from `docs/01_STATUS.md` section "Changelog" by the weekly STATUS upkeep (#562): the file stood at 67 KB, and the rule of 26.11.2026 (move the changelog lines of the week before) applies again.
+
+- **v2.69.96 · 25.11.2026:** #888 round 3 item 21 (#990, Maxi): an operator sign-in or step-up with a passkey that holds counts on that passkey alone (checked before the password, recorded only after it) and skips the account's and the address's waits, so who knows only the account name can no longer keep the operator out (#927); codes still wait
+- **v2.69.95 · 25.11.2026:** #888 round 3: on a tool hop the model still sees the question the guest's words answer, as `answered_say` next to `guest_said`, so an answer not yet written into `slots` before a tool call keeps its question (Codex PR #291; the real-model comparison waits for the workbench model, #1050)
+- **v2.69.94 · 25.11.2026:** #888 round 3: the scripted stand-in answers "Warum kostet das mehr?" with the option's `reason` from the menu through a narrow why-clause pattern (Maxi, 25.11.2026) and searches what follows the clause, so a dish named with it is still ordered; the docs/24 row moved to HISTORY
+- **v2.69.93 · 25.11.2026:** #888 round 3 item 12: the Whisper and Piper loaders sit behind an adapter-owned factory (`api/telephony/adapters/speech_engines.py`), the watchdog in `api/telephony/watchdog.py`; `telephony/app.py` picks an ear and a mouth by name only, and a missing model file is named at start in every image; the docs/24 row moved to HISTORY
+- **v2.69.92 · 25.11.2026:** docs/24 sweep: three built rows moved to HISTORY, #888 B3 ticked, sync-main install noted
+- **v2.69.91 · 25.11.2026:** #888 round 3: every eval run is kept as one row in the new table `eval_runs` (migration 048): model, prompt version, case folder, tags, passed and failed, accuracy, verdict, the whole report and the commit `make eval` passes; the docs/24 row moved to HISTORY
+- **v2.69.90 · 25.11.2026:** Dialplan: a caller who hangs up after the handover and before a team leg answers gets a callback card that says so (extension h, left=1; #888 round 3 item 10, rule 5)
+- **v2.69.89 · 25.11.2026:** /chain rewritten: a one-screen coordinator loop, every planned item gets a session in each of Maxi's turns (queued ones wait on the baton), modes and pacing as one table, one-line rules; shared item-session rules versioned in .claude/chain/brief-common.md; the old text with Maxi's quotes archived in HISTORY (item 25)
+- **v2.69.88 · 25.11.2026:** project settings allow seven read-only MCP tools (usage, PR status, session list/events/search/get, Graphify node) so they never prompt; from /fewer-permission-prompts
+- **v2.69.87 · 25.11.2026:** dependency: types-pyyaml 6.0.12.20261113 to 6.0.12.20261122 (Dependabot #1028)
+- **v2.69.86 · 25.11.2026:** /chain and /ship: a turn never ends on a pending CI, Codex or evals wait (exit 2 waits again, exit 3 gets one scoped @codex review); after PR ready the build session pushes no more; the coordinator checks codex_review.py and gh pr checks on every waiting note (Maxi)
+- **v2.69.85 · 25.11.2026:** README refresh: Documentation lists docs/24, HISTORY, design, superpowers and vorlagen, docs/21 described as the working rules in force, eval-nummern make target and the /project and /chain commands (item 26 of chain #888)
+- **v2.69.84 · 25.11.2026:** #888 round 3: words said before the caller heard the end of a sentence (a barge-in, or speech before the answer began to play) no longer answer it: `last_say` keeps only what was heard, the rest goes to the model as `unheard_say`, an answer to an allergy question talked over is still kept, and a read-back cut off is no read-back (Codex PR #291; two timing cases left in docs/24)
+- **v2.69.83 · 25.11.2026:** #888 round 3: an eval case can assert what the agent does in the turn of one customer line (`expected.turns`: a tool call by name or by its arguments, a sentence by pattern), and the judge names the turn that failed; the `pflichtoption` cases check that the meat is asked for when left open and not asked again when named
+- **v2.69.82 · 25.11.2026:** `* text=auto` in .gitattributes: every text file is stored with LF, so a commit can no longer bring CRLF into the repository (after e935646e and #1037)
+- **v2.69.81 · 25.11.2026:** /chain: the ship lane archives each PR's build session right after its merge; new sessions start without a Remote Control link (Maxi)
+- **v2.69.80 · 25.11.2026:** #888 round 3: pjsip.conf drops endpoint_identifier_order, which on 22.12.0 only reordered the identifiers after ip; a test keeps identify_by=ip on every endpoint; the docs/24 row moved to HISTORY
+- **v2.69.79 · 25.11.2026:** fix: line endings of 411 files restored to LF (a commit of 25.11.2026 had written CRLF into them; content unchanged)
+- **v2.69.78 · 25.11.2026:** /chain: no planned item gets a session before a lane is free; a free lane goes first to a chain change (chain.md, dashboard), then to a waiting heavy step, then to the next planned item; big AFK decisions go into the round's decisions issue (Maxi)
+- **v2.69.77 · 25.11.2026:** #888 round 3: a tool the model calls on the phone line waits on the database no longer than its turn has left, all its statements together and never past the 2 s bound; a statement cut there ends the turn like a late answer (out_of_time)
+- **v2.69.76 · 25.11.2026:** /chain: no queued sessions; planned items keep their order and get a session only when a lane is free (Maxi)
+- **v2.69.75 · 25.11.2026:** /chain: a build session never ends a turn while CI or Codex run (auto_archive_on_close is refused in auto mode, the coordinator archives); a session with a background task gets "merged #N: stop" before it is archived; merged PRs on the ship lane are cleared by Maxi with the x (Maxi)
+- **v2.69.74 · 25.11.2026:** #888 round 3: splitting a sentence into positions keeps the words of the growing part instead of reading it again at every separator, so that cut costs linear time on a long sentence; the card checks after it in search.py stay a docs/24 row
+- **v2.69.73 · 25.11.2026:** deep review of #972: the Asterisk image check meets a really frozen voice, starts Asterisk as the product does, checks the dialplan's modules by whole name, fails a late crash; a failed patch stops the image build; docs/24 rows for cold-cache rebuilds and the 22.12.0 wire contract
+- **v2.69.72 · 25.11.2026:** #888 round 3: a joining word (und, aber, dafür) or bitte is cut from a wish only as a word of its own, and every joining word in front of the next part goes, so "ohne Hund" no longer becomes "ohne H"
+- **v2.69.71 · 25.11.2026:** #888 round 3: sync_main.sh warns on a clean main with unpushed commits; the user-level sync-main.sh moved to scripts/claude_user_hooks/ and never fast-forwards over an ignored file
+- **v2.69.70 · 25.11.2026:** deep review of #997: after a refusal for a dish, a retry that names an allergen ("Ja, die ist ohne Erdnüsse") or speaks of the guest's health or tolerance is held again unless the turn's order text names the allergen, a refused sentence with an allergen the dish's own text licenses keeps the strict retry, words of tolerance hold a first answer next to an order step too, and "allergiefrei" goes to the team like "allergenfrei"; the negated licensed allergen left by #798 is #1022
+- **v2.69.69 · 25.11.2026:** #888 round 3: five scripted stand-in gaps of docs/24 closed (split number, nested group names, doch, replacement quantity, closed pickup)
+- **v2.69.68 · 24.11.2026:** #888 round 3: an expected rejection in an eval case names its call with args (postal code, draft type or address), the recorder keeps the arguments of rejected calls
+- **v2.69.67 · 24.11.2026:** #981: migration 047, one open callback per call as a partial unique index; a conflict is a replay, reopening next to an open card of the call is refused
+- **v2.69.66 · 24.11.2026:** #888 S8: a complaint rule is offered only for the newest order booked under the calling line in the last 24 hours, one offer per order and none after a complaint card; the card names the order
+- **v2.69.65 · 24.11.2026:** chain: one item per side session, archived after its merge; queued sessions started in Maxi's turn take free lanes while he is away; merged PRs on the ship lane row only Maxi clears
+- **v2.69.62 · 24.11.2026:** #1003: an allergy said into a protected sentence reaches the core; into a read-back the draft is read out again with the note before the yes
+- **v2.69.61 · 24.11.2026:** #987: card numbers are said with the prefix in capitals (S12, SM1), the trailing letter as stored
+- **v2.69.60 · 24.11.2026:** #74 (T-9.4): uptime check of /health from another machine, scripts/uptime_check.py from cron, one push on down and one on recovery
+- **v2.69.59 · 24.11.2026:** #980: migration 046, a partial index on the outbox by tenant and order id for the tickets of one order
+- **v2.69.58 · 24.11.2026:** chain: a finisher takes the next item instead of being archived, the coordinator archives finished side sessions, never stops for its own context and keeps the chain state in notes and memory, Dependabot PRs go to the ship lane
+- **v2.69.57 · 24.11.2026:** deps: fastapi 0.165.0, pydantic 2.14.4, pyyaml 6.0.4, ruff 0.17.6, sqlalchemy 2.1.9 (Dependabot #976, python-minor-patch group); no code change
+- **v2.69.56 · 24.11.2026:** deps: dependency-review-action v5.0.1 and action-semantic-pull-request v6.1.3 (Dependabot #975, actions group); no code change
+- **v2.69.55 · 24.11.2026:** deps: ntfy v2.38.1 and n8n 2.48.7 in the compose files (Dependabot #974, compose-images group); no code change
+- **v2.69.54 · 24.11.2026:** #984: restore.sh keeps owners, grants and database settings (`--without-owners` for a server without the roles), backup and restore reach a 127.0.0.1-only Postgres from a client container on Linux
+- **v2.69.53 · 24.11.2026:** #982: one helper for the forms of a number in deploy/asterisk/render.sh, no behaviour change
+- **v2.69.51 · 24.11.2026:** #979: English identifiers in the older GUI code (route functions of `api/gui/router.py`, names in `app.ts`), no behaviour change
+- **v2.69.50 · 24.11.2026:** #998: every open order reaches the call's card, a changed card rings on the tablet, a stale "Erledigt" closes nothing
+- **v2.69.49 · 24.11.2026:** #983 call_log.py in English (English option names, German kept as aliases), review points 3 and 4 fixed; #985 a partial decision-issue run drops the keys of the sections it rewrites
+- **v2.69.48 · 24.11.2026:** #930: option A recorded as a named residual (the core's note from the guest's words is read back as said), docs/05 and docs/24; docs only
+- **v2.69.47 · 24.11.2026:** chain: context size never stops a finishing session; it takes the next item and lets auto compaction carry it (Maxi: "Don't stop the chain any more")
+- **v2.69.46 · 24.11.2026:** #969 #970: the missed-leg card keeps the kitchen marker after a voice restart (from the call's health notes), in mode shadow and for an allergy said into a protected sentence
+- **v2.69.45 · 24.11.2026:** #929: a second allergy said after the read-back must reach a note; the model may ask for which dish
+- **v2.69.44 · 24.11.2026:** Operator sign-in: an IPv6 /64 also counts in its /48, a wait every 30th failure, so a spray of made-up names from one /48 is bounded (#962)
+- **v2.69.43 · 24.11.2026:** chain: a heavy step holds two lanes only while it runs and waits for room, turbo aims at -10 and ends 30 minutes before the reset, the chain runs on while Maxi is away (finisher takes the next item), Hold button, gates by item size
+- **v2.69.42 · 24.11.2026:** #993: an unanswered order joins the call's open card instead of hiding behind it
+- **v2.69.41 · 24.11.2026:** #928 R1 (Maxi): after a refusal only for naming a dish, the retry is judged like a first answer, held again only when it names a dish or speaks of the allergy
+- **v2.69.40 · 24.11.2026:** #928: dish sentences in a call about an allergy held to core sentences, price from the database (B, B2), with the deep review's fixes
+- **v2.69.39 · 24.11.2026:** #977 point 2: a plain decline without a cancel word after the stated time drops the order, and the hang-up writes no card
+- **v2.69.38 · 24.11.2026:** #977 point 4: the card of an unanswered order has its own reason, order_open ("Bestellung offen"), migration 045
+- **v2.69.37 · 24.11.2026:** #966 (d): a code step-up counts the passkeys again under the account's row
+- **v2.69.36 · 24.11.2026:** Leftover scan of /start lists files hidden by an index flag (#986)
+- **v2.69.35 · 24.11.2026:** #956: the card of a team leg nobody answered keeps the kitchen marker after a voice failure mid-call
+- **v2.69.34 · 24.11.2026:** #952 and #953: a dropped order draft is never replayed, and a call that ends while an order waits for its yes leaves a callback card
+- **v2.69.33 · 24.11.2026:** chain: a paused session gets no message in super slow, news waits in a note file
+- **v2.69.32 · 24.11.2026:** #775: own Asterisk 22.12.0 image from the official source, lives through failed media connections; drills 58 of 58
+- **v2.69.31 · 24.11.2026:** Chain: slow mode sleeps 45 minutes between parts; the coordinator counts its own cost (no helper agents in slow modes, /compact past 400k).
+- **v2.69.30 · 24.11.2026:** Chain: lanes counted in units (normal 3, slow 2, super slow 1, turbo up to 5, plus the ship lane), a heavy step with many agents holds two lanes and waits for 'go heavy'; slow breaks 30 minutes, paused sessions in super slow sleep 50 minutes.
+- **v2.69.29 · 24.11.2026:** scripts/window_burn.py measures how fast side sessions burn the 5-hour window per model (window of 23.11.2026)
+- **v2.69.28 · 24.11.2026:** Chain: four modes with hysteresis and ahead aimed at 97 percent, a Sonnet ship lane ships the queue, a side quest puts a lane to sleep, open decisions after an unattended chain go to an issue that /start and the next chain ask first.
