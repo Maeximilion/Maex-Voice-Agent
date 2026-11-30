@@ -1078,6 +1078,7 @@ class ConversationLoop:
                     call.name,
                     call.args,
                     seconds_left=self._left_in_turn(turn_started),
+                    said=user_text,
                 )
                 if result.error_code == OutOfTime.code:
                     # The tool ran into the turn's deadline (`db.bounded_by`):
@@ -1598,10 +1599,12 @@ class ConversationLoop:
         args: dict[str, Any],
         *,
         seconds_left: float | None = None,
+        said: str | None = None,
     ) -> ToolResult:
         """`seconds_left` only for the model's own tool calls: the core's
         handovers and cards are how a turn past its deadline still reaches
-        the team, and keep the line's bound (rule 5)."""
+        the team, and keep the line's bound (rule 5). `said`: the guest's
+        sentence of the turn."""
         return dispatch(
             self._session,
             state.call_id,
@@ -1618,6 +1621,7 @@ class ConversationLoop:
             in_cart=()
             if SAY_ALLERGY_SCOPE in f"{state.last_say} {state.unheard_say}"
             else [str(line["menu_item_id"]) for line in state.cart],
+            said=said,
         )
 
     def _table_to_team(

@@ -39,7 +39,7 @@ from api.domain.menu.search import (
     position_parts,
     say_understood,
 )
-from api.domain.menu.wishes import ALLERGY_NOTE
+from api.domain.menu.wishes import ALLERGY_NOTE, says_only
 from api.domain.ordering import draft_order
 from api.domain.reservations import check_slot, create_reservation
 from api.domain.status import get_service_status
@@ -289,6 +289,7 @@ def _search_menu(
     args: dict[str, Any],
     now: datetime | None,
     in_cart: Collection[str] = (),
+    said: str | None = None,
 ) -> BaseModel:
     """One sentence, one position (docs/04 §search_menu): if the guest names
     several, the sentence is split here and each part is searched. Over HTTP,
@@ -296,7 +297,8 @@ def _search_menu(
     instead. A part without a hit stays visible with error_code and say instead
     of silently dropping out. `in_cart`: the menu_item_ids of the order as it
     stands, so that an allergy said with one dish while the order holds
-    another is asked about like one said with several (#1084)."""
+    another is asked about like one said with several (#1084). `said`: the
+    guest's sentence of the turn, to tell whether the query is all of it."""
     req = SearchMenuRequest(call_id=call_id, tenant_id=tenant_id, **args)
     # Read the menu once per tool call, not per part (code review PR #155).
     card = card_format(session, tenant_id)
@@ -312,6 +314,7 @@ def _search_menu(
             now=now,
             split_check=False,
             card=card,
+            alone=said is not None and says_only(said, req.query),
         )
         # A dish that is out takes no scope question: the guest hears that it
         # is out and what is left, as before (#1084 review).
@@ -332,13 +335,7 @@ def _search_menu(
             try:
                 founds.append(
                     search_menu(
-                        session,
-                        tenant_id,
-                        part,
-                        req.max_results,
-                        now=now,
-                        card=card,
-                        cut=True,
+                        session, tenant_id, part, req.max_results, now=now, card=card
                     )
                 )
             except AppError as exc:
@@ -541,6 +538,7 @@ def dispatch(
     pending_order: uuid.UUID | EllipsisType | None = ...,
     seconds_left: float | None = None,
     in_cart: Collection[str] = (),
+    said: str | None = None,
 ) -> ToolResult:
     """`pending_order`: the order the conversation holds for a yes, None for
     none; it decides whether `draft_order` may replay a stored draft (#952).
@@ -548,7 +546,8 @@ def dispatch(
     left of the guest's turn, which bounds the tool's waits on the phone
     line (`db.bounded_by`), the statements of its log entry included.
     `in_cart`: the menu_item_ids of the conversation's order, for
-    `search_menu` (#1084)."""
+    `search_menu` (#1084). `said`: the guest's sentence of the turn, for
+    `search_menu`; None for a caller without one."""
     started = time.perf_counter()
     adapter = TOOLS.get(name)
     # Call and tenant come from the code, never from the model. A real model
@@ -565,7 +564,9 @@ def dispatch(
                 result = (
                     _draft_order(session, call_id, tenant_id, args, now, pending_order)
                     if adapter is _draft_order
-                    else _search_menu(session, call_id, tenant_id, args, now, in_cart)
+                    else _search_menu(
+                        session, call_id, tenant_id, args, now, in_cart, said
+                    )
                     if adapter is _search_menu
                     else adapter(session, call_id, tenant_id, args, now)
                 )

@@ -27,6 +27,7 @@ few hundred rows the difference is small; as the menu grows, the index carries
 the search.
 """
 
+import re
 import uuid
 import zlib
 from collections.abc import Callable
@@ -801,14 +802,39 @@ def _orders_one(
     return exact and orders_one(query, said, wish, name)
 
 
-def _takes_a_dish(session: Session, tenant_id: uuid.UUID, wish: Wish) -> bool:
-    """Does one of several options of one group bear the name of a dish? "die 31
-    mit Spiegelei und Frühlingsrollen" may then name two dishes."""
+_AND = re.compile(r" und ", re.IGNORECASE)
+_LED_BY_MIT = re.compile(r"mit ", re.IGNORECASE)
+_LED_BY_EXTRA = re.compile(r"(?:mit )?extra ", re.IGNORECASE)
+
+
+def _may_be_a_dish(
+    session: Session,
+    tenant_id: uuid.UUID,
+    search: Callable[[str], SearchResult],
+    said: str | None,
+    wish: Wish,
+) -> bool:
+    """May a part of several options of one group name a dish? One behind the
+    first, unless "extra" leads it: whatever the search finds for it, as the
+    split takes it ("die 31 mit Spiegelei und Salat, bitte"). Or the dish with
+    a part of the wish, when it is `said` by its name: "eine Pizza mit Salami
+    und Oliven" next to a dish called "Pizza mit Salami"."""
     options = wish.options or []
-    return len({option.group for option in options}) < len(options) and any(
-        _alias_items(session, tenant_id, option.option)
-        or _named_dish(session, tenant_id, option.option)
-        for option in options
+    if len({option.group for option in options}) == len(options):
+        return False
+    parts = _AND.split(wish.text)
+    for part in parts[1:]:
+        if _LED_BY_EXTRA.match(part) is None:
+            try:
+                search(_LED_BY_MIT.sub("", part, count=1))
+            except NotFound:
+                continue
+            except Ambiguous:
+                pass
+            return True
+    return said is not None and any(
+        _named_dish(session, tenant_id, f"{said} {' und '.join(parts[:n])}")
+        for n in range(1, len(parts))
     )
 
 
@@ -816,7 +842,7 @@ def _search_with_wish(
     session: Session,
     tenant_id: uuid.UUID,
     query: str,
-    cut: bool,
+    alone: bool,
     candidates: list[tuple[str, str, str]],
     max_results: int,
     now: datetime,
@@ -873,9 +899,15 @@ def _search_with_wish(
     for said, wish, segment in candidates[first:]:
         if names_it(hit.name, segment):
             continue
-        plain = not cut and _orders_one(query, said, wish, found, dish)
+        plain = alone and _orders_one(query, said, wish, found, dish)
         classified = classify_wish(wish, hit.option_groups, hit.name if plain else None)
-        if classified is not None and _takes_a_dish(session, tenant_id, classified):
+        if classified is not None and _may_be_a_dish(
+            session,
+            tenant_id,
+            _piece_search(session, tenant_id, now, high, low, card),
+            None if found.match_type == "exact_number" else said,
+            classified,
+        ):
             classified = classify_wish(wish, hit.option_groups)
         if classified is None:
             # A denied allergy and nothing else ("ich habe keine Allergie").
@@ -896,13 +928,14 @@ def search_menu(
     *,
     split_check: bool = True,
     card: CardFormat | None = None,
-    cut: bool = False,
+    alone: bool = False,
 ) -> SearchResult:
     """`split_check=False` only for `position_parts`: the search per piece and
     over the whole sentence must not run the check for several positions again.
-    `card`: the card format, if the caller has already read it. `cut`: the query
-    is a part of a longer sentence, so what the guest says about its dish may
-    stand in another part ("..., das Gemüse doch nicht")."""
+    `card`: the card format, if the caller has already read it. `alone`: the
+    query is all the guest said (`wishes.says_only`), so no other part of the
+    sentence says more about its dish ("..., das Gemüse doch nicht"). Only then
+    may several options of one group be taken."""
     now = now or utcnow()
     # Which prefixes a number can carry ("S12") is decided by the menu
     # (T-4.12); read once per search, including the recursive calls.
@@ -924,7 +957,7 @@ def search_menu(
                 session,
                 tenant_id,
                 query,
-                cut,
+                alone,
                 candidates,
                 max_results,
                 now,

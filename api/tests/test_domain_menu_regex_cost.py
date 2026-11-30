@@ -150,7 +150,12 @@ CASES = [
         wishes._EACH_WANTED.fullmatch,
         "mit #" + " und mit extra #" * (LENGTH // 16) + " x",
     ),
-    ("_BREAKS, hyphens inside a word", wishes._BREAKS.search, "a-" * LENGTH + "a"),
+    ("_plain, hyphens inside a word", wishes._plain, "a-" * LENGTH + "a"),
+    (
+        "says_only, a chain of words",
+        lambda text: wishes.says_only(text, text[4:]),
+        "und " * (LENGTH // 4) + "x",
+    ),
     (
         "orders_one, a chain of words",
         lambda text: wishes.orders_one(text, "die 31", "mit x", None),
