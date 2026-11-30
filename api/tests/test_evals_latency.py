@@ -5,7 +5,19 @@ import math
 
 import pytest
 
-from evals.latency import STAGES, WarmUps, attribute, markdown, quantiles, summarize
+from api.agent import messages_llm
+from api.agent.llm import ChatCompletionsLLM
+from api.agent.warm_up import ModelWarmUp
+from api.agent.warm_up import logger as warm_up_logger
+from evals.latency import (
+    STAGES,
+    WarmUps,
+    attribute,
+    markdown,
+    model_side,
+    quantiles,
+    summarize,
+)
 
 # One turn: the caller's speech ends at 10.0, the first audio is heard at 12.0.
 TURN = [
@@ -114,3 +126,28 @@ def test_the_report_says_whether_a_warm_up_was_sent_and_how_long_it_took():
 
     assert "Warm-up after 480 s without an answer" in text
     assert "model warm-up answered {'seconds': 10.4}" in text
+
+
+def test_the_report_listens_to_what_the_warm_up_logs():
+    level = warm_up_logger.level
+    warm_up_logger.setLevel(logging.WARNING)
+    warm_ups = WarmUps.listening()
+    try:
+        warm_up_logger.info("model warm-up skipped")
+    finally:
+        warm_up_logger.removeHandler(warm_ups)
+        warm_up_logger.setLevel(level)
+
+    assert len(warm_ups.seen) == 1 and "model warm-up skipped" in warm_ups.seen[0]
+
+
+def test_the_measured_call_gets_the_model_as_the_service_builds_it(monkeypatch):
+    plain = ChatCompletionsLLM("http://model.test/v1", "m")
+    monkeypatch.setattr(messages_llm, "client_from_settings", lambda: plain)
+    warm_up = ModelWarmUp(lambda: ChatCompletionsLLM("http://model.test/v1", "m"), 480)
+
+    on, off = model_side(warm_up), model_side(None)
+
+    assert on["warm_up"] == warm_up.start and off["warm_up"] is None
+    assert on["llm_factory"](None).on_answer == warm_up.answered
+    assert off["llm_factory"](None).on_answer is None

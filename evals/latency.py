@@ -546,8 +546,6 @@ def main(argv: list[str] | None = None) -> int:
     from sqlalchemy.orm import Session
 
     from api.agent import loop as agent_loop
-    from api.agent.messages_llm import client_from_settings
-    from api.agent.warm_up import logger as warm_up_logger
     from api.agent.warm_up import warm_up_from_settings
     from api.config import settings
     from api.db import bounded_sessions
@@ -564,9 +562,7 @@ def main(argv: list[str] | None = None) -> int:
     from sim.replay import customer_lines
 
     # As the service has it: off unless `LLM_WARM_UP_AFTER_SECONDS` is set.
-    warm_ups = WarmUps()
-    warm_up_logger.addHandler(warm_ups)
-    warm_up_logger.setLevel(logging.INFO)
+    warm_ups = WarmUps.listening()
     warm_up = warm_up_from_settings()
     levels = [int(n) for n in args.calls.split(",")]
     models = Path(os.environ.get("SPEECH_MODELS", "/models"))
@@ -631,16 +627,11 @@ def main(argv: list[str] | None = None) -> int:
             tenant_id = tenant.id
         lines = Lines()
 
-        def llm(_db: Any) -> Any:
-            client = warm_up.client() if warm_up else client_from_settings()
-            return TimedLLM(client, _rec())
-
         handler = CallHandler(
             lines,
             tenant_id=tenant_id,
             session_factory=bounded_sessions(DB_TIMEOUT_MS, url=url),
-            llm_factory=llm,
-            warm_up=warm_up.start if warm_up else None,
+            **model_side(warm_up),
             now=DEFAULT_NOW,
         )
         events = TimedEvents(handler)
@@ -753,12 +744,32 @@ def markdown_level(level: int, data: dict[str, Any]) -> str:
     )
 
 
+def model_side(warm_up: Any) -> dict[str, Any]:
+    """What `CallHandler` gets for the model, as the service builds it."""
+    from api.agent.messages_llm import client_from_settings
+
+    def llm(_db: Any) -> Any:
+        client = warm_up.client() if warm_up else client_from_settings()
+        return TimedLLM(client, _rec())
+
+    return {"llm_factory": llm, "warm_up": warm_up.start if warm_up else None}
+
+
 class WarmUps(logging.Handler):
     """What the warm-up logged, for the report: sent, skipped, how long it took."""
 
     def __init__(self) -> None:
         super().__init__()
         self.seen: list[str] = []
+
+    @classmethod
+    def listening(cls) -> WarmUps:
+        from api.agent.warm_up import logger
+
+        warm_ups = cls()
+        logger.addHandler(warm_ups)
+        logger.setLevel(logging.INFO)
+        return warm_ups
 
     def emit(self, record: logging.LogRecord) -> None:
         said = f"{record.getMessage()} {getattr(record, 'extra', {})}"

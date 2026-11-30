@@ -49,14 +49,22 @@ GREETING_START = "Guten Tag, hier ist der KI-Assistent"
 
 
 def answer(content: str = '{"say": "Gern."}', status: int = 200) -> httpx.Response:
-    return httpx.Response(
-        status,
-        json={
-            "model": "test-model",
-            "choices": [{"message": {"role": "assistant", "content": content}}],
-            "usage": {"prompt_tokens": 8, "completion_tokens": 1},
-        },
-    )
+    body = {
+        "model": "test-model",
+        "choices": [{"message": {"role": "assistant", "content": content}}],
+        "usage": {"prompt_tokens": 8, "completion_tokens": 1},
+    }
+    return httpx.Response(status, stream=Whole(json.dumps(body).encode()))
+
+
+class Whole(httpx.SyncByteStream):
+    """An answer as it comes from a socket: unread until the client reads it."""
+
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __iter__(self):
+        yield self.body
 
 
 class Server:
@@ -84,7 +92,7 @@ class Server:
         if self.error is not None:
             raise self.error
         if self.body is not None:
-            return httpx.Response(self.status, content=self.body)
+            return httpx.Response(self.status, stream=Whole(self.body))
         return answer(status=self.status)
 
     def client(self) -> ChatCompletionsLLM:
@@ -172,20 +180,38 @@ class Drops(httpx.SyncByteStream):
 @pytest.mark.parametrize(
     ("piece", "pause", "timeout"), [(b" ", 0.01, 0.1), (b" " * 4096, 0.0, 30.0)]
 )
-def test_an_answer_without_an_end_is_cut_off(piece, pause, timeout):
+@pytest.mark.parametrize("headers", [{}, {"content-encoding": "gzip"}])
+def test_an_answer_without_an_end_is_cut_off(piece, pause, timeout, headers):
     """httpx limits each read, not the answer: one in drops, or one that grows,
     would keep the warm-up, its thread and its connection for ever."""
     drops = Drops(piece, pause)
     client = ChatCompletionsLLM(
         "http://model.test/v1",
         "m",
-        transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=drops)),
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, stream=drops, headers=headers)
+        ),
     )
 
     with pytest.raises(LLMError, match="without an end"):
         client.warm_up(timeout=timeout)
 
     assert drops.sent < 200
+
+
+def test_the_answer_is_asked_for_uncompressed():
+    """A compressed one can come in drops that decode to nothing for ever."""
+    asked: list[str] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        asked.append(request.headers["accept-encoding"])
+        return answer()
+
+    ChatCompletionsLLM(
+        "http://model.test/v1", "m", transport=httpx.MockTransport(respond)
+    ).warm_up(timeout=30.0)
+
+    assert asked == ["identity"]
 
 
 @pytest.mark.parametrize(
@@ -275,7 +301,7 @@ def test_the_decision_is_taken_under_the_lock(server):
     watched = ModelWarmUp(server.client, AFTER, clock=clock)
     watched.answered()
     watched.start()
-    watched.failed()
+    watched.failed(timed_out=True)
 
     assert held == [True, True, True]
 
@@ -423,17 +449,22 @@ def test_the_first_turn_sends_its_own_request_beside_a_running_one(server, warm_
     "fault",
     [
         {"error": httpx.ConnectError("refused")},
+        {"error": httpx.ReadError("reset")},
+        {"error": httpx.RemoteProtocolError("gone")},
         {"error": httpx.ReadTimeout("slow")},
         {"status": 503},
     ],
 )
-@pytest.mark.parametrize(("seconds", "woken"), [(59, False), (60, True)])
+@pytest.mark.parametrize("seconds", [20, 59, 60])
 def test_a_call_whose_request_got_no_answer_has_the_next_one_wake_the_model(
-    server, clock, warm_up, fault, seconds, woken
+    server, clock, warm_up, fault, seconds
 ):
-    """A server that was restarted or lost its model in between. Not within a
-    minute of an answer: that one proves the model is loaded, and the request
-    was cut off by the turn's deadline or was another call's."""
+    """A server that was restarted or lost its model in between. One that timed
+    out counts only a minute after an answer: that one proves the model is
+    loaded, and the request was cut off by the turn's deadline or was another
+    call's."""
+    timed_out = isinstance(fault.get("error"), httpx.TimeoutException)
+    woken = seconds >= 60 or not timed_out
     warm_up.client().next_turn("system", {}, "Hallo")
     clock.now += seconds
     for name, value in fault.items():
@@ -482,7 +513,9 @@ def test_a_failure_is_logged_once_and_the_next_call_tries_again(
         idle()
 
     [record] = [r for r in caplog.records if r.name == warm_up_module.__name__]
-    assert "refused" not in str(record.__dict__["extra"])
+    assert not {"refused", "anything"} & set(
+        str(record.__dict__["extra"]).replace("'", " ").split()
+    )
     assert record.levelno == logging.WARNING
     assert "warm-up failed" in record.getMessage()
     assert server.closed == 1
@@ -508,21 +541,35 @@ def test_a_call_that_sends_none_says_so(server, clock, warm_up, caplog):
     assert record.__dict__["extra"] == {"running": False, "answered_seconds_ago": 100}
 
 
-def test_its_log_lines_name_the_call_that_sent_it(server, monkeypatch):
-    seen: list[str | None] = []
-    monkeypatch.setattr(
-        warm_up_module, "_log_failure", lambda exc: seen.append(call_id_var.get())
-    )
-    server.error = httpx.ConnectError("refused")
+def test_its_log_lines_name_the_call_that_sent_it(server, monkeypatch, caplog):
+    """Ours only: httpx's line for the request must not read as one more of the
+    call's, so the request is sent outside its context."""
+    sent_in: list[str | None] = []
+    built = server.client
 
+    def client() -> ChatCompletionsLLM:
+        sent_in.append(call_id_var.get())
+        return built()
+
+    monkeypatch.setattr(server, "client", client)
     bind_call_id("the-call")
     try:
-        ModelWarmUp(server.client, AFTER).start()
-        idle()
+        with caplog.at_level(logging.INFO, logger=warm_up_module.__name__):
+            for error in (None, httpx.ConnectError("refused")):
+                server.error = error
+                ModelWarmUp(server.client, AFTER).start()
+                idle()
     finally:
         bind_call_id(None)
 
-    assert seen == ["the-call"]
+    lines = [r for r in caplog.records if r.name == warm_up_module.__name__]
+    assert [r.getMessage() for r in lines] == [
+        "model warm-up answered",
+        "model warm-up failed, the call goes on without it",
+    ]
+    assert [r.levelno for r in lines] == [logging.INFO, logging.WARNING]
+    assert [r.__dict__["extra"]["call_id"] for r in lines] == ["the-call"] * 2
+    assert sent_in == [None, None]
 
 
 def test_a_client_that_cannot_be_built_is_a_failure_like_any_other(caplog):
@@ -566,6 +613,16 @@ def own_server(monkeypatch):
     }.items():
         monkeypatch.setattr(settings, name, value)
     return monkeypatch
+
+
+def test_the_start_says_that_it_is_on(own_server, caplog):
+    with caplog.at_level(logging.INFO, logger=warm_up_module.__name__):
+        warm_up_from_settings()
+
+    [record] = [r for r in caplog.records if r.name == warm_up_module.__name__]
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == "model warm-up at a call's start is on"
+    assert record.__dict__["extra"] == {"after_seconds": AFTER}
 
 
 def test_it_is_off_until_the_setting_says_otherwise(own_server):
@@ -619,6 +676,13 @@ def test_a_hosted_model_gets_no_request_outside_a_callers_turn(
         ("http://8.8.8.8/v1", False),
         ("http://[2001:4860:4860::8888]/v1", False),
         ("http://[::ffff:8.8.8.8]/v1", False),
+        ("http://172.16.0.9/v1", True),
+        ("http://172.32.0.9/v1", False),
+        ("http://[2002:808:808::1]/v1", False),
+        ("http://[2001::1]/v1", False),
+        ("http://203.0.113.7/v1", False),
+        ("http://169.254.169.254/v1", False),
+        ("http://xn--/v1", False),
         ("http://134744072/v1", False),
         ("http://0x08080808/v1", False),
         ("http://user:secret@localhost/v1", False),

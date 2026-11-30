@@ -282,7 +282,8 @@ class ChatCompletionsLLM:
         # Told of every answer of the model, before it is judged, and of every
         # request the server did not answer (`agent/warm_up.py`).
         self.on_answer: Callable[[], None] | None = None
-        self.on_failure: Callable[[], None] | None = None
+        # ... told whether it timed out, which a server that runs can do too.
+        self.on_failure: Callable[[bool], None] | None = None
         self._http = httpx.Client(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
@@ -364,7 +365,7 @@ class ChatCompletionsLLM:
                 self.on_answer()
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
             if self.on_failure is not None and _unanswered(exc):
-                self.on_failure()
+                self.on_failure(isinstance(exc, httpx.TimeoutException))
             raise LLMError(f"model call failed: {type(exc).__name__}") from exc
         if not isinstance(content, str):
             raise LLMError("model answer without text")
@@ -382,15 +383,20 @@ class ChatCompletionsLLM:
         try:
             # `timeout` counts per phase and per read, the clock for the answer
             # as a whole: a server that sends it in drops ends at about twice.
+            # Raw and uncompressed, so every drop comes to the clock.
             # shortcut: headers sent in drops are not bounded by the clock; if a
             # server does that, read the socket itself.
             began = time.monotonic()
             answer = b""
             with self._http.stream(
-                "POST", "chat/completions", json=body, timeout=timeout
+                "POST",
+                "chat/completions",
+                json=body,
+                timeout=timeout,
+                headers={"Accept-Encoding": "identity"},
             ) as response:
                 response.raise_for_status()
-                for part in response.iter_bytes():
+                for part in response.iter_raw():
                     answer += part
                     late = time.monotonic() - began > timeout
                     if late or len(answer) > WARM_UP_MAX_BYTES:

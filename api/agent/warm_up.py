@@ -22,24 +22,37 @@ import ipaddress
 import threading
 import time
 from collections.abc import Callable
-from contextvars import copy_context
 
 import httpx
 
 from api.agent.llm import ChatCompletionsLLM, LLMError
 from api.agent.messages_llm import CLAUDE_PREFIX
 from api.config import settings
-from api.core.logging import get_logger
+from api.core.logging import call_id_var, get_logger
 
 THREAD_NAME = "model warm-up"
 # How long the server may take to load and answer. Longer than the 14 to 20 s
 # measured with Ollama, which drops a load when the client that asked for it
 # leaves. Until then the next call sends none.
 WARM_UP_SECONDS = 60.0
-# An answer this recent proves the model is loaded, also when a request fails
+# An answer this recent proves the model is loaded, also when a request times out
 # behind it: cut by the turn's deadline, or beside another call's answer.
 # Above the turn deadline (10 s by default).
 FRESH_SECONDS = 60.0
+# The addresses of a house. Not `is_private`, which also holds for tunnel and
+# documentation ranges (6to4, Teredo) that lead elsewhere, and for the link-local
+# one of a cloud's metadata service.
+HOUSE = [
+    ipaddress.ip_network(network)
+    for network in (
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "127.0.0.0/8",
+        "::1/128",
+        "fc00::/7",
+    )
+]
 
 logger = get_logger(__name__)
 
@@ -74,12 +87,15 @@ class ModelWarmUp:
         with self._lock:
             self._answered_at = self._clock()
 
-    def failed(self) -> None:
+    def failed(self, timed_out: bool) -> None:
         """A call's request got no answer of the server: the model may be gone
-        (a restart, another model on the card), so the next call wakes it."""
+        (a restart, another model on the card), so the next call wakes it. At
+        once when the server refused or failed; a request that timed out says
+        little while the model has just answered."""
         with self._lock:
             at = self._answered_at
-            if at is not None and self._clock() - at >= FRESH_SECONDS:
+            fresh = at is not None and self._clock() - at < FRESH_SECONDS
+            if not (timed_out and fresh):
                 self._answered_at = None
 
     def start(self) -> None:
@@ -103,19 +119,20 @@ class ModelWarmUp:
             )
             return
         try:
-            # A daemon: the end of the process does not wait for the server. In
-            # the call's context, so its log lines name the call that sent it.
+            # A daemon: the end of the process does not wait for the server. Not
+            # in the call's context: httpx logs each request, and this one would
+            # read as one more of the call's. Our own lines name the call.
             threading.Thread(
-                target=copy_context().run,
-                args=(self._run,),
+                target=self._run,
+                args=(call_id_var.get(),),
                 name=THREAD_NAME,
                 daemon=True,
             ).start()
         except Exception as exc:  # noqa: BLE001 - out of threads is no failed call
             self._running = False
-            _log_failure(exc)
+            _log_failure(exc, call_id_var.get())
 
-    def _run(self) -> None:
+    def _run(self, call_id: str | None) -> None:
         llm: ChatCompletionsLLM | None = None
         began = time.monotonic()
         try:
@@ -124,10 +141,15 @@ class ModelWarmUp:
             self.answered()
             logger.info(
                 "model warm-up answered",
-                extra={"extra": {"seconds": round(time.monotonic() - began, 1)}},
+                extra={
+                    "extra": {
+                        "call_id": call_id,
+                        "seconds": round(time.monotonic() - began, 1),
+                    }
+                },
             )
         except Exception as exc:  # noqa: BLE001 - never the call
-            _log_failure(exc)
+            _log_failure(exc, call_id)
         finally:
             self._running = False
             if llm is not None:
@@ -135,12 +157,12 @@ class ModelWarmUp:
                     llm.close()
 
 
-def _log_failure(exc: Exception) -> None:
+def _log_failure(exc: Exception, call_id: str | None) -> None:
     # `LLMError` names the kind of failure; another message may hold the address.
     error = str(exc) if isinstance(exc, LLMError) else type(exc).__name__
     logger.warning(
         "model warm-up failed, the call goes on without it",
-        extra={"extra": {"error": error}},
+        extra={"extra": {"call_id": call_id, "error": error}},
     )
 
 
@@ -176,13 +198,14 @@ def in_house(url: str) -> bool:
     a server passes the request on to a hosted model cannot be seen from here."""
     try:
         parsed = httpx.URL(url)
-    except httpx.InvalidURL:
+        host = parsed.host
+    except (httpx.InvalidURL, ValueError):
         return False
-    host = parsed.host
     if parsed.userinfo:
         return False
     try:
-        return ipaddress.ip_address(host).is_private
+        address = ipaddress.ip_address(host)
+        return any(address in network for network in HOUSE)
     except ValueError:
         # A letter first: a number is read as an IP address by the resolver.
         return host == "host.docker.internal" or (
