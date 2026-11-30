@@ -1,10 +1,10 @@
 """A model server of our own that sleeps when idle is woken at a call's start (#1105).
 
 llama-server unloads its model after `--sleep-idle-seconds`; the first request
-of the next call loads it for about 10 s, runs into the turn deadline of 10 s
-and the call goes to the team. One small request in the background, while the
-greeting plays, takes that load off the caller's first turn. Whatever becomes
-of it, the call goes on as without it (CLAUDE.md §2 rule 5).
+of the next call loads it, runs into the turn deadline of 10 s and the call goes
+to the team. One small request in the background, while the greeting plays,
+starts that load before the caller's first turn. It is no part of the call
+(CLAUDE.md §2 rule 5).
 """
 
 import contextlib
@@ -16,16 +16,20 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from sqlalchemy import update
+from sqlalchemy import event, update
+from sqlalchemy.engine import Engine
 
 from api.agent import warm_up as warm_up_module
 from api.agent.llm import ChatCompletionsLLM, LLMError, Usage
-from api.agent.warm_up import ModelWarmUp, warm_up_from_settings
+from api.agent.messages_llm import MessagesLLM
+from api.agent.warm_up import ModelWarmUp, in_house, warm_up_from_settings
 from api.config import Settings, settings
+from api.core.logging import bind_call_id, call_id_var
 from api.models import ServiceConfig
 from api.telephony import app as voice_app
 from api.telephony.adapters.fake import FakeTelephony
 from api.telephony.handler import SAY_OUTAGE
+from api.telephony.handler import logger as handler_logger
 from api.tests.test_compose_ports import BASE, _load
 from api.tests.test_telephony import (  # noqa: F401 - fixtures
     TEAM_PHONE,
@@ -64,6 +68,7 @@ class Server:
         self.threads: list[str] = []
         self.status = status
         self.error: Exception | None = None
+        self.body: bytes | None = None
         self.closed = 0
         self.asked = threading.Event()
         self.loaded = threading.Event()
@@ -78,6 +83,8 @@ class Server:
         assert self.loaded.wait(10)
         if self.error is not None:
             raise self.error
+        if self.body is not None:
+            return httpx.Response(self.status, content=self.body)
         return answer(status=self.status)
 
     def client(self) -> ChatCompletionsLLM:
@@ -149,6 +156,57 @@ def test_the_request_is_the_smallest_that_loads_the_model(server):
     assert set(server.timeouts[0].values()) == {30.0}
 
 
+class Drops(httpx.SyncByteStream):
+    """An answer that never ends, each piece in time for the next read."""
+
+    def __init__(self, piece: bytes, pause: float) -> None:
+        self.piece, self.pause, self.sent = piece, pause, 0
+
+    def __iter__(self):
+        while self.sent < 500:
+            self.sent += 1
+            time.sleep(self.pause)
+            yield self.piece
+
+
+@pytest.mark.parametrize(
+    ("piece", "pause", "timeout"), [(b" ", 0.01, 0.1), (b" " * 4096, 0.0, 30.0)]
+)
+def test_an_answer_without_an_end_is_cut_off(piece, pause, timeout):
+    """httpx limits each read, not the answer: one in drops, or one that grows,
+    would keep the warm-up, its thread and its connection for ever."""
+    drops = Drops(piece, pause)
+    client = ChatCompletionsLLM(
+        "http://model.test/v1",
+        "m",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=drops)),
+    )
+
+    with pytest.raises(LLMError, match="without an end"):
+        client.warm_up(timeout=timeout)
+
+    assert drops.sent < 200
+
+
+@pytest.mark.parametrize(
+    "body", [b"<html>Bad gateway</html>", b"", b"{}", b"[]", b'{"choices": []}']
+)
+def test_a_page_with_status_200_is_no_loaded_model(server, warm_up, body):
+    """A proxy's, in front of a server that is gone: neither a warm-up nor a
+    turn that got it counts as an answer."""
+    server.body = body
+    with pytest.raises(LLMError):
+        server.client().warm_up(timeout=30.0)
+    with pytest.raises(LLMError):
+        warm_up.client().next_turn("system", {}, "Hallo")
+    server.body = None
+
+    warm_up.start()
+    idle()
+
+    assert len(server.requests) == 3
+
+
 def test_the_request_is_no_part_of_a_calls_usage(server):
     client = server.client()
 
@@ -174,6 +232,71 @@ def test_a_server_that_does_not_answer_is_a_model_error(server, fault):
 
 
 # -- when it is sent ------------------------------------------------------------
+
+
+def test_it_returns_before_anything_of_it_has_happened(server):
+    """The client too is built in its own thread: a TLS context takes time."""
+    go, built_in = threading.Event(), []
+
+    def client() -> ChatCompletionsLLM:
+        built_in.append(threading.current_thread().name)
+        assert go.wait(5)
+        return server.client()
+
+    warm_up = ModelWarmUp(client, AFTER)
+    began = time.monotonic()
+    warm_up.start()
+    took = time.monotonic() - began
+    go.set()
+    idle()
+
+    assert took < 1.0
+    assert built_in == [warm_up_module.THREAD_NAME]
+
+
+def test_it_gives_the_server_a_minute(server, warm_up):
+    """Longer than a load takes (14 to 20 s with Ollama, which drops a load when
+    its client leaves), and an end: the next call waits for it to send its own."""
+    warm_up.start()
+    idle()
+
+    assert set(server.timeouts[0].values()) == {60.0}
+
+
+def test_the_decision_is_taken_under_the_lock(server):
+    """Two calls that start at once cannot both find none running: what the
+    decision reads is read with the lock held."""
+    held: list[bool] = []
+
+    def clock() -> float:
+        held.append(watched._lock.locked())
+        return 1000.0
+
+    watched = ModelWarmUp(server.client, AFTER, clock=clock)
+    watched.answered()
+    watched.start()
+    watched.failed()
+
+    assert held == [True, True, True]
+
+
+def test_it_touches_no_database(server, warm_up, migrated_db_url):
+    statements: list[str] = []
+
+    def seen(*_: object) -> None:
+        statements.append(threading.current_thread().name)
+
+    for moment in ("connect", "checkout", "begin"):
+        event.listen(Engine, moment, seen)
+    try:
+        warm_up.start()
+        idle()
+    finally:
+        for moment in ("connect", "checkout", "begin"):
+            event.remove(Engine, moment, seen)
+
+    assert server.requests
+    assert warm_up_module.THREAD_NAME not in statements
 
 
 def test_it_runs_beside_its_caller(server, warm_up):
@@ -296,6 +419,48 @@ def test_the_first_turn_sends_its_own_request_beside_a_running_one(server, warm_
     assert said == ["Gern."]
 
 
+@pytest.mark.parametrize(
+    "fault",
+    [
+        {"error": httpx.ConnectError("refused")},
+        {"error": httpx.ReadTimeout("slow")},
+        {"status": 503},
+    ],
+)
+@pytest.mark.parametrize(("seconds", "woken"), [(59, False), (60, True)])
+def test_a_call_whose_request_got_no_answer_has_the_next_one_wake_the_model(
+    server, clock, warm_up, fault, seconds, woken
+):
+    """A server that was restarted or lost its model in between. Not within a
+    minute of an answer: that one proves the model is loaded, and the request
+    was cut off by the turn's deadline or was another call's."""
+    warm_up.client().next_turn("system", {}, "Hallo")
+    clock.now += seconds
+    for name, value in fault.items():
+        setattr(server, name, value)
+    with pytest.raises(LLMError):
+        warm_up.client().next_turn("system", {}, "Hallo")
+    server.error, server.status = None, 200
+
+    warm_up.start()
+    idle()
+
+    assert len(server.requests) == (3 if woken else 2)
+
+
+def test_a_refused_request_comes_from_a_server_that_runs(server, clock, warm_up):
+    warm_up.client().next_turn("system", {}, "Hallo")
+    clock.now += AFTER - 1
+    server.status = 400
+    with pytest.raises(LLMError):
+        warm_up.client().next_turn("system", {}, "Hallo")
+
+    warm_up.start()
+    idle()
+
+    assert len(server.requests) == 2
+
+
 # -- what becomes of it ----------------------------------------------------------
 
 
@@ -317,6 +482,7 @@ def test_a_failure_is_logged_once_and_the_next_call_tries_again(
         idle()
 
     [record] = [r for r in caplog.records if r.name == warm_up_module.__name__]
+    assert "refused" not in str(record.__dict__["extra"])
     assert record.levelno == logging.WARNING
     assert "warm-up failed" in record.getMessage()
     assert server.closed == 1
@@ -325,6 +491,38 @@ def test_a_failure_is_logged_once_and_the_next_call_tries_again(
     warm_up.start()
     idle()
     assert len(server.requests) == 2
+
+
+def test_a_call_that_sends_none_says_so(server, clock, warm_up, caplog):
+    """Without it an idle time below the setting looks like a warm-up that is
+    switched off."""
+    warm_up.start()
+    idle()
+    clock.now += 100
+    caplog.clear()
+    with caplog.at_level(logging.INFO):
+        warm_up.start()
+
+    [record] = [r for r in caplog.records if r.name == warm_up_module.__name__]
+    assert record.getMessage() == "model warm-up skipped"
+    assert record.__dict__["extra"] == {"running": False, "answered_seconds_ago": 100}
+
+
+def test_its_log_lines_name_the_call_that_sent_it(server, monkeypatch):
+    seen: list[str | None] = []
+    monkeypatch.setattr(
+        warm_up_module, "_log_failure", lambda exc: seen.append(call_id_var.get())
+    )
+    server.error = httpx.ConnectError("refused")
+
+    bind_call_id("the-call")
+    try:
+        ModelWarmUp(server.client, AFTER).start()
+        idle()
+    finally:
+        bind_call_id(None)
+
+    assert seen == ["the-call"]
 
 
 def test_a_client_that_cannot_be_built_is_a_failure_like_any_other(caplog):
@@ -372,7 +570,8 @@ def own_server(monkeypatch):
 
 def test_it_is_off_until_the_setting_says_otherwise(own_server):
     assert Settings.model_fields["llm_warm_up_after_seconds"].default == 0
-    assert warm_up_from_settings() is not None
+    on = warm_up_from_settings()
+    assert on is not None and on._after_seconds == AFTER
 
     own_server.setattr(settings, "llm_warm_up_after_seconds", 0)
 
@@ -381,7 +580,12 @@ def test_it_is_off_until_the_setting_says_otherwise(own_server):
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("llm_model", "claude-haiku-4-5"), ("llm_api_key", "a-key-of-a-hosted-model")],
+    [
+        ("llm_model", "claude-haiku-4-5"),
+        ("llm_api_key", "a-key-of-a-hosted-model"),
+        ("llm_base_url", "https://api.hosted.example/v1"),
+        ("llm_base_url", "https://user:a-key-of-a-hosted-model@host/v1"),
+    ],
 )
 def test_a_hosted_model_gets_no_request_outside_a_callers_turn(
     own_server, caplog, name, value
@@ -395,6 +599,38 @@ def test_a_hosted_model_gets_no_request_outside_a_callers_turn(
 
     assert "no model warm-up" in caplog.text
     assert "a-key-of-a-hosted-model" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("url", "ours"),
+    [
+        ("http://localhost:11434/v1", True),
+        ("http://LOCALHOST:11434/v1", True),
+        ("http://127.0.0.1:8080/v1", True),
+        ("http://host.docker.internal:8080/v1", True),
+        ("http://model:8080/v1", True),
+        ("http://10.0.0.7/v1", True),
+        ("http://192.168.178.20:8080/v1", True),
+        ("http://[::1]:8080/v1", True),
+        ("http://[fd00::7]/v1", True),
+        ("https://api.hosted.example/v1", False),
+        ("http://localhost.hosted.example/v1", False),
+        ("http://host.docker.internal.hosted.example/v1", False),
+        ("http://8.8.8.8/v1", False),
+        ("http://[2001:4860:4860::8888]/v1", False),
+        ("http://[::ffff:8.8.8.8]/v1", False),
+        ("http://134744072/v1", False),
+        ("http://0x08080808/v1", False),
+        ("http://user:secret@localhost/v1", False),
+        ("http://user@localhost/v1", False),
+        ("http:///v1", False),
+        ("localhost:8080/v1", False),
+        ("", False),
+        ("http://[", False),
+    ],
+)
+def test_only_an_address_in_the_house_is_a_server_of_our_own(url, ours):
+    assert in_house(url) is ours
 
 
 def test_the_setting_reaches_the_service(own_server):
@@ -418,6 +654,7 @@ def test_the_service_hands_it_to_the_line(
     """And every call's client reports its answers to it, so a call that
     follows another sends none."""
     its_database.setattr(settings, "llm_api_key", "")
+    its_database.setattr(settings, "llm_base_url", "http://model:8080/v1")
     its_database.setattr(settings, "llm_warm_up_after_seconds", after)
     made: list[dict] = []
 
@@ -435,9 +672,32 @@ def test_the_service_hands_it_to_the_line(
     if after:
         assert given["warm_up"].__func__ is ModelWarmUp.start
         assert client.on_answer == given["warm_up"].__self__.answered
+        assert client.on_failure == given["warm_up"].__self__.failed
     else:
         assert given["warm_up"] is None
         assert client.on_answer is None
+
+
+def test_a_claude_model_keeps_its_own_client(
+    its_database,  # noqa: F811
+):
+    its_database.setattr(settings, "llm_model", "claude-haiku-4-5")
+    its_database.setattr(settings, "anthropic_api_key", "a-key")
+    its_database.setattr(settings, "llm_warm_up_after_seconds", AFTER)
+    made: list[dict] = []
+
+    def handler(port, **given):
+        made.append(given)
+        return SimpleNamespace(team_phone=lambda: TEAM_PHONE)
+
+    its_database.setattr(voice_app, "CallHandler", handler)
+
+    voice_app.voice_from_settings()
+
+    [given] = made
+    client = given["llm_factory"](None)
+    client.close()
+    assert isinstance(client, MessagesLLM) and given["warm_up"] is None
 
 
 # -- the call -----------------------------------------------------------------------
@@ -480,12 +740,100 @@ def test_a_call_is_greeted_and_answered_while_the_model_still_loads(
     assert port.says(sid)[0].startswith(GREETING_START)
     handler.on_user_turn(sid, "Ich haette gern einen Tisch morgen um 19 Uhr.")
     assert len(port.says(sid)) == 2 and not port.transfers(sid)
-    # No statement of it, and none of the call's, is left open behind it.
     handler.on_call_ended(sid, caller_hung_up=True)
     assert not server.loaded.is_set()
     call = the_call(session, sid)
     assert call.outcome == "abandoned" and call.model is None
     assert call.cost_cents is None
+
+
+def test_a_second_call_is_greeted_while_the_first_ones_warm_up_runs(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+):
+    session.execute(
+        update(ServiceConfig)
+        .where(ServiceConfig.tenant_id == tenant.id)
+        .values(max_concurrent_calls=2)
+    )
+    session.commit()
+    server.loaded.clear()
+    port = Line(server)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    started(handler, port)
+    assert server.asked.wait(5)
+
+    second = started(handler, port, "s-2")
+
+    assert port.says(second)[0].startswith(GREETING_START)
+    assert not port.transfers(second) and SAY_OUTAGE not in port.says(second)
+    assert len(server.requests) == 1
+
+
+def test_the_turns_of_a_call_send_none(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+):
+    asked: list[int] = []
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port, warm_up=lambda: asked.append(1))
+
+    sid = started(handler, port)
+    handler.on_user_turn(sid, "Ich haette gern einen Tisch morgen um 19 Uhr.")
+    handler.on_silence(sid)
+    handler.on_user_turn(sid, "Vier Personen.")
+
+    assert asked == [1]
+
+
+@pytest.mark.parametrize("outcome", ["answers", "fails", "still runs"])
+def test_a_turn_on_the_model_is_the_same_whatever_the_warm_up_did(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+    monkeypatch,
+    caplog,
+    outcome,
+):
+    """Through the client the service gives the call: one request of the guest's
+    turn in its usage and its cost, none of the warm-up."""
+    monkeypatch.setattr(settings, "llm_input_cents_per_mtok", 0)
+    monkeypatch.setattr(settings, "llm_output_cents_per_mtok", 0)
+    if outcome == "fails":
+        server.error = httpx.ConnectError("refused")
+    elif outcome == "still runs":
+        server.loaded.clear()
+    port = Line(server)
+    handler = handler_for(
+        session,
+        tenant,
+        port,
+        warm_up=warm_up.start,
+        llm_factory=lambda _: warm_up.client(),
+    )
+    sid = started(handler, port)
+    if outcome == "still runs":
+        # The turn's request goes out beside it; both are answered by the load.
+        threading.Timer(0.2, server.loaded.set).start()
+    else:
+        idle()
+        server.error = None
+
+    handler.on_user_turn(sid, "Guten Abend.")
+    with caplog.at_level(logging.INFO, logger=handler_logger.name):
+        handler.on_call_ended(sid, caller_hung_up=True)
+
+    assert port.says(sid)[1:] == ["Gern."] and not port.transfers(sid)
+    [usage] = [r for r in caplog.records if r.getMessage() == "model usage"]
+    logged = usage.__dict__["extra"]
+    assert (logged["requests"], logged["unmetered"]) == (1, 0)
+    assert (logged["prompt_tokens"], logged["completion_tokens"]) == (8, 1)
+    assert logged["cost_cents"] == 0
+    assert len(server.requests) == 2
+    assert the_call(session, sid).model == "test-model"
 
 
 def test_the_request_holds_no_database_session(

@@ -97,8 +97,8 @@ class Settings(BaseSettings):
     llm_reasoning_effort: str = ""
     # A model server of our own that unloads an idle model: a call's start wakes
     # it once the model has not answered for this many seconds (#1105,
-    # `agent/warm_up.py`). A minute less than the server's idle time. 0: off, as
-    # for every hosted model.
+    # `agent/warm_up.py`). Two minutes less than the server's idle time. 0: off,
+    # as for every hosted model.
     llm_warm_up_after_seconds: int = Field(default=0, ge=0)
     # Price of the model in cents per million tokens. Without both, the cost
     # of a call is unknown and stays empty; 0 is a price (a local model).

@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import logging
 import math
 import os
 import platform
@@ -526,7 +527,6 @@ def environment(sha: str) -> dict[str, Any]:
         "versions": versions,
         "llm_model": settings.llm_model,
         "llm_reasoning_effort": settings.llm_reasoning_effort,
-        "llm_warm_up_after_seconds": settings.llm_warm_up_after_seconds,
         "ear_device": settings.voice_ear_device,
         "mouth_voice": settings.voice_mouth_voice or "default",
     }
@@ -547,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from api.agent import loop as agent_loop
     from api.agent.messages_llm import client_from_settings
+    from api.agent.warm_up import logger as warm_up_logger
     from api.agent.warm_up import warm_up_from_settings
     from api.config import settings
     from api.db import bounded_sessions
@@ -562,6 +563,11 @@ def main(argv: list[str] | None = None) -> int:
     from evals.voice import ANSWER, CALLER_VOICE, Steady, pcm, telephone_line
     from sim.replay import customer_lines
 
+    # As the service has it: off unless `LLM_WARM_UP_AFTER_SECONDS` is set.
+    warm_ups = WarmUps()
+    warm_up_logger.addHandler(warm_ups)
+    warm_up_logger.setLevel(logging.INFO)
+    warm_up = warm_up_from_settings()
     levels = [int(n) for n in args.calls.split(",")]
     models = Path(os.environ.get("SPEECH_MODELS", "/models"))
     speech_engines.MODELS = models
@@ -605,7 +611,13 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     url = create_scratch_db(prefix="maex_latency")
-    report: dict[str, Any] = {"environment": environment(args.sha), "levels": {}}
+    report: dict[str, Any] = {
+        "environment": environment(args.sha),
+        # What was in force, not what the setting asked for.
+        "warm_up_after_seconds": settings.llm_warm_up_after_seconds if warm_up else 0,
+        "warm_ups": warm_ups.seen,
+        "levels": {},
+    }
     try:
         migrate(url)
         with Session(create_engine(url)) as db:
@@ -618,9 +630,6 @@ def main(argv: list[str] | None = None) -> int:
             db.commit()
             tenant_id = tenant.id
         lines = Lines()
-
-        # As the service has it: off unless `LLM_WARM_UP_AFTER_SECONDS` is set.
-        warm_up = warm_up_from_settings()
 
         def llm(_db: Any) -> Any:
             client = warm_up.client() if warm_up else client_from_settings()
@@ -744,6 +753,18 @@ def markdown_level(level: int, data: dict[str, Any]) -> str:
     )
 
 
+class WarmUps(logging.Handler):
+    """What the warm-up logged, for the report: sent, skipped, how long it took."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        said = f"{record.getMessage()} {getattr(record, 'extra', {})}"
+        self.seen.append(f"{time.monotonic():.1f} {said}")
+
+
 def markdown(report: dict[str, Any]) -> str:
     env = report["environment"]
     head = " | ".join(("total", *STAGES, "llm", "tools", "rest"))
@@ -752,6 +773,9 @@ def markdown(report: dict[str, Any]) -> str:
         f"Python {env['python']}, model `{env['llm_model']}` "
         f"(reasoning `{env['llm_reasoning_effort'] or 'default'}`), ear on {env['ear_device']}, "
         f"versions {env['versions']}.",
+        "",
+        f"Warm-up after {report['warm_up_after_seconds']} s without an answer (0: off).",
+        *(f"- {line}" for line in report["warm_ups"]),
         "",
         "Seconds, p50 / p95, from the end of the caller's speech:",
         "",

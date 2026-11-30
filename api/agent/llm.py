@@ -9,6 +9,7 @@ T-2.4: `ChatCompletionsLLM` is that real model. It counts the tokens it uses
 """
 
 import json
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
@@ -17,6 +18,9 @@ import httpx
 from pydantic import BaseModel
 
 from api.config import settings
+
+# An answer of one token is far below; more is no answer to a warm-up.
+WARM_UP_MAX_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -245,6 +249,15 @@ def _named(slots: dict[str, Any] | None) -> dict[str, Any] | None:
     return named or None
 
 
+def _unanswered(exc: Exception) -> bool:
+    """The server gave no answer at all: not reached, cut off, or its own error.
+    Anything else (a refused request, an answer outside the contract) came from a
+    server that runs."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code >= 500
+    return isinstance(exc, httpx.TransportError)
+
+
 class ChatCompletionsLLM:
     """`LLMClient` over the chat completions API that local model servers and
     the hosted providers share. Which model answers is `LLM_BASE_URL`,
@@ -266,9 +279,10 @@ class ChatCompletionsLLM:
         self._model = model
         self._timeout = timeout
         self.usage = Usage(model=model)
-        # Told of every answer of the server, before it is judged: the model was
-        # loaded to give it (`agent/warm_up.py`).
+        # Told of every answer of the model, before it is judged, and of every
+        # request the server did not answer (`agent/warm_up.py`).
         self.on_answer: Callable[[], None] | None = None
+        self.on_failure: Callable[[], None] | None = None
         self._http = httpx.Client(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
@@ -342,13 +356,15 @@ class ChatCompletionsLLM:
         try:
             response = self._http.post("chat/completions", json=body, timeout=within)
             response.raise_for_status()
-            if self.on_answer is not None:
-                self.on_answer()
             payload = response.json()
             # Before the answer is judged: one outside the contract cost the same.
             self._count(payload)
             content = payload["choices"][0]["message"]["content"]
+            if self.on_answer is not None:
+                self.on_answer()
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
+            if self.on_failure is not None and _unanswered(exc):
+                self.on_failure()
             raise LLMError(f"model call failed: {type(exc).__name__}") from exc
         if not isinstance(content, str):
             raise LLMError("model answer without text")
@@ -364,9 +380,24 @@ class ChatCompletionsLLM:
             "temperature": 0,
         }
         try:
-            response = self._http.post("chat/completions", json=body, timeout=timeout)
-            response.raise_for_status()
-        except httpx.HTTPError as exc:
+            # `timeout` counts per phase and per read, the clock for the answer
+            # as a whole: a server that sends it in drops ends at about twice.
+            # shortcut: headers sent in drops are not bounded by the clock; if a
+            # server does that, read the socket itself.
+            began = time.monotonic()
+            answer = b""
+            with self._http.stream(
+                "POST", "chat/completions", json=body, timeout=timeout
+            ) as response:
+                response.raise_for_status()
+                for part in response.iter_bytes():
+                    answer += part
+                    late = time.monotonic() - began > timeout
+                    if late or len(answer) > WARM_UP_MAX_BYTES:
+                        raise LLMError("model warm-up failed: answer without an end")
+            # A message, whatever is in it: an error page is no loaded model.
+            json.loads(answer)["choices"][0]["message"]
+        except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
             raise LLMError(f"model warm-up failed: {type(exc).__name__}") from exc
 
     def _count(self, payload: object) -> None:

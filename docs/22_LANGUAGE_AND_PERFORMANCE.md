@@ -154,41 +154,56 @@ A turn makes 1.9 to 2.0 model requests on average (one to four).
   of short lines known from the audio evals (docs/20 §11, 29.10.2026), counted as
   not heard and left out of the times.
 
-**The warm-up at a call's start against a fake server (30.11.2026, #1105).** Not the
-workbench's model, which was off: `CallHandler` with its real client against a local
-HTTP server with one slot (first come, first served, as `--parallel 1`), asleep at the
-start, 0.1 s for the warm-up's token and 1.5 s for the turn's answer, the turn deadline
-10 s. Seconds from the end of the caller's first sentence, spoken 3, 8 and 12 s into
-the call:
-
-| Load of the model | Without | Warm-up, the turn sends its own request beside it (built) | Warm-up, the turn waits for it first |
-|---|---|---|---|
-| 0 s | 1.5 / 1.5 / 1.5 | 1.5 / 1.5 / 1.5 | 1.5 / 1.5 / 1.5 |
-| 3 s | 4.5 / 4.5 / 4.5 | 1.7 / 1.6 / 1.5 | 1.7 / 1.5 / 1.5 |
-| 10 s | team / team / team | 8.7 / 3.6 / 1.5 | 8.6 / 3.6 / 1.5 |
-| 20 s | team / team / team | team / team / 9.6 | team / team / 9.6 |
-| server refuses, answers 500 or hangs | team | team | team |
-| awake, and hangs on the warm-up alone | 1.5 | team | team |
-
-"team" is after 10.0 s, or at once when the server refuses or fails, the same with and
-without. The last row is the one harm: a server whose only slot hangs on the small
-request and would have answered the turn; the caller reaches the team (rule 5), and the
-setting turns it off. Waiting for the warm-up first gains nothing: the one slot puts the turn behind
-it anyway, so the turn sends its own request and does not depend on ours coming back. The order on
-the server at 10 s and a first sentence at 3 s: warm-up in at 0.07, turn in at 3.01,
-loaded at 10.07, warm-up answered at 10.17, turn answered at 11.67. The greeting was out
-after the same 15 to 85 ms with and without, the call's end took the same, three calls
-at once sent one warm-up, and no thread was left. Open: whether the real load ends inside the
-greeting (`evals.latency` with `LLM_WARM_UP_AFTER_SECONDS=540` as first call after more
-than ten idle minutes), and what the request costs a prompt cache on a model that is
-awake (it is skipped there for 540 s).
-
 Rerun it on the workbench (the speech kit's model files, the model on port 8080):
 
     docker compose --profile voice run --rm --no-deps --user "$(id -u):$(id -g)" \
       -e HOME=/tmp -v "$PWD:/app" -w /app \
       -e LLM_BASE_URL=http://host.docker.internal:8080/v1 -e GIT_SHA="$(git rev-parse HEAD)" \
       voice python -m evals.latency --run-dir evals/reports/latency [--calls 1,2,3] [--rounds 6]
+
+**The warm-up at a call's start against a fake server (30.11.2026, #1105).** Not the
+workbench's model, which was off, and not the command above: `CallHandler` with its
+real client against a local HTTP server with one slot, first come, first served, asleep
+at the start. The warm-up's token takes 0.1 s, a turn is two requests of 2.0 s (the
+workbench's median above), the turn deadline is 10 s; ear and mouth are not in it, and
+the script is not in the repository. Seconds from the end of the caller's first sentence
+to the answer, for a sentence that ends 8, 12 and 16 s into the call:
+
+| Load of the model | Without | Warm-up, the turn sends its own request beside it (built) | Warm-up, the turn waits for it first |
+|---|---|---|---|
+| 0 s (awake) | 4.1 / 4.1 / 4.1 | 4.1 / 4.1 / 4.1 | 4.1 / 4.1 / 4.1 |
+| 3 s | 7.1 / 7.1 / 7.1 | 4.1 / 4.1 / 4.1 | 4.1 / 4.1 / 4.1 |
+| 10 s | team / team / team | 6.3 / 4.1 / 4.1 | 6.2 / 4.1 / 4.1 |
+| 20 s | team / team / team | team / team / 8.2 | team / team / 8.2 |
+| server refuses, answers 500 or hangs | team | team | team |
+| awake, and hangs on the warm-up alone | 4.1 | team | team |
+
+"team" comes after 10.0 s, or at once when the server refuses or fails, the same with and
+without.
+
+- **The turn does not wait for the warm-up.** Waiting gains nothing: the turn waits for
+  the load either way. The fake server answers in the order of arrival; llama.cpp gives
+  requests that came while it slept or loaded no fixed order, so there the turn may be
+  answered first.
+- **A load longer than the greeting and the first sentence still eats into the turn.** At
+  20 s the early callers reach the team as before. How long the workbench's load takes is
+  not known: the 10.0 s above were the turn deadline that cut the request off.
+- **The one harm:** a server that is awake and hangs on the small request in its only
+  slot. The caller, who would have been answered, reaches the team (rule 5); the setting
+  turns the warm-up off.
+- **Beside a running call:** the model's own answers hold the warm-up off for the length
+  of the setting. A call that starts while another call's first turn still waits for its
+  model can send one between that turn's requests: 0.1 s here. Three calls talking in the
+  same second overload the one slot with an awake model as well (one is answered, two
+  reach the team, the same with and without).
+- **Open, for `evals.latency` with `-e LLM_WARM_UP_AFTER_SECONDS=480` as the first call
+  after more than ten idle minutes** (`=0` repeats the run of 28.11; the report says what
+  was sent and how long it took): whether the real load ends before the first turn; what
+  the load, which now runs beside the greeting's synthesis and perhaps the first
+  recognition instead of behind it, does to the mouth and the ear (the ear on the
+  processor has the least room: 4 to 5 s of its 10 s for 25 s of audio); and what the
+  request costs the prompt cache of a model that is awake (a model that answered longer
+  ago than the setting, or that only other clients used since `voice` started).
 
 [Issue #551](https://github.com/Maeximilion/Maex-Voice-Agent/issues/551), T-10.15,
 is low priority, carries `status: blocked`, and is natively blocked by #550.

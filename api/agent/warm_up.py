@@ -2,23 +2,29 @@
 
 A local model server unloads an idle model (llama-server's
 `--sleep-idle-seconds`, Ollama's keep-alive), and the first request loads it
-again for about 10 s: as long as a guest turn may take, so the first caller
-after a quiet spell went to the team. One request in the background while the
-greeting plays, the smallest there is, moves that load out of the caller's turn.
+again: longer than a guest turn may take, so the first caller after a quiet
+spell went to the team. One request in the background while the greeting plays,
+the smallest there is, starts that load before the caller's turn.
 
 It is no part of the call: its own client and thread, no database session,
-nothing in the call log. Whatever becomes of it, the call goes on as without it,
-and no turn waits for it: the server queues the first turn's request behind the
-load and answers it then, within the turn's own deadline.
+nothing in the call log. One that fails changes nothing, and no turn waits for
+it: the server has the first turn's request wait for the load and answers it
+then, within the limits every turn has. One the server hangs on can hold the
+only slot of a server; the first turn then waits behind it and goes to the team
+at its deadline (docs/22).
 
-Never for a hosted model: a request there costs money and leaves the house, and
-none is sent outside a caller's turn (CLAUDE.md §2 rule 6).
+Never for a hosted model: a request there costs money and leaves the house, so
+none is sent outside a caller's turn.
 """
 
 import contextlib
+import ipaddress
 import threading
 import time
 from collections.abc import Callable
+from contextvars import copy_context
+
+import httpx
 
 from api.agent.llm import ChatCompletionsLLM, LLMError
 from api.agent.messages_llm import CLAUDE_PREFIX
@@ -26,10 +32,14 @@ from api.config import settings
 from api.core.logging import get_logger
 
 THREAD_NAME = "model warm-up"
-# How long the server may take to load and answer, per phase on the wire like
-# every request of the client. Longer than the 10 s measured on the workbench;
-# a warm-up that hangs only keeps the next one from starting this long.
-WARM_UP_SECONDS = 30.0
+# How long the server may take to load and answer. Longer than the 14 to 20 s
+# measured with Ollama, which drops a load when the client that asked for it
+# leaves. Until then the next call sends none.
+WARM_UP_SECONDS = 60.0
+# An answer this recent proves the model is loaded, also when a request fails
+# behind it: cut by the turn's deadline, or beside another call's answer.
+# Above the turn deadline (10 s by default).
+FRESH_SECONDS = 60.0
 
 logger = get_logger(__name__)
 
@@ -57,22 +67,50 @@ class ModelWarmUp:
         """A call's client, whose answers count as the model's last one."""
         llm = self._client()
         llm.on_answer = self.answered
+        llm.on_failure = self.failed
         return llm
 
     def answered(self) -> None:
-        self._answered_at = self._clock()
+        with self._lock:
+            self._answered_at = self._clock()
+
+    def failed(self) -> None:
+        """A call's request got no answer of the server: the model may be gone
+        (a restart, another model on the card), so the next call wakes it."""
+        with self._lock:
+            at = self._answered_at
+            if at is not None and self._clock() - at >= FRESH_SECONDS:
+                self._answered_at = None
 
     def start(self) -> None:
         """Returns at once and never raises: the call behind it is what counts."""
         with self._lock:
             at = self._answered_at
-            awake = at is not None and self._clock() - at < self._after_seconds
-            if self._running or awake:
-                return
-            self._running = True
+            ago = None if at is None else self._clock() - at
+            running = self._running
+            send = not running and (ago is None or ago >= self._after_seconds)
+            if send:
+                self._running = True
+        if not send:
+            logger.info(
+                "model warm-up skipped",
+                extra={
+                    "extra": {
+                        "running": running,
+                        "answered_seconds_ago": None if ago is None else round(ago),
+                    }
+                },
+            )
+            return
         try:
-            # A daemon: the end of the process does not wait for the server.
-            threading.Thread(target=self._run, name=THREAD_NAME, daemon=True).start()
+            # A daemon: the end of the process does not wait for the server. In
+            # the call's context, so its log lines name the call that sent it.
+            threading.Thread(
+                target=copy_context().run,
+                args=(self._run,),
+                name=THREAD_NAME,
+                daemon=True,
+            ).start()
         except Exception as exc:  # noqa: BLE001 - out of threads is no failed call
             self._running = False
             _log_failure(exc)
@@ -108,16 +146,45 @@ def _log_failure(exc: Exception) -> None:
 
 def warm_up_from_settings() -> ModelWarmUp | None:
     """None unless `LLM_WARM_UP_AFTER_SECONDS` says the model server is ours and
-    sleeps. A Claude model or a key (`LLM_API_KEY`) says it is not, also when
-    the setting was left on as `.env` moved to a hosted model."""
-    if not settings.llm_warm_up_after_seconds:
+    sleeps, and the model settings do not say otherwise: the setting may be left
+    on when `.env` moves to a hosted model."""
+    after = settings.llm_warm_up_after_seconds
+    if not after:
         return None
-    if settings.llm_model.startswith(CLAUDE_PREFIX) or settings.llm_api_key:
+    if (
+        settings.llm_model.startswith(CLAUDE_PREFIX)
+        or settings.llm_api_key
+        or not in_house(settings.llm_base_url)
+    ):
         logger.warning(
-            "no model warm-up at a call's start: LLM_MODEL or LLM_API_KEY names a "
-            "hosted model, LLM_WARM_UP_AFTER_SECONDS is for a server of our own"
+            "no model warm-up at a call's start: LLM_WARM_UP_AFTER_SECONDS is for a "
+            "server in the house without a key, not for what LLM_MODEL, LLM_API_KEY "
+            "and LLM_BASE_URL name"
         )
         return None
-    return ModelWarmUp(
-        ChatCompletionsLLM.from_settings, settings.llm_warm_up_after_seconds
+    logger.info(
+        "model warm-up at a call's start is on",
+        extra={"extra": {"after_seconds": after}},
     )
+    return ModelWarmUp(ChatCompletionsLLM.from_settings, after)
+
+
+def in_house(url: str) -> bool:
+    """Does the address name a server of our own: this machine, a service of the
+    stack (a name without a dot) or a private IP address, without credentials.
+    Never looked up: what a name resolves to is not ours to trust. Whether such
+    a server passes the request on to a hosted model cannot be seen from here."""
+    try:
+        parsed = httpx.URL(url)
+    except httpx.InvalidURL:
+        return False
+    host = parsed.host
+    if parsed.userinfo:
+        return False
+    try:
+        return ipaddress.ip_address(host).is_private
+    except ValueError:
+        # A letter first: a number is read as an IP address by the resolver.
+        return host == "host.docker.internal" or (
+            "." not in host and host[:1].isalpha()
+        )
