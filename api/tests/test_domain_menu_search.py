@@ -1960,6 +1960,7 @@ def test_a_name_and_a_card_number_that_differ_ask(session, sushi, said):
         # A dish the guest does not want.
         ("die knusprigen Rollen nicht die 13", None),
         ("die knusprige Ente statt die 13", None),
+        ("die knusprige Ente ohne die 13", None),
         # The number is part of the dish's name.
         ("die 23 und Menü die 12", ["die 23", "Menü die 12"]),
     ],

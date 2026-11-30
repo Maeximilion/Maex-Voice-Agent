@@ -659,7 +659,7 @@ _LETTER_PIECES = frozenset({"ah", *CARD_SUFFIXES})
 # dish the guest does not want.
 _NO_DISH_BEHIND = frozenset(
     {"ab", "an", "auf", "bis", "fuer", "gegen", "in", "um", "vor", "zu"}
-    | {"nicht", "statt", "anstatt"}
+    | {"nicht", "ohne", "statt", "anstatt"}
 )
 
 
