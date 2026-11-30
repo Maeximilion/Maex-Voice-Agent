@@ -1334,7 +1334,12 @@ _REPO = Path(__file__).resolve().parents[2]
 
 
 def _fresh(cwd: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if k != "CALL_LOG_RETENTION_DAYS"}
+    # The .env in cwd is the source under test; the stack sets both in the environment.
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in ("CALL_LOG_RETENTION_DAYS", "TEAM_PHONE")
+    }
     env["PYTHONPATH"] = str(_REPO)
     return subprocess.run(
         [sys.executable, *args],
