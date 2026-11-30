@@ -130,6 +130,15 @@ class RecordingLLM:
         *,
         timeout: float | None = None,
     ) -> LLMTurn:
+        if (
+            self._open_call is not None
+            and self._open_call[0] == "search_menu"
+            and _tool_result(user_input) is None
+        ):
+            # The core ended that turn on the search, with its question about
+            # options, and wrote the dish into the order itself.
+            self._open_call = None
+            self.recording.searched_ids |= set(_menu_item_ids(state.get("cart")))
         self._observe_input(user_input)
         started = time.perf_counter()
         turn = self._inner.next_turn(system_prompt, state, user_input, timeout=timeout)
