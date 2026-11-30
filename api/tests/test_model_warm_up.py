@@ -2,7 +2,7 @@
 
 llama-server unloads its model after `--sleep-idle-seconds`; the first request
 of the next call loads it, runs into the turn deadline of 10 s and the call goes
-to the team. One small request in the background, while the greeting plays,
+to the team. One request in the background, while the greeting plays,
 starts that load before the caller's first turn. It is no part of the call
 (CLAUDE.md §2 rule 5).
 """
@@ -20,7 +20,13 @@ from sqlalchemy import event, update
 from sqlalchemy.engine import Engine
 
 from api.agent import warm_up as warm_up_module
-from api.agent.llm import OUTPUT_FORMAT, ChatCompletionsLLM, LLMError, Usage
+from api.agent.llm import (
+    ORDER_FORMAT,
+    OUTPUT_FORMAT,
+    ChatCompletionsLLM,
+    LLMError,
+    Usage,
+)
 from api.agent.messages_llm import MessagesLLM
 from api.agent.prompt import build_system_prompt
 from api.agent.warm_up import ModelWarmUp, in_house, warm_up_from_settings
@@ -849,7 +855,8 @@ def test_it_sends_what_the_calls_first_turn_begins_with(
     effort,
 ):
     """Byte for byte, or the server's prompt cache is of no use to the turn:
-    through the line, with the prompt the handler gives the call."""
+    through the line, with the prompt the handler gives the call. A delivery
+    has its own test below."""
     monkeypatch.setattr(settings, "llm_reasoning_effort", effort)
     port = Line(server)
     handler = handler_for(
@@ -875,6 +882,38 @@ def test_it_sends_what_the_calls_first_turn_begins_with(
         settings.llm_max_output_tokens,
     )
     assert sent == turn
+
+
+@pytest.mark.parametrize(
+    "said", ["Ich moechte etwas liefern lassen.", "Liefern Sie auch?"]
+)
+def test_a_first_turn_that_asks_for_delivery_shares_it_up_to_the_answer_format(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+    said,
+):
+    """Its state carries the order, so it gets `ORDER_FORMAT`: the prompt and
+    the tool reference are in the cache, the end of the format is not."""
+    port = Line(server)
+    handler = handler_for(
+        session,
+        tenant,
+        port,
+        warm_up=warm_up.start,
+        llm_factory=lambda _: warm_up.client(),
+    )
+    sid = started(handler, port)
+    idle()
+    handler.on_user_turn(sid, said)
+
+    sent, turn = (r["messages"][0]["content"] for r in server.requests[:2])
+    assert turn == f"{build_system_prompt(tools=True)}\n\n{ORDER_FORMAT}"
+    assert sent != turn
+    shared = next(i for i, (a, b) in enumerate(zip(sent, turn, strict=False)) if a != b)
+    assert shared > len(build_system_prompt(tools=True))
+    assert shared > 0.9 * len(sent)
 
 
 def test_it_is_the_same_for_every_caller(

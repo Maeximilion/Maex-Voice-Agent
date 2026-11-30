@@ -2,11 +2,12 @@
 
 A local model server unloads an idle model (llama-server's
 `--sleep-idle-seconds`, Ollama's keep-alive), and the first request loads it
-again: longer than a guest turn may take, so the first caller after a quiet
+again: often longer than a guest turn may take, so the first caller after a quiet
 spell went to the team. One request in the background while the greeting plays
-starts that load before the caller's turn. It is the part every call's first turn
+starts that load before the caller's turn. It is the part a call's first turn
 begins with (system prompt, tool reference, answer format; nothing of a call) and
-asks for one token, so that turn finds it in the server's prompt cache.
+asks for one token, so that turn finds it in the server's prompt cache. A turn
+that opens with a delivery wish shares it up to the answer format (`llm.py`).
 
 It is no part of the call: its own client and thread, no database session,
 nothing in the call log. One that fails changes nothing, and no turn waits for

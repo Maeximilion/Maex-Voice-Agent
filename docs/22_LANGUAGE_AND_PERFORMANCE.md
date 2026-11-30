@@ -161,6 +161,9 @@ Rerun it on the workbench (the speech kit's model files, the model on port 8080)
       -e LLM_BASE_URL=http://host.docker.internal:8080/v1 -e GIT_SHA="$(git rev-parse HEAD)" \
       voice python -m evals.latency --run-dir evals/reports/latency [--calls 1,2,3] [--rounds 6]
 
+`LLM_WARM_UP_AFTER_SECONDS` of `.env` goes along: `-e LLM_WARM_UP_AFTER_SECONDS=0` repeats the run of
+28.11.2026, `=480` (the server asleep, or idle for longer) the tables below.
+
 **The warm-up at a call's start against a fake server (30.11.2026, #1105).** Not the
 workbench's model, which was off, and not the command above: `CallHandler` with its
 real client against a local HTTP server with one slot, first come, first served, asleep
@@ -171,7 +174,7 @@ workbench's median above), the turn deadline is 10 s; ear and mouth are not in i
 the script is not in the repository. Seconds from the end of the caller's first sentence
 to the answer, for a sentence that ends 8, 12 and 16 s into the call:
 
-| Load of the model | Without | Warm-up, the turn sends its own request beside it (built) | Warm-up, the turn waits for it first |
+| Load of the model | Without | One-word warm-up, the turn sends its own request beside it | One-word warm-up, the turn waits for it first |
 |---|---|---|---|
 | 0 s (awake) | 4.1 / 4.1 / 4.1 | 4.1 / 4.1 / 4.1 | 4.1 / 4.1 / 4.1 |
 | 3 s | 7.1 / 7.1 / 7.1 | 4.1 / 4.1 / 4.1 | 4.1 / 4.1 / 4.1 |
@@ -181,7 +184,9 @@ to the answer, for a sentence that ends 8, 12 and 16 s into the call:
 | awake, and hangs on the warm-up alone | 4.1 | team | team |
 
 "team" comes after 10.0 s, or at once when the server refuses or fails, the same with and
-without.
+without. With the built request's 2.3 to 2.9 s in the slot instead of 0.1 s (the same fake,
+which has no prompt cache), the 10 s load gives 8.4 / 4.4 / 4.1 to 9.0 / 5.0 / 4.1, and at 20 s
+all three reach the team.
 
 - **The turn does not wait for the warm-up.** Waiting gains nothing: the turn waits for
   the load either way. The fake server answers in the order of arrival; llama.cpp gives
@@ -191,40 +196,43 @@ without.
   20 s the early callers reach the team as before. The workbench's load takes 4 to 7 s
   from the page cache and 23 s from the disk (below); the 10.0 s above were the turn
   deadline that cut the request off.
-- **The one harm:** a server that is awake and hangs on the request in its only
+- **The harm that sends a caller to the team:** a server that is awake and hangs on the request in its only
   slot. The caller, who would have been answered, reaches the team (rule 5); the setting
   turns the warm-up off.
 - **Beside a running call:** the model's own answers hold the warm-up off for the length
-  of the setting. A call that starts while another call's first turn still waits for its
-  model can send one between that turn's requests: 0.1 s here, up to about 2.9 s with
-  the built request when the model holds none of it. Three calls talking in the
+  of the setting, also when another call's request fails (a 5xx or a refused connection
+  clears it). A call that starts while another call's turn still waits for its model can then
+  send one between that turn's requests: 0.1 s here, 2.3 to 2.9 s with the built request,
+  which can push a turn already close to 10 s over it. Three calls talking in the
   same second overload the one slot with an awake model as well (one is answered, two
   reach the team, the same with and without).
 - **Measured since on the workbench's model:** the next block.
 
 **The same on the workbench's model (30.11.2026, #1105).** `evals.latency` (one call, two
-turns, the ear on the graphics card, head `35069027` for the first version, a copy of it with only the request changed for variant B, main `3b37d788`), llama-server with
-one slot and `--sleep-idle-seconds 600`, model file 17.7 GB, every run after the server
-had gone to sleep by itself (or, "awake", right after the run before). Seconds of `core`
-of the first turn; each cell is one run:
+turns, a pickup; the ear on the graphics card; head `35069027` for the one-word request, a copy
+of it with only the request changed for the one built now, main `3b37d788`), llama-server with
+one slot and `--sleep-idle-seconds 600`, model file 17.7 GB, every run after the server had gone
+to sleep by itself (or, "awake", after another run). Seconds of `core` of the first and, where it
+got that far, the second turn; each is one run:
 
-| Server | Off | One word ("Hallo", the first version) | A turn's static prefix (variant B: built now, measured on a patched copy) |
+| Server | Off | One word ("Hallo", the first version) | A turn's beginning (built now, measured on a patched copy) |
 |---|---|---|---|
-| asleep, file in the page cache | 7.5 (load 4.3) | 3.7 (load 5.3) | 2.0 (load 6.6) |
-| awake | 1.95 / 1.70 | 2.70 / 2.32 | 2.19 |
+| asleep, file in the page cache | 7.5, 5.7 (load 4.3) | 3.7, 5.2 (load 5.3) | 2.0, team after 4 requests (load 6.6) |
+| awake | 1.95, 5.4 and 1.70, team after 5 requests | 2.70, 5.4 and 2.32, 5.4 | 2.19, 6.7 |
 | asleep, slow load | team (load 14.3, disturbed) | team (load 18.9) | not run |
 | asleep, file dropped from the cache | team (load 22.6) | team (load 23.0) | not run |
 
-"Off" is main for the runs after a sleep and the head with 0 for "awake". The team is
-reached after 10.0 s, the turn deadline. What the numbers rest on:
+"Off" is main for the runs after a sleep and the head with 0 for "awake". "Team" comes after
+10.0 s, the turn deadline. What the numbers rest on:
 
-- **One run per cell** (awake: two, in the same order, off first). Which run was how long
-  is in the table; nothing here is a distribution.
+- **Single runs.** Nothing here is a distribution. "Off" and "one word" awake ran twice,
+  off first each time; the built request ran awake once, after its own run after a sleep, so
+  its slot stood in another state. Every first turn was one request; the run above counts 1.9 to 2.0
+  on average, and a first sentence that needs a tool takes two.
 - **Not a controlled set.** The first run of main (14.3) ran beside an orphaned search that
   held one core on Windows; `cached` was not logged before 14:04 UTC. The run "awake, one
-  word" of 13:41 UTC ran at a load average of 3.3 to 6.3 from another session. Second
-  turns reached the deadline twice (off, 5 requests; variant B, 4 requests), read as model
-  variation, not established.
+  word" of 13:41 UTC ran at a load average of 3.3 to 6.3 from another session. The load of
+  22.6 s is from the server's journal: the copied log of that run ends before the load does.
 - **The artificial drop:** before the two runs of the last row the pages of the model file
   were dropped with `posix_fadvise(DONTNEED)` while the server slept (share of the file in
   the page cache 1.00 before, 0.00 after; 1.00 and 0.75 at the end). It shows that the
@@ -232,23 +240,34 @@ reached after 10.0 s, the turn deadline. What the numbers rest on:
   14.3 and 18.9 s were slow was not logged. The share is not known for earlier; the
   samples since 14:04 UTC say nothing about how often a file lies in the cache over a day.
 - **What the warm-up bought:** with the file cached the first turn was about 3.8 s shorter
-  (one word) and 5.5 s shorter (variant B); in both cases the caller was answered without
+  (one word) and 5.5 s shorter (built now); in both cases the caller was answered without
   it, too. No run had off failing and the warm-up saving the call. **By arithmetic, not
-  measured:** it starts 10 s before the turn's request, so it turns a load of about 7 to
-  16 s (variant B 7 to 15 s) into an answered call. Below that nothing is gained, above it
-  nothing is saved.
-- **What it costs an awake server:** 0.75 and 0.62 s on the first turn (one word), because
-  its small prompt does not match the slot: the server takes it by LRU, saves and restores
-  the prompt cache (1.0 to 1.3 s, twice). Variant B keeps the prefix cached: the turn
-  evaluates 104 new tokens instead of 2,754, after 2.3 to 2.9 s of prefix in the slot
-  before the turn. It still was 0.2 to 0.5 s above off.
+  measured:** it starts about 10 s before the turn's request, so a first turn of one
+  request is answered up to a load of about 16 s (one word) and 15 s (built now), off up to
+  about 7 s; of two requests (about 2.5 s more) up to about 14, 12.6 and 4.3 s. One slot;
+  with more slots the turn evaluates the same beginning beside a warm-up still running.
+- **What it costs an awake server** (more than the first turn): the one-word request cost
+  0.75 and 0.62 s on the first turn, because its small prompt does not match the slot, which
+  is taken by LRU, with the prompt cache saved and restored (1.0 to 1.3 s, twice). The
+  built request does not do that, but holds the slot 2.3 to 2.9 s before the turn (the
+  awake one 2.3 s although most of the beginning was in the cache: 516 of 2,666 tokens
+  evaluated), and the first turn was 2.19 against 1.70 and 1.95 s. Its second turn was 6.7 s
+  against 5.2 to 5.7 s in the five others of two requests; after its run after a sleep the
+  second turn took four requests and reached the team. The off run of 14:03 UTC reached it
+  with five. Whether the request slows later turns is not established; the repeat has to
+  report both turns.
+- **The evaluated tokens:** after a sleep 104 new tokens instead of 2,754 (the turn's
+  beginning was in the cache); awake, off evaluated 706 and 516, one word 516 and 516, the
+  built request 104, in about the same 0.7 to 1.4 s. A first sentence that asks for delivery
+  gets the longer answer format and shares about 91 percent of it; what that costs was not
+  measured.
 - **The mouth and the ear:** the first turn's ear took 0.3 to 0.9 s, the mouth 0.05 to
   0.4 s in all runs, beside a load as well as without one (ear on the processor not
   measured).
 - **Corrections to numbers given while it ran:** a head start of 14.9 s and "9.1 s in
   the queue" were read off the server's cancel lines, which come 0.9 to 1.2 s after every
   load (its own poll), and are withdrawn. From the runs that went through the head start
-  is 10.1 to 10.9 s.
+  is 9.9 to 10.9 s.
 
 [Issue #551](https://github.com/Maeximilion/Maex-Voice-Agent/issues/551), T-10.15,
 is low priority, carries `status: blocked`, and is natively blocked by #550.

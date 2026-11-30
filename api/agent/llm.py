@@ -382,10 +382,12 @@ class ChatCompletionsLLM:
         return body
 
     def warm_up(self, system_prompt: str, *, timeout: float) -> None:
-        """Makes the server load the model and keep in its prompt cache what
-        every call's first turn begins with; a shorter request would push that
-        out of a server's only slot (docs/22). One token back, nothing of a
-        call. Not in `usage`, which is a call's (`agent/warm_up.py`)."""
+        """Makes the server load the model and keep in its prompt cache what a
+        call's first turn begins with; a shorter request would push that out of
+        a server's only slot (docs/22). A first sentence that asks for delivery
+        gets `ORDER_FORMAT`, so that turn shares it up to the answer format.
+        One token back, nothing of a call. Not in `usage`, which is a call's
+        (`agent/warm_up.py`)."""
         body = self._body(f"{system_prompt}\n\n{OUTPUT_FORMAT}", STATE_START, 1)
         try:
             # `timeout` counts per phase and per read, the clock for the answer
