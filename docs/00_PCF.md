@@ -157,6 +157,8 @@ Stages are the timeline, chats are work packages (section 10). Each stage delive
 
 Since 07.10.2026 (E1 flipped): "vendor selected for PoC" reads as the voice path chosen for the test phase (`docs/20_VOICE_LAYER.md`), and "telephony path feasible" is shown by measurement at the pilot's router (T-10.1 and T-10.2), not on paper (Maxi, 07.10.2026). State per criterion: `docs/01_STATUS.md`, section Gates in Detail.
 
+Since 30.11.2026 (D40): "telephony path feasible" is shown with one AI call at a time; several calls at once belong to the optional gate G6.
+
 ### Stage 1 – Reservation Through-cut
 **Goal:** The chain test number → AI → tool → DB → GUI runs once completely real. Reservation is the vehicle because it needs few data points and touches no money.
 - **C2** PoC on test number: latency, caller ID on redirect, touch tones, transfer, interruption
@@ -210,6 +212,13 @@ Since 07.10.2026 (E1 flipped): "vendor selected for PoC" reads as the voice path
 - AI picks up first, team stays reachable via extension
 - Before each change to prompt, menu logic, or model, eval suite runs as regression test
 - Monthly review: KPIs, costs, new error classes, vendor pricing
+
+### Optional Gate G6 – Several Calls and Access for Sales (D40, 30.11.2026)
+Last in line; G1 to G5 do not wait for it. Nothing in it is bought during the pilot.
+- Several AI calls at once (D16, up to three), shown on the wire
+- Access for further restaurants: a device in the restaurant (Raspberry Pi 5 or mini PC at its router), preferred by Maxi; a SIP trunk as the fallback (T-10.12)
+
+**Gate G6:** two and three calls at once on the wire, each one ends with the AI or the team (hard rule 5) · device and its upkeep costed per restaurant
 
 ---
 

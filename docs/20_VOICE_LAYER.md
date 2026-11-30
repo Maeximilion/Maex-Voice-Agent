@@ -20,7 +20,7 @@ call, turning the caller's speech into text, speaking the answer, handing a call
 | E16 | The product does not depend on a restaurant's router or carrier: the software speaks SIP. Nothing heavy runs in the restaurant. One model call per turn; no multi-agent setup on a live call. |
 | D18 | Test phase: free, open speech models on the workbench, invented data only. Operation: EU speech services, chosen by measurement before the first real call. |
 | D3 | Test phase: the workbench hosts. Operation: an EU server, ordered when the first of these is due: the team uses tablet or print bridge against the real system, the measurement calls for G1, or the first real customer call. |
-| Access | Test phase: the software registers as one more telephone at the pilot's router and uses one of its three numbers. Operation and further restaurants: a SIP trunk. The trunk is decided at customer acceptance, or earlier if the router path fails its test. |
+| Access | Test phase: the software registers as one more telephone at the pilot's router and uses one of its three numbers. Operation and further restaurants: a SIP trunk. The trunk is decided at customer acceptance, or earlier if the router path fails its test. **D40 (Maxi, 30.11.2026):** G0 takes one AI call at a time over the router; several calls at once and the access for sales go to the optional gate G6, where Maxi prefers a device in the restaurant (Raspberry Pi 5 or mini PC at its router) to a trunk contract, the trunk as fallback. Nothing that costs money during the pilot. |
 
 **Why the chain first.** The conversation core takes one finished sentence as text and returns one
 sentence as text (`api/telephony/port.py`, `api/agent/loop.py`). With a chain it stays as it is, and
@@ -1128,7 +1128,7 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
   long a no-answer forward waits; whether one number can be ported while the internet contract
   continues.
 - **Router path:** whether the router lets an IP telephone hand a call to a team telephone; what a
-  second and third caller hear; whether two calls at once reach the AI telephone (T-10.1 step 2,
+  second and third caller hear; whether two calls at once reach the AI telephone (moved to G6 by D40; T-10.1 step 2,
   open). A VPN peer may register as an IP telephone and gets calls (28.10.2026, §3).
 - **The tunnel to the router (T-10.2):** `deploy/asterisk/docker-compose.tunnel.yml` puts the
   WireGuard container next to the product's `voice`; on the workbench on 29.10.2026 the product's
@@ -1287,5 +1287,5 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
    outside the repository.
 3. Eight weeks after T-10.4 starts without a passed outage drill and 20 role-play calls: the same.
 
-**Not part of this layer:** software or hardware in the restaurant, recording, a multi-agent setup,
+**Not part of this layer:** hardware bought for the restaurant during the pilot (D40: nothing that costs money before sales; a device there is G6), recording, a multi-agent setup,
 local models in operation, and the two model variants of §6 as product code.
