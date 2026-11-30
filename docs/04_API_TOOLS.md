@@ -308,6 +308,7 @@ vorzuschlagen gibt:
 |---|---|
 | Mehrere Gerichte passen (Alias oder Trigram) | `ok: true`, `match_type: "ambiguous"`, bis zu 3 Vorschläge in `results` |
 | Der Satz nennt keine eine Nummer („23 oder 24", „Nummer 23, nein", „Nummer 47, die Ente") | `ok: false`, `error.code: "ambiguous"`, kein `results`, `say` fragt nach der einen Nummer |
+| A dish name and a card number of two digits or more behind "die" in one position name different dishes („Pho Bo die 24", „die 23 und Pho Bo die 24"); the same dish („Pho Bo die 13"), a quantity, persons, a time or a house number does not ask | `ok: false`, `error.code: "ambiguous"`, no `results`, for the whole sentence; `say` asks for the one number |
 | Der Satz nennt mehrere Positionen ohne Marker („die 23 und einmal Pho Bo") | `ok: false`, `error.code: "ambiguous"`, kein `results`, `say` „Einen Moment, ich nehme das der Reihe nach auf.", `message` nennt die Teile |
 
 **Wiederholen, was verstanden wurde (nur Gesprächskern, Maxi PR #127):** jeder

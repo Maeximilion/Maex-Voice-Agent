@@ -1947,6 +1947,7 @@ def test_a_name_and_a_card_number_that_differ_ask(session, sushi, said):
         ("die 23 und 12 Pho Bo", ["die 23", "12 Pho Bo"]),
         ("zwölf Pho Bo die zwölf", ["zwölf Pho Bo die zwölf"]),
         ("12 Pho Bo die zwölf ohne Koriander", None),
+        ("zwölfmal Pho Bo die zwölf ohne Koriander", None),
         ("zwei Pho Bo die zwei ohne Koriander", None),
         # A single digit behind "die" is as often persons or pieces.
         ("Frühlingsrollen die 4", ["Frühlingsrollen die 4"]),
@@ -1956,6 +1957,9 @@ def test_a_name_and_a_card_number_that_differ_ask(session, sushi, said):
         ("die knusprige Ente um die 12", ["die knusprige Ente um die 12"]),
         ("die knusprige Ente an die 12", ["die knusprige Ente an die 12"]),
         ("Pho Bo die 12 Euro", ["Pho Bo die 12 Euro"]),
+        # A dish the guest does not want.
+        ("die knusprigen Rollen nicht die 13", None),
+        ("die knusprige Ente statt die 13", None),
         # The number is part of the dish's name.
         ("die 23 und Menü die 12", ["die 23", "Menü die 12"]),
     ],

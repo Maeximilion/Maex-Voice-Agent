@@ -49,6 +49,7 @@ from api.domain.menu.numberwords import (
     canonical_card,
     could_hold_item_number,
     find_numbers,
+    find_quantity,
     fold,
     sole_item_number,
     spoken_card,
@@ -280,7 +281,9 @@ def position_parts(
     parts = _position_parts(session, tenant_id, query, now, high, low, card)
     parts = _keep_allergy_clauses(query, parts)
     search = _piece_search(session, tenant_id, now, high, low, card)
-    if any(_name_against_number(search, part, card) for part in parts):
+    # The callers search a sentence of one position as it was said.
+    said = parts if len(parts) > 1 else [query]
+    if any(_name_against_number(search, part, card) for part in said):
         raise Ambiguous("Name und Nummer verschieden", say=SAY_WHICH_NUMBER)
     return parts
 
@@ -652,9 +655,11 @@ def _words_before_card_number(piece: str, card: CardFormat) -> str | None:
 _LETTER_PIECES = frozenset({"ah", *CARD_SUFFIXES})
 
 
-# In front of "die 12" these make it persons, a time or a house number.
-_NO_DISH_BEFORE = frozenset(
+# In front of "die 12" these make it persons, a time or a house number, or a
+# dish the guest does not want.
+_NO_DISH_BEHIND = frozenset(
     {"ab", "an", "auf", "bis", "fuer", "gegen", "in", "um", "vor", "zu"}
+    | {"nicht", "statt", "anstatt"}
 )
 
 
@@ -662,15 +667,15 @@ def _name_against_number(
     search: Callable[[str], SearchResult], part: str, card: CardFormat
 ) -> bool:
     """ "Pho Bo die 24": the search takes the name, the 13, while the card number
-    behind it is another dish. Only a part the search takes is asked about, so
-    the check adds a question and nothing else.
+    behind it is another dish. Only a part the search takes by its name is
+    asked about, so the check adds a question and nothing else.
 
     Behind "die" only a number of two digits or more counts, as in
     `split._names_card_number`: a smaller one is as often the portions or
     persons just named. Nor does a number that was said in front as a quantity
     ("zwölf Pho Bo die zwölf ohne Koriander") or that the dish's name holds."""
     head = _words_before_card_number(part, card)
-    if not head or fold(head.split()[-1]).strip(".,") in _NO_DISH_BEFORE:
+    if not head or fold(head.split()[-1]).strip(".,") in _NO_DISH_BEHIND:
         return False
     try:
         numbered = search(" ".join(part.split()[len(head.split()) :]))
@@ -679,13 +684,14 @@ def _name_against_number(
         taken = search(part)
     except (Ambiguous, NotFound):
         return False
-    if taken.match_type not in CLEAR_MATCHES or not taken.results:
+    if taken.match_type not in ("alias", "fuzzy_single"):
         return False
     by_name, by_number = taken.results[0], numbered.results[0]
     value = int("".join(c for c in by_number.number if c.isdigit()))
     return (
         by_name.menu_item_id != by_number.menu_item_id
         and value > 9
+        and value != find_quantity(head)
         and value not in find_numbers(f"{head} {by_name.name}")
     )
 
