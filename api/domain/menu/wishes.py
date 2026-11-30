@@ -1420,17 +1420,35 @@ def _without_please(words: list[str]) -> list[str]:
     return words[:-1] if words[-1:] == ["bitte"] else words
 
 
+def _told(sentence: str) -> str:
+    """Folded, one space between the words, without the closing "bitte"."""
+    text = _PLEASE_AT_END.sub("", " ".join(fold(sentence).split()))
+    return text.rstrip(" ,.!")
+
+
 def says_only(said: str, query: str) -> bool:
     """Is `query`, which the model writes, all the guest said but for words that
-    open an order in front of it? A correction, an allergy or a second dish the
-    model left out is in `said` alone."""
-    whole, part = _without_please(_words(said)), _without_please(_words(query))
-    at = len(whole) - len(part)
+    open an order in front of it? A correction, an allergy, a second dish or the
+    pause of a comma that the model left out is in `said` alone."""
+    whole, part = _told(said), _told(query)
+    front = whole.removesuffix(part)
     return (
-        at >= 0
-        and whole[at:] == part
-        and set(whole[:at]) <= _OPENS_AN_ORDER
+        whole.endswith(part)
+        and front[-1:] in ("", " ")
+        # "Und dreißig" may be the end of a number, "Nummer ein 31" another one.
+        and set(_words(front)) <= _OPENS_AN_ORDER - {"und", "nummer", "nr"}
         and _plain(said)
+    )
+
+
+def _is_card_number(word: str, opening: list[str]) -> bool:
+    """Is the one word a card number and no quantity? Up to twelve only behind
+    its own word: "noch zwei mit ..." may be two more of the dish before."""
+    count = parse_cardinal(word)
+    return (
+        word.isascii()
+        and word not in _OPENS_AN_ORDER | _ARTICLES | _COUNTS_ONE
+        and (count is None or count > 12 or opening[-1:] in (["nummer"], ["nr"]))
     )
 
 
@@ -1451,7 +1469,7 @@ def orders_one(sentence: str, dish: str, wish: str, name: str | None) -> bool:
         and len(counts) <= 1
         # "eine und dreißig" may be one more and the 30.
         and "und" not in opening[1:]
-        and not (name is None and set(said) & (_OPENS_AN_ORDER | _COUNTS_ONE))
+        and (name is not None or _is_card_number("".join(said), opening))
         and behind == _words(wish)
         and _plain(sentence)
     )
@@ -2185,8 +2203,10 @@ _CORRECTS = ALTERNATIVE_WORDS | {"doch", "nur", "nicht", "weg", "weniger"}
 # How the names of options begin that exclude each other: no dish is small and
 # large, or mild and hot.
 _EXCLUDES = (
-    *("klein", "mittel", "mittler", "gross", "halb", "ganz", "normal"),
-    *("mild", "scharf", "warm", "kalt"),
+    *("klein", "mittel", "mittler", "gross", "halb", "ganz", "normal", "mini", "maxi"),
+    *("viertel", "kinder", "famili", "party", "single", "einzel", "einfach", "doppel"),
+    *("mild", "scharf", "pikant", "feurig", "suess", "zucker", "vegan", "veget"),
+    *("warm", "kalt", "heiss", "roh", "blutig", "medium", "durch", "dick", "duenn"),
 )
 
 
@@ -2195,7 +2215,7 @@ def _is_kind(option: str) -> bool:
     "XL")? Two of them may exclude each other. German writes such a word small,
     an ingredient large ("extra Gemüse")."""
     last = _WORD.findall(option)[-1]
-    short = last.isupper() and len(last) < 4
+    short = last.isupper() and len(last) < 5
     return (
         short
         or last[0].islower()
@@ -2209,10 +2229,15 @@ def _flat(word: str) -> str:
 
 def _in_name(used: set[str], dish: str) -> bool:
     """Does the dish's own name say the option? "Käsespätzle mit Käse und
-    Zwiebeln" may be the dish alone. By the first four letters, with plain
-    vowels, so "Hühnersuppe" says Huhn; "extra Käse" is an extra."""
+    Zwiebeln" may be the dish alone. By four letters of it, with plain vowels,
+    so "Hühnersuppe" says Huhn and "Rindfleischsuppe" Fleisch; a shorter word
+    only begins one ("Eierreis" says Ei). "extra Käse" is an extra."""
+    names = [_flat(own) for own in _words(dish)]
+    parts = [_flat(word)[:4] for word in used]
     return "extra" not in used and any(
-        _flat(own).startswith(_flat(word)[:4]) for word in used for own in _words(dish)
+        own.startswith(part) or (len(part) == 4 and part in own)
+        for part in parts
+        for own in names
     )
 
 

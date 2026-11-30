@@ -764,11 +764,8 @@ def say_for_wish(hit: MenuHit, wish: Wish) -> str | None:
     return None
 
 
-def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem | None:
-    """Das eine aktive Gericht, das genau so heisst oder diesen Alias hat."""
-    by_alias = _alias_items(session, tenant_id, text)
-    if len(by_alias) == 1:
-        return by_alias[0]
+def _dishes_called(session: Session, tenant_id: uuid.UUID, text: str) -> list[MenuItem]:
+    """The active dishes whose name is exactly `text`."""
     said = normalize_query(text)
     # The menu's names once per session, not again for every search with a wish
     # (review PR #139); active is checked on the hit.
@@ -783,7 +780,15 @@ def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem |
             )
         ]
     items = [session.get(MenuItem, i) for n, i in names[tenant_id] if n == said]
-    named = [item for item in items if item is not None and item.active]
+    return [item for item in items if item is not None and item.active]
+
+
+def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem | None:
+    """Das eine aktive Gericht, das genau so heisst oder diesen Alias hat."""
+    by_alias = _alias_items(session, tenant_id, text)
+    if len(by_alias) == 1:
+        return by_alias[0]
+    named = _dishes_called(session, tenant_id, text)
     return named[0] if len(named) == 1 else None
 
 
@@ -832,9 +837,11 @@ def _may_be_a_dish(
             except Ambiguous:
                 pass
             return True
+    longer = [f"{said} {' und '.join(parts[:n])}" for n in range(1, len(parts))]
     return said is not None and any(
-        _named_dish(session, tenant_id, f"{said} {' und '.join(parts[:n])}")
-        for n in range(1, len(parts))
+        _alias_items(session, tenant_id, name)
+        or _dishes_called(session, tenant_id, name)
+        for name in longer
     )
 
 
@@ -900,7 +907,9 @@ def _search_with_wish(
         if names_it(hit.name, segment):
             continue
         plain = alone and _orders_one(query, said, wish, found, dish)
-        classified = classify_wish(wish, hit.option_groups, hit.name if plain else None)
+        # By its name on the card and as the guest calls it, with an alias.
+        called = f"{hit.name} {normalize_query(said)}" if plain else None
+        classified = classify_wish(wish, hit.option_groups, called)
         if classified is not None and _may_be_a_dish(
             session,
             tenant_id,

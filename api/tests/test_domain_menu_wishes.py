@@ -41,7 +41,7 @@ from api.domain.menu.wishes import (
     speaks_of_health,
     wish_candidates,
 )
-from api.models import ItemOption, MenuItem
+from api.models import ItemAlias, ItemOption, MenuItem
 from api.schemas.menu import OptionGroup, OptionOut, Wish
 from api.schemas.orders import NOTE_MAX
 from api.tests.conftest import p95_ms
@@ -415,8 +415,42 @@ def test_a_longer_dish_name_in_the_sentence_is_no_option(session, tenant_id, ext
     ):
         for part in tool(session, tenant_id, said):
             assert not (part["wish"] or {}).get("options")
-    [found] = tool(session, tenant_id, "eine Pizza mit Speck und Oliven")
+    said = "eine Pizza mit Speck und Oliven"
+    [found] = tool(session, tenant_id, said)
     assert [o["option"] for o in found["wish"]["options"]] == ["Speck", "Oliven"]
+    # Two dishes of that name are as much a dish as one.
+    for number, name in (
+        ("63", "Pizza mit Speck (2 Stück)"),
+        ("64", "Pizza mit Speck (4 Stück)"),
+    ):
+        session.add(
+            MenuItem(
+                tenant_id=tenant_id,
+                number=number,
+                name=name,
+                category="Pizza",
+                price_cents=900,
+            )
+        )
+    session.flush()
+    session.info.pop("menu_names")
+    for part in tool(session, tenant_id, said):
+        assert not (part["wish"] or {}).get("options")
+
+
+def test_an_alias_that_says_the_option_is_no_extra(session, tenant_id, extras):
+    """ "Olivenpho mit Oliven" may be the dish alone, whatever the card calls
+    it."""
+    pho = session.scalars(
+        select(MenuItem).where(MenuItem.tenant_id == tenant_id, MenuItem.number == "13")
+    ).one()
+    for alias in ("olivenpho", "hausbowl"):
+        session.add(ItemAlias(menu_item_id=pho.id, alias=alias, source="manual"))
+    session.flush()
+    [found] = tool(session, tenant_id, "einmal Olivenpho mit Oliven und Spiegelei")
+    assert found["wish"]["kind"] == "unknown"
+    [found] = tool(session, tenant_id, "einmal Hausbowl mit Oliven und Spiegelei")
+    assert len(found["wish"]["options"]) == 2
 
 
 @pytest.mark.parametrize(
@@ -1297,6 +1331,8 @@ def test_a_group_with_a_default_or_a_duty_is_a_choice_of_one(said, default, requ
         ("mit Pommes und mit Huhn", "Hühnersuppe"),
         ("mit Käse und Pommes", "Käsespätzle"),
         ("mit Ei und Pommes", "Eierreis"),
+        ("mit Pommes und Käse", "Spätzle überbacken kaesespaetzle"),
+        ("mit Zwiebeln und Pommes", "Rotzwiebelkuchen"),
         ("mit Erdnusssoße und Sojasoße", "Huhn in Erdnusssoße"),
     ],
 )
@@ -1326,6 +1362,13 @@ def test_an_extra_the_guest_calls_extra_is_one():
         ("MILD", "SCHARF", "unknown"),
         ("WARM", "KALT", "unknown"),
         ("XL", "XXL", "unknown"),
+        ("XL", "XXXL", "unknown"),
+        ("Pikant", "Feurig", "unknown"),
+        ("Vegan", "Vegetarisch", "unknown"),
+        ("Kalt", "Heiß", "unknown"),
+        ("Medium", "Durch", "unknown"),
+        ("Mini", "Maxi", "unknown"),
+        ("Kinderteller", "Viertel", "unknown"),
         ("roh", "durchgebraten", "unknown"),
         ("scharf", "Spiegelei", "option"),
         ("Ei", "Speck", "option"),
@@ -1386,6 +1429,10 @@ def test_removals_allergies_and_other_wishes_read_as_before(said):
             None,
         ),
         ("Und dann die 31 mit Ei", "Und dann die 31", "mit Ei", None),
+        ("die Nummer zwei mit Ei", "die Nummer zwei", "mit Ei", None),
+        ("noch einmal Nr 2 mit Ei", "noch einmal Nr 2", "mit Ei", None),
+        ("einmal dreizehn mit Ei", "einmal dreizehn", "mit Ei", None),
+        ("noch 2b mit Ei", "noch 2b", "mit Ei", None),
         (
             "Ich nehme die Wan-Tan-Suppe mit Ei",
             "Ich nehme die Wan-Tan-Suppe",
@@ -1418,10 +1465,19 @@ def test_a_plain_order_of_one_portion(sentence, dish, wish, name):
             None,
         ),
         ("eine, eine 31 mit Ei", "eine, eine 31", "mit Ei", None),
+        # Two or twelve of the dish before.
+        ("noch zwei mit Ei", "noch zwei", "mit Ei", None),
+        ("ich hätte gern zwei, mit Ei", "ich hätte gern zwei", "mit Ei", None),
+        ("die zwei mit Ei", "die zwei", "mit Ei", None),
+        ("einmal zwei mit Ei", "einmal zwei", "mit Ei", None),
+        ("Nummer einer mit Ei", "Nummer einer", "mit Ei", None),
+        ("noch 12 mit Ei", "noch 12", "mit Ei", None),
         ("noch eine und dreißig mit Ei", "noch eine und dreißig", "mit Ei", None),
         ("Nummer ein, noch eine mit Ei", "Nummer ein, noch eine", "mit Ei", None),
         ("die 31½ mit Ei", "die 31½", "mit Ei", None),
         ("die 31² mit Ei", "die 31²", "mit Ei", None),
+        ("die 31\u00aa mit Ei", "die 31\u00aa", "mit Ei", None),
+        ("die\u02b031 mit Ei", "die\u02b031", "mit Ei", None),
         # `_clean` takes a count out of the wish.
         ("die 31 mit Ei, zweimal", "die 31", "mit Ei", None),
         ("die 31 mit Ei und zweimal Mais", "die 31", "mit Ei und Mais", None),
@@ -1487,6 +1543,20 @@ def test_the_opening_words_deny_count_and_correct_nothing():
         ("Die 31 mit Ei und Mais.", "die 31 mit Ei und Mais", True),
         ("Hallo, ich hätte gern die 31 mit Ei, bitte!", "die 31 mit Ei", True),
         ("die 31 mit Ei", "die 31 mit Ei, bitte", True),
+        ("Und dann die 31 mit Ei", "und dann die 31 mit Ei", True),
+        ("Und dreißig mit Ei", "dreißig mit Ei", False),
+        ("Nummer ein 31 mit Ei", "ein 31 mit Ei", False),
+        ("Ja, die nehme ich und dann noch die 31 mit Ei", "die 31 mit Ei", False),
+        # The pause is in what the guest said.
+        ("die 31 mit Ei, und Mais", "die 31 mit Ei und Mais", False),
+        ("die 31 mit Ei und, Mais", "die 31 mit Ei und Mais", False),
+        ("die 31 mit Ei-und Mais", "die 31 mit Ei und Mais", False),
+        ("die, 31 mit Ei", "31 mit Ei", True),
+        ("Die  31 mit EI , bitte !", "die 31 mit ei", True),
+        ("einunddreißig mit Ei", "dreißig mit Ei", False),
+        ("jadie 31 mit Ei", "die 31 mit Ei", False),
+        ("die 31 mit Ei, bitte?", "die 31 mit Ei", False),
+        ("Und dann die 31 mit Ei", "die 31 mit Ei", False),
         # What the model left out, changed or put in.
         ("die 31 mit Ei, ach nein, mit Mais", "die 31 mit Ei und Mais", False),
         ("die 31 mit Ei, das Ei doch nicht", "die 31 mit Ei", False),

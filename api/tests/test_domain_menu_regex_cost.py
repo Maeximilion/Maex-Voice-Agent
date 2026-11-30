@@ -154,7 +154,7 @@ CASES = [
     (
         "says_only, a chain of words",
         lambda text: wishes.says_only(text, text[4:]),
-        "und " * (LENGTH // 4) + "x",
+        "die " * (LENGTH // 4) + "x",
     ),
     (
         "orders_one, a chain of words",
