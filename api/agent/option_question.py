@@ -22,7 +22,8 @@ from api.agent.state import (
     replace_cart,
 )
 from api.domain.menu.items import option_key
-from api.domain.menu.wishes import read_back
+from api.domain.menu.numberwords import fold
+from api.domain.menu.wishes import HEALTH_NOTE_RE, read_back, speaks_of_health
 from api.domain.ordering.readback import SpokenLine, spoken_line
 from api.schemas.menu import OptionOut
 
@@ -34,6 +35,7 @@ SAY_MORE = "Darf es noch etwas sein?"
 _BOTH = frozenset({"beides", "beide"})
 _WITH_BOTH = _BOTH | {"ja", "bitte", "gern", "gerne", "genau", "danke"}
 _WORD = re.compile(r"\w+")
+_LEAVES_OUT = re.compile(r"\b(?:ohne|kein\w*|nicht|weg)\b", re.IGNORECASE)
 
 
 def to_ask(data: dict[str, Any]) -> bool:
@@ -90,13 +92,39 @@ def ask_for_less(
 def unconfirmed(state: ConversationState, line: dict[str, Any]) -> list[dict[str, str]]:
     """The options of an order line the guest was asked about and did not say
     yes to. By name: another group of the dish is no way around. Those of one
-    yes may stand together, two yeses do not add up to a third set."""
+    yes may stand together, two yeses do not add up to a third set: then the
+    ones beyond the yes that covers most of the line are asked for."""
     item = line["menu_item_id"]
     held = state.held_options.get(item, {})
     named = [o for o in line.get("options", []) if option_key(o["name"]) in held]
     names = {option_key(option["name"]) for option in named}
     allowed = state.licensed_options.get(item, [])
-    return [] if any(names <= set(yes) for yes in allowed) else named
+    yes = max((names & set(yes) for yes in allowed), key=len, default=set())
+    return [option for option in named if option_key(option["name"]) not in yes]
+
+
+def noted(state: ConversationState, item: str | None, note: str | None) -> bool:
+    """Does a note order an option the guest did not say yes to: one of the dish
+    `item`, or of any dish for the note of the whole order? The kitchen would
+    make it, without a price. A note that leaves something out, or one about the
+    guest's health, is none (allergies stay as they are).
+    shortcut: a note that does both ("ohne Reis, mit Spiegelei") passes, and is
+    read back; read its parts when the call log shows one."""
+    if not note or _LEAVES_OUT.search(note) or HEALTH_NOTE_RE.search(note):
+        return False
+    if speaks_of_health(note):
+        return False
+    said = _WORD.findall(fold(note))
+    dishes = state.held_options if item is None else {item}
+    return any(
+        not any(name in yes for yes in state.licensed_options.get(dish, []))
+        and all(
+            any(word.startswith(part) for word in said)
+            for part in _WORD.findall(fold(name).removeprefix("extra "))
+        )
+        for dish in dishes
+        for name in state.held_options.get(dish, {})
+    )
 
 
 def answered(state: ConversationState, text: str) -> str | None:
@@ -117,7 +145,7 @@ def answered(state: ConversationState, text: str) -> str | None:
         **question.line,
         "options": [*question.line.get("options", []), *question.options],
     }
-    names = [option_key(option["name"]) for option in question.options]
+    names = [option_key(option["name"]) for option in line["options"]]
     item = line["menu_item_id"]
     state.licensed_options.setdefault(item, []).append(names)
     state.option_question = None

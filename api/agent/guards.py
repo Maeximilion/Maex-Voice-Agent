@@ -54,7 +54,7 @@ from api.agent.guest_details import (
     number_known,
 )
 from api.agent.llm import ToolCall
-from api.agent.option_question import unconfirmed
+from api.agent.option_question import noted, unconfirmed
 from api.agent.state import (
     _FLAG,
     ConversationState,
@@ -513,7 +513,7 @@ def take_cart(state: ConversationState, cart: Any) -> ToolResult | None:
             # A changed note licenses words of the model (`AllergenTurn`), and
             # the read-back speaks it (#798).
             refused = claimed
-        elif any(unconfirmed(state, line) for line in lines):
+        elif _holds_back(state, lines):
             refused = OPTIONS_HELD
         else:
             replace_cart(state, lines)
@@ -696,14 +696,25 @@ def _drafts_the_cart(state: ConversationState, call: ToolCall) -> bool:
     return same_order(items, state.cart)
 
 
+def _holds_back(state: ConversationState, lines: list[dict[str, Any]]) -> bool:
+    """Options the guest was asked about and did not say yes to
+    (`option_question.py`), on an order line or in its note."""
+    return any(
+        unconfirmed(state, line) or noted(state, line["menu_item_id"], line.get("note"))
+        for line in lines
+    )
+
+
 def _drafts_held_options(state: ConversationState, call: ToolCall) -> bool:
-    """A draft with options the guest was asked about and did not say yes to.
-    Items in a wrong form are left to the validation in dispatch."""
+    """The same for a draft, with the note of the whole order. Items in a wrong
+    form are left to the validation in dispatch."""
+    note = call.args.get("note")
     try:
         items = cart_lines(call.args.get("items"))
     except ValidationError:
         return False
-    return any(unconfirmed(state, line) for line in items)
+    whole = isinstance(note, str) and noted(state, None, note)
+    return whole or _holds_back(state, items)
 
 
 _CONFIRM = ToolResult(ok=False, error_code="conflict", hint=HINT_CONFIRM)

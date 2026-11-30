@@ -360,8 +360,10 @@ question, reads the answer and writes the order; the model never decides it.
   and `licensed_options` (per dish, what the guest said yes to).
 - *Enforced.* An order line of that dish with a held option enters neither the `cart`
   nor a draft (`guards.take_cart`, `guards.refusal`) unless its held options are
-  within one set the guest said yes to. By name, so another group is no way around.
-  It binds this dish only and stays for the call.
+  within one set the guest said yes to. By name, so another group is no way around;
+  a kitchen note that orders one is refused like it, unless it leaves something out or
+  is about the guest's health. It binds this dish only and stays for the call. An
+  option with its yes stays on the line while another one is asked for.
 
 | The guest answers | What follows |
 |---|---|

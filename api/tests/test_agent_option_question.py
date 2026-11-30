@@ -386,6 +386,89 @@ def test_another_dish_is_not_bound(session, state):
     assert guards.take_cart(state, lines) is None
 
 
+@pytest.mark.parametrize("answer", ["Nein.", "Wie bitte?"])
+@pytest.mark.parametrize(
+    "note", ["mit Spiegelei und extra Gemüse", "bitte Gemüse dazu", "2 Spiegeleier"]
+)
+@pytest.mark.parametrize("way", ["line", "cart", "order"])
+def test_a_note_is_no_way_around(session, state, answer, note, way):
+    """A note has no price and is no option, but the kitchen would make it."""
+    asked(session, state)
+    noted = line(session, state, note=note)
+    whole = draft(line(session, state))
+    assert whole.tool_call is not None
+    args = {**whole.tool_call.args, "note": note}
+    turn = {
+        "line": draft(noted),
+        "cart": LLMTurn(say="Gern.", cart=[noted]),
+        "order": LLMTurn(tool_call=ToolCall("draft_order", args)),
+    }[way]
+    talk(session, state, "Müller. " + answer, *stubborn(turn))
+    assert state.cart == [line(session, state)]
+    assert session.scalars(select(Order)).all() == []
+
+
+@pytest.mark.parametrize(
+    "note", ["ohne Gemüse", "kein Spiegelei", "WICHTIG !!! Allergie: Gemüse", "scharf"]
+)
+def test_a_note_that_orders_no_held_option_is_taken(session, state, note):
+    asked(session, state)
+    noted = line(session, state, note=note)
+    talk(session, state, note, LLMTurn(say=guards.SAY_ALLERGY_NOTED, cart=[noted]))
+    assert state.cart == [noted]
+
+
+def test_a_licensed_option_is_noted_like_any_other(session, state):
+    asked(session, state)
+    talk(session, state, "Ja.")
+    noted = line(session, state, options=[EGG, GREENS], note="Spiegelei durch")
+    assert guards.take_cart(state, [noted]) is None
+
+
+@pytest.mark.parametrize("answer", ["Ja.", "Nein."])
+def test_an_option_with_its_yes_stays_while_another_is_asked(session, state, answer):
+    asked(session, state)
+    egg = line(session, state, options=[EGG])
+    both = line(session, state, options=[EGG, GREENS])
+    talk(session, state, "Nur Spiegelei.", LLMTurn(say="Gern.", cart=[egg]))
+    talk(session, state, "Ja.")
+    doing = LLMTurn(say="Gern.", cart=[both])
+    result, _ = talk(session, state, "Doch noch das Gemüse.", doing)
+    assert result.say == [
+        "Einmal Nummer 13 Pho Bo mit Spiegelei, dazu extra Gemüse, 2 Euro Aufpreis. "
+        "Möchten Sie das?"
+    ]
+    assert state.cart == [egg]
+    talk(session, state, answer, LLMTurn(say="Gern."))
+    assert state.cart == ([both] if answer == "Ja." else [egg])
+
+
+def test_a_second_question_replaces_the_first(session, state):
+    """The yes is to the dish the guest heard last; the other one stays held."""
+    asked(session, state)
+    said = "die 47 mit Spiegelei und extra Gemüse"
+    talk(session, state, said, search({"query": said}))
+    talk(session, state, "Ja.")
+    assert state.cart == [
+        line(session, state),
+        line(session, state, "47", options=[EGG, GREENS]),
+    ]
+    both = line(session, state, options=[EGG, GREENS])
+    assert guards.take_cart(state, [both]) is guards.OPTIONS_HELD
+
+
+def test_an_answer_with_another_dish_loses_neither(session, state):
+    asked(session, state)
+    look = LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 23"}))
+    lines = [line(session, state, options=[EGG, GREENS]), line(session, state, "23")]
+    turns = look, LLMTurn(say="Gern.", cart=lines)
+    result, _ = talk(session, state, "Ja, und noch die 23.", *turns)
+    assert result.say == [BOTH]
+    assert state.cart == [line(session, state), line(session, state, "23")]
+    talk(session, state, "Ja.")
+    assert state.cart == lines
+
+
 # --- The turn that asks --------------------------------------------------------
 
 
