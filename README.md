@@ -62,7 +62,7 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 | Tablet view for the team | built | Mode, wait times and switches in the header, today's reservations, orders and callbacks, live without reloading; pages for the owner behind an admin PIN. |
 | Kitchen slip | built | A print bridge in the restaurant fetches confirmed orders and prints them; a lost acknowledgement never prints a second slip. |
 | Team notifications | partly | Events leave through an outbox with retries, for push messages to the team's devices. |
-| Phone line and voice | partly | Our own voice layer: Asterisk, the service voice with its speech engines, and outage drills in which every failure ends at the team phone. |
+| Phone line and voice | built | Our own voice layer: Asterisk, the service voice with its speech engines, and outage drills in which every failure ends at the team phone. |
 | Language model | partly | The core runs on a scripted stand-in by default and on any chat-completions server by a switch; the eval suites measure a real model against the targets. |
 | Privacy by design | built | A call log without recording, deletion periods enforced every hour, a caller's allergy noted for the kitchen and deleted the night after the order. |
 | Data of the pilot restaurant | open | The pilot's real menu, hours and capacity in the database. |
@@ -90,13 +90,13 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 - `make test` and `make lint` run in container against real Postgres, ruff clean
 - CI additionally builds API image without local CA cert and checks startup, `/health`, and token auth (missing, wrong, valid) without bind mount
 - Specs for architecture, data model, tools, dialog, GUI, and evals are in `docs/`
+- Calls reach the agent on a phone line through the own voice layer (`docs/20_VOICE_LAYER.md`): Asterisk takes the call, the service `voice` hears and speaks with its own speech engines, and every way it can fail ends at the team telephone. On the pilot's router it takes one AI call at a time, on a number customers do not call (D40)
 - The admin view (`docs/06_GUI.md` §4) runs in the browser: the four figures above every tab, the tabs Zeiten, Lieferung, Menü, Anrufe with the detail of one call, Kennzahlen, Daten and Geräte, the owner's parts behind the admin PIN. The menu tab reads; answering a price difference stays on the board's card, and eval results are shown in the operator dashboard only
 - Orders for pickup and delivery: the menu can be imported, searched, asked about and ordered from, and a delivery order checks its zone, fee and minimum order
 - A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and a question about allergens beyond the maintained values goes to the team before `confirm` (legal check L13, L17)
 
 **Not yet working:**
 
-- No phone line yet. The own voice layer (`docs/20_VOICE_LAYER.md`) is built up to the speech engines: the call session (T-10.4), the AI telephone as Compose services `asterisk` and `voice` behind the profile `voice` (T-1.11), and outage drills on the workbench, `python3 -m scripts.voice_drill`, in which every way the AI telephone can fail ends at the team telephone. The speech engines run inside `voice` since T-1.11 part 2 (Whisper and Piper, the model files of the speech kit). Missing: the test at the pilot's router (T-10.1 step 2, T-10.2) and real voices (T-10.7)
 - No real menu data yet: the CSVs come from the chat digitization (C1)
 - The conversation core runs against a rule-based stand-in for the model (`sim/scripted_llm.py`) by default and in CI. A real model can be switched in for the text phone and the evals with `--model <name>` (T-2.4). No real model passes the suites on target yet; the latest run with its date is the eval image under Status
 - Team notifications (`n8n/team_events.json` to the push server in the stack, D13) are built but reach nobody until the workflow is imported, the push users and token are set in `.env` and the team's devices subscribe (`n8n/README.md`); iPhones and iPads get a message at once only through an outside relay, which is not configured and not planned: the team's devices are Android devices or the web page on the tablet (D14)
@@ -112,10 +112,10 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 <!-- readme:status -->
 | | |
 |---|---|
-| Version | 0.0.1 |
-| Stage | 0, Foundation |
-| Next Gate | G0: Budget · Rights · Telephony path · Vendor chosen · Stage order |
-| As of | 2026-11-24 |
+| Version | 0.1.0 |
+| Stage | 1, Reservation through-cut |
+| Next Gate | G1: Reservation through-cut, 20 test calls error-free |
+| As of | 2026-11-28 |
 <!-- /readme:status -->
 
 <p align="center">

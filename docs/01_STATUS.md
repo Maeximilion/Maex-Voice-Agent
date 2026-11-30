@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 01.12.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.71.1
+> Status: 01.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.0.0
 
 ---
 
@@ -16,15 +16,15 @@ Older summary paragraphs: `docs/HISTORY.md` section "Summary (archive)". Current
 | Stage | Goal | Gate | Status |
 |---|---|---|---|
 | P Plan | Plan released | – | passed 11.09.2026 |
-| **0 Foundation** | Clarify facts, rights, budget, vendors | G0 Go/No-Go | running – block "Skeleton" in `docs/07_WORKPACKAGES.md` |
-| 1 Reservation through-cut | full chain once real (test number → AI → tool → DB → GUI) | G1 | open |
+| **0 Foundation** | Clarify facts, rights, budget, vendors | G0 Go/No-Go | passed 30.11.2026 (D40) |
+| 1 Reservation through-cut | full chain once real (test number → AI → tool → DB → GUI) | G1 | running since 30.11.2026 |
 | 2 Pickup | menu understood reliably, order to kitchen correctly | G2 | open |
 | 3 Delivery | address and zone without error | G3 | open |
 | 4 Learning & shadow measurement | measure real error rate without customer risk | G4 | open |
 | 5 Overflow operation | AI answers, only when team doesn't pick up | G5 | open |
 | 6 Primary operation & ongoing | AI picks up first, team fallback, monthly review running | Monthly review | open, target state |
 
-**We are here:** Stage 0, block "Stufe 2: Abholung" (`docs/07_WORKPACKAGES.md` Block 3): a pickup order runs end to end in the text phone and on the tablet, the first real print on site is next, see "What's next". **Where we're going:** Stage 6, ongoing operation with AI as primary intake and team as fallback.
+**We are here:** Stage 1 (G0 passed 30.11.2026), block "Stufe 2: Abholung" (`docs/07_WORKPACKAGES.md` Block 3): a pickup order runs end to end in the text phone and on the tablet, the first real print on site is next, see "What's next". **Where we're going:** Stage 6, ongoing operation with AI as primary intake and team as fallback.
 
 ---
 
@@ -33,8 +33,8 @@ Older summary paragraphs: `docs/HISTORY.md` section "Summary (archive)". Current
 | Gate | Content | Status |
 |---|---|---|
 | P | Plan released | passed 11.09.2026 |
-| G0 | Budget · Rights · Telephony path · Vendor chosen · Stage order | open. Budget approved (D17), legal check answered 20.10.2026 (D9, D20), voice path chosen (D18), stage order confirmed (E2); T-10.2 taken with conditions by Maxi's reading (22.11.2026); the telephony path is taken with one AI call at a time (D40, 30.11.2026), two calls at once moved to G6; the gate review of 30.11.2026 found no P0, G0 takes the wire run of 14.11.2026 and the legal duties wait for G4 and G5 (D40). Left: `/gate G0` |
-| G1 | Reservation through-cut, 20 test calls error-free | open |
+| G0 | Budget · Rights · Telephony path · Vendor chosen · Stage order | passed 30.11.2026 (D40). Evidence: budget D17; legal questions answered 20.10.2026 (D9, D20), their duties wait for G4 and G5; telephony path with one AI call at a time: T-10.1 step 1 (28 of 28 points) and step 2 (28.10.2026), the T-10.2 wire run of 14.11.2026 (six of eight rows go, Maxi's reading 22.11.2026), measurement log `docs/20_VOICE_LAYER.md` §11; voice path D18; stage order E2. Gate review 30.11.2026: no P0 |
+| G1 | Reservation through-cut, 20 test calls error-free | open. First: the go rows of the T-10.2 wire run again on the router with current main (D40) |
 | G2 | Pickup, evals on target, 0 guessed items | open |
 | G3 | Delivery, zone check error-free | open |
 | G4 | Shadow measurement, AI ≥ team baseline | open |
@@ -185,6 +185,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.0.0 · 30.11.2026:** Gate G0 passed (D40): stage 1 begins, next gate G1; README version 0.1.0, CHANGELOG section 0.1.0
 - **v2.71.1 · 01.12.2026:** make test passes on a fresh clone: whole checkout mounted and ENV=test as in CI, git tests skip without git, the call log test ignores TEAM_PHONE of the stack
 - **v2.71.0 · 30.11.2026:** D40: G0 takes the telephony path with one AI call at a time; several calls at once and the access for sales (device in the restaurant preferred, SIP trunk as fallback) move to the optional gate G6; nothing that costs money during the pilot
 - **v2.70.0 · 30.11.2026:** Greeting like a person at the restaurant with a first name (AGENT_NAME, default Tom), the AI notice kept (Art. 50(1) AI Act); prompt section Ton for spoken everyday German; keys never offered, confirmation stays a spoken yes
