@@ -185,7 +185,9 @@ def test_reservation_by_phone_is_confirmed_and_the_agent_hangs_up(session, tenan
     sid = port.play(RESERVATION, handler_for(session, tenant, port))
 
     says = port.says(sid)
-    assert says[0].startswith("Guten Tag, hier ist der KI-Assistent von Testbetrieb.")
+    assert says[0].startswith(
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent."
+    )
     # The disclosure comes from the code once, the model does not repeat it.
     assert sum("KI-Assistent" in line for line in says) == 1
     assert port.actions[-1].kind == "hangup"
@@ -465,7 +467,7 @@ def test_caller_hanging_up_mid_call_is_logged_as_abandoned(session, tenant):
 
 
 def test_keypad_digits_answer_the_open_question(session, tenant):
-    """Withheld number, asked for, typed on the keypad (docs/05 §2, step 4)."""
+    """Withheld number, asked for, typed on the keypad unasked (docs/05 §2)."""
     case = {
         "transcript": [
             {
@@ -516,7 +518,7 @@ def test_the_greeting_names_where_the_privacy_notice_is(session, tenant):
     handler.on_call_started("s-1")
 
     assert port.says("s-1") == [
-        "Guten Tag, hier ist der KI-Assistent von Testbetrieb. "
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent. "
         "Hinweise zum Datenschutz finden Sie unter testbetrieb.example/datenschutz. "
         "Was kann ich für Sie tun?"
     ]
@@ -546,7 +548,26 @@ def test_without_an_address_the_greeting_leaves_the_pointer_out(session, tenant)
     handler.on_call_started("s-1")
 
     assert port.says("s-1") == [
-        "Guten Tag, hier ist der KI-Assistent von Testbetrieb. Was kann ich für Sie tun?"
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent. "
+        "Was kann ich für Sie tun?"
+    ]
+
+
+def test_without_an_agent_name_the_greeting_still_names_the_ai(
+    session, tenant, monkeypatch
+):
+    """docs/09 L1: the AI notice stands in the first sentence with or without a
+    first name."""
+    monkeypatch.setattr(settings, "agent_name", " ")
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+
+    handler.on_call_started("s-1")
+
+    assert port.says("s-1") == [
+        "Testbetrieb, guten Tag, hier spricht der KI-Assistent. "
+        "Was kann ich für Sie tun?"
     ]
 
 
@@ -2713,7 +2734,7 @@ def test_an_overlong_caller_id_never_refuses_the_call(session, tenant, length, k
 
     handler_for(session, tenant, port).on_call_started("s-1")
 
-    assert port.says("s-1")[0].startswith("Guten Tag")
+    assert port.says("s-1")[0].startswith("Testbetrieb, guten Tag")
     assert not port.transfers("s-1")
     assert the_call(session, "s-1").caller_id == (caller_id if kept else None)
 

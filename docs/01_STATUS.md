@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 30.11.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.69.137
+> Status: 30.11.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.70.0
 
 ---
 
@@ -145,6 +145,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 30.11.2026 | **A greeting like a person at the restaurant, a spoken tone (Maxi).** Maxi wants calls to feel human so guests are not put off, and no ordering or confirming by keys. The greeting now names the restaurant first and the agent by a first name: "<Pilotbetrieb>, guten Tag, hier spricht Tom, der KI-Assistent." (`AGENT_NAME`, default `Tom` for the male Piper voice, empty for none). The AI notice stays in the first sentence and "Sind Sie ein Mensch?" keeps its truthful answer: Art. 50(1) AI Act applies since 02.08.2026 (docs/09 L1), so the agent never pretends to be a person. `prompts/system_v3.md` gets a section "Ton" (everyday spoken German, short, one question per turn) in place of the first-sentence duty the code already carries. Keys: the agent never offers them (ladder stages 4 and 5 marked never offered in docs/05 §2), confirmation was and stays a spoken yes only; a number typed unasked is still understood, and the outage drill keeps pressing keys. Evals on the head equal `main`: cases 116/116, targets 1/27, numbers 249/249. |
 | 30.11.2026 | **STATUS upkeep 30.11.2026 (#562) and the docs owed from chain round 4 (#1122).** STATUS stood at 67 KB: two finished rows (T-11.1 done 27.10., C2) went to `docs/HISTORY.md` "What's Next and Open Decisions (archive, finished rows, 30.11.2026)" and the changelog lines of 24.11. and 25.11. to "STATUS upkeep (archive, changelog entries 24.11. and 25.11.2026, 30.11.2026)". `CLAUDE.md` §6 now reads "`/chain` several tasks, lane sessions, one PR at a time each" (Maxi's yes on #1067). New docs/24 row for `_marked` (quadratic, left by #1093). The docs/24 rows for items 41 and 47a were not copied: both items are not on `main` (stopped on their branches), and the rows on those branches describe code `main` does not have; `main`'s own rows ("A name in front of a card number wins over the number", "Two options of one optional group are declined") already describe what `main` does. |
 | 27.11.2026 | **Chain round 4 item 23: words or keys older than the answer they meet (docs/24).** The deep review of the #888 round 3 `last_say` PR named two timing cases in which the core took words for an answer to a sentence the caller had not heard: keys typed before an interruptible answer began, handed over after the keypad gap, and a final the ear reports only after the whole answer was played. Both were reachable on `main` (four red tests). The session now keeps when the line reported each sentence of the last answer as played and when the last key was pressed, and reports `on_unheard` by the time of the words or keys (`api/telephony/session.py` `_not_heard_at`). Read-backs were never affected: words into them are dropped as before (rule 3). Tests in `api/tests/test_telephony_session.py` |
 | 27.11.2026 | **Chain round 4 item 10: waits past the turn's deadline (docs/24).** On the phone line the log entry after a tool or a refused call waits only what is left of the turn, with a floor of 0.1 s for a tool cut at the deadline so its `out_of_time` entry stands: a lock on the call's row kept a guest with 0.3 s left 2.04 s (measured), now under 0.8 s, and the entry is lost instead (`api/agent/dispatch.py`). A pool with no free connection gives up after the line's 2 s instead of SQLAlchemy's 30 s (`api/db.py`), and the phone line hands the call to the team on it. The core's handover writes after a cut keep the line's bound and are never cut (rule 5); that bound and the reconnect stay in docs/24 for Maxi. |
@@ -182,6 +183,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v2.70.0 · 30.11.2026:** Greeting like a person at the restaurant with a first name (AGENT_NAME, default Tom), the AI notice kept (Art. 50(1) AI Act); prompt section Ton for spoken everyday German; keys never offered, confirmation stays a spoken yes
 - **v2.69.137 · 30.11.2026:** STATUS upkeep 30.11.2026 and the docs owed from chain round 4 (#1122)
 - **v2.69.136 · 30.11.2026:** Chain round 4 item 36: ledger review of #1093, #1097 and #1099; #1099 is reverted (it lost dishes and allergens and took wrong numbers), its tests stay as a test list in docs/24; wrong bookings it had hidden and older plain-sentence defects are in #1110
 - **v2.69.135 · 29.11.2026:** Tests that took outbox and audit rows ordered by created_at no longer depend on that order (clock steps back); product reads that do are a row in docs/24

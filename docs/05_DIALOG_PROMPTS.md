@@ -53,16 +53,14 @@ Die Antwort auf „schlechter Empfang". Der Agent steigt Stufe für Stufe, nie �
 | 1 | **Gezielt nachfragen**, nicht offen | „War das die 23 oder die 33?" statt „Wie bitte?" |
 | 2 | **Bestätigen lassen** | „Ich habe Frühlingsrollen verstanden, stimmt das?" |
 | 3 | **Buchstabieren lassen** | bei Straßen und Namen: „Können Sie den Straßennamen buchstabieren?" |
-| 4 | **Tastatur** (Tastentöne) | „Tippen Sie die Nummer des Gerichts auf Ihrer Telefontastatur." Robust auch bei starkem Rauschen. |
-| 5 | **SMS-Zusammenfassung** optional, Vorschlag | Bestellung geht per SMS raus, Kunde antwortet mit JA |
+| 4 | not used: **keypad** | Guests order and confirm by voice only, as with a person on the line (Maxi, 30.11.2026). The agent never asks for keys. A caller who types a number unasked is still understood (`telephony/handler.py` `on_dtmf`), and keys never confirm: only a spoken yes does. |
+| 5 | not used: **SMS with a YES reply** | Same reason: the yes is spoken on the call (`confirm`). |
 | 6 | **Rückruf** | `create_callback` mit Zusammenfassung, das Team ruft an |
 | 7 | **Weiterleitung** | nur wenn jemand frei ist, sonst Stufe 6 |
 
 **Regel:** Nach **zwei** gescheiterten Versuchen an derselben Information geht es eine Stufe tiefer. Nach **drei** Stufen ohne Erfolg endet der Anruf bei Stufe 6 oder 7.
 
 The core counts on its own as well, whatever the model reports: six guest turns in a row that leave what the core took from the guest as it was (intent, slots, cart, drafts, dishes found, allergies) end the call the same way (`agent/loop.py`, `UNHEARD_TURNS`). A real model answered a line with nothing but noise with a question on every turn and never reported a failed answer (`eskalation_0016`, finding on #37, 29.10.2026). The model's own status lookup is no understanding. With nobody to reach and no number known, the core asks for one before it gives up, as for a question beyond the database, and the callback is marked as not understood (Codex PR #437).
-
-Die Tastatur-Stufe ist der Trick, den die meisten Systeme auslassen. Tastentöne sind vom Audiokanal unabhängig und funktionieren, wenn Spracherkennung längst aufgibt.
 
 ---
 
@@ -113,7 +111,7 @@ Gast darauf, ist es eine Beschwerde und geht ans Team.
 Zusätzlich: **Adresse**
 ```text
 find_customer hat Adresse  → "An dieselbe Adresse wie beim letzten Mal?" → Ja genügt (L12: nie die Adresse selbst), Name nur, wenn der Gast ihn nennt
-sonst                      → PLZ → Straße (buchstabieren) → Hausnummer (Tastatur) → check_delivery → Name
+sonst                      → PLZ → Straße (buchstabieren) → Hausnummer → check_delivery → Name
    out_of_zone    → read `say`: it offers pickup only where pickup is open; a closed pickup then offers no delivery back (#524)
 → draft_order → vorlesen → Ja → confirm
    below_minimum  → Fehlbetrag nennen, nachbestellen lassen, neuer draft_order
@@ -817,7 +815,9 @@ model learns of the rule from the hint of a refused call.
 ## 6. Ansagetexte (Entwurf, C1 prüft rechtlich)
 
 **Begrüßung**
-> „Guten Tag, hier ist der KI-Assistent von <Pilotbetrieb>. Hinweise zum Datenschutz finden Sie unter example.com/datenschutz. Was kann ich für Sie tun?"
+> „<Pilotbetrieb>, guten Tag, hier spricht Tom, der KI-Assistent. Hinweise zum Datenschutz finden Sie unter example.com/datenschutz. Was kann ich für Sie tun?"
+
+Answered the way a person at the restaurant would, the restaurant's name first (Maxi, 30.11.2026); the first name comes from `AGENT_NAME` and fits the mouth's voice, empty leaves it out ("hier spricht der KI-Assistent"). The AI notice stays in the first sentence either way (docs/09 L1). The agent never pretends to be a person: Art. 50(1) AI Act applies since 02.08.2026.
 
 On the phone the code says this sentence before the first turn (`telephony/handler.py`, name from `tenants.name`), so the disclosure never depends on the model. The state then carries `greeted: true`, and the model does not greet a second time (T-1.13). The middle sentence names where the full privacy notice is (docs/09 §1 L4, T-11.5): the address comes from `service_config.privacy_notice_address`, never from the code; `example.com/datenschutz` is the repository placeholder. While the field is empty the greeting leaves that sentence out. The text phone and the evals keep the model's own first sentence.
 
@@ -825,7 +825,7 @@ On the phone the code says this sentence before the first turn (`telephony/handl
 > „Ich bin ein KI-Assistent, kein Mensch. Möchten Sie lieber mit jemandem aus dem Team sprechen?"
 
 **With recording** (only with `RECORDING_ENABLED`, T-11.3, docs/09 L2, U1): the question takes the place of the last sentence of the greeting, also in mode `shadow`, before the team rings. A human is never the price of a no. The code asks and the code decides, the model hears nothing of it (`agent/recording.py`):
-> „Guten Tag, hier ist der KI-Assistent von <Pilotbetrieb>. Hinweise zum Datenschutz finden Sie unter example.com/datenschutz. Zur Verbesserung unseres Assistenten würden wir dieses Gespräch gern aufzeichnen und 30 Tage speichern. Sind Sie damit einverstanden? Bitte sagen Sie Ja oder Nein."
+> „<Pilotbetrieb>, guten Tag, hier spricht Tom, der KI-Assistent. Hinweise zum Datenschutz finden Sie unter example.com/datenschutz. Zur Verbesserung unseres Assistenten würden wir dieses Gespräch gern aufzeichnen und 30 Tage speichern. Sind Sie damit einverstanden? Bitte sagen Sie Ja oder Nein."
 
 Behind a yes (draft, U1 does not name the way to stop, L2 does), and then the last sentence of the greeting, in mode `shadow` the sentence before the team rings:
 > „Sie können die Aufnahme jederzeit mit den Worten Aufnahme stoppen beenden."

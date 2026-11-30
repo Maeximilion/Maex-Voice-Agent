@@ -1116,7 +1116,10 @@ def test_a_call_is_greeted_and_logged_when_the_caller_hangs_up(session, tenant):
 
     # The fake mouth's audio is the sentence itself, padded to whole frames.
     assert audio.rstrip(b"\x00").decode() == GREETING.format(
-        name=tenant.name, privacy="", ask=SAY_WHAT_CAN_I_DO
+        name=tenant.name,
+        speaker="Tom, der KI-Assistent",
+        privacy="",
+        ask=SAY_WHAT_CAN_I_DO,
     )
     call = the_call(session, CALL)
     assert call.ended_at is not None and call.outcome == "abandoned"
