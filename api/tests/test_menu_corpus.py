@@ -359,15 +359,11 @@ for _said in (
 
 # PR #721: a clear card number is never lost or invented in a split.
 for _said in (
-    "Pho Bo äh die 23",
     "die 23 äh Pho Bo",
     "die dreiundzwanzig äh Pho Bo",
     "Die 23. Pho Bo.",
-    "Pho Bo. Die 23.",
-    "Pho Bo? Die 23",
     "die 23 - Pho Bo",
     "die 23 also Pho Bo",
-    "Pho Bo dazu die 23",
 ):
     RED.append(row("N", "e721-number-beside-name", _said, numbers=("23",)))
 for _said in (
@@ -436,6 +432,15 @@ for _said in (
 # --- clean rows: what the review checked and found holding -----------------------
 
 CLEAN: list[tuple] = []
+
+# The name in front of the number: asked since chain round 4 item 41.
+for _said in (
+    "Pho Bo äh die 23",
+    "Pho Bo. Die 23.",
+    "Pho Bo? Die 23",
+    "Pho Bo dazu die 23",
+):
+    CLEAN.append(row("N", "e721-number-beside-name", _said, numbers=("23",)))
 
 # PR #720
 for _said in (
