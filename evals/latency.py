@@ -526,6 +526,7 @@ def environment(sha: str) -> dict[str, Any]:
         "versions": versions,
         "llm_model": settings.llm_model,
         "llm_reasoning_effort": settings.llm_reasoning_effort,
+        "llm_warm_up_after_seconds": settings.llm_warm_up_after_seconds,
         "ear_device": settings.voice_ear_device,
         "mouth_voice": settings.voice_mouth_voice or "default",
     }
@@ -546,6 +547,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from api.agent import loop as agent_loop
     from api.agent.messages_llm import client_from_settings
+    from api.agent.warm_up import warm_up_from_settings
     from api.config import settings
     from api.db import bounded_sessions
     from api.models import ServiceConfig
@@ -617,14 +619,19 @@ def main(argv: list[str] | None = None) -> int:
             tenant_id = tenant.id
         lines = Lines()
 
+        # As the service has it: off unless `LLM_WARM_UP_AFTER_SECONDS` is set.
+        warm_up = warm_up_from_settings()
+
         def llm(_db: Any) -> Any:
-            return TimedLLM(client_from_settings(), _rec())
+            client = warm_up.client() if warm_up else client_from_settings()
+            return TimedLLM(client, _rec())
 
         handler = CallHandler(
             lines,
             tenant_id=tenant_id,
             session_factory=bounded_sessions(DB_TIMEOUT_MS, url=url),
             llm_factory=llm,
+            warm_up=warm_up.start if warm_up else None,
             now=DEFAULT_NOW,
         )
         events = TimedEvents(handler)

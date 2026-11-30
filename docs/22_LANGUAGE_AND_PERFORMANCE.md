@@ -154,6 +154,35 @@ A turn makes 1.9 to 2.0 model requests on average (one to four).
   of short lines known from the audio evals (docs/20 §11, 29.10.2026), counted as
   not heard and left out of the times.
 
+**The warm-up at a call's start against a fake server (30.11.2026, #1105).** Not the
+workbench's model, which was off: `CallHandler` with its real client against a local
+HTTP server with one slot (first come, first served, as `--parallel 1`), asleep at the
+start, 0.1 s for the warm-up's token and 1.5 s for the turn's answer, the turn deadline
+10 s. Seconds from the end of the caller's first sentence, spoken 3, 8 and 12 s into
+the call:
+
+| Load of the model | Without | Warm-up, the turn sends its own request beside it (built) | Warm-up, the turn waits for it first |
+|---|---|---|---|
+| 0 s | 1.5 / 1.5 / 1.5 | 1.5 / 1.5 / 1.5 | 1.5 / 1.5 / 1.5 |
+| 3 s | 4.5 / 4.5 / 4.5 | 1.7 / 1.6 / 1.5 | 1.7 / 1.5 / 1.5 |
+| 10 s | team / team / team | 8.7 / 3.6 / 1.5 | 8.6 / 3.6 / 1.5 |
+| 20 s | team / team / team | team / team / 9.6 | team / team / 9.6 |
+| server refuses, answers 500 or hangs | team | team | team |
+| awake, and hangs on the warm-up alone | 1.5 | team | team |
+
+"team" is after 10.0 s, or at once when the server refuses or fails, the same with and
+without. The last row is the one harm: a server whose only slot hangs on the small
+request and would have answered the turn; the caller reaches the team (rule 5), and the
+setting turns it off. Waiting for the warm-up first gains nothing: the one slot puts the turn behind
+it anyway, so the turn sends its own request and nothing new can hold it up. The order on
+the server at 10 s and a first sentence at 3 s: warm-up in at 0.07, turn in at 3.01,
+loaded at 10.07, warm-up answered at 10.17, turn answered at 11.67. The greeting was out
+after the same 15 to 85 ms with and without, the call's end took the same, three calls
+at once sent one warm-up, and no thread was left. Open: whether the real load ends inside the
+greeting (`evals.latency` with `LLM_WARM_UP_AFTER_SECONDS=540` as first call after more
+than ten idle minutes), and what the request costs a prompt cache on a model that is
+awake (it is skipped there for 540 s).
+
 Rerun it on the workbench (the speech kit's model files, the model on port 8080):
 
     docker compose --profile voice run --rm --no-deps --user "$(id -u):$(id -g)" \

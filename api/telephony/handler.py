@@ -206,12 +206,16 @@ class CallHandler:
         llm_factory: LLMFactory,
         now: datetime | None = None,
         fallback_team_phone: str | None = None,
+        warm_up: Callable[[], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._port = port
         self._tenant_id = tenant_id
         self._session_factory = session_factory
         self._llm_factory = llm_factory
+        # Wakes a model server that sleeps (`agent/warm_up.py`): returns at once
+        # and never raises.
+        self._warm_up = warm_up
         # A fixed instant keeps a played call reproducible; without it every event
         # runs on the real clock.
         self._now = now
@@ -501,6 +505,9 @@ class CallHandler:
             # the agent says nothing at all.
             self._transfer(live, routing.team_phone)
             return
+        # First of all: the load runs beside everything up to the first turn.
+        if self._warm_up is not None:
+            self._warm_up()
         live.llm = self._llm_factory(live.session)
         live.loop = ConversationLoop(
             live.session,

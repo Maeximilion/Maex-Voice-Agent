@@ -9,6 +9,7 @@ T-2.4: `ChatCompletionsLLM` is that real model. It counts the tokens it uses
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -265,6 +266,9 @@ class ChatCompletionsLLM:
         self._model = model
         self._timeout = timeout
         self.usage = Usage(model=model)
+        # Told of every answer of the server, before it is judged: the model was
+        # loaded to give it (`agent/warm_up.py`).
+        self.on_answer: Callable[[], None] | None = None
         self._http = httpx.Client(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
@@ -338,6 +342,8 @@ class ChatCompletionsLLM:
         try:
             response = self._http.post("chat/completions", json=body, timeout=within)
             response.raise_for_status()
+            if self.on_answer is not None:
+                self.on_answer()
             payload = response.json()
             # Before the answer is judged: one outside the contract cost the same.
             self._count(payload)
@@ -347,6 +353,21 @@ class ChatCompletionsLLM:
         if not isinstance(content, str):
             raise LLMError("model answer without text")
         return parse_turn(content)
+
+    def warm_up(self, *, timeout: float) -> None:
+        """The smallest request that makes the server load the model: one token,
+        nothing of a call. Not in `usage`, which is a call's (`agent/warm_up.py`)."""
+        body = {
+            "model": self._model,
+            "messages": [{"role": "user", "content": "Hallo"}],
+            "max_tokens": 1,
+            "temperature": 0,
+        }
+        try:
+            response = self._http.post("chat/completions", json=body, timeout=timeout)
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LLMError(f"model warm-up failed: {type(exc).__name__}") from exc
 
     def _count(self, payload: object) -> None:
         """Adds the tokens the server reports. Both numbers or nothing: half a
