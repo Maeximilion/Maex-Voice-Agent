@@ -20,8 +20,9 @@ from sqlalchemy import event, update
 from sqlalchemy.engine import Engine
 
 from api.agent import warm_up as warm_up_module
-from api.agent.llm import ChatCompletionsLLM, LLMError, Usage
+from api.agent.llm import OUTPUT_FORMAT, ChatCompletionsLLM, LLMError, Usage
 from api.agent.messages_llm import MessagesLLM
+from api.agent.prompt import build_system_prompt
 from api.agent.warm_up import ModelWarmUp, in_house, warm_up_from_settings
 from api.config import Settings, settings
 from api.core.logging import bind_call_id, call_id_var
@@ -149,16 +150,25 @@ def warm_up(server, clock):
 # -- the request ----------------------------------------------------------------
 
 
-def test_the_request_is_the_smallest_that_loads_the_model(server):
-    """One token back, no system prompt, no menu, nothing of a caller."""
-    server.client().warm_up(timeout=30.0)
+@pytest.mark.parametrize("effort", ["", "none"])
+def test_the_request_is_the_start_of_every_turn(server, monkeypatch, effort):
+    """The whole of it: what each turn begins with and one token back, so the
+    server keeps that part in its prompt cache. Nothing of a caller, no menu."""
+    monkeypatch.setattr(settings, "llm_reasoning_effort", effort)
+
+    server.client().warm_up("SYSTEM", timeout=30.0)
 
     assert server.requests == [
         {
             "model": "test-model",
-            "messages": [{"role": "user", "content": "Hallo"}],
+            "messages": [
+                {"role": "system", "content": f"SYSTEM\n\n{OUTPUT_FORMAT}"},
+                {"role": "user", "content": "Zustand: "},
+            ],
+            "response_format": {"type": "json_object"},
             "max_tokens": 1,
             "temperature": 0,
+            **({"reasoning_effort": effort} if effort else {}),
         }
     ]
     assert set(server.timeouts[0].values()) == {30.0}
@@ -194,7 +204,7 @@ def test_an_answer_without_an_end_is_cut_off(piece, pause, timeout, headers):
     )
 
     with pytest.raises(LLMError, match="without an end"):
-        client.warm_up(timeout=timeout)
+        client.warm_up("SYSTEM", timeout=timeout)
 
     assert drops.sent < 200
 
@@ -209,7 +219,7 @@ def test_the_answer_is_asked_for_uncompressed():
 
     ChatCompletionsLLM(
         "http://model.test/v1", "m", transport=httpx.MockTransport(respond)
-    ).warm_up(timeout=30.0)
+    ).warm_up("SYSTEM", timeout=30.0)
 
     assert asked == ["identity"]
 
@@ -222,7 +232,7 @@ def test_a_page_with_status_200_is_no_loaded_model(server, warm_up, body):
     turn that got it counts as an answer."""
     server.body = body
     with pytest.raises(LLMError):
-        server.client().warm_up(timeout=30.0)
+        server.client().warm_up("SYSTEM", timeout=30.0)
     with pytest.raises(LLMError):
         warm_up.client().next_turn("system", {}, "Hallo")
     server.body = None
@@ -236,7 +246,7 @@ def test_a_page_with_status_200_is_no_loaded_model(server, warm_up, body):
 def test_the_request_is_no_part_of_a_calls_usage(server):
     client = server.client()
 
-    client.warm_up(timeout=30.0)
+    client.warm_up("SYSTEM", timeout=30.0)
 
     assert client.usage == Usage(model="test-model")
 
@@ -254,7 +264,7 @@ def test_a_server_that_does_not_answer_is_a_model_error(server, fault):
         setattr(server, name, value)
 
     with pytest.raises(LLMError):
-        server.client().warm_up(timeout=30.0)
+        server.client().warm_up("SYSTEM", timeout=30.0)
 
 
 # -- when it is sent ------------------------------------------------------------
@@ -572,6 +582,24 @@ def test_its_log_lines_name_the_call_that_sent_it(server, monkeypatch, caplog):
     assert sent_in == [None, None]
 
 
+def test_a_prompt_that_cannot_be_read_is_a_failure_like_any_other(
+    server, warm_up, monkeypatch, caplog
+):
+    """The call reads the same files and ends with the team by its own rules."""
+
+    def unreadable(**_: object) -> str:
+        raise OSError("C:/secret/path")
+
+    monkeypatch.setattr(warm_up_module, "build_system_prompt", unreadable)
+    with caplog.at_level(logging.WARNING, logger=warm_up_module.logger.name):
+        warm_up.start()
+        idle()
+
+    [line] = caplog.records
+    assert line.__dict__["extra"]["error"] == "OSError"
+    assert server.requests == [] and server.closed == 1
+
+
 def test_a_client_that_cannot_be_built_is_a_failure_like_any_other(caplog):
     def broken() -> ChatCompletionsLLM:
         raise LLMError("LLM_BASE_URL and LLM_MODEL must be set to use a model")
@@ -809,6 +837,73 @@ def test_a_call_is_greeted_and_answered_while_the_model_still_loads(
     call = the_call(session, sid)
     assert call.outcome == "abandoned" and call.model is None
     assert call.cost_cents is None
+
+
+@pytest.mark.parametrize("effort", ["", "none"])
+def test_it_sends_what_the_calls_first_turn_begins_with(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+    monkeypatch,
+    effort,
+):
+    """Byte for byte, or the server's prompt cache is of no use to the turn:
+    through the line, with the prompt the handler gives the call."""
+    monkeypatch.setattr(settings, "llm_reasoning_effort", effort)
+    port = Line(server)
+    handler = handler_for(
+        session,
+        tenant,
+        port,
+        warm_up=warm_up.start,
+        llm_factory=lambda _: warm_up.client(),
+    )
+    sid = started(handler, port)
+    idle()
+    handler.on_user_turn(sid, "Ich moechte etwas zum Abholen bestellen.")
+
+    sent, turn = server.requests
+    assert sent["messages"][0] == turn["messages"][0]
+    ours, theirs = sent["messages"][1], turn["messages"][1]
+    assert ours["role"] == theirs["role"] == "user"
+    assert theirs["content"].startswith(ours["content"])
+    assert ours["content"] == "Zustand: "
+    del sent["messages"], turn["messages"]
+    assert (sent.pop("max_tokens"), turn.pop("max_tokens")) == (
+        1,
+        settings.llm_max_output_tokens,
+    )
+    assert sent == turn
+
+
+def test_it_is_the_same_for_every_caller(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    clock,
+    warm_up,
+):
+    """Made of the prompt files alone, before the call has said anything: no
+    number, no name, nothing of the restaurant's data."""
+    port = Line(server)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    for number, sid in enumerate(["+497215551234", "+497219998877", None]):
+        clock.now += AFTER
+        port.open(f"s-{number}", caller_id=sid)
+        handler.on_call_started(f"s-{number}")
+        idle()
+        handler.on_call_ended(f"s-{number}", caller_hung_up=True)
+
+    first, *others = server.requests
+    assert others == [first, first]
+    assert first["messages"] == [
+        {
+            "role": "system",
+            "content": f"{build_system_prompt(tools=True)}\n\n{OUTPUT_FORMAT}",
+        },
+        {"role": "user", "content": "Zustand: "},
+    ]
 
 
 def test_a_second_call_is_greeted_while_the_first_ones_warm_up_runs(

@@ -19,6 +19,8 @@ from pydantic import BaseModel
 
 from api.config import settings
 
+# What the guest's part of a turn begins with, before anything of the call.
+STATE_START = "Zustand: "
 # An answer of one token is far below; more is no answer to a warm-up.
 WARM_UP_MAX_BYTES = 64 * 1024
 
@@ -329,25 +331,13 @@ class ChatCompletionsLLM:
         # the state carries an order. At the end of the message, so the long
         # part before it stays the same for a provider's prompt cache.
         output_format = ORDER_FORMAT if "cart" in state_json else OUTPUT_FORMAT
-        body = {
-            "model": self._model,
-            "messages": [
-                {"role": "system", "content": f"{system_prompt}\n\n{output_format}"},
-                {"role": "user", "content": f"Zustand: {state}\nEingabe: {input_text}"},
-            ],
-            "response_format": {"type": "json_object"},
+        body = self._body(
+            f"{system_prompt}\n\n{output_format}",
+            f"{STATE_START}{state}\nEingabe: {input_text}",
             # A model that runs on is cut off here instead of being read to the
             # guest; the cut answer is no valid JSON and ends as `LLMError`.
-            "max_tokens": settings.llm_max_output_tokens,
-            # The same input gives the same turn, as far as the model allows:
-            # an eval that is red must be red again on the next run.
-            "temperature": 0,
-        }
-        if settings.llm_reasoning_effort:
-            # A reasoning model thinks until the output limit and answers
-            # nothing unless told otherwise (docs/18 §5). Only sent when set: a
-            # server that does not know the parameter may reject the request.
-            body["reasoning_effort"] = settings.llm_reasoning_effort
+            settings.llm_max_output_tokens,
+        )
         # Unmetered until the answer brings its token numbers (`_count`).
         self.usage = replace(
             self.usage,
@@ -371,15 +361,32 @@ class ChatCompletionsLLM:
             raise LLMError("model answer without text")
         return parse_turn(content)
 
-    def warm_up(self, *, timeout: float) -> None:
-        """The smallest request that makes the server load the model: one token,
-        nothing of a call. Not in `usage`, which is a call's (`agent/warm_up.py`)."""
-        body = {
+    def _body(self, system: str, user: str, max_tokens: int) -> dict[str, Any]:
+        body: dict[str, Any] = {
             "model": self._model,
-            "messages": [{"role": "user", "content": "Hallo"}],
-            "max_tokens": 1,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "response_format": {"type": "json_object"},
+            "max_tokens": max_tokens,
+            # The same input gives the same turn, as far as the model allows:
+            # an eval that is red must be red again on the next run.
             "temperature": 0,
         }
+        if settings.llm_reasoning_effort:
+            # A reasoning model thinks until the output limit and answers
+            # nothing unless told otherwise (docs/18 §5). Only sent when set: a
+            # server that does not know the parameter may reject the request.
+            body["reasoning_effort"] = settings.llm_reasoning_effort
+        return body
+
+    def warm_up(self, system_prompt: str, *, timeout: float) -> None:
+        """Makes the server load the model and keep in its prompt cache what
+        every call's first turn begins with; a shorter request would push that
+        out of a server's only slot (docs/22). One token back, nothing of a
+        call. Not in `usage`, which is a call's (`agent/warm_up.py`)."""
+        body = self._body(f"{system_prompt}\n\n{OUTPUT_FORMAT}", STATE_START, 1)
         try:
             # `timeout` counts per phase and per read, the clock for the answer
             # as a whole: a server that sends it in drops ends at about twice.

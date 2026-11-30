@@ -3,8 +3,10 @@
 A local model server unloads an idle model (llama-server's
 `--sleep-idle-seconds`, Ollama's keep-alive), and the first request loads it
 again: longer than a guest turn may take, so the first caller after a quiet
-spell went to the team. One request in the background while the greeting plays,
-the smallest there is, starts that load before the caller's turn.
+spell went to the team. One request in the background while the greeting plays
+starts that load before the caller's turn. It is the part every call's first turn
+begins with (system prompt, tool reference, answer format; nothing of a call) and
+asks for one token, so that turn finds it in the server's prompt cache.
 
 It is no part of the call: its own client and thread, no database session,
 nothing in the call log. One that fails changes nothing, and no turn waits for
@@ -27,6 +29,7 @@ import httpx
 
 from api.agent.llm import ChatCompletionsLLM, LLMError
 from api.agent.messages_llm import CLAUDE_PREFIX
+from api.agent.prompt import build_system_prompt
 from api.config import settings
 from api.core.logging import call_id_var, get_logger
 
@@ -137,7 +140,8 @@ class ModelWarmUp:
         began = time.monotonic()
         try:
             llm = self._client()
-            llm.warm_up(timeout=WARM_UP_SECONDS)
+            # The prompt of a call's turns (`telephony/handler.py`).
+            llm.warm_up(build_system_prompt(tools=True), timeout=WARM_UP_SECONDS)
             self.answered()
             logger.info(
                 "model warm-up answered",

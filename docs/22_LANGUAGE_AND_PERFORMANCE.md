@@ -164,7 +164,9 @@ Rerun it on the workbench (the speech kit's model files, the model on port 8080)
 **The warm-up at a call's start against a fake server (30.11.2026, #1105).** Not the
 workbench's model, which was off, and not the command above: `CallHandler` with its
 real client against a local HTTP server with one slot, first come, first served, asleep
-at the start. The warm-up's token takes 0.1 s, a turn is two requests of 2.0 s (the
+at the start. Measured with the first version of the request (one word), its token
+takes 0.1 s; the built one carries a turn's beginning and takes the slot 2.3 to 2.9 s
+on the workbench (next block). A turn is two requests of 2.0 s (the
 workbench's median above), the turn deadline is 10 s; ear and mouth are not in it, and
 the script is not in the repository. Seconds from the end of the caller's first sentence
 to the answer, for a sentence that ends 8, 12 and 16 s into the call:
@@ -189,23 +191,24 @@ without.
   20 s the early callers reach the team as before. The workbench's load takes 4 to 7 s
   from the page cache and 23 s from the disk (below); the 10.0 s above were the turn
   deadline that cut the request off.
-- **The one harm:** a server that is awake and hangs on the small request in its only
+- **The one harm:** a server that is awake and hangs on the request in its only
   slot. The caller, who would have been answered, reaches the team (rule 5); the setting
   turns the warm-up off.
 - **Beside a running call:** the model's own answers hold the warm-up off for the length
   of the setting. A call that starts while another call's first turn still waits for its
-  model can send one between that turn's requests: 0.1 s here. Three calls talking in the
+  model can send one between that turn's requests: 0.1 s here, up to about 2.9 s with
+  the built request when the model holds none of it. Three calls talking in the
   same second overload the one slot with an awake model as well (one is answered, two
   reach the team, the same with and without).
 - **Measured since on the workbench's model:** the next block.
 
 **The same on the workbench's model (30.11.2026, #1105).** `evals.latency` (one call, two
-turns, the ear on the graphics card, head `35069027`, main `3b37d788`), llama-server with
+turns, the ear on the graphics card, head `35069027` for the first version, a copy of it with only the request changed for variant B, main `3b37d788`), llama-server with
 one slot and `--sleep-idle-seconds 600`, model file 17.7 GB, every run after the server
 had gone to sleep by itself (or, "awake", right after the run before). Seconds of `core`
 of the first turn; each cell is one run:
 
-| Server | Off | Warm-up as built (one token, "Hallo") | Warm-up with a turn's static prefix (variant B, not built here) |
+| Server | Off | One word ("Hallo", the first version) | A turn's static prefix (variant B: built now, measured on a patched copy) |
 |---|---|---|---|
 | asleep, file in the page cache | 7.5 (load 4.3) | 3.7 (load 5.3) | 2.0 (load 6.6) |
 | awake | 1.95 / 1.70 | 2.70 / 2.32 | 2.19 |
@@ -218,8 +221,8 @@ reached after 10.0 s, the turn deadline. What the numbers rest on:
 - **One run per cell** (awake: two, in the same order, off first). Which run was how long
   is in the table; nothing here is a distribution.
 - **Not a controlled set.** The first run of main (14.3) ran beside an orphaned search that
-  held one core on Windows; `cached` was not logged before 14:04 UTC. The run "awake, as
-  built" of 13:41 UTC ran at a load average of 3.3 to 6.3 from another session. Second
+  held one core on Windows; `cached` was not logged before 14:04 UTC. The run "awake, one
+  word" of 13:41 UTC ran at a load average of 3.3 to 6.3 from another session. Second
   turns reached the deadline twice (off, 5 requests; variant B, 4 requests), read as model
   variation, not established.
 - **The artificial drop:** before the two runs of the last row the pages of the model file
@@ -229,12 +232,12 @@ reached after 10.0 s, the turn deadline. What the numbers rest on:
   14.3 and 18.9 s were slow was not logged. The share is not known for earlier; the
   samples since 14:04 UTC say nothing about how often a file lies in the cache over a day.
 - **What the warm-up bought:** with the file cached the first turn was about 3.8 s shorter
-  (as built) and 5.5 s shorter (variant B); in both cases the caller was answered without
+  (one word) and 5.5 s shorter (variant B); in both cases the caller was answered without
   it, too. No run had off failing and the warm-up saving the call. **By arithmetic, not
   measured:** it starts 10 s before the turn's request, so it turns a load of about 7 to
   16 s (variant B 7 to 15 s) into an answered call. Below that nothing is gained, above it
   nothing is saved.
-- **What it costs an awake server:** 0.75 and 0.62 s on the first turn (as built), because
+- **What it costs an awake server:** 0.75 and 0.62 s on the first turn (one word), because
   its small prompt does not match the slot: the server takes it by LRU, saves and restores
   the prompt cache (1.0 to 1.3 s, twice). Variant B keeps the prefix cached: the turn
   evaluates 104 new tokens instead of 2,754, after 2.3 to 2.9 s of prefix in the slot
