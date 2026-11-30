@@ -48,6 +48,7 @@ from api.domain.menu.numberwords import (
     CardFormat,
     canonical_card,
     could_hold_item_number,
+    find_numbers,
     fold,
     sole_item_number,
     spoken_card,
@@ -271,9 +272,17 @@ def position_parts(
 ) -> list[str]:
     """The positions of a sentence (`_position_parts`). A part that starts with
     an allergy of its own ("und einer Sesamallergie") is not a new position; it
-    belongs to the one before (Codex PR #139, P1)."""
+    belongs to the one before (Codex PR #139, P1).
+
+    A position whose name and card number point at different dishes makes the
+    sentence ask for the number (docs/24)."""
+    card = card if card is not None else card_format(session, tenant_id)
     parts = _position_parts(session, tenant_id, query, now, high, low, card)
-    return _keep_allergy_clauses(query, parts)
+    parts = _keep_allergy_clauses(query, parts)
+    search = _piece_search(session, tenant_id, now, high, low, card)
+    if any(_name_against_number(search, part, card) for part in parts):
+        raise Ambiguous("Name und Nummer verschieden", say=SAY_WHICH_NUMBER)
+    return parts
 
 
 def _keep_allergy_clauses(query: str, parts: list[str]) -> list[str]:
@@ -641,6 +650,44 @@ def _words_before_card_number(piece: str, card: CardFormat) -> str | None:
 
 # A card letter said on its own, as the ear writes it ("A", "ah").
 _LETTER_PIECES = frozenset({"ah", *CARD_SUFFIXES})
+
+
+# In front of "die 12" these make it persons, a time or a house number.
+_NO_DISH_BEFORE = frozenset(
+    {"ab", "an", "auf", "bis", "fuer", "gegen", "in", "um", "vor", "zu"}
+)
+
+
+def _name_against_number(
+    search: Callable[[str], SearchResult], part: str, card: CardFormat
+) -> bool:
+    """ "Pho Bo die 24": the search takes the name, the 13, while the card number
+    behind it is another dish. Only a part the search takes is asked about, so
+    the check adds a question and nothing else.
+
+    Behind "die" only a number of two digits or more counts, as in
+    `split._names_card_number`: a smaller one is as often the portions or
+    persons just named. Nor does a number that was said in front as a quantity
+    ("zwölf Pho Bo die zwölf ohne Koriander") or that the dish's name holds."""
+    head = _words_before_card_number(part, card)
+    if not head or fold(head.split()[-1]).strip(".,") in _NO_DISH_BEFORE:
+        return False
+    try:
+        numbered = search(" ".join(part.split()[len(head.split()) :]))
+        if numbered.match_type != "exact_number":
+            return False
+        taken = search(part)
+    except (Ambiguous, NotFound):
+        return False
+    if taken.match_type not in CLEAR_MATCHES or not taken.results:
+        return False
+    by_name, by_number = taken.results[0], numbered.results[0]
+    value = int("".join(c for c in by_number.number if c.isdigit()))
+    return (
+        by_name.menu_item_id != by_number.menu_item_id
+        and value > 9
+        and value not in find_numbers(f"{head} {by_name.name}")
+    )
 
 
 def _longest_dish(session: Session, tenant_id: uuid.UUID) -> int:

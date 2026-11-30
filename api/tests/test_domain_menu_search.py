@@ -1894,6 +1894,86 @@ def test_a_comma_with_a_space_between_numbers_still_separates():
     assert split_positions("die 23, 24") == ["die 23", "24"]
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        # The two sentences of docs/24 (deep review of chain round 4 item 25).
+        "die 13 und Sushi-Menü klein die 12",
+        "die 23 und Pho Bo die 24",
+        # The same piece anywhere in the sentence, alone, or with a quantity.
+        "Pho Bo die 24 und die 23",
+        "Pho Bo die 24",
+        "zweimal die 23 und zweimal Pho Bo die 24",
+        "die 23, Pho Bo die 24 und die 47",
+        # Number words, a pause or filler in between, a name by alias.
+        "die 23 und Pho Bo die vierundzwanzig",
+        "die 23 und Pho Bo äh die 24 bitte",
+        "Sommerrollen die 23",
+        "die knusprige Ente die dreizehn",
+        # A wish or an allergy behind the number stayed with the wrong dish.
+        "Pho Bo die 24 ohne Koriander",
+        "Pho Bo die 24 mit Erdnussallergie",
+        "Pho Bo die 24, ich habe eine Erdnussallergie",
+        "die 23 mit Erdnussallergie und Pho Bo die 24",
+    ],
+)
+def test_a_name_and_a_card_number_that_differ_ask(session, sushi, said):
+    """docs/24: the search of the piece took the name while the number said
+    names another dish. Nothing of such a sentence is taken, it asks."""
+    with pytest.raises(Ambiguous) as err:
+        position_parts(session, sushi, said, now=NOW)
+    assert err.value.say == search_module.SAY_WHICH_NUMBER
+    with pytest.raises(Ambiguous):
+        suche(session, sushi, said)
+
+
+@pytest.mark.parametrize(
+    ("said", "parts"),
+    [
+        # The same dish twice, by name and by number.
+        ("Pho Bo die 13", ["Pho Bo die 13"]),
+        ("die 23 und Pho Bo die 13", ["die 23", "Pho Bo die 13"]),
+        (
+            "die 23 und zweimal Pho Bo die dreizehn ohne Koriander",
+            ["die 23", "zweimal Pho Bo die dreizehn ohne Koriander"],
+        ),
+        # Two pieces, two dishes: each has its own search, as before.
+        ("Pho Bo, die 24", ["Pho Bo", "die 24"]),
+        ("Pho Bo und die 24", ["Pho Bo", "die 24"]),
+        ("die 23 und zweimal die 24", ["die 23", "zweimal die 24"]),
+        # A number no dish has points at no other dish.
+        ("die 23 und Pho Bo die 99", ["die 23", "Pho Bo die 99"]),
+        # A quantity, also one that points back at what was counted before.
+        ("die 23 und 12 Pho Bo", ["die 23", "12 Pho Bo"]),
+        ("zwölf Pho Bo die zwölf", ["zwölf Pho Bo die zwölf"]),
+        ("12 Pho Bo die zwölf ohne Koriander", None),
+        ("zwei Pho Bo die zwei ohne Koriander", None),
+        # A single digit behind "die" is as often persons or pieces.
+        ("Frühlingsrollen die 4", ["Frühlingsrollen die 4"]),
+        ("Frühlingsrollen die vier", ["Frühlingsrollen die vier"]),
+        # Persons, a time or a house number; a price.
+        ("Sommerrollen für die zwölf", ["Sommerrollen für die zwölf"]),
+        ("die knusprige Ente um die 12", ["die knusprige Ente um die 12"]),
+        ("die knusprige Ente an die 12", ["die knusprige Ente an die 12"]),
+        ("Pho Bo die 12 Euro", ["Pho Bo die 12 Euro"]),
+        # The number is part of the dish's name.
+        ("die 23 und Menü die 12", ["die 23", "Menü die 12"]),
+    ],
+)
+def test_a_number_that_names_no_other_dish_does_not_ask(session, sushi, said, parts):
+    """The other side of the question: the pieces stay as they are and none of
+    them starts asking."""
+    rows = [("88", "Menü 12"), ("4", "Wan Tan"), ("2", "Reis"), ("14", "Curry")]
+    for number, name in rows:
+        item = MenuItem(
+            tenant_id=sushi, number=number, name=name, category="X", price_cents=400
+        )
+        session.add(item)
+    session.flush()
+    expected = [said] if parts is None else parts
+    assert position_parts(session, sushi, said, now=NOW) == expected
+
+
 @pytest.fixture
 def sake(session, tenant_id):
     """Two dishes whose names differ only by a number, an alias on one."""
