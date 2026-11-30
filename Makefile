@@ -16,7 +16,7 @@ seed:     ## Testdaten für den Pilotbetrieb
 	docker compose exec api python -m scripts.seed
 
 test:     ## The whole checkout and ENV=test, as CI runs it: repository checks read .github, .claude and README
-	docker compose run --rm -e ENV=test -v "$(CURDIR):/app" api pytest -q
+	docker compose run --rm -e ENV=test -v "$(CURDIR):/app" api pytest -q -p no:cacheprovider
 
 lint:
 	docker compose exec api ruff check api scripts evals printbridge sim db
