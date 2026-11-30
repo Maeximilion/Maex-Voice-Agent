@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import logging
 import math
 import os
 import platform
@@ -545,7 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     from sqlalchemy.orm import Session
 
     from api.agent import loop as agent_loop
-    from api.agent.messages_llm import client_from_settings
+    from api.agent.warm_up import warm_up_from_settings
     from api.config import settings
     from api.db import bounded_sessions
     from api.models import ServiceConfig
@@ -560,6 +561,9 @@ def main(argv: list[str] | None = None) -> int:
     from evals.voice import ANSWER, CALLER_VOICE, Steady, pcm, telephone_line
     from sim.replay import customer_lines
 
+    # As the service has it: off unless `LLM_WARM_UP_AFTER_SECONDS` is set.
+    warm_ups = WarmUps.listening()
+    warm_up = warm_up_from_settings()
     levels = [int(n) for n in args.calls.split(",")]
     models = Path(os.environ.get("SPEECH_MODELS", "/models"))
     speech_engines.MODELS = models
@@ -603,7 +607,13 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     url = create_scratch_db(prefix="maex_latency")
-    report: dict[str, Any] = {"environment": environment(args.sha), "levels": {}}
+    report: dict[str, Any] = {
+        "environment": environment(args.sha),
+        # What was in force, not what the setting asked for.
+        "warm_up_after_seconds": settings.llm_warm_up_after_seconds if warm_up else 0,
+        "warm_ups": warm_ups.seen,
+        "levels": {},
+    }
     try:
         migrate(url)
         with Session(create_engine(url)) as db:
@@ -617,14 +627,11 @@ def main(argv: list[str] | None = None) -> int:
             tenant_id = tenant.id
         lines = Lines()
 
-        def llm(_db: Any) -> Any:
-            return TimedLLM(client_from_settings(), _rec())
-
         handler = CallHandler(
             lines,
             tenant_id=tenant_id,
             session_factory=bounded_sessions(DB_TIMEOUT_MS, url=url),
-            llm_factory=llm,
+            **model_side(warm_up),
             now=DEFAULT_NOW,
         )
         events = TimedEvents(handler)
@@ -737,6 +744,38 @@ def markdown_level(level: int, data: dict[str, Any]) -> str:
     )
 
 
+def model_side(warm_up: Any) -> dict[str, Any]:
+    """What `CallHandler` gets for the model, as the service builds it."""
+    from api.agent.messages_llm import client_from_settings
+
+    def llm(_db: Any) -> Any:
+        client = warm_up.client() if warm_up else client_from_settings()
+        return TimedLLM(client, _rec())
+
+    return {"llm_factory": llm, "warm_up": warm_up.start if warm_up else None}
+
+
+class WarmUps(logging.Handler):
+    """What the warm-up logged, for the report: sent, skipped, how long it took."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[str] = []
+
+    @classmethod
+    def listening(cls) -> WarmUps:
+        from api.agent.warm_up import logger
+
+        warm_ups = cls()
+        logger.addHandler(warm_ups)
+        logger.setLevel(logging.INFO)
+        return warm_ups
+
+    def emit(self, record: logging.LogRecord) -> None:
+        said = f"{record.getMessage()} {getattr(record, 'extra', {})}"
+        self.seen.append(f"{time.monotonic():.1f} {said}")
+
+
 def markdown(report: dict[str, Any]) -> str:
     env = report["environment"]
     head = " | ".join(("total", *STAGES, "llm", "tools", "rest"))
@@ -745,6 +784,9 @@ def markdown(report: dict[str, Any]) -> str:
         f"Python {env['python']}, model `{env['llm_model']}` "
         f"(reasoning `{env['llm_reasoning_effort'] or 'default'}`), ear on {env['ear_device']}, "
         f"versions {env['versions']}.",
+        "",
+        f"Warm-up after {report['warm_up_after_seconds']} s without an answer (0: off).",
+        *(f"- {line}" for line in report["warm_ups"]),
         "",
         "Seconds, p50 / p95, from the end of the caller's speech:",
         "",
