@@ -174,7 +174,7 @@ the call:
 without. The last row is the one harm: a server whose only slot hangs on the small
 request and would have answered the turn; the caller reaches the team (rule 5), and the
 setting turns it off. Waiting for the warm-up first gains nothing: the one slot puts the turn behind
-it anyway, so the turn sends its own request and nothing new can hold it up. The order on
+it anyway, so the turn sends its own request and does not depend on ours coming back. The order on
 the server at 10 s and a first sentence at 3 s: warm-up in at 0.07, turn in at 3.01,
 loaded at 10.07, warm-up answered at 10.17, turn answered at 11.67. The greeting was out
 after the same 15 to 85 ms with and without, the call's end took the same, three calls
