@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 30.11.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.71.0
+> Status: 01.12.2026 · Stage 0 (Foundation) · Next gate: **G0 Go/No-Go** · Status version: 2.71.1
 
 ---
 
@@ -185,6 +185,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v2.71.1 · 01.12.2026:** make test passes on a fresh clone: whole checkout mounted and ENV=test as in CI, git tests skip without git, the call log test ignores TEAM_PHONE of the stack
 - **v2.71.0 · 30.11.2026:** D40: G0 takes the telephony path with one AI call at a time; several calls at once and the access for sales (device in the restaurant preferred, SIP trunk as fallback) move to the optional gate G6; nothing that costs money during the pilot
 - **v2.70.0 · 30.11.2026:** Greeting like a person at the restaurant with a first name (AGENT_NAME, default Tom), the AI notice kept (Art. 50(1) AI Act); prompt section Ton for spoken everyday German; keys never offered, confirmation stays a spoken yes
 - **v2.69.137 · 30.11.2026:** STATUS upkeep 30.11.2026 and the docs owed from chain round 4 (#1122)
