@@ -183,7 +183,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v2.69.137 · 30.11.2026:** Chain round 4 item 45 (docs/24, Maxi 29.11.2026 "Yes, when definite"): several options of one optional group are taken when the guest said nothing but an order of one portion with this wish („die 31 mit Spiegelei und extra Gemüse"), each joined by "und" and said once; a required group, a group with a default and everything else stay as before; eval `abholung_0097`
+- **v2.69.137 · 30.11.2026:** Chain round 4 items 45 and 47a (docs/24, #1110 step 1): several options of one optional group („die 31 mit Spiegelei und extra Gemüse") are asked for by the core, and only the guest's yes to exactly that question takes them; without it no order line or draft may hold one of them, whatever the model writes (docs/04 "The kept question", `agent/option_question.py`); eval `abholung_0097`
 - **v2.69.136 · 30.11.2026:** Chain round 4 item 36: ledger review of #1093, #1097 and #1099; #1099 is reverted (it lost dishes and allergens and took wrong numbers), its tests stay as a test list in docs/24; wrong bookings it had hidden and older plain-sentence defects are in #1110
 - **v2.69.135 · 29.11.2026:** Tests that took outbox and audit rows ordered by created_at no longer depend on that order (clock steps back); product reads that do are a row in docs/24
 - **v2.69.134 · 29.11.2026:** Chain round 4 item 43 (docs/24): the judge of spoken orders (`evals/heard.py`) keeps a spoken correction whole, as the conversation does ("die 23, quatsch, die 24" is asked about, "die 23, also die 24" stays two dishes); the real-model runs of 28.11.2026 are not recorded, no report names its commit (new docs/24 row).
