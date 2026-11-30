@@ -2147,7 +2147,7 @@ def _each_wanted(text: str, chosen: list[_Match]) -> list[_Match] | None:
     for match in chosen:
         group, option, _ = match
         spots = sorted(_spots(option.name, group.group, words))
-        if not spots or len(spots) != len(_words(option.name)):
+        if len(spots) != len(_words(option.name)):
             return None
         at.append((spots[0], match))
         for i in spots:
