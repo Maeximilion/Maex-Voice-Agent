@@ -157,9 +157,9 @@ def warm_up(server, clock):
 
 
 @pytest.mark.parametrize("effort", ["", "none"])
-def test_the_request_is_the_start_of_every_turn(server, monkeypatch, effort):
-    """The whole of it: what each turn begins with and one token back, so the
-    server keeps that part in its prompt cache. Nothing of a caller, no menu."""
+def test_the_request_is_what_a_turn_begins_with(server, monkeypatch, effort):
+    """The whole of it and one token back, so the server keeps that part in its
+    prompt cache. Nothing of a caller, no menu."""
     monkeypatch.setattr(settings, "llm_reasoning_effort", effort)
 
     server.client().warm_up("SYSTEM", timeout=30.0)
@@ -910,9 +910,8 @@ def test_a_first_turn_that_asks_for_delivery_shares_it_up_to_the_answer_format(
 
     sent, turn = (r["messages"][0]["content"] for r in server.requests[:2])
     assert turn == f"{build_system_prompt(tools=True)}\n\n{ORDER_FORMAT}"
-    assert sent != turn
+    assert sent == f"{build_system_prompt(tools=True)}\n\n{OUTPUT_FORMAT}"
     shared = next(i for i, (a, b) in enumerate(zip(sent, turn, strict=False)) if a != b)
-    assert shared > len(build_system_prompt(tools=True))
     assert shared > 0.9 * len(sent)
 
 
