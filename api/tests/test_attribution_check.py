@@ -1,11 +1,15 @@
 """The required check `title` fails a pull request that credits an AI author."""
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+# The api image has no git; CI and a host checkout run these.
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "attribution_check.py"
