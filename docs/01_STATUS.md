@@ -183,7 +183,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v2.69.137 · 30.11.2026:** Chain round 4 item 44 (#1105): the start of a call the AI takes wakes a model server of our own that sleeps (`LLM_WARM_UP_AFTER_SECONDS`, 0 is off), in the background, only to an address in the house; measured against a fake server, the run on the workbench's model is open and the PR waits for it.
+- **v2.69.137 · 30.11.2026:** Chain round 4 item 44 (#1105): the start of a call the AI takes wakes a model server of our own that sleeps (`LLM_WARM_UP_AFTER_SECONDS`, 0 is off), in the background, only to an address in the house; measured against a fake server and, once per case, on the workbench's model (docs/22): the first turn is shorter after a sleep with the file cached, a slow load still reaches the team, and the request is going to carry a turn's static prefix instead (variant B, not built yet).
 - **v2.69.136 · 30.11.2026:** Chain round 4 item 36: ledger review of #1093, #1097 and #1099; #1099 is reverted (it lost dishes and allergens and took wrong numbers), its tests stay as a test list in docs/24; wrong bookings it had hidden and older plain-sentence defects are in #1110
 - **v2.69.135 · 29.11.2026:** Tests that took outbox and audit rows ordered by created_at no longer depend on that order (clock steps back); product reads that do are a row in docs/24
 - **v2.69.134 · 29.11.2026:** Chain round 4 item 43 (docs/24): the judge of spoken orders (`evals/heard.py`) keeps a spoken correction whole, as the conversation does ("die 23, quatsch, die 24" is asked about, "die 23, also die 24" stays two dishes); the real-model runs of 28.11.2026 are not recorded, no report names its commit (new docs/24 row).

@@ -186,8 +186,9 @@ without.
   requests that came while it slept or loaded no fixed order, so there the turn may be
   answered first.
 - **A load longer than the greeting and the first sentence still eats into the turn.** At
-  20 s the early callers reach the team as before. How long the workbench's load takes is
-  not known: the 10.0 s above were the turn deadline that cut the request off.
+  20 s the early callers reach the team as before. The workbench's load takes 4 to 7 s
+  from the page cache and 23 s from the disk (below); the 10.0 s above were the turn
+  deadline that cut the request off.
 - **The one harm:** a server that is awake and hangs on the small request in its only
   slot. The caller, who would have been answered, reaches the team (rule 5); the setting
   turns the warm-up off.
@@ -196,14 +197,55 @@ without.
   model can send one between that turn's requests: 0.1 s here. Three calls talking in the
   same second overload the one slot with an awake model as well (one is answered, two
   reach the team, the same with and without).
-- **Open, for `evals.latency` with `-e LLM_WARM_UP_AFTER_SECONDS=480` as the first call
-  after more than ten idle minutes** (`=0` repeats the run of 28.11; the report says what
-  was sent and how long it took): whether the real load ends before the first turn; what
-  the load, which now runs beside the greeting's synthesis and perhaps the first
-  recognition instead of behind it, does to the mouth and the ear (the ear on the
-  processor has the least room: 4 to 5 s of its 10 s for 25 s of audio); and what the
-  request costs the prompt cache of a model that is awake (a model that answered longer
-  ago than the setting, or that only other clients used since `voice` started).
+- **Measured since on the workbench's model:** the next block.
+
+**The same on the workbench's model (30.11.2026, #1105).** `evals.latency` (one call, two
+turns, the ear on the graphics card, head `35069027`, main `3b37d788`), llama-server with
+one slot and `--sleep-idle-seconds 600`, model file 17.7 GB, every run after the server
+had gone to sleep by itself (or, "awake", right after the run before). Seconds of `core`
+of the first turn; each cell is one run:
+
+| Server | Off | Warm-up as built (one token, "Hallo") | Warm-up with a turn's static prefix (variant B, not built here) |
+|---|---|---|---|
+| asleep, file in the page cache | 7.5 (load 4.3) | 3.7 (load 5.3) | 2.0 (load 6.6) |
+| awake | 1.95 / 1.70 | 2.70 / 2.32 | 2.19 |
+| asleep, slow load | team (load 14.3, disturbed) | team (load 18.9) | not run |
+| asleep, file dropped from the cache | team (load 22.6) | team (load 23.0) | not run |
+
+"Off" is main for the runs after a sleep and the head with 0 for "awake". The team is
+reached after 10.0 s, the turn deadline. What the numbers rest on:
+
+- **One run per cell** (awake: two, in the same order, off first). Which run was how long
+  is in the table; nothing here is a distribution.
+- **Not a controlled set.** The first run of main (14.3) ran beside an orphaned search that
+  held one core on Windows; `cached` was not logged before 14:04 UTC. The run "awake, as
+  built" of 13:41 UTC ran at a load average of 3.3 to 6.3 from another session. Second
+  turns reached the deadline twice (off, 5 requests; variant B, 4 requests), read as model
+  variation, not established.
+- **The artificial drop:** before the two runs of the last row the pages of the model file
+  were dropped with `posix_fadvise(DONTNEED)` while the server slept (share of the file in
+  the page cache 1.00 before, 0.00 after; 1.00 and 0.75 at the end). It shows that the
+  page cache makes the difference between 4 to 7 s and 23 s of load. Why the runs of
+  14.3 and 18.9 s were slow was not logged. The share is not known for earlier; the
+  samples since 14:04 UTC say nothing about how often a file lies in the cache over a day.
+- **What the warm-up bought:** with the file cached the first turn was about 3.8 s shorter
+  (as built) and 5.5 s shorter (variant B); in both cases the caller was answered without
+  it, too. No run had off failing and the warm-up saving the call. **By arithmetic, not
+  measured:** it starts 10 s before the turn's request, so it turns a load of about 7 to
+  16 s (variant B 7 to 15 s) into an answered call. Below that nothing is gained, above it
+  nothing is saved.
+- **What it costs an awake server:** 0.75 and 0.62 s on the first turn (as built), because
+  its small prompt does not match the slot: the server takes it by LRU, saves and restores
+  the prompt cache (1.0 to 1.3 s, twice). Variant B keeps the prefix cached: the turn
+  evaluates 104 new tokens instead of 2,754, after 2.3 to 2.9 s of prefix in the slot
+  before the turn. It still was 0.2 to 0.5 s above off.
+- **The mouth and the ear:** the first turn's ear took 0.3 to 0.9 s, the mouth 0.05 to
+  0.4 s in all runs, beside a load as well as without one (ear on the processor not
+  measured).
+- **Corrections to numbers given while it ran:** a head start of 14.9 s and "9.1 s in
+  the queue" were read off the server's cancel lines, which come 0.9 to 1.2 s after every
+  load (its own poll), and are withdrawn. From the runs that went through the head start
+  is 10.1 to 10.9 s.
 
 [Issue #551](https://github.com/Maeximilion/Maex-Voice-Agent/issues/551), T-10.15,
 is low priority, carries `status: blocked`, and is natively blocked by #550.
