@@ -403,14 +403,17 @@ eine Sesamallergie") (Maxi, 15.11.2026, #736, #763)
    → the model writes it as a plain note, as on a delivery platform: on the
      dish it was said with, for the whole order on the order's `note`, on a
      table on its `note`; the model decides where it belongs
-   → highlighted in the model's words: "WICHTIG !!! Kunde ist allergisch auf
-     Nüsse", another person "WICHTIG !!! Allergie (Frau): Sesam"
+   → highlighted: on a dish "WICHTIG !!! Allergie: Sesam" whoever it is
+     for; on a table another person's with the person as the guest said it,
+     "WICHTIG !!! Allergie (Frau): Sesam", the caller's own without (#1103,
+     Maxi 29.11.2026, "Yes, tables only"). The form stands in the prompt at
+     `create_reservation` only (`prompts/tools_v3.md`)
    → no consent question: naming the allergy for the kitchen is the consent
      (L13, Maxi as data protection officer); no allergy list in the state,
      no "Wogegen?" from the core; an allergy without its ingredient the
      model asks about
    → beim Vorlesen wiederholen, nie zusagen, das Gericht sei frei davon
-   → every health note starts with "WICHTIG !!!"; whose it is in brackets
+   → every health note starts with "WICHTIG !!!"
    → safety net: the guest's sentences about their health are kept in the
      state and sent to the model (`allergy_said`): any health word
      (`wishes.speaks_of_health`, "Zöliakie", "darf kein" included) arms it,
