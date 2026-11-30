@@ -54,6 +54,7 @@ from api.agent.guest_details import (
     number_known,
 )
 from api.agent.llm import ToolCall
+from api.agent.option_question import unconfirmed
 from api.agent.state import (
     _FLAG,
     ConversationState,
@@ -117,6 +118,11 @@ HINT_CART_OPTION = (
 HINT_DRAFT_DIFFERS = (
     "Abgelehnt: die `items` von draft_order sind nicht der `cart` derselben "
     "Antwort. Beide müssen dieselbe Bestellung sein."
+)
+HINT_OPTIONS_HELD = (
+    "Abgelehnt: der Gast hat diese Optionen nicht bestätigt. Schick das Gericht "
+    "ohne sie. Will er doch welche: such und nimm erst alles andere, dann schick "
+    "den `cart` mit ihnen, ohne Tool: der Kern fragt den Gast danach."
 )
 HINT_CART_FORM = (
     "Abgelehnt: `cart` ist keine Liste von Positionen wie `items` von "
@@ -238,6 +244,8 @@ def note_said(state: ConversationState, say: str) -> None:
     # with a first sentence said the call has begun: no second greeting.
     state.last_say = last_words(say)
     state.last_said = say
+    question = state.option_question
+    state.options_heard = question is not None and say == question.say
     state.unheard_say = None
     state.greeted = True
     state.asked_for_phone = asks_for_a_phone_number(
@@ -286,6 +294,7 @@ def note_unheard(state: ConversationState, unheard: str) -> None:
     heard = said[: -len(unheard)].rstrip() if said.endswith(unheard) else ""
     state.last_say = last_words(heard) if heard else None
     state.unheard_say = last_words(unheard)
+    state.options_heard = False
     state.readback_heard = (
         state.readback_heard
         and state.readback is not None
@@ -504,6 +513,8 @@ def take_cart(state: ConversationState, cart: Any) -> ToolResult | None:
             # A changed note licenses words of the model (`AllergenTurn`), and
             # the read-back speaks it (#798).
             refused = claimed
+        elif any(unconfirmed(state, line) for line in lines):
+            refused = OPTIONS_HELD
         else:
             replace_cart(state, lines)
             return None
@@ -602,6 +613,8 @@ def refusal(
             return _ITEM
         if cart_sent and not _drafts_the_cart(state, call):
             return _DRAFT_DIFFERS
+        if _drafts_held_options(state, call):
+            return OPTIONS_HELD
     return None
 
 
@@ -683,6 +696,16 @@ def _drafts_the_cart(state: ConversationState, call: ToolCall) -> bool:
     return same_order(items, state.cart)
 
 
+def _drafts_held_options(state: ConversationState, call: ToolCall) -> bool:
+    """A draft with options the guest was asked about and did not say yes to.
+    Items in a wrong form are left to the validation in dispatch."""
+    try:
+        items = cart_lines(call.args.get("items"))
+    except ValidationError:
+        return False
+    return any(unconfirmed(state, line) for line in items)
+
+
 _CONFIRM = ToolResult(ok=False, error_code="conflict", hint=HINT_CONFIRM)
 _NO_DRAFT = ToolResult(ok=False, error_code="conflict", hint=HINT_NO_DRAFT)
 # Public: the loop tries the team first on it (`loop.py`).
@@ -693,6 +716,8 @@ _ITEM = ToolResult(ok=False, error_code="invalid_input", hint=HINT_ITEM)
 _CART_ITEM = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_ITEM)
 _CART_SOLD_OUT = ToolResult(ok=False, error_code="conflict", hint=HINT_CART_SOLD_OUT)
 _CART_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_OPTION)
+# Public: the loop asks the guest about them (`loop._ask_for_less`).
+OPTIONS_HELD = ToolResult(ok=False, error_code="conflict", hint=HINT_OPTIONS_HELD)
 _DRAFT_DIFFERS = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_DIFFERS)
 _GUEST_NAME = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_NAME)
 _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_PHONE)

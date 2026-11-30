@@ -290,6 +290,7 @@ def _search_menu(
     now: datetime | None,
     in_cart: Collection[str] = (),
     said: str | None = None,
+    ordered: Collection[str] = (),
 ) -> BaseModel:
     """One sentence, one position (docs/04 §search_menu): if the guest names
     several, the sentence is split here and each part is searched. Over HTTP,
@@ -298,7 +299,9 @@ def _search_menu(
     of silently dropping out. `in_cart`: the menu_item_ids of the order as it
     stands, so that an allergy said with one dish while the order holds
     another is asked about like one said with several (#1084). `said`: the
-    guest's sentence of the turn, to tell whether the query is all of it."""
+    guest's sentence of the turn, to tell whether the query is all of it: then
+    several options of one group come back for the core to ask about, unless
+    the dish is one of `ordered` (`option_question.py`)."""
     req = SearchMenuRequest(call_id=call_id, tenant_id=tenant_id, **args)
     # Read the menu once per tool call, not per part (code review PR #155).
     card = card_format(session, tenant_id)
@@ -306,16 +309,28 @@ def _search_menu(
     founds: list[SearchResult | AppError] = []
     if len(parts) <= 1:
         # Already split: search_menu does not check again (review PR #139).
-        found = search_menu(
-            session,
-            tenant_id,
-            req.query,
-            req.max_results,
-            now=now,
-            split_check=False,
-            card=card,
-            alone=said is not None and says_only(said, req.query),
-        )
+        def read(alone: bool) -> SearchResult:
+            return search_menu(
+                session,
+                tenant_id,
+                req.query,
+                req.max_results,
+                now=now,
+                split_check=False,
+                card=card,
+                alone=alone,
+            )
+
+        found = read(said is not None and says_only(said, req.query))
+        groups = [option.group for option in (found.wish and found.wish.options) or []]
+        if len(set(groups)) < len(groups):
+            hit = found.results[0]
+            if not (
+                len(set(groups)) > 1 or hit.sold_out or str(hit.menu_item_id) in ordered
+            ):
+                # For the core, which asks: nothing for the model to repeat.
+                return found.model_copy(update={"say": None})
+            found = read(False)
         # A dish that is out takes no scope question: the guest hears that it
         # is out and what is left, as before (#1084 review).
         out = bool(found.results) and found.results[0].sold_out
@@ -539,6 +554,7 @@ def dispatch(
     seconds_left: float | None = None,
     in_cart: Collection[str] = (),
     said: str | None = None,
+    ordered: Collection[str] = (),
 ) -> ToolResult:
     """`pending_order`: the order the conversation holds for a yes, None for
     none; it decides whether `draft_order` may replay a stored draft (#952).
@@ -547,7 +563,8 @@ def dispatch(
     line (`db.bounded_by`), the statements of its log entry included.
     `in_cart`: the menu_item_ids of the conversation's order, for
     `search_menu` (#1084). `said`: the guest's sentence of the turn, for
-    `search_menu`; None for a caller without one."""
+    `search_menu`; None for a caller without one, and one that can ask
+    nothing. `ordered`: the dishes it asks nothing about."""
     started = time.perf_counter()
     adapter = TOOLS.get(name)
     # Call and tenant come from the code, never from the model. A real model
@@ -565,7 +582,7 @@ def dispatch(
                     _draft_order(session, call_id, tenant_id, args, now, pending_order)
                     if adapter is _draft_order
                     else _search_menu(
-                        session, call_id, tenant_id, args, now, in_cart, said
+                        session, call_id, tenant_id, args, now, in_cart, said, ordered
                     )
                     if adapter is _search_menu
                     else adapter(session, call_id, tenant_id, args, now)

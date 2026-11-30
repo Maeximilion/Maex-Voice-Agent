@@ -320,6 +320,25 @@ class PickupScript:
             return self._next(slots, patch, understood=bool(patch))
         return _search(text, patch)
 
+    def adopt(self, lines: list[dict[str, Any]]) -> None:
+        """Takes the dishes of the state's order the script does not know yet."""
+        known = {item.menu_item_id for item in self.cart}
+        for line in lines:
+            if line["menu_item_id"] in known:
+                continue
+            pending = [{**group, "surcharges": {}} for group in line.get("open", [])]
+            self.cart.append(
+                CartItem(
+                    menu_item_id=line["menu_item_id"],
+                    number=line["number"],
+                    name=line["name"],
+                    quantity=line["quantity"],
+                    options=list(line.get("options", [])),
+                    pending=pending,
+                )
+            )
+            self.phase = "option" if pending else "more"
+
     def on_lookup(
         self, data: dict[str, Any], say: str | None, slots: dict[str, Any]
     ) -> LLMTurn:
@@ -673,7 +692,7 @@ class PickupScript:
             # Leaving out in addition to an extra ("ohne Zwiebeln, dafür mit Huhn").
             item.note = wish["note"]
         if wish["kind"] == "option":
-            # Two or more options come one by one in `options`.
+            # Two options from different groups come one by one in `options`.
             for chosen in wish.get("options") or [wish]:
                 group = chosen["group"]
                 item.options.append({"group": group, "name": chosen["option"]})

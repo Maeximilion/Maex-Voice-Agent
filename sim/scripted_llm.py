@@ -209,6 +209,8 @@ class ScriptedLLM:
         self._zone = ZoneInfo(timezone)
         self._status_checked = False
         self._greeted = False
+        # The last answer was a menu search whose result never came back.
+        self._searched = False
         # Das zuletzt gehoerte Anliegen ausserhalb von Version 1, bis der Rueckruf
         # steht (Codex-Review PR #104, P1).
         self._out_of_scope_request: str | None = None
@@ -252,9 +254,18 @@ class ScriptedLLM:
             if self._allergy_talk and "?" in input_text and _SAFETY.search(input_text):
                 return LLMTurn(say=SAY_ALLERGENS_BEYOND)
         result = _as_tool_result(input_text)
-        if result is not None:
-            return self._after_tool(state_json, result)
-        return self._after_customer(state_json, input_text)
+        if result is None and self._searched and self._pickup is not None:
+            # The core ended that turn itself, with its question about options
+            # (`agent/option_question.py`), and wrote the dish into the order.
+            self._pickup.adopt(state_json.get("cart", []))
+        turn = (
+            self._after_tool(state_json, result)
+            if result is not None
+            else self._after_customer(state_json, input_text)
+        )
+        call = turn.tool_call
+        self._searched = call is not None and call.name == "search_menu"
+        return turn
 
     # -- Kundenzug ---------------------------------------------------------
 

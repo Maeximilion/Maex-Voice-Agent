@@ -352,8 +352,8 @@ question, reads the answer and writes the order; the model never decides it.
   Aufpreis. Möchten Sie beides?" Quantity, dish and surcharges are the card's.
 - *Not asked, the answer is the one of a single caller before this rule (`unknown`):*
   an option of another group next to them, a dish that is out, a dish already in the
-  order or booked in this call, a call that spoke of an allergy or of allergens, a
-  guest who talked over the answer before.
+  order or booked in this call, a guest who named an allergy in the call, an open
+  allergen turn (`guards.is_open`), a guest who talked over the answer before.
 - *Kept* (`ConversationState`, never sent): `option_question` (dish, order line,
   options, sentence; counted in `_HEARD`), `options_heard` (it is what the guest heard
   last), `held_options` (per dish, every option asked about, with its surcharge)

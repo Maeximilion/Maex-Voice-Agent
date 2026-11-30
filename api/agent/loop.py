@@ -14,7 +14,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from api.agent import escalation, guards, recording
+from api.agent import escalation, guards, option_question, recording
 from api.agent.consent import (
     after_recording_answer,
     bare_recording_answer,
@@ -53,6 +53,7 @@ from api.agent.state import (
     ADDRESS_SLOTS,
     ALLERGY_SAID_MAX,
     ConversationState,
+    OptionQuestion,
     RemedyOffer,
     apply_state_patch,
     apply_tool_result,
@@ -61,6 +62,7 @@ from api.agent.state import (
     last_words,
     note_guest_details,
     note_intent,
+    order_corrected,
     order_dropped,
 )
 from api.config import settings
@@ -98,7 +100,7 @@ from api.domain.ordering.readback import spoken_euro
 from api.domain.reservations.spoken import WEEKDAYS
 from api.models import Address, Order, Reservation, Tenant
 from api.schemas.callbacks import CallbackReason
-from api.schemas.orders import OrderAddress
+from api.schemas.orders import MAX_ITEMS, OrderAddress
 from api.schemas.reservations import CheckSlotRequest
 from api.schemas.transfer import TransferReason
 
@@ -157,6 +159,7 @@ _HEARD = {
     "allergy_said",
     "callback_waits",
     "remedy_offer",
+    "option_question",
 }
 # Turns in a row without any of it before the call goes to the team: the
 # ladder's budget for one piece of information (docs/05 §2).
@@ -423,6 +426,8 @@ class ConversationLoop:
         pending, state.allergen_question_open = state.allergen_question_open, False
         asked_before = frozenset(state.allergen_question_codes)
         state.allergen_question_codes = []
+        # The same for the question about options (`option_question.py`).
+        options_heard, state.options_heard = state.options_heard, False
         # First of all: a name or number the model writes in this turn may
         # come from this very sentence (agent/guest_details.py, rule 2).
         if state.callback_waits is not None:
@@ -538,6 +543,16 @@ class ConversationLoop:
                 return self._outage(state, SAY_TIMEOUT, user_text, open_table)
             guards.note_said(state, SAY_HUMAN_ANSWER)
             return TurnResult(state=state, say=[SAY_HUMAN_ANSWER])
+        if (
+            options_heard
+            and not kept
+            and (taken := option_question.answered(state, user_text)) is not None
+        ):
+            if self._clock() - self._started > self._max_call_seconds:
+                return self._outage(state, SAY_TIMEOUT, user_text, open_table)
+            self._unheard = 0
+            guards.note_said(state, taken)
+            return TurnResult(state=state, say=[taken])
         result = self._converse(
             state,
             user_text,
@@ -619,6 +634,30 @@ class ConversationLoop:
         # ... for a sentence about a dish of the call (#928), and with no
         # allergen word in it.
         dish_back = dish_only = False
+        # Whether the core may put its question about options in this turn
+        # (`option_question.py`): never over an allergy or an allergen question.
+        allergy_turn = kept or aturn.speaks or aturn.pending
+        # And from the guest's sentence: in no call with an allergy, where the
+        # model writes the notes with the dish, and not when the guest talked
+        # over the answer before, which may be the first half of this sentence
+        # ("zweimal" ... "die 31").
+        asks_nothing_else = not (
+            allergy_turn
+            or state.allergy_said
+            or state.unheard_say
+            or len(state.cart) >= MAX_ITEMS
+        )
+
+        def may_ask(call: ToolCall | None) -> bool:
+            """Of an order the model wrote: after a no it goes back to the
+            model, and next to another tool the question would lose that."""
+            return (
+                not allergy_turn
+                and not guards.is_open(aturn, state)
+                and consent_answer(user_text) != "no"
+                and (call is None or call.name == "draft_order")
+            )
+
         zone = self._local_now(state).tzinfo
         assert zone is not None  # `to_local` gives an aware time
         for _ in range(MAX_TOOL_HOPS):
@@ -738,6 +777,10 @@ class ConversationLoop:
                         seconds_left=self._left_in_turn(turn_started),
                     )
                     called.append(CART)
+                    if refused is guards.OPTIONS_HELD and may_ask(turn.tool_call):
+                        question = self._ask_for_less(state, turn.cart)
+                        if question is not None:
+                            return question
                     # A handover does not act on the order: dropped, the
                     # model announced the team with nothing behind it (#655).
                     if not (turn.tool_call and turn.tool_call.name in _COMPLAINT_TOOLS):
@@ -1070,6 +1113,10 @@ class ConversationLoop:
                     refused,
                     seconds_left=self._left_in_turn(turn_started),
                 )
+                if refused is guards.OPTIONS_HELD and may_ask(call):
+                    question = self._ask_for_less(state, call.args.get("items"))
+                    if question is not None:
+                        return question
                 result = refused
             else:
                 call = _marked_callback(state, _card_without_allergy(state, call))
@@ -1078,9 +1125,10 @@ class ConversationLoop:
                     call.name,
                     call.args,
                     seconds_left=self._left_in_turn(turn_started),
-                    # Talked over the answer to the sentence before: that one
-                    # may be the first half of this ("zweimal" ... "die 31").
-                    said=None if state.unheard_say else user_text,
+                    said=user_text if asks_nothing_else else None,
+                    ordered=option_question.ordered(
+                        state, user_text, aturn.cart_at_start
+                    ),
                 )
                 if result.error_code == OutOfTime.code:
                     # The tool ran into the turn's deadline (`db.bounded_by`):
@@ -1108,6 +1156,25 @@ class ConversationLoop:
             read_back = state.reservation_id
             apply_tool_result(state, call.name, result, call.args)
             guards.note_tool(aturn, call.name, result, call.args)
+            if (
+                call.name == "search_menu"
+                and result.ok
+                and option_question.to_ask(result.data)
+            ):
+                if not guards.is_open(aturn, state):
+                    cart = aturn.cart_at_start
+                    return self._ask(
+                        state, option_question.ask(state, result.data, user_text, cart)
+                    )
+                # An allergen word nothing explains: the turn is the core's, and
+                # the model reads what it would without the question.
+                result = self._dispatch(
+                    state,
+                    call.name,
+                    call.args,
+                    seconds_left=self._left_in_turn(turn_started),
+                )
+                guards.note_tool(aturn, call.name, result, call.args)
             if (
                 refused is None
                 and open_table is not None
@@ -1233,6 +1300,22 @@ class ConversationLoop:
             pending_input = _tool_result_as_input(turn.tool_call.name, result, zone)
 
         return self._outage(state, SAY_STUCK, user_text, open_table)
+
+    def _ask(self, state: ConversationState, question: OptionQuestion) -> TurnResult:
+        """The turn ends with the core's question about options: no draft read
+        out before waits for a yes any more."""
+        order_corrected(state)
+        state.option_question = question
+        guards.note_said(state, question.say)
+        return TurnResult(state=state, say=[question.say])
+
+    def _ask_for_less(self, state: ConversationState, order: Any) -> TurnResult | None:
+        """The order of the model without its held options, and the question
+        for them; None where it cannot be taken either."""
+        less = option_question.ask_for_less(state, order)
+        if less is None or guards.take_cart(state, less[0]) is not None:
+            return None
+        return self._ask(state, less[1])
 
     def _offer_remedy(
         self, state: ConversationState, user_text: str
@@ -1602,11 +1685,12 @@ class ConversationLoop:
         *,
         seconds_left: float | None = None,
         said: str | None = None,
+        ordered: Collection[str] = (),
     ) -> ToolResult:
         """`seconds_left` only for the model's own tool calls: the core's
         handovers and cards are how a turn past its deadline still reaches
-        the team, and keep the line's bound (rule 5). `said`: the guest's
-        sentence of the turn."""
+        the team, and keep the line's bound (rule 5). `said` and `ordered` for
+        `search_menu` alone."""
         return dispatch(
             self._session,
             state.call_id,
@@ -1624,6 +1708,7 @@ class ConversationLoop:
             if SAY_ALLERGY_SCOPE in f"{state.last_say} {state.unheard_say}"
             else [str(line["menu_item_id"]) for line in state.cart],
             said=said,
+            ordered=ordered,
         )
 
     def _table_to_team(

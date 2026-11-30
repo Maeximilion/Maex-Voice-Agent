@@ -85,6 +85,18 @@ class RemedyOffer(BaseModel):
     order: str
 
 
+class OptionQuestion(BaseModel):
+    """The question the core put about options of one order line, as the guest
+    heard it: their yes writes `options` onto `line` (`option_question.py`)."""
+
+    line: dict[str, Any]
+    options: list[dict[str, str]]
+    say: str
+    # The words of the guest's sentence it was read from, None for an order the
+    # model wrote: said again, the question comes again.
+    said: str | None = None
+
+
 class ConversationState(BaseModel):
     call_id: uuid.UUID
     tenant_id: uuid.UUID
@@ -232,6 +244,15 @@ class ConversationState(BaseModel):
     # The rule the core offered, while it waits for the guest's answer
     # (`loop._offer_answered`). Never sent: the model decides no remedy.
     remedy_offer: RemedyOffer | None = None
+    # The options the core asked about (`option_question.py`, #1110), and
+    # whether that question is what the guest heard last (`guards.note_said`).
+    # By dish the names of every option asked about, with its surcharge, and
+    # the sets of them the guest said yes to: an order line of the dish may
+    # hold them only within one such set. Never sent.
+    option_question: OptionQuestion | None = None
+    options_heard: bool = False
+    held_options: dict[str, dict[str, int]] = Field(default_factory=dict)
+    licensed_options: dict[str, list[list[str]]] = Field(default_factory=dict)
 
     def to_prompt_json(self) -> dict[str, Any]:
         """Format aus docs/05 §5: geht bei jedem Zug ans Modell statt des Verlaufs."""

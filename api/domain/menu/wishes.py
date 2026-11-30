@@ -2165,7 +2165,7 @@ def _classify(
         return Wish(
             text=text,
             kind="option",
-            option=_read_back([option for _, option, _ in chosen]),
+            option=read_back([option for _, option, _ in chosen]),
             options=[
                 WishOption(
                     group=group.group,
@@ -2379,8 +2379,8 @@ def _named_groups(
     return named
 
 
-def _read_back(options: list[OptionOut]) -> str:
-    """Two or more options as the guest hears them, each with its own delta:
+def read_back(options: list[OptionOut]) -> str:
+    """One or more options as the guest hears them, each with its own delta:
     "Huhn, 1 Euro günstiger, und Nudeln, 3 Euro Aufpreis". A sum would hide a
     surcharge behind a cheaper option (deep review of #1076)."""
     # Import here: ordering imports search, which imports this module.
@@ -2395,6 +2395,8 @@ def _read_back(options: list[OptionOut]) -> str:
             parts.append(f"{option.name}, {spoken_euro(-delta)} günstiger")
         else:
             parts.append(option.name)
+    if len(parts) == 1:
+        return parts[0]
     priced = any(option.price_delta_cents for option in options[:-1])
     return f"{', '.join(parts[:-1])}{', und ' if priced else ' und '}{parts[-1]}"
 

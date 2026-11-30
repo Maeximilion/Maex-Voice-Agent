@@ -1012,9 +1012,19 @@ def test_two_options_of_one_wish_reach_the_order(session, tenant):
     assert (number, quantity, sorted(options)) == ("47", 1, ["Erdnuss", "Huhn"])
 
 
-def test_several_options_of_one_group_reach_the_order(session, tenant):
+@pytest.mark.parametrize(
+    ("answer", "total", "taken"),
+    [
+        # 15,50 - 1,00 + 0,70 + 0,50
+        ("Ja, bitte.", 1570, ["Erdnuss", "Huhn", "Soja"]),
+        ("Nein.", 1450, ["Huhn"]),
+    ],
+)
+def test_several_options_of_one_group_reach_the_order(
+    session, tenant, answer, total, taken
+):
     """docs/24 (Maxi, 29.11.2026): both sauces of the optional group land in the
-    order and in its total, next to the meat of the required group."""
+    order and in its total with the guest's yes, and not without it (#1110)."""
     duck = session.scalars(select(MenuItem).where(MenuItem.number == "47")).one()
     session.add(
         ItemOption(
@@ -1027,22 +1037,18 @@ def test_several_options_of_one_group_reach_the_order(session, tenant):
         )
     )
     session.commit()
-    _, turns = _bestellung(
-        session, tenant, "Die knusprige Ente mit Huhn und Sojasauce und Erdnusssauce."
-    )
+    wish = "Die knusprige Ente mit Sojasauce und Erdnusssauce."
+    _, turns = _bestellung(session, tenant, wish, answer, "Huhn.")
     assert "kann ich leider nicht anbieten" not in said(turns)
-    assert "Welche Auswahl bei Fleisch" not in said(turns)
     assert (
-        "mit Huhn, ein Euro günstiger, Soja, 70 Cent Aufpreis, und Erdnuss, "
-        "50 Cent Aufpreis" in said(turns)
+        "dazu Soja, 70 Cent Aufpreis, und Erdnuss, 50 Cent Aufpreis. Möchten Sie beides?"
+        in said(turns)
     )
-    # 15,50 - 1,00 + 0,70 + 0,50
-    assert "Macht 15 Euro 70" in said(turns)
     [order] = orders(session)
-    assert (order.status, order.total_cents) == ("confirmed", 1570)
+    assert (order.status, order.total_cents) == ("confirmed", total)
     [(number, quantity, options)] = positions(session, order)
     assert (number, quantity) == ("47", 1)
-    assert sorted(options) == ["Erdnuss", "Huhn", "Soja"]
+    assert sorted(options) == taken
 
 
 def test_wunsch_nach_der_wahl_aus_vorschlaegen(session, tenant):
