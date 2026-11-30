@@ -143,6 +143,9 @@ class Settings(BaseSettings):
     # for the engine's own (`telephony/adapters/`). Which one is Maxi's to
     # hear (D4).
     voice_mouth_voice: str = ""
+    # The first name the agent gives in the greeting, fitting the mouth's
+    # voice; empty for none. The AI notice is said either way (docs/09 L1).
+    agent_name: str = "Tom"
     # The recording of calls (docs/09 §1 L2, T-11.3). Off: no question is asked
     # and nothing is recorded. On only after the team's written consents (L11).
     recording_enabled: bool = False

@@ -2,13 +2,12 @@
 
 Zählt Fehlversuche je Information ("dieselbe Information" = ein Feldname wie
 `party_size` oder `reserved_for`) und steigt eine Stufe, wenn zwei Versuche auf
-derselben Stufe scheitern (docs/05 §2 Regel). Stufen 4 (Tastatur) und 5 (SMS)
-sind laut docs/05 §2 kontextabhängige Werkzeuge, keine Pflichtstationen einer
-festen Kette — für Stufe 1 (nur Reservierung: Datum, Personenzahl, Name,
+derselben Stufe scheitern (docs/05 §2 Regel). Stages 4 (keypad) and 5 (SMS)
+are never offered: guests order and confirm by voice (Maxi, 30.11.2026).
+Für Stufe 1 (nur Reservierung: Datum, Personenzahl, Name,
 Rufnummer) bleibt die Leiter bei den ersten drei Stufen (gezielt nachfragen,
 bestätigen lassen, buchstabieren lassen). Nach drei Stufenwechseln ohne Erfolg
-endet der Anruf bei Stufe 6 oder 7 (docs/05 §2), unabhängig davon, ob 4/5
-zwischendurch verwendet wurden — die Leiter ist ein Versuchsbudget, keine
+endet der Anruf bei Stufe 6 oder 7 (docs/05 §2) — die Leiter ist ein Versuchsbudget, keine
 Pflicht, jede Stufe zu durchlaufen.
 """
 

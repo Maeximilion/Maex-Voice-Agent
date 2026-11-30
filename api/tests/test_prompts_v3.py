@@ -29,7 +29,7 @@ def test_system_prompt_enthaelt_die_pflichtabschnitte():
     text = SYSTEM_PROMPT.read_text(encoding="utf-8")
     for heading in (
         "# Rolle",
-        "# Pflicht zu Gesprächsbeginn",
+        "# Ton",
         "# Harte Regeln",
         "# Ablauf",
     ):

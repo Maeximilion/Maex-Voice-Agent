@@ -323,7 +323,9 @@ def test_the_first_sentence_names_the_ai_and_asks(session, tenant, switched_on):
 
     first = port.says(SID)
     assert len(first) == 1
-    assert first[0].startswith("Guten Tag, hier ist der KI-Assistent von Testbetrieb.")
+    assert first[0].startswith(
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent."
+    )
     assert first[0].endswith(recording.question())
     assert SAY_WHAT_CAN_I_DO not in first[0]
     assert port.interruptible(SID) == []
@@ -942,7 +944,9 @@ def test_shadow_names_the_ai_and_asks_before_the_team_rings(session, tenant, sha
 
     assert len(port.says(SID)) == 1
     first = port.says(SID)[0]
-    assert first.startswith("Guten Tag, hier ist der KI-Assistent von Testbetrieb.")
+    assert first.startswith(
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent."
+    )
     assert first.endswith(recording.question())
     assert port.interruptible(SID) == []
     assert not port.transfers(SID)

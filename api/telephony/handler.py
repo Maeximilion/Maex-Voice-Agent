@@ -84,7 +84,11 @@ from api.telephony.speech_spike import spoken_name
 
 # docs/05 §6. Drafts until the legal check in docs/09. It ends on what the caller
 # answers: with `RECORDING_ENABLED` that is the recording question (`greeting`).
-GREETING = "Guten Tag, hier ist der KI-Assistent von {name}.{privacy} {ask}"
+# Answered the way a person at the restaurant would, the restaurant's name
+# first; the AI notice stays in the first sentence (docs/09 L1, Maxi 30.11.2026).
+GREETING = "{name}, guten Tag, hier spricht {speaker}.{privacy} {ask}"
+SPEAKER = "der KI-Assistent"
+NAMED_SPEAKER = "{agent}, der KI-Assistent"
 # Where the full privacy notice is (docs/09 L4), from service_config; left out
 # while the restaurant has set none.
 PRIVACY_POINTER = " Hinweise zum Datenschutz finden Sie unter {address}."
@@ -341,7 +345,8 @@ class CallHandler:
 
     def on_dtmf(self, session_id: str, digits: str) -> None:
         """Digits from the keypad go to the agent as the caller's answer, the way a
-        spoken number would (docs/05 §2, step 4)."""
+        spoken number would. The agent never asks for keys (docs/05 §2); a caller
+        who types a number anyway is understood."""
         keyed = "".join(_DIGIT.findall(digits))
         if keyed:
             self.on_user_turn(session_id, keyed)
@@ -1002,7 +1007,11 @@ def greeting(routing: CallRouting, ask: str = recording.SAY_WHAT_CAN_I_DO) -> st
     the caller answers."""
     address = (routing.privacy_notice_address or "").strip()
     privacy = PRIVACY_POINTER.format(address=address) if address else ""
-    return GREETING.format(name=routing.tenant_name, privacy=privacy, ask=ask)
+    agent = settings.agent_name.strip()
+    speaker = NAMED_SPEAKER.format(agent=agent) if agent else SPEAKER
+    return GREETING.format(
+        name=routing.tenant_name, speaker=speaker, privacy=privacy, ask=ask
+    )
 
 
 def _cost(
