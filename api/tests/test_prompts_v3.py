@@ -6,6 +6,7 @@ kein Tool versprechen, das es nicht gibt (CLAUDE.md §2 Regel 1).
 """
 
 import math
+import re
 from pathlib import Path
 
 from api.agent.dispatch import TOOLS
@@ -118,6 +119,19 @@ def test_allergenfrage_und_eigene_allergie_getrennt():
     text = SYSTEM_PROMPT.read_text(encoding="utf-8")
     regel = next(z for z in text.splitlines() if z.startswith("- Allergien:"))
     assert "Frage" in regel and "eigene Allergie" in regel
+
+
+def test_a_tables_allergy_note_names_whose_it_is_a_dish_note_does_not():
+    """#1103 (Maxi, 29.11.2026, "Yes, tables only"): the form with the person
+    stands at `create_reservation` and nowhere else; a dish keeps its own."""
+    system = SYSTEM_PROMPT.read_text(encoding="utf-8")
+    tools = TOOL_DESCRIPTIONS.read_text(encoding="utf-8")
+    head, rest = tools.split("## create_reservation")
+    table, *others = rest.split("## ")
+    with_a_person = re.compile(r"Allergie \(")
+    assert with_a_person.search(table)
+    assert not with_a_person.search("".join([system, head, *others]))
+    assert "zum Gericht „WICHTIG !!! Allergie: Sesam“" in system
 
 
 def test_out_of_zone_offers_pickup_only_through_its_say():

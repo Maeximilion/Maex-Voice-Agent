@@ -19,8 +19,8 @@
 
 ## create_reservation
 **Wann:** sobald Datum, Uhrzeit, Personenzahl, Name und Rufnummer vorliegen und `check_slot` frei meldet. Nach jeder Änderung erneut `check_slot`, dann `create_reservation` — nie `draft_order`.
-**Eingabe:** `guest_name`, `phone`, `party_size`, `reserved_for`, optional `note`.
-**Liefert:** `reservation_id`, Status `draft`, `readback` — der Satz, der vorgelesen wird.
+**Eingabe:** `guest_name`, `phone`, `party_size`, `reserved_for`, optional `note`; fremde Allergie: „WICHTIG !!! Allergie (Tochter): Sesam“.
+**Liefert:** `reservation_id`, `readback`.
 
 ## search_menu
 **Wann:** sofort, wenn der Gast ein Gericht oder eine Nummer nennt, mit seinem ganzen Satz: bevor du etwas dazu sagst, nachfragst oder es in eine Bestellung kommt.
