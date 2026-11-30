@@ -2877,7 +2877,7 @@ Fixed by chain round 4 item 43: `evals/heard.py` `positions` keeps a sentence wh
 
 ## Open Points from Reviews (archive, several options of one optional group, fixed 30.11.2026)
 
-Fixed by chain round 4 item 45 (Maxi, popup of 29.11.2026: "Yes, when definite"): `classify_wish` takes several options of one optional group when each is definite (`wishes._each_wanted`, `may_take_several`): joined by "und" alone, each said once, in a sentence without a removal, an allergy, a quantity behind the dish or a word that corrects. A required group stays at one option.
+Fixed by chain round 4 item 45 (Maxi, popup of 29.11.2026: "Yes, when definite"): `classify_wish` takes several options of one optional group in a sentence that is nothing but an order of one portion with this wish (`wishes.orders_one`, `wishes._each_wanted`; docs/04 `wish.kind` `option` has the rule). Its deep review (`/code-review max`, 30.11.2026) found that reading only the wish was not enough: a correction, an allergy, a removal or a quantity stood in another part of the sentence or in front of the wish ("zweimal die 31, einmal mit ...", "gebratener Reis nicht mit ...", "..., das Gemüse doch nicht"), so the whole sentence is held to a whitelist. Stays as before, also where a guest would be clear: a sentence of several dishes, two portions, a name that is not the card's exact one ("gebratenen Reis"), three options with a comma, an option named with "statt".
 
 | Point | Why still open | When due |
 |---|---|---|

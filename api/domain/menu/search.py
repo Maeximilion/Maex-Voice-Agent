@@ -62,10 +62,10 @@ from api.domain.menu.split import (
 from api.domain.menu.wishes import (
     classify_wish,
     has_number,
-    may_take_several,
     names_it,
     open_wish,
     opens_with_allergy,
+    orders_one,
     removal_with,
     wish_candidates,
 )
@@ -786,10 +786,37 @@ def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem |
     return named[0] if len(named) == 1 else None
 
 
+def _orders_one(
+    query: str, said: str, wish: str, found: SearchResult, searched: str
+) -> bool:
+    """`orders_one` for a dish that `said` names exactly, by its card number, its
+    name or the alias that was `searched`: a fuzzy hit swallows words
+    ("gebratener Reis nicht")."""
+    name = normalize_query(said)
+    if found.match_type == "exact_number":
+        return orders_one(query, said, wish, None)
+    exact = name == normalize_query(found.results[0].name) or (
+        found.match_type == "alias" and said == searched
+    )
+    return exact and orders_one(query, said, wish, name)
+
+
+def _takes_a_dish(session: Session, tenant_id: uuid.UUID, wish: Wish) -> bool:
+    """Does one of several options of one group bear the name of a dish? "die 31
+    mit Spiegelei und Frühlingsrollen" may then name two dishes."""
+    options = wish.options or []
+    return len({option.group for option in options}) < len(options) and any(
+        _alias_items(session, tenant_id, option.option)
+        or _named_dish(session, tenant_id, option.option)
+        for option in options
+    )
+
+
 def _search_with_wish(
     session: Session,
     tenant_id: uuid.UUID,
     query: str,
+    cut: bool,
     candidates: list[tuple[str, str, str]],
     max_results: int,
     now: datetime,
@@ -846,8 +873,10 @@ def _search_with_wish(
     for said, wish, segment in candidates[first:]:
         if names_it(hit.name, segment):
             continue
-        several = may_take_several(query, said)
-        classified = classify_wish(wish, hit.option_groups, several)
+        plain = not cut and _orders_one(query, said, wish, found, dish)
+        classified = classify_wish(wish, hit.option_groups, hit.name if plain else None)
+        if classified is not None and _takes_a_dish(session, tenant_id, classified):
+            classified = classify_wish(wish, hit.option_groups)
         if classified is None:
             # A denied allergy and nothing else ("ich habe keine Allergie").
             return found
@@ -867,10 +896,13 @@ def search_menu(
     *,
     split_check: bool = True,
     card: CardFormat | None = None,
+    cut: bool = False,
 ) -> SearchResult:
     """`split_check=False` only for `position_parts`: the search per piece and
     over the whole sentence must not run the check for several positions again.
-    `card`: the card format, if the caller has already read it."""
+    `card`: the card format, if the caller has already read it. `cut`: the query
+    is a part of a longer sentence, so what the guest says about its dish may
+    stand in another part ("..., das Gemüse doch nicht")."""
     now = now or utcnow()
     # Which prefixes a number can carry ("S12") is decided by the menu
     # (T-4.12); read once per search, including the recursive calls.
@@ -892,6 +924,7 @@ def search_menu(
                 session,
                 tenant_id,
                 query,
+                cut,
                 candidates,
                 max_results,
                 now,

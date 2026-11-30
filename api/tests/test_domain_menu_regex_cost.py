@@ -143,18 +143,18 @@ CASES = [
     (
         "_EACH_WANTED, a chain of joining words",
         wishes._EACH_WANTED.fullmatch,
-        "mit #" + " und extra" * (LENGTH // 10) + " x",
+        "mit extra #" + " und mit extra" * (LENGTH // 14) + " x",
     ),
     (
         "_EACH_WANTED, a chain of options",
         wishes._EACH_WANTED.fullmatch,
-        "mit #" + " , und noch extra #" * (LENGTH // 18) + " x",
+        "mit #" + " und mit extra #" * (LENGTH // 16) + " x",
     ),
     ("_BREAKS, hyphens inside a word", wishes._BREAKS.search, "a-" * LENGTH + "a"),
     (
-        "may_take_several, one long word",
-        lambda text: wishes.may_take_several(text, "die 31"),
-        "die 31 mit " + "x" * LENGTH,
+        "orders_one, a chain of words",
+        lambda text: wishes.orders_one(text, "die 31", "mit x", None),
+        "die 31 mit " + "x " * (LENGTH // 2),
     ),
     # split.py, _split: every piece that opens no position attaches to the part
     # before, and the words of that growing part were folded again at every

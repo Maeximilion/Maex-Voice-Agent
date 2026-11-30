@@ -28,6 +28,7 @@ import re
 from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterator
+from itertools import pairwise
 from typing import Literal
 
 from api.domain.menu.numberwords import (
@@ -1374,33 +1375,57 @@ def _drop_quantity(text: str) -> str:
 
 
 def classify_wish(
-    text: str, groups: list[OptionGroup], several: bool = False
+    text: str, groups: list[OptionGroup], plain_dish: str | None = None
 ) -> Wish | None:
     """The wish for one dish, judged against its options. None: nothing to
-    note, the guest denied an allergy ("ich habe keine Allergie"). `several`:
-    more than one option of an optional group may be taken; a caller passes it
-    only for a sentence `may_take_several` has read whole. An allergy or a
-    removal in the wish switches it off."""
+    note, the guest denied an allergy ("ich habe keine Allergie").
+    `plain_dish`: the name of the dish when the sentence is nothing but an order
+    of one portion of it with this wish (`orders_one`). Only then may several
+    options of one optional group be taken; an allergy or a removal in the wish
+    switches it off."""
     text = _clean(text)
     tokens, words = _tokens(text)
     named = _allergy_words(words)
     if named:
         return _with_allergy(text, tokens, words, named, groups)
-    return _classify(text, groups, several)
+    return _classify(text, groups, plain_dish)
 
 
-# With one of these anywhere in the sentence, one option may be the guest's
-# correction of another: never several options of one group.
-_CORRECTS = ALTERNATIVE_WORDS | {"doch", "nur", "quatsch"}
+# The words that may open an order of one portion in front of its card number
+# or name. A whitelist: "nicht", "zweimal", "eifrei" or a word nobody thought of
+# makes the sentence no plain order.
+_OPENS_AN_ORDER = frozenset(
+    {"ich", "wir", "haette", "haetten", "moechte", "moechten", "wuerde", "wuerden"}
+    | {"nehme", "nehmen", "bestelle", "bestellen", "gern", "gerne", "bitte", "hallo"}
+    | {"guten", "tag", "abend", "ja", "dann", "und", "noch", "einmal", "ein", "eine"}
+    | {"einen", "die", "der", "das", "den", "nummer", "nr"}
+)
+# More than words, commas and hyphens inside a word: the sentence asks, ends or
+# breaks off ("mit Reis. Und Nudeln", "mit Reis und - Nudeln").
+_BREAKS = re.compile(r"[^\w ,-]|_|(?<!\w)-|-(?!\w)")
 
 
-def may_take_several(sentence: str, dish: str) -> bool:
-    """May the wish behind `dish` name several options of one optional group?
-    Not in a sentence with a word that corrects, and not with a quantity behind
-    the dish: the wish loses it (`_drop_quantity`), so "mit Spiegelei und
-    zweimal extra Gemüse" would book one of each."""
-    behind = sentence[sentence.index(dish) + len(dish) :]
-    return not has_number(behind) and not _CORRECTS & set(_words(sentence))
+def orders_one(sentence: str, dish: str, wish: str, name: str | None) -> bool:
+    """Is `sentence` nothing but an order of one portion with this wish? In
+    front of the wish only opening words and then the dish, by its `name` or
+    (None) its card number in one word; behind it nothing. A second portion
+    ("zweimal", "die 31, eine mit ..."), a denial ("nicht mit ..."), a question
+    or a count that `_clean` takes out of the wish is no plain order."""
+    front = _without_please(_words(dish))
+    said = front[-1:] if name is None else _words(name)
+    at = len(front) - len(said)
+    behind = _without_please(_words(sentence[sentence.index(dish) + len(dish) :]))
+    plain = sentence.strip(" ").removesuffix(".").removesuffix("!")
+    return (
+        front[at:] == said
+        and set(front[:at]) <= _OPENS_AN_ORDER
+        and behind == _words(wish)
+        and _BREAKS.search(plain) is None
+    )
+
+
+def _without_please(words: list[str]) -> list[str]:
+    return words[:-1] if words[-1:] == ["bitte"] else words
 
 
 def kitchen_note(removal: str | None, allergy: str) -> str:
@@ -1975,9 +2000,11 @@ def _plain_removals(head: str, groups: list[OptionGroup]) -> bool:
     return not speaks_of_health(head)
 
 
-def _classify(text: str, groups: list[OptionGroup], several: bool = False) -> Wish:
+def _classify(
+    text: str, groups: list[OptionGroup], plain_dish: str | None = None
+) -> Wish:
     """A wish without an allergy in it, `text` already cleaned. The parts next
-    to a removal are read without `several`."""
+    to a removal are read without `plain_dish`."""
     words = _words(text)
     lead = next((w for w in words if w not in _LEAD_FILLER), None)
     if lead in _REMOVE:
@@ -2080,7 +2107,7 @@ def _classify(text: str, groups: list[OptionGroup], several: bool = False) -> Wi
     if len({group.group for group, _, _ in chosen}) < len(chosen):
         # Several options of one group ("mit Reis, Nudeln"), one of them
         # perhaps the correction of another.
-        wanted = _each_wanted(text, chosen) if several else None
+        wanted = _each_wanted(text, chosen, plain_dish) if plain_dish else None
         if wanted is None:
             return Wish(text=text, kind="unknown")
         chosen = wanted
@@ -2117,45 +2144,61 @@ _Match = tuple[OptionGroup, OptionOut, set[str]]
 
 # A wish whose options are all wanted, each of them "#": "mit # und extra #".
 # Only "und" joins them: behind a comma ("mit Reis, Nudeln"), nothing ("mit Reis
-# Nudeln") or another word ("und dafür Nudeln", "und die Nudeln") the next one
-# may correct the one before or begin a dish. What may stand there is listed, so
-# a word nobody thought of is asked about.
+# Nudeln") or another word ("und dafür Nudeln") the next one may correct the one
+# before, and "und noch", "und dazu", "und die" may begin the next dish
+# (`split.py`). No more options than an order line takes.
 _EACH_WANTED = re.compile(
-    r"(?:(?:mit|extra|noch|dazu|gern|gerne|bitte) )*#"
-    r"(?:(?: ,)? und(?: (?:mit|extra|noch|dazu|gern|gerne|bitte))* #)+"
-    r"(?: (?:dazu|gern|gerne|bitte))*"
+    r"(?:mit|extra|mit extra) #(?: und (?:mit |extra |mit extra )?#){1,9}"
 )
-# More than words, commas and hyphens inside a word: the wish ends or breaks off
-# between two options ("mit Reis. Und Nudeln", "mit Reis und - Nudeln").
-_BREAKS = re.compile(r"[^\w\s,-]|(?<!\w)-|-(?!\w)")
+# In the name of an option ("Nudeln statt Reis") it may reach over the "und".
+_CORRECTS = ALTERNATIVE_WORDS | {"doch", "nur"}
+# How the names of options begin that exclude each other: no dish is small and
+# large, or mild and hot.
+_EXCLUDES = (
+    *("klein", "mittel", "gross", "halb", "ganz", "normal"),
+    *("mild", "scharf", "warm", "kalt"),
+)
 
 
-def _each_wanted(text: str, chosen: list[_Match]) -> list[_Match] | None:
+def _each_wanted(text: str, chosen: list[_Match], dish: str) -> list[_Match] | None:
     """The chosen options in the order said when the guest wants every one of
     them, more than one of a group included (Maxi, 29.11.2026: "Yes, when
-    definite"), else None. A required group takes one, as in `validation`; each
-    option is said once, and nothing in the wish may make one the correction of
-    another."""
+    definite"), else None. A group that is required or has a default is a choice
+    of one; what the dish's own name says is no extra ("Rind mit Zwiebeln und
+    Pommes"); each option is said once, and nothing in the wish may make one the
+    correction of another."""
+    own = set(_words(dish))
     in_group = Counter(group.group for group, _, _ in chosen)
-    if _BREAKS.search(text) or any(
-        group.required and in_group[group.group] > 1 for group, _, _ in chosen
+    excluding = 0
+    for group, option, used in chosen:
+        choice = group.required or any(o.default for o in group.options)
+        if used <= own or (choice and in_group[group.group] > 1):
+            return None
+        excluding += any(word.startswith(_EXCLUDES) for word in _words(option.name))
+    tokens, words = _tokens(text)
+    # A word said twice in a row is a stutter or means two of it ("extra extra
+    # Gemüse").
+    if (
+        excluding > 1
+        or _CORRECTS & set(words)
+        or any(word == behind for word, behind in pairwise(words))
     ):
         return None
-    words = _tokens(text)[1]
-    said: list[str | None] = [*words]
-    at: list[tuple[int, _Match]] = []
+    places = []
     for match in chosen:
         group, option, _ = match
         spots = sorted(_spots(option.name, group.group, words))
         if len(spots) != len(_words(option.name)):
             return None
-        at.append((spots[0], match))
-        for i in spots:
-            said[i] = None
-        said[spots[0]] = "#"
-    if _EACH_WANTED.fullmatch(" ".join(w for w in said if w is not None)) is None:
+        places.append((tokens[spots[0]].start(), tokens[spots[-1]].end(), match))
+    places.sort(key=lambda place: place[0])
+    said, end = "", 0
+    for start, stop, _ in places:
+        said += f"{text[end:start]}#"
+        end = stop
+    if _EACH_WANTED.fullmatch(fold(said + text[end:])) is None:
         return None
-    return [match for _, match in sorted(at, key=lambda found: found[0])]
+    return [match for _, _, match in places]
 
 
 # What may stand between "statt" and the word it swaps out: "statt mit Reis",

@@ -332,7 +332,13 @@ def _search_menu(
             try:
                 founds.append(
                     search_menu(
-                        session, tenant_id, part, req.max_results, now=now, card=card
+                        session,
+                        tenant_id,
+                        part,
+                        req.max_results,
+                        now=now,
+                        card=card,
+                        cut=True,
                     )
                 )
             except AppError as exc:

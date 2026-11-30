@@ -673,7 +673,7 @@ class PickupScript:
             # Leaving out in addition to an extra ("ohne Zwiebeln, dafür mit Huhn").
             item.note = wish["note"]
         if wish["kind"] == "option":
-            # Two options from different groups come one by one in `options`.
+            # Two or more options come one by one in `options`.
             for chosen in wish.get("options") or [wish]:
                 group = chosen["group"]
                 item.options.append({"group": group, "name": chosen["option"]})

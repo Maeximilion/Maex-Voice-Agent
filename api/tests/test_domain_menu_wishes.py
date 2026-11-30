@@ -18,6 +18,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from api.agent import dispatch
 from api.core.errors import Ambiguous, NotFound
 from api.domain.menu import search, wishes
 from api.domain.menu.details import get_item_details
@@ -242,65 +243,131 @@ def test_two_options_through_the_search(session, tenant_id):
     assert result.wish.option == "Huhn, ein Euro günstiger, und Nudeln, 3 Euro Aufpreis"
 
 
-@pytest.mark.parametrize(
-    "said",
-    [
-        "die knusprige Ente mit Reis und Nudeln",
-        "zweimal die knusprige Ente mit Reis und Nudeln, bitte",
-        "die 47 mit Reis und Nudeln",
-    ],
-)
-def test_several_options_of_one_group_through_the_search(session, tenant_id, said):
-    """docs/24 (deep review of #1076): the group Beilage is optional."""
-    result = suche(session, tenant_id, said)
-    assert [h.number for h in result.results] == ["47"]
-    assert [(o.group, o.option) for o in result.wish.options] == [
-        ("Beilage", "Reis"),
-        ("Beilage", "Nudeln"),
-    ]
-    assert result.wish.option == "Reis und Nudeln, 3 Euro Aufpreis"
+@pytest.fixture
+def extras(session, tenant_id):
+    """Two extras for Pho Bo (13), in one optional group as the register import
+    writes them, and one that is called like a dish."""
+    pho = session.scalars(
+        select(MenuItem).where(MenuItem.tenant_id == tenant_id, MenuItem.number == "13")
+    ).one()
+    for name, delta in (("Spiegelei", 150), ("extra Gemüse", 200), ("Pizza", 300)):
+        session.add(
+            ItemOption(
+                menu_item_id=pho.id,
+                group_name="Extras",
+                option_name=name,
+                price_delta_cents=delta,
+                is_default=False,
+                required=False,
+            )
+        )
+    session.flush()
+
+
+def tool(session, tenant_id, query):
+    """The sentence through the tool path, its positions as a list."""
+    found = dispatch._search_menu(
+        session, uuid.uuid4(), tenant_id, {"query": query}, NOW
+    ).model_dump(mode="json")
+    return found.get("positions") or [found]
 
 
 @pytest.mark.parametrize(
     "said",
     [
-        # A required group takes one.
-        "die knusprige Ente mit Ente und Huhn",
-        # A quantity inside the wish or behind it is dropped from its words.
-        "die knusprige Ente mit Reis und zweimal Nudeln",
-        "die knusprige Ente mit Reis und 2 Portionen Nudeln",
-        "die knusprige Ente mit Reis und Nudeln, zweimal",
-        # A word that corrects, also in front of the wish.
-        "nein, die 47 mit Reis und Nudeln",
-        "die knusprige Ente, quatsch, mit Reis und Nudeln",
-        "die knusprige Ente mit Reis, Nudeln",
+        "Pho Bo mit Spiegelei und extra Gemüse",
+        "die 13 mit Spiegelei und extra Gemüse",
+        "Ich hätte gern die 13 mit Spiegelei und extra Gemüse, bitte.",
+        "Dann nehme ich noch einmal Pho mit Spiegelei und mit extra Gemüse!",
     ],
 )
-def test_several_options_that_are_not_definite_through_the_search(
-    session, tenant_id, said, monkeypatch
+def test_several_options_of_one_group_through_the_search(
+    session, tenant_id, extras, said
 ):
-    """The answer is the one without the new reading, whatever that is."""
+    """docs/24 (deep review of #1076), Maxi 29.11.2026: "Yes, when definite"."""
+    [found] = tool(session, tenant_id, said)
+    assert [hit["number"] for hit in found["results"]] == ["13"]
+    assert [
+        (o["group"], o["option"], o["price_delta_cents"])
+        for o in found["wish"]["options"]
+    ] == [("Extras", "Spiegelei", 150), ("Extras", "extra Gemüse", 200)]
+    result = suche(session, tenant_id, said)
+    assert result.wish.model_dump() == found["wish"]
 
-    def answer():
-        try:
-            return suche(session, tenant_id, said).model_dump()
-        except (Ambiguous, NotFound) as error:
-            return (type(error), error.say)
 
-    now = answer()
-    monkeypatch.setattr(search, "may_take_several", lambda sentence, dish: False)
-    assert now == answer()
-    assert "'options': [{'group'" not in str(now)
+@pytest.mark.parametrize(
+    "said",
+    [
+        # One option of each group, read as on main, and what is no extra.
+        "Pho Bo mit Spiegelei",
+        "die knusprige Ente mit Reis und Nudeln",
+        "die knusprige Ente mit Ente und Huhn",
+        # Deep review of item 45: a quantity, for one option each or for a part.
+        "Zweimal Pho Bo mit Spiegelei und extra Gemüse",
+        "zweimal die 13, mit Spiegelei und mit extra Gemüse",
+        "Zweimal die 13, einmal mit Spiegelei und extra Gemüse.",
+        "Zweimal die 13, eine mit Spiegelei und extra Gemüse",
+        "Die 13 zweimal, mit Spiegelei und mit extra Gemüse",
+        "Die 13, dann noch eine mit Spiegelei und extra Gemüse",
+        "Pho Bo mit Spiegelei und zweimal extra Gemüse",
+        "die 13 mit Spiegelei und 2 Portionen extra Gemüse",
+        "die 13 mit Spiegelei und extra Gemüse, zwei Portionen",
+        "die 13 mit Spiegelei und extra Gemüse, zweimal",
+        # Words the search of the dish swallows.
+        "Pho Bo nicht mit Spiegelei und extra Gemüse",
+        "Pho Bo, aber mit Spiegelei und extra Gemüse",
+        "Nicht Pho Bo mit Spiegelei und extra Gemüse",
+        "Pho Bo eifrei mit Spiegelei und extra Gemüse",
+        "nein, Pho Bo mit Spiegelei und extra Gemüse",
+        "Die 13, ist die mit Spiegelei und extra Gemüse?",
+        "die 13 mit Spiegelei und extra Gemüse?",
+        "die 13 mit Spiegelei und extra Gemüse...",
+        # A correction, a removal, an allergy or a dish in another part.
+        "die 13 mit Spiegelei und extra Gemüse und die 23, quatsch, nur Spiegelei",
+        "die 13 mit Spiegelei und extra Gemüse, einmal die 23, das Gemüse doch nicht",
+        "die 13 mit Spiegelei und extra Gemüse und zweimal die 23, alles ohne Ei",
+        "die 13 mit Spiegelei und extra Gemüse und die 23, ich habe eine Eiallergie",
+        "die 13 mit Spiegelei und extra Gemüse, ein Kind hat eine Eiallergie",
+        "die 13 mit Spiegelei und extra Gemüse und die 23, Ei darf ich nicht",
+        "einmal die 23 und einmal die 13, mit Spiegelei und mit extra Gemüse",
+        "die 13 mit Spiegelei und extra Gemüse und zweimal die 23",
+        # An option that is called like a dish may be one.
+        "die 13 mit Spiegelei und extra Gemüse und Pizza",
+        "die 13 mit Pizza und Spiegelei",
+    ],
+)
+def test_several_options_stay_declined_through_the_search(
+    session, tenant_id, extras, said, monkeypatch
+):
+    """The answer is the one of the old reading, whatever that is, and names no
+    two options of one group."""
+    now = tool(session, tenant_id, said)
+    assert not any((part["wish"] or {}).get("options") for part in now)
+    monkeypatch.setattr(search, "_orders_one", lambda *_: False)
+    assert tool(session, tenant_id, said) == now
+
+
+def test_several_options_of_a_sentence_over_http(session, tenant_id, extras):
+    """The HTTP tool asks for each dish of a sentence of several, and reads the
+    wish of one."""
+    with pytest.raises(Ambiguous):
+        suche(
+            session,
+            tenant_id,
+            "die 13 mit Spiegelei und extra Gemüse und zweimal die 23",
+        )
+    found = search_menu(
+        session, tenant_id, "die 13 mit Spiegelei und extra Gemüse", now=NOW, cut=True
+    )
+    assert found.wish is not None
+    assert found.wish.kind == "unknown"
 
 
 @pytest.mark.latency
-def test_several_options_stay_in_the_latency_budget(session, tenant_id):
-    assert (
-        p95_ms(
-            lambda: suche(session, tenant_id, "die knusprige Ente mit Reis und Nudeln")
-        )
-        < 300
-    )
+def test_several_options_stay_in_the_latency_budget(session, tenant_id, extras):
+    said = "Pho Bo mit Spiegelei und extra Gemüse"
+    assert suche(session, tenant_id, said).wish.options
+    assert p95_ms(lambda: suche(session, tenant_id, said)) < 300
 
 
 def test_teil_des_namens_ist_kein_wunsch(session, tenant_id):
@@ -871,8 +938,8 @@ def test_two_options_keep_a_removal_next_to_them():
 @pytest.mark.parametrize(
     "said",
     [
-        # Two options of one group, without the search's word that the whole
-        # sentence may name several (`may_take_several`).
+        # Two options of one group, without the search's word that the sentence
+        # is a plain order of one portion (`orders_one`).
         "mit Reis und Nudeln",
         "mit Ente und Huhn",
         # One of the two is not on the card (D8).
@@ -925,9 +992,13 @@ EXTRAS = [
 ]
 
 
-def several(text: str, groups: list[OptionGroup] | None = None) -> Wish:
-    """As the search classifies a sentence that may name several options."""
-    wish = classify_wish(text, groups or EXTRAS, several=True)
+def several(
+    text: str,
+    groups: list[OptionGroup] | None = None,
+    dish: str = "Gebratener Reis",
+) -> Wish:
+    """As the search classifies the wish of a plain order of one portion."""
+    wish = classify_wish(text, groups or EXTRAS, plain_dish=dish)
     assert wish is not None
     return wish
 
@@ -937,15 +1008,13 @@ def several(text: str, groups: list[OptionGroup] | None = None) -> Wish:
     [
         # docs/24, Maxi 29.11.2026: "Yes, when definite".
         ("mit Spiegelei und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        ("Mit Spiegelei und extra Gemüse, bitte", ["Spiegelei", "extra Gemüse"]),
         # Read back in the order said, not the card's.
         ("mit extra Gemüse und Spiegelei", ["extra Gemüse", "Spiegelei"]),
-        ("mit Spiegelei, und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
-        ("mit Spiegelei und mit extra Gemüse", ["Spiegelei", "extra Gemüse"]),
-        ("mit Spiegelei und noch extra Gemüse dazu", ["Spiegelei", "extra Gemüse"]),
-        ("bitte mit Spiegelei und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
-        ("gerne mit Spiegelei und extra Gemüse, bitte", ["Spiegelei", "extra Gemüse"]),
         ("extra Spiegelei und extra Gemüse", ["Spiegelei", "extra Gemüse"]),
-        ("mit Wan-Tan und Spiegelei", ["Wan-Tan", "Spiegelei"]),
+        ("mit Spiegelei und mit extra Gemüse", ["Spiegelei", "extra Gemüse"]),
+        ("mit extra Spiegelei und mit extra Wan-Tan", ["Spiegelei", "Wan-Tan"]),
+        ("mit Wan Tan und Spiegelei", ["Wan-Tan", "Spiegelei"]),
         (
             "mit Spiegelei und extra Gemüse und Wan-Tan",
             ["Spiegelei", "extra Gemüse", "Wan-Tan"],
@@ -986,6 +1055,7 @@ def test_several_options_are_read_back_each_with_its_delta():
         # An alternative or a correction, spelled out.
         "mit Spiegelei oder extra Gemüse",
         "mit Spiegelei, nein, extra Gemüse",
+        "mit Spiegelei, ach nein, mit extra Gemüse",
         "mit Spiegelei, nee, extra Gemüse",
         "mit Spiegelei und doch lieber extra Gemüse",
         "mit Spiegelei, quatsch, extra Gemüse",
@@ -1002,30 +1072,43 @@ def test_several_options_are_read_back_each_with_its_delta():
         "mit Spiegelei, extra Gemüse",
         "mit Spiegelei extra Gemüse",
         "mit Spiegelei, mit extra Gemüse",
-        "mit Spiegelei, noch extra Gemüse",
+        "mit Spiegelei, und extra Gemüse",
         "mit Spiegelei. Und extra Gemüse",
         "mit Spiegelei? Und extra Gemüse",
         "mit Spiegelei und ... extra Gemüse",
         "mit Spiegelei und - extra Gemüse",
+        "mit Spiegelei-und extra Gemüse",
+        "mit Spiegelei und_ extra Gemüse",
+        "mit Spiegelei\nund extra Gemüse",
         "mit Spiegelei und, extra Gemüse",
         "mit Spiegelei und dafür extra Gemüse",
         "mit Spiegelei und dann extra Gemüse",
         "mit Spiegelei, aber extra Gemüse",
         "mit Spiegelei und aber extra Gemüse",
-        "mit Spiegelei als extra Gemüse",
+        "mit Spiegelei und als extra Gemüse",
         "mit Spiegelei und extra Gemüse dafür",
         "mit Spiegelei und extra Gemüse dann",
         "dafür mit Spiegelei und extra Gemüse",
         "mit Spiegelei, extra Gemüse und Wan-Tan",
         "mit Spiegelei und Huhn, extra Gemüse",
-        # "und die" may begin the next dish.
+        # These open a dish of their own (`split.py`) or leave the wish open.
+        "mit Spiegelei und noch extra Gemüse",
+        "mit Spiegelei und dazu extra Gemüse",
+        "mit Spiegelei und bitte extra Gemüse",
+        "mit Spiegelei und gern extra Gemüse",
         "mit Spiegelei und die Wan-Tan",
-        # The sentence goes on or breaks off.
+        "mit Spiegelei und extra Gemüse dazu",
         "mit Spiegelei und extra Gemüse und noch",
         "mit Spiegelei und extra Gemüse mit",
+        "Spiegelei und extra Gemüse",
+        # A stutter, or two of it.
+        "mit mit Spiegelei und extra Gemüse",
+        "mit Spiegelei und extra extra Gemüse",
+        "mit Spiegelei Spiegelei und extra Gemüse",
         # The same option twice.
         "mit Spiegelei und Spiegelei",
         "mit Spiegelei und extra Gemüse und Spiegelei",
+        "mit Spiegelei und extra Gemüse und extra Gemüse",
         # A word nothing explains, a denial, a named group.
         "mit Spiegelei und extra Gemüse und Pommes",
         "mit Spiegelei und extra Gemüse nicht",
@@ -1034,42 +1117,181 @@ def test_several_options_are_read_back_each_with_its_delta():
     ],
 )
 def test_several_options_that_are_not_definite_stay_declined(said):
+    assert wish_of(said, EXTRAS).options is None
     assert several(said) == wish_of(said, EXTRAS)
-    assert several(said).options is None
 
 
 def test_options_that_share_words_or_stand_in_two_groups_stay_declined():
     rice = card(("Extras", [("Reis", 0), ("gebratener Reis", 150), ("Ei", 100)]))
-    assert several("mit gebratener Reis und Ei", rice).kind == "unknown"
+    assert several("mit gebratener Reis und Ei", rice, "Suppe").kind == "unknown"
     twice = card(("Extras", [("Reis", 0), ("Ei", 100)]), ("Beilage", [("Reis", 0)]))
-    assert several("mit Reis und Ei", twice).kind == "unknown"
+    assert several("mit Reis und Ei", twice, "Suppe").kind == "unknown"
 
 
-@pytest.mark.parametrize("name", ["Nudeln statt Reis", "nur Nudeln"])
-def test_a_correction_word_in_an_option_name_stays_declined(name):
+@pytest.mark.parametrize(
+    "option", ["Nudeln statt Reis", "Nudeln anstatt Reis", "nur Nudeln", "doch Nudeln"]
+)
+def test_a_correction_word_in_an_option_name_stays_declined(option):
     """As on main: "statt Reis" may reach over the "und" ("Nudeln statt Reis und
     Spiegelei"), whatever the card calls the option."""
-    assert not wishes.may_take_several(f"die 47 mit {name} und Spiegelei", "die 47")
+    groups = card(("Extras", [(option, 350), ("Spiegelei", 150)]))
+    for said in (f"mit {option} und Spiegelei", f"mit Spiegelei und {option}"):
+        assert several(said, groups).kind == "unknown"
+
+
+def test_a_group_with_a_default_is_a_choice_of_one():
+    """The default is what the guest gets anyway: "mit Reis und Nudeln" may swap
+    it. A group of extras has none (`pos_convert`)."""
+    assert several("mit Reis und Nudeln", BEILAGE, "Ente").kind == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("said", "dish"),
+    [
+        ("mit Zwiebeln und Pommes", "Rind mit Zwiebeln"),
+        ("mit Pommes und Zwiebeln", "Rind mit Zwiebeln"),
+        ("mit Erdnusssoße und Sojasoße", "Huhn in Erdnusssoße"),
+    ],
+)
+def test_what_the_dish_is_called_is_no_extra(said, dish):
+    """Deep review: "Rind mit Zwiebeln und Pommes" charged the dish's own
+    onions."""
+    groups = [*card(("Extras", [("Zwiebeln", 100), ("Pommes", 300)])), *EXTRAS]
+    assert several(said, groups, "Suppe").kind == "option"
+    assert several(said, groups, dish).kind == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("one", "two", "kind"),
+    [
+        ("mild", "scharf", "unknown"),
+        ("extra scharf", "mittelscharf", "unknown"),
+        ("kleine Portion", "große Portion Reis", "unknown"),
+        ("halb", "ganz", "unknown"),
+        ("warm", "kalt", "unknown"),
+        ("normal", "groß", "unknown"),
+        ("scharf", "Spiegelei", "option"),
+    ],
+)
+def test_options_that_exclude_each_other_stay_declined(one, two, kind):
+    groups = card(("Extras", [(one, 0), (two, 100)]))
+    if kind == "option":
+        assert several(f"mit {one} und {two}", groups).kind == "option"
+    assert several(f"mit {one} und {two}", groups).kind == kind
+
+
+def test_no_more_options_than_an_order_line_takes():
+    names = ["Ei", "Speck", "Tofu", "Mais", "Lauch", "Pilze", "Soja", "Salat"]
+    names += ["Ingwer", "Sesam", "Kresse"]
+    groups = card(("Extras", [(name, 50) for name in names]))
+    ten, eleven = (f"mit {' und '.join(names[:n])}" for n in (10, 11))
+    assert len(several(ten, groups).options or []) == 10
+    assert several(eleven, groups).kind == "unknown"
 
 
 @pytest.mark.parametrize(
     "said",
     [
         "mit Spiegelei und extra Gemüse, ohne Zwiebeln",
+        "mit Spiegelei und extra Gemüse, keine Zwiebeln",
         "mit Spiegelei und extra Gemüse, aber kein Gemüse",
         "ohne Zwiebeln, dafür mit Spiegelei und extra Gemüse",
+        "ohne Zwiebeln, mit Spiegelei und extra Gemüse",
         "ohne Huhn, lieber Spiegelei und extra Gemüse",
         "mit Spiegelei und extra Gemüse, ich habe eine Erdnussallergie",
+        "ich habe eine Erdnussallergie, mit Spiegelei und extra Gemüse",
         "mit Spiegelei und extra Gemüse, ich habe keine Allergie",
         "ich habe keine Allergie, mit Spiegelei und extra Gemüse",
         "mit Spiegelei und extra Gemüse ohne Zwiebeln, allergisch gegen Sesam",
         "ohne Zwiebeln",
         "mit Huhn und Spiegelei",
+        "mit Huhn, Spiegelei",
         "mit Spiegelei",
     ],
 )
-def test_removals_allergies_and_single_options_read_as_before(said):
-    assert classify_wish(said, EXTRAS, several=True) == classify_wish(said, EXTRAS)
+def test_removals_allergies_and_other_wishes_read_as_before(said):
+    before = classify_wish(said, EXTRAS)
+    assert classify_wish(said, EXTRAS, plain_dish="Gebratener Reis") == before
+    if "Spiegelei und extra" in said:
+        assert before is None or before.options is None
+
+
+@pytest.mark.parametrize(
+    ("sentence", "dish", "wish", "name"),
+    [
+        ("die 31 mit Ei", "die 31", "mit Ei", None),
+        ("Die 31, bitte mit Ei.", "Die 31, bitte", "mit Ei", None),
+        ("Nummer 31 mit Ei bitte!", "Nummer 31", "mit Ei", None),
+        ("einmal die 31, mit Ei, bitte", "einmal die 31", "mit Ei", None),
+        (
+            "Ich hätte gern noch eine S12 mit Ei",
+            "Ich hätte gern noch eine S12",
+            "mit Ei",
+            None,
+        ),
+        ("die ein und dreißig mit Ei", "die ein und dreißig", "mit Ei", None),
+        (
+            "Ich nehme die Wan-Tan-Suppe mit Ei",
+            "Ich nehme die Wan-Tan-Suppe",
+            "mit Ei",
+            "wan-tan-suppe",
+        ),
+    ],
+)
+def test_a_plain_order_of_one_portion(sentence, dish, wish, name):
+    assert wishes.orders_one(sentence, dish, wish, name)
+
+
+@pytest.mark.parametrize(
+    ("sentence", "dish", "wish", "name"),
+    [
+        # A quantity: one option may be for each portion.
+        ("zweimal die 31 mit Ei", "zweimal die 31", "mit Ei", None),
+        ("2x die 31 mit Ei", "2x die 31", "mit Ei", None),
+        ("zwei 31 mit Ei", "zwei 31", "mit Ei", None),
+        ("die 31 zweimal, mit Ei", "die 31 zweimal", "mit Ei", None),
+        ("die 31, eine mit Ei", "die 31, eine", "mit Ei", None),
+        ("die 31, dann noch eine mit Ei", "die 31, dann noch eine", "mit Ei", None),
+        ("beide die 31 mit Ei", "beide die 31", "mit Ei", None),
+        ("zwei Pho Bo mit Ei", "zwei Pho Bo", "mit Ei", "pho bo"),
+        ("Pho Bo und noch einen mit Ei", "Pho Bo und noch einen", "mit Ei", "pho bo"),
+        # `_clean` takes a count out of the wish.
+        ("die 31 mit Ei, zweimal", "die 31", "mit Ei", None),
+        ("die 31 mit Ei und zweimal Mais", "die 31", "mit Ei und Mais", None),
+        ("die 31 mit Ei und 2 Portionen Mais", "die 31", "mit Ei und Mais", None),
+        # Words that deny, correct, ask or name something the guest avoids.
+        ("nein, die 31 mit Ei", "nein, die 31", "mit Ei", None),
+        ("die 31, quatsch, mit Ei", "die 31, quatsch", "mit Ei", None),
+        ("doch die 31 mit Ei", "doch die 31", "mit Ei", None),
+        ("die 31 nur mit Ei", "die 31 nur", "mit Ei", None),
+        ("die 31, ist die mit Ei", "die 31, ist die", "mit Ei", None),
+        ("die 31 gern mit Ei", "die 31 gern", "mit Ei", None),
+        ("Pho Bo nicht mit Ei", "Pho Bo nicht", "mit Ei", "pho bo"),
+        ("nicht Pho Bo mit Ei", "nicht Pho Bo", "mit Ei", "pho bo"),
+        ("Pho Bo vegan mit Ei", "Pho Bo vegan", "mit Ei", "pho bo"),
+        ("Zöli, Pho Bo mit Ei", "Zöli, Pho Bo", "mit Ei", "pho bo"),
+        # The sentence asks, ends, breaks off or is written in another way.
+        ("die 31 mit Ei?", "die 31", "mit Ei", None),
+        ("die 31 mit Ei...", "die 31", "mit Ei", None),
+        ("die 31 mit Ei…", "die 31", "mit Ei", None),
+        ("die 31. Mit Ei", "die 31", "Mit Ei", None),
+        ("die 31! Mit Ei", "die 31", "Mit Ei", None),
+        ("die 31; mit Ei", "die 31", "mit Ei", None),
+        ("die 31: mit Ei", "die 31", "mit Ei", None),
+        ("die 31 / mit Ei", "die 31", "mit Ei", None),
+        ("die 31 & mit Ei", "die 31", "mit Ei", None),
+        ("die 31 (mit Ei)", "die 31", "mit Ei", None),
+        ("die 31 - mit Ei", "die 31", "mit Ei", None),
+        ("die 31- mit Ei", "die 31", "mit Ei", None),
+        ("die 31 -mit Ei", "die 31", "mit Ei", None),
+        ("die 31 \u2013 mit Ei", "die 31", "mit Ei", None),
+        ("die 31_ mit Ei", "die 31", "mit Ei", None),
+        ("die 31\nmit Ei", "die 31", "mit Ei", None),
+        ("die 31\tmit Ei", "die 31", "mit Ei", None),
+    ],
+)
+def test_no_plain_order_of_one_portion(sentence, dish, wish, name):
+    assert not wishes.orders_one(sentence, dish, wish, name)
 
 
 def test_a_single_option_carries_no_list():
