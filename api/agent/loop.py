@@ -1078,7 +1078,9 @@ class ConversationLoop:
                     call.name,
                     call.args,
                     seconds_left=self._left_in_turn(turn_started),
-                    said=user_text,
+                    # Talked over the answer to the sentence before: that one
+                    # may be the first half of this ("zweimal" ... "die 31").
+                    said=None if state.unheard_say else user_text,
                 )
                 if result.error_code == OutOfTime.code:
                     # The tool ran into the turn's deadline (`db.bounded_by`):

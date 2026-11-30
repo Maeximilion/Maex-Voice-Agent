@@ -19,6 +19,10 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from api.agent import dispatch
+from api.agent import loop as loop_module
+from api.agent.llm import FakeLLM, LLMTurn, ToolCall
+from api.agent.loop import ConversationLoop
+from api.agent.state import ConversationState
 from api.core.errors import Ambiguous, NotFound
 from api.domain.menu import search, wishes
 from api.domain.menu.details import get_item_details
@@ -41,7 +45,7 @@ from api.domain.menu.wishes import (
     speaks_of_health,
     wish_candidates,
 )
-from api.models import ItemAlias, ItemOption, MenuItem
+from api.models import Call, ItemAlias, ItemOption, MenuItem
 from api.schemas.menu import OptionGroup, OptionOut, Wish
 from api.schemas.orders import NOTE_MAX
 from api.tests.conftest import p95_ms
@@ -485,6 +489,146 @@ def test_a_dish_that_is_not_named_exactly_takes_no_several_options(
     assert len(exact["wish"]["options"]) == 2
     for part in tool(session, tenant_id, said):
         assert not (part["wish"] or {}).get("options")
+
+
+@pytest.mark.parametrize("unheard", [None, "Einmal Pho Bo, gern."])
+def test_the_loop_hands_over_the_guests_sentence(
+    session, tenant_id, monkeypatch, unheard
+):
+    """On every hop, whatever the model searches for; none when the guest talked
+    over the answer: the sentence before may belong to this one."""
+    call = Call(
+        tenant_id=tenant_id,
+        external_session_id="said",
+        started_at=NOW,
+        delete_after=NOW.date(),
+    )
+    session.add(call)
+    session.commit()
+    heard = []
+    real = dispatch.dispatch
+
+    def spy(*args, **kwargs):
+        heard.append(kwargs["said"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(loop_module, "dispatch", spy)
+    said = "Die 13 mit Spiegelei, ach nein, mit extra Gemüse."
+    query = {"query": "die 13 mit Spiegelei und extra Gemüse"}
+    searches = [LLMTurn(tool_call=ToolCall("search_menu", query)) for _ in range(2)]
+    state = ConversationState(
+        call_id=call.id,
+        tenant_id=tenant_id,
+        caller_phone="+4972215551234",
+        unheard_say=unheard,
+    )
+    llm = FakeLLM([*searches, LLMTurn(say="Gern.")])
+    ConversationLoop(session, llm, "system", now=NOW).run_turn(state, said)
+    assert heard[:2] == ([None, None] if unheard else [said, said])
+
+
+def add_dish(session, tenant_id, number, name):
+    session.add(
+        MenuItem(
+            tenant_id=tenant_id,
+            number=number,
+            name=name,
+            category="Extra",
+            price_cents=900,
+        )
+    )
+    session.flush()
+    session.info.pop("menu_names", None)
+
+
+def add_extras(session, tenant_id, number, *names):
+    item = session.scalars(
+        select(MenuItem).where(
+            MenuItem.tenant_id == tenant_id, MenuItem.number == number
+        )
+    ).one()
+    for name in names:
+        session.add(
+            ItemOption(
+                menu_item_id=item.id,
+                group_name="Extras",
+                option_name=name,
+                price_delta_cents=100,
+                is_default=False,
+                required=False,
+            )
+        )
+    session.flush()
+    return item
+
+
+def taken(session, tenant_id, said):
+    found = tool(session, tenant_id, said)
+    return sum(len((part["wish"] or {}).get("options") or []) for part in found)
+
+
+def test_several_options_of_a_dish_named_exactly(session, tenant_id, extras):
+    wish = "mit Spiegelei und extra Gemüse"
+    assert taken(session, tenant_id, f"die Pho Bo {wish}") == 2
+    rolls = add_extras(session, tenant_id, "24", "Spiegelei", "extra Gemüse")
+    session.add(ItemAlias(menu_item_id=rolls.id, alias="rollen", source="manual"))
+    add_dish(session, tenant_id, "90", "Bami Goreng Spezial")
+    add_extras(session, tenant_id, "90", "Spiegelei", "extra Gemüse")
+    add_dish(session, tenant_id, "91", "Rind mit Zwiebeln")
+    add_extras(session, tenant_id, "91", "Zwiebeln", "Pommes")
+    for said, number in (
+        (f"Sommerrollen mit Garnelen {wish}", 2),
+        (f"Rollen {wish}", 2),
+        (f"Rollen mit Garnelen {wish}", 0),
+        (f"Bami Goreng Spezial {wish}", 2),
+        (f"Bami Goreng {wish}", 0),
+        (f"Goreng Spezial {wish}", 0),
+        (f"Bami Spezial {wish}", 0),
+        # What the dish is called is no extra, said by its number as well.
+        ("die 91 mit Zwiebeln und Pommes", 0),
+        ("die 91 mit Pommes und Zwiebeln", 0),
+    ):
+        assert taken(session, tenant_id, said) == number, said
+
+
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        ("die 13 mit Spiegelei und mit extra Pizza", 2),
+        ("die 13 mit Spiegelei und Extra Pizza", 2),
+        ("die 13 mit Spiegelei UND Pizza, bitte", 0),
+        ("die 13 mit Spiegelei und MIT Pizza, bitte", 0),
+        ("die 13 mit Spiegelei und Oliven und Pizza, bitte", 0),
+        ("die 13 mit Spiegelei und Pizza und Oliven, bitte", 0),
+        ("die 13 mit Spiegelei und Oliven und Pizza und Pilze, bitte", 0),
+        ("die 13 mit Spiegelei und extra Oliven und Pizza, bitte", 0),
+        ("die 13 mit Spiegelei und Extrawurst, bitte", 0),
+        ("die 13 mit Spiegelei und Pizza extra Käse, bitte", 0),
+        ("die 13 mit Spiegelei und Ist sieben, bitte", 0),
+    ],
+)
+def test_an_option_that_may_be_a_dish(session, tenant_id, extras, said, number):
+    add_dish(session, tenant_id, "91", "Extrawurst")
+    add_extras(session, tenant_id, "13", "Extrawurst", "Pizza extra Käse", "Ist sieben")
+    assert taken(session, tenant_id, said) == number
+
+
+@pytest.mark.parametrize(
+    ("dish", "said", "number"),
+    [
+        ("Pho mit Oliven", "Pho mit Oliven und extra Gemüse", 0),
+        ("Pho mit Oliven", "Pho Bo mit Oliven und extra Gemüse", 2),
+        ("Pho mit Oliven und Salami", "Pho mit Oliven und extra Gemüse", 2),
+        (
+            "Pho Bo mit Spiegelei und Oliven",
+            "Pho Bo mit Spiegelei und Oliven und extra Salami",
+            0,
+        ),
+    ],
+)
+def test_a_dish_called_like_the_order(session, tenant_id, extras, dish, said, number):
+    add_dish(session, tenant_id, "92", dish)
+    assert taken(session, tenant_id, said) == number
 
 
 def test_only_the_whole_sentence_takes_several_options(session, tenant_id, extras):
@@ -1333,6 +1477,7 @@ def test_a_group_with_a_default_or_a_duty_is_a_choice_of_one(said, default, requ
         ("mit Ei und Pommes", "Eierreis"),
         ("mit Pommes und Käse", "Spätzle überbacken kaesespaetzle"),
         ("mit Zwiebeln und Pommes", "Rotzwiebelkuchen"),
+        ("mit Pommes und mit Ei", "Eierreis"),
         ("mit Erdnusssoße und Sojasoße", "Huhn in Erdnusssoße"),
     ],
 )
@@ -1378,6 +1523,61 @@ def test_an_extra_the_guest_calls_extra_is_one():
 def test_options_that_exclude_each_other_stay_declined(one, two, kind):
     groups = card(("Extras", [(one, 0), (two, 100)]))
     assert several(f"mit {one} und {two}", groups).kind == kind
+
+
+@pytest.mark.parametrize(
+    ("names", "dish", "kind"),
+    [
+        (["Ei", "Öl"], "Suppe", "option"),
+        (["SPECK", "TOFU"], "Suppe", "option"),
+        (["mild", "scharf", "Ei"], "Suppe", "unknown"),
+        (["extra Käse", "feiner Speck"], "Suppe", "option"),
+        (["kleiner Salat", "großer Reis"], "Suppe", "unknown"),
+        (["Salat klein", "Reis groß"], "Suppe", "unknown"),
+        (["Portion halb", "Teller ganz"], "Suppe", "unknown"),
+        (["Soße Mild", "Dip Scharf"], "Suppe", "unknown"),
+        (["Warme Soße", "Kalter Dip"], "Suppe", "unknown"),
+        (["Ganze Nuss", "Halbe Feige"], "Suppe", "unknown"),
+        (["Mittlere Schale", "Normaler Topf"], "Suppe", "unknown"),
+        (["Mittel Schale", "Klein Topf"], "Suppe", "unknown"),
+        (["xL", "xXL"], "Suppe", "unknown"),
+        (["Kartoffeln", "Speck"], "Karpfen", "option"),
+        (["Äpfel", "Speck"], "Apfelkuchen", "unknown"),
+        (["Klöße", "Speck"], "Kloßteller", "unknown"),
+        (["Hühnchen", "Pommes"], "Hühnersuppe", "unknown"),
+    ],
+)
+def test_names_of_options_taken_together(names, dish, kind):
+    groups = card(("Extras", [(name, 100) for name in names]))
+    assert several(f"mit {' und '.join(names)}", groups, dish).kind == kind
+
+
+def test_the_dishs_name_counts_for_an_option_of_any_group():
+    said = "mit Huhn und Spiegelei und extra Gemüse"
+    assert several(said, EXTRAS, "Suppe").kind == "option"
+    assert several(said, EXTRAS, "Hühnersuppe").kind == "unknown"
+
+
+@pytest.mark.parametrize(
+    "word",
+    sorted(
+        (wishes._FILL | wishes._ARTICLES | wishes._CORRECTS | {"plus", "sowie", "auch"})
+        - {"mit", "extra", "und"}
+    ),
+)
+def test_no_other_word_joins_two_options(word):
+    for said in (
+        f"mit Spiegelei und {word} extra Gemüse",
+        f"mit Spiegelei und {word} Wan-Tan",
+        f"mit Spiegelei {word} extra Gemüse",
+        f"mit Spiegelei {word} Wan-Tan",
+        f"mit Spiegelei und extra {word} Wan-Tan",
+        f"mit {word} Spiegelei und extra Gemüse",
+        f"{word} mit Spiegelei und extra Gemüse",
+        f"mit Spiegelei und extra Gemüse {word}",
+    ):
+        if wishes._clean(said) == said:
+            assert several(said).options is None, said
 
 
 def test_at_most_four_options():
@@ -1528,6 +1728,55 @@ def test_a_sign_makes_no_plain_order(sign):
     assert not wishes.says_only(f"{sign} die 31 mit Ei", "die 31 mit Ei")
 
 
+@pytest.mark.parametrize(
+    ("front", "behind", "name"),
+    [
+        ("die Suppe", "mit Ei", "pho"),
+        ("die Bo Pho", "mit Ei", "pho bo"),
+        ("die Pho Bo eine", "mit Ei", "pho bo"),
+        ("die Pho Pho Bo", "mit Ei", "pho bo"),
+        ("die 31", "die 31 mit Ei", None),
+        ("die 31", "mit Ei mit Ei", None),
+        ("die 31", "Ei mit", None),
+        ("die 31", "nicht mit Ei", None),
+        ("eine und die 30", "mit Ei", None),
+        ("die und 30", "mit Ei", None),
+        ("die nummer", "mit Ei", None),
+        ("die einmal", "mit Ei", None),
+    ],
+)
+def test_more_or_less_than_the_dish_and_its_wish(front, behind, name):
+    assert not wishes.orders_one(f"{front} {behind}", front, "mit Ei", name)
+
+
+def test_the_words_of_a_plain_order_are_pinned():
+    """A new one is a decision: it may deny, count, ask or correct."""
+    assert " ".join(sorted(wishes._OPENS_AN_ORDER)) == (
+        "abend bestelle bestellen bitte dann das den der die gern gerne guten haette "
+        "haetten hallo ich ja moechte moechten nehme nehmen noch nr nummer tag und wir "
+        "wuerde wuerden"
+    )
+    assert " ".join(sorted(wishes._COUNTS_ONE)) == "ein eine einen einmal"
+
+
+@pytest.mark.parametrize(
+    ("said", "plain"),
+    [
+        ("die 31 mit Ei. ", True),
+        (" die 4056789 mit Ei! ", True),
+        ("die 31 mit Crème-Soße", True),
+        ("die 31 mit Ei-", False),
+        ("-die 31 mit Ei", False),
+        ("die 31,-mit Ei", False),
+        ("die 31-, mit Ei", False),
+        ("die 31 mit Gemu\u0308se", False),
+        ("die 31\u200b mit Ei", False),
+    ],
+)
+def test_nothing_but_words_and_commas(said, plain):
+    assert wishes._plain(said) is plain
+
+
 def test_the_opening_words_deny_count_and_correct_nothing():
     opening = wishes._OPENS_AN_ORDER | wishes._COUNTS_ONE
     assert not opening & (wishes._CORRECTS | wishes._REMOVE | wishes._ADD)
@@ -1555,6 +1804,14 @@ def test_the_opening_words_deny_count_and_correct_nothing():
         ("Die  31 mit EI , bitte !", "die 31 mit ei", True),
         ("einunddreißig mit Ei", "dreißig mit Ei", False),
         ("jadie 31 mit Ei", "die 31 mit Ei", False),
+        ("die 31 mit Ei und Mais", "die 31 mit Ei und Lauch", False),
+        ("die 31 mit Mais und Ei", "die 31 mit Ei und Mais", False),
+        ("die 31 mit Ei mit Ei", "die 31 mit Ei", False),
+        ("die 31 mit Ei", "die 31 mit Ei mit Ei", False),
+        ("die 31 mit Ei, bitte, bitte", "die 31 mit Ei", False),
+        ("die 31 mit Ei bitte und Mais", "die 31 mit Ei und Mais", False),
+        ("die 31 mit Ei danke", "die 31 mit Ei", False),
+        ("die 31 mit Ei doch", "die 31 mit Ei", False),
         ("die 31 mit Ei, bitte?", "die 31 mit Ei", False),
         ("Und dann die 31 mit Ei", "die 31 mit Ei", False),
         # What the model left out, changed or put in.
