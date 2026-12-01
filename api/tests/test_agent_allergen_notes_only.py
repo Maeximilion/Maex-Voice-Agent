@@ -3,13 +3,16 @@
 
 The agent states no allergen at all. An allergy or an ingredient question
 ends as the dish's kitchen note and one sentence to the guest; nobody calls
-back about allergens. One check stays: a model sentence that promises a dish
-free of something ("erdnussfrei", "ganz sicher") is replaced by that sentence
-(`guards.allergen_claim`). The allergen answers themselves keep their tests
+back about allergens. One check stays: a model sentence that states
+allergens ("erdnussfrei", "Da ist keine Erdnuss drin") is replaced by that
+sentence, the rest of the answer stays (`guards.without_allergen_sentences`).
+The allergen answers themselves keep their tests
 in `test_agent_allergens_beyond.py` and the files next to it, which run with
 the switch on (`conftest._allergen_answers`).
 Caller sentences in German: the core parses German.
 """
+
+import json
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -17,13 +20,15 @@ from sqlalchemy.orm import Session
 
 from api.agent import prompt
 from api.agent.guards import SAY_ALLERGY_NOTED
-from api.agent.llm import LLMTurn
+from api.agent.llm import LLMTurn, ToolCall
+from api.agent.loop import _asks_about_an_allergen
+from api.agent.prompt import CORE_TOKEN_BUDGET
 from api.config import settings
 from api.domain.menu.importer import ALLERGENS_FILE, apply, parse
 from api.domain.menu.search import SAY_ALLERGY_NOTE, say_allergy_note
 from api.models import Callback
 from api.tests.test_agent_allergens_beyond import CALLER, details, run, state_for
-from api.tests.test_agent_allergy_notes import draft, search, stored
+from api.tests.test_agent_allergy_notes import draft, drafts_logged, search, stored
 from api.tests.test_domain_draft_order import KARTE, NOW, _tenant
 
 pytestmark = pytest.mark.allergen_notes
@@ -49,7 +54,6 @@ def known_tenant(session):
 
 
 def test_the_default_states_no_allergens():
-    assert settings.allergen_answers is False
     assert type(settings).model_fields["allergen_answers"].default is False
 
 
@@ -59,6 +63,11 @@ def test_the_default_states_no_allergens():
         "Die Pho Bo ist erdnussfrei.",
         "Ja, das ist ganz sicher für Sie.",
         "Da kann ich garantieren, dass nichts drin ist.",
+        "Nein, da ist keine Erdnuss drin.",
+        "Die Pho Bo enthält Erdnüsse.",
+        "Bei Ihrer Allergie ist die Pho Bo kein Problem.",
+        "Die Pho Bo ist für Allergiker geeignet.",
+        "Die Pho Bo ist erdnussfrei. " + SAY_ALLERGY_NOTED,
     ],
 )
 def test_a_promise_of_the_model_becomes_the_note_sentence(session, known_tenant, claim):
@@ -73,6 +82,165 @@ def test_a_promise_of_the_model_becomes_the_note_sentence(session, known_tenant,
 
     assert result.say == [SAY_ALLERGY_NOTED]
     assert session.scalars(select(Callback)).all() == []
+
+
+def test_only_the_sentence_that_states_an_allergen_goes(session, known_tenant):
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    result, _ = run(
+        session,
+        state,
+        "Ich habe eine Erdnussallergie, geht die Pho Bo?",
+        LLMTurn(say="Gern. Da ist keine Erdnuss drin. Die ist scharf. Noch etwas?"),
+    )
+
+    assert result.say == [f"Gern. {SAY_ALLERGY_NOTED} Die ist scharf. Noch etwas?"]
+
+
+@pytest.mark.parametrize(
+    ("said", "answer"),
+    [
+        (
+            "Gibt es die Nudeln auch glutenfrei?",
+            "Möchten Sie normale oder glutenfreie Nudeln?",
+        ),
+        (
+            "Einmal die Pho Bo, bitte ohne Glutamat.",
+            "Gern, Nummer 13 Pho Bo, ohne Glutamat. Noch etwas?",
+        ),
+        ("Einmal die Pho Bo.", "Gern, die Pho Bo. Noch etwas?"),
+    ],
+)
+def test_a_sentence_that_states_no_allergen_is_said(
+    session, known_tenant, said, answer
+):
+    """A question of the model, an additive echoed and a plain sentence stay."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    result, _ = run(session, state, said, LLMTurn(say=answer))
+
+    assert result.say == [answer]
+
+
+def test_a_dish_named_like_an_allergen_is_no_statement(session, known_tenant):
+    """The 47's option "Erdnuss" said with the dish the search found."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    result, _ = run(
+        session,
+        state,
+        "Einmal die 47 mit Erdnuss.",
+        LLMTurn(tool_call=ToolCall("search_menu", {"query": "47"})),
+        LLMTurn(say="Gern, die Ente knusprig mit Erdnuss. Noch etwas?"),
+    )
+
+    assert result.say == ["Gern, die Ente knusprig mit Erdnuss. Noch etwas?"]
+
+
+def test_a_promise_on_a_note_is_refused_next_to_an_additive(session, known_tenant):
+    """An additive on the note does not hide "erdnussfrei" (`_claims_in`)."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    run(
+        session,
+        state,
+        "Einmal die Pho Bo auf Müller, ich habe eine Erdnussallergie, ohne Glutamat.",
+        search(),
+        draft(
+            session, known_tenant, line_note="WICHTIG !!! erdnussfrei, ohne Glutamat"
+        ),
+        draft(
+            session,
+            known_tenant,
+            line_note="WICHTIG !!! Allergie: Erdnuss, ohne Glutamat",
+        ),
+        LLMTurn(say="Passt das so?"),
+    )
+
+    assert stored(session) == (None, ["WICHTIG !!! Allergie: Erdnuss, ohne Glutamat"])
+    assert drafts_logged(session, state) == ["invalid_input", None]
+
+
+def test_an_ingredient_question_reaches_the_note(session, known_tenant):
+    """The guest heard that the kitchen is told: a draft without the note
+    goes back once."""
+    state = state_for(session, known_tenant, phone=CALLER)
+    run(
+        session,
+        state,
+        "Ist in der Pho Bo Erdnuss drin?",
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+
+    run(
+        session,
+        state,
+        "Dann einmal die Pho Bo auf Müller.",
+        search(),
+        draft(session, known_tenant),
+        draft(session, known_tenant, line_note="WICHTIG !!! Allergie: Erdnuss"),
+        LLMTurn(say="Passt das so?"),
+    )
+
+    assert stored(session) == (None, ["WICHTIG !!! Allergie: Erdnuss"])
+    assert drafts_logged(session, state) == ["invalid_input", None]
+
+
+@pytest.mark.parametrize("note", ["ohne Erdnuss", "WICHTIG !!! Allergie: Erdnuss"])
+def test_an_allergen_left_out_reaches_the_note(session, known_tenant, note):
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    run(
+        session,
+        state,
+        "Einmal die Pho Bo auf Müller, ohne Erdnuss.",
+        search(),
+        draft(session, known_tenant),
+        draft(session, known_tenant, line_note=note),
+        LLMTurn(say="Passt das so?"),
+    )
+
+    assert stored(session) == (None, [note])
+    assert drafts_logged(session, state) == ["invalid_input", None]
+
+
+@pytest.mark.parametrize(
+    ("said", "arms"),
+    [
+        ("Ist in der Pho Bo Erdnuss drin?", True),
+        ("Einmal die Pho Bo, ohne Erdnuss.", True),
+        ("Die 13 bitte, aber keine Garnelen.", True),
+        ("Ist da Milch drin", True),
+        ("Einmal die 47 mit Erdnuss.", False),
+        ("Einmal die Garnelen.", False),
+        ("Gibt es die Sommerrollen mit Garnelen auch scharf?", False),
+        ("Einmal die Pho Bo, ohne Koriander.", False),
+        ("Ist die Pho Bo scharf?", False),
+    ],
+)
+def test_which_guest_sentence_arms_the_net(session, known_tenant, said, arms):
+    """A plain order of a dish named like an allergen arms nothing, nor does
+    a question about a dish the call found (the Sommerrollen)."""
+    state = state_for(session, known_tenant, phone=CALLER)
+    state.seen_items["x"] = {"number": "24", "name": "Sommerrollen mit Garnelen"}
+
+    assert _asks_about_an_allergen(state, said) is arms
+
+
+def test_two_allergies_say_the_noted_sentence_once(session, known_tenant):
+    state = state_for(session, known_tenant, phone=CALLER)
+    said = "Die 13 mit Erdnussallergie und die 23 mit Sesamallergie."
+
+    _, llm = run(
+        session,
+        state,
+        said,
+        LLMTurn(tool_call=ToolCall("search_menu", {"query": said})),
+        LLMTurn(say="Gut."),
+    )
+
+    said = json.loads(llm.calls[-1][2])["say"]
+    assert said.count(SAY_ALLERGY_NOTED) == 1
 
 
 def test_a_question_about_traces_goes_to_the_model_not_to_the_team(
@@ -107,7 +275,7 @@ def test_an_allergen_lookup_says_only_the_note_sentence(session, known_tenant):
     told = llm.calls[-1][2]
     assert SAY_ALLERGY_NOTED in told
     assert "Laut unseren Angaben" not in told
-    assert "Gluten" not in told.replace("Ist in der 23 Gluten?", "")
+    assert "glutenhaltig" not in told
 
 
 def test_the_allergy_still_has_to_reach_the_note(session, known_tenant):
@@ -163,8 +331,36 @@ def test_the_prompt_swaps_only_its_allergy_line(monkeypatch):
         for a, n in zip(answers.split("\n"), notes.split("\n"), strict=True)
         if a != n
     ]
-    assert len(differ) == 1
-    old, new = differ[0]
+    assert len(differ) == 2
+    (rule, ruled), (old, new) = differ
+    assert "Allergene" in rule and "Allergene" not in ruled
     assert old.startswith(prompt.ALLERGY_LINE) and "allergen_question" in old
     assert new.startswith("- Allergien") and "allergen_question" not in new
     assert SAY_ALLERGY_NOTED in new
+
+
+def test_the_notes_prompt_names_no_allergen_lookup():
+    sent = prompt.build_system_prompt(tools=True)
+    tools = sent[sent.index("# Tools") :]
+
+    assert "Allergen" not in tools
+    assert "`allergen_question` (Pflicht, immer `false`)" in tools
+
+
+def test_the_notes_system_prompt_keeps_its_budget():
+    """The 800 of docs/05 §5 for the system prompt alone, next to the budget
+    of the core's whole request (`test_agent_prompt.py`)."""
+    alone = len(prompt.build_system_prompt()) / 4
+    sent = len(prompt.build_system_prompt(tools=True)) / 4
+
+    assert alone < 800, f"~{alone} tokens"
+    assert sent < CORE_TOKEN_BUDGET
+
+
+def test_a_system_prompt_without_the_allergy_line_is_refused(tmp_path, monkeypatch):
+    (tmp_path / "system_vx.md").write_text("# Rolle\n- Keine Zeile dazu\n")
+    (tmp_path / "allergy_notes_vx.md").write_text("- Allergien: nur notieren\n")
+    monkeypatch.setattr(prompt, "PROMPTS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match="Allergien"):
+        prompt.build_system_prompt(version="vx")

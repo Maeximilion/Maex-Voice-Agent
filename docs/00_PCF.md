@@ -275,7 +275,7 @@ Last in line; G1 to G5 do not wait for it. Nothing in it is bought during the pi
 - [ ] **Recording:** Consent from customer and team (§201 StGB); since the legal check of 20.10.2026 an explicit "ja" before the recording starts, a "nein" keeps the call going without it; the team's own calls in mode `shadow` need every team member's written consent (`docs/09_OPERATIONS_LEGAL.md` §1 L2, L11)
 - [ ] **GDPR:** Legal basis per use case (order · recording · analysis) · information requirement (brief announcement + privacy policy on example.com) · DPA with all processors · third-country transfer check · deletion concept · processing activity register · data protection impact assessment review
 - [ ] **Team:** inform, consent or agreement to recordings
-- [ ] **Allergens (LMIV):** Information from maintained DB values only, else team callback
+- [ ] **Allergens (LMIV):** Information from maintained DB values only, else team callback (with `ALLERGEN_ANSWERS=true`; default off since 01.12.2026: no allergen stated, kitchen note only, Maxi confirms before go-live)
 - [ ] **Register (TSE):** AI orders booked properly in register
 
 ---
@@ -289,7 +289,7 @@ Last in line; G1 to G5 do not wait for it. Nothing in it is bought during the pi
 | R3 | Internet, server or voice layer down during peak | Fallback to team (`docs/20_VOICE_LAYER.md` §5, measured in T-10.2), alarm, "AI pause" | 1 |
 | R4 | Recording or AI disclosure legally challenged | Legal check before G0, vetted announcement text | 0 |
 | R5 | Menu or prices differ from register | one master, reconciliation test, "dish sold out" | 2 |
-| R6 | Wrong allergen information | DB values only, else team callback | 2 |
+| R6 | Wrong allergen information | DB values only, else team callback (`ALLERGEN_ANSWERS=true`); default off: no allergen stated, kitchen note only (Maxi, 01.12.2026) | 2 |
 | R7 | Costs spiral (spam, loops, long calls) | Max duration, loop protection, cost alarm | 1 |
 | R8 | Caller ID lost on redirect | An IP telephone at the router and a SIP trunk receive it, a forward set in the router does not (research, tested in T-10.1); fallback: ask for number | 1 |
 | R9 | A change silently degrades quality | Regression evals, versioning | 2 |

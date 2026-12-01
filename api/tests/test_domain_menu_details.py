@@ -20,6 +20,7 @@ from api.domain.menu.importer import (
     apply,
     parse,
 )
+from api.domain.menu.search import SAY_ALLERGY_NOTED
 from api.main import app
 from api.models import ItemAllergen, MenuItem
 from api.models.menu import ALLERGEN_CODES
@@ -280,6 +281,42 @@ def test_tool_sagt_den_rueckruf_zu(client, session, tenant_id):
 
     assert body["data"]["allergens"]["known"] is False
     assert body["say"] == SAY_ALLERGENS_UNKNOWN
+
+
+@pytest.mark.allergen_notes
+@pytest.mark.parametrize("asked", [True, False])
+def test_tool_reveals_no_allergen_with_the_switch_off(
+    client, session, tenant_id, asked
+):
+    """Kitchen notes only (Maxi, 01.12.2026): the HTTP tool behaves like the
+    agent's dispatch, the 23's soy and gluten never leave the database."""
+    item = gericht(session, tenant_id, "23")
+
+    body = post(client, tenant_id, item.id, allergen_question=asked).json()
+
+    assert body["ok"] is True
+    assert body["data"]["allergens"]["known"] is False
+    assert not body["data"]["allergens"]["codes"]
+    assert not body["data"]["allergens"]["names"]
+    assert body.get("say") == (SAY_ALLERGY_NOTED if asked else None)
+
+
+@pytest.mark.allergen_notes
+def test_the_sold_out_sentence_follows_the_noted_one(session, tenant_id):
+    item = gericht(session, tenant_id, "23")
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.id == item.id)
+        .values(sold_out_until=NOW + timedelta(hours=6))
+    )
+    session.commit()
+
+    result = details(session, tenant_id, "23")
+
+    assert result.allergens.known is False
+    assert result.say == (
+        f"{SAY_ALLERGY_NOTED} Frühlingsrollen (4 Stück) ist heute leider aus."
+    )
 
 
 def test_tool_unbekannte_id_ist_not_found(client, tenant_id):

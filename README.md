@@ -93,7 +93,7 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 - Calls reach the agent on a phone line through the own voice layer (`docs/20_VOICE_LAYER.md`): Asterisk takes the call, the service `voice` hears and speaks with its own speech engines, and every way it can fail ends at the team telephone. On the pilot's router it takes one AI call at a time, on a number customers do not call (D40)
 - The admin view (`docs/06_GUI.md` §4) runs in the browser: the four figures above every tab, the tabs Zeiten, Lieferung, Menü, Anrufe with the detail of one call, Kennzahlen, Daten and Geräte, the owner's parts behind the admin PIN. The menu tab reads; answering a price difference stays on the board's card, and eval results are shown in the operator dashboard only
 - Orders for pickup and delivery: the menu can be imported, searched, asked about and ordered from, and a delivery order checks its zone, fee and minimum order
-- A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and a question about allergens beyond the maintained values goes to the team before `confirm` (legal check L13, L17)
+- A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and with the default `ALLERGEN_ANSWERS` off the agent states no allergen: an allergen or ingredient question becomes the dish's kitchen note too; with `ALLERGEN_ANSWERS=true` a question beyond the maintained values goes to the team before `confirm` (legal check L13, L17)
 
 **Not yet working:**
 

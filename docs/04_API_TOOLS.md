@@ -360,7 +360,7 @@ abgestimmt (docs/09); der Wortlaut des Küchenhinweises steht fest (E14).
 ## `get_item_details`
 Für Rückfragen zu Optionen, Extras und Allergenen.
 
-With `ALLERGEN_ANSWERS` off (the default since 01.12.2026, docs/05 §3 Allergie) an `allergen_question: true` looks up no allergens: the `say` is "Ihren Hinweis gebe ich an die Küche weiter." (plus the sold-out sentence where it applies) and the model puts the question on the dish's note.
+With `ALLERGEN_ANSWERS` off (the default since 01.12.2026, docs/05 §3 Allergie) an `allergen_question: true` looks up no allergens: the `say` is "Ihren Hinweis gebe ich an die Küche weiter." (plus the sold-out sentence where it applies) and the model puts the question on the dish's note. `allergens` is then `{"known": false}` for every call, the HTTP route too (`domain/menu/details.py`): no value leaves the database.
 
 **Request** `{ "call_id": "…", "tenant_id": "…", "menu_item_id": "…", "allergen_question": false }`
 

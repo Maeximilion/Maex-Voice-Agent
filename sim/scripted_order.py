@@ -29,6 +29,7 @@ from api.domain.menu.numberwords import (
     sole_item_number,
 )
 from api.domain.menu.search import (
+    SAY_ALLERGY_NOTED,
     SAY_NOT_FOUND,
     SAY_SOLD_OUT,
     say_allergy_note,
@@ -736,6 +737,16 @@ class PickupScript:
         if agree and len(self._suggestions) == 1 and ref is None and _agrees(text):
             return self._suggestions[0]
         return None
+
+    def note_question(
+        self, ingredient: str, slots: dict[str, Any], patch: dict[str, Any]
+    ) -> LLMTurn:
+        """Kitchen notes only: a question about an ingredient of the last
+        dish goes on its note, as the notes prompt asks
+        (`prompts/allergy_notes_v3.md`)."""
+        item = self.cart[-1]
+        item.note = kitchen_note(item.note, ALLERGY_NOTE.format(ingredient=ingredient))
+        return self._next(slots, patch, lead=SAY_ALLERGY_NOTED)
 
     def _answer_allergy(
         self, text: str, slots: dict[str, Any], patch: dict[str, Any]

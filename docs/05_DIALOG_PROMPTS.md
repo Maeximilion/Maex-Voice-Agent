@@ -94,7 +94,7 @@ Pflicht: **Positionen mit menu_item_id · Name · Rufnummer**
 je Position → search_menu
    exact_number / alias / fuzzy_single → übernehmen
    ambiguous → nachfragen, max. 3 Optionen vorlesen
-   not_found → Verständnis-Leiter (an allergy question goes to the team, §4)
+   not_found → Verständnis-Leiter (an allergy question goes to the team with `ALLERGEN_ANSWERS=true`, §4; default: the kitchen note)
    wish → note / option übernehmen, unknown nicht anbieten, allergy ohne Zusage
 → draft_order → readback vorlesen → Ja → confirm → Abholzeit und Code nennen
 ```
@@ -179,9 +179,14 @@ gebe ich an die Küche weiter." With several dishes in play the model asks
 allergens are wrong or missing, the kitchen reads the note. What stays:
 the safety net of the draft (`guards.unnoted_allergy`, no draft without the
 allergy on a note), the check of notes (`guards.claims_in_a_note`), and one
-check of the model's sentence: a promise ("erdnussfrei", "sicher",
-"garantiert", `guards.allergen_claim`) is replaced by the note sentence, with
-no handover. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
+check of the model's sentence: each of its own sentences that states
+allergens (a promise such as "erdnussfrei" or "sicher", an allergen
+outside the dish names of the call, an allergy) is replaced by the note
+sentence, once, the rest stays, its questions too
+(`guards.without_allergen_sentences`), no handover. A guest question
+about an allergen or an allergen left out ("ohne Erdnuss") arms the
+draft's safety net like an allergy said (`loop._asks_about_an_allergen`),
+and `get_item_details` returns no allergen values, over HTTP too. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
 `item_allergens`, the allergen turn of #798 and #1022, the offer to look a
 dish up, and every handover to the team for traces, certainty, additives or a
 dish without values. The prompt swaps its one allergy line
@@ -511,7 +516,7 @@ Sofort und ohne Diskussion:
 - Änderung oder Storno einer laufenden Bestellung
 - Große oder ungewöhnliche Bestellung (Vorschlag: über 150 € oder über 20 Positionen)
 - Catering, Feier, Sonderwunsch außerhalb der Karte
-- Allergie ohne gepflegten DB-Wert, and any allergen question beyond the maintained values (traces, contact, a promise of safety): the core hands over before the model and before any `confirm` (T-11.1, L17)
+- With `ALLERGEN_ANSWERS=true`: Allergie ohne gepflegten DB-Wert, and any allergen question beyond the maintained values (traces, contact, a promise of safety): the core hands over before the model and before any `confirm` (T-11.1, L17). With the default off the question becomes the dish's kitchen note, no handover (Maxi, 01.12.2026)
 - An allergy question on a dish the search does not find (`allergie_0002`): no dish means no allergens to read, so the core hands over when `search_menu` finds nothing, also in every part of a sentence with several positions (`loop._found_nothing`), and the guest asks about an allergy. That is `escalation.asks_about_allergies`: a question, by its mark or by its word order (`escalation.is_question`), that speaks of allergies or names an allergen, next to an allergy that is not denied. It reads whole sentences on purpose: narrowing it to clauses lost real questions (audits of 30. and 31.10.2026, PR #447), and D24 says this parser is not to grow. The sentence says nothing about what is stored (`SAY_ALLERGENS_BEYOND`), the dish may well be maintained. What the model may say in such a turn is the rule of provenance above (#798). A read-back table stays on the card, and the search words stay off it, they can hold the guest's allergy (L13). The cost is on the safe side: a guest who asks for an allergen-named dish we do not have, or whose number was misheard, goes to the team, so does a model that searched with the allergen in the query although the dish exists, so does a guest who names no dish and whose question the model answers by asking which one, a statement next to the question after a search ("Gern. Welche Nummer?" goes back once), and a question back that names an allergen-bearing dish ("Meinen Sie die Erdnusssuppe?"). An allergy in passing next to a question on something else goes to the team too, and the table with it ("Ich habe eine Nussallergie, haben Sie Platz?"), as does an assent in front of an allergy ("Ist gut, ich habe eine Erdnussallergie", also the card number "ist zwölf"). A surname or a street that reads like an allergen no longer does: "Fischer", "Nussbaum", "Senft" and words ending in a street suffix ("Fischerstraße", "Nussbaumweg") name none (`pos_convert._NAMES_OF_PEOPLE`, `_STREETS`, deep review of #860); a name outside that short list still counts. "Keine Allergie, aber gegen acht wäre gut" asks "Wogegen?" once too often. An answer to "Wogegen?" with `ist`, `stimmt` or `passt` in it is not read and costs an answer ("Erdnüsse, stimmt"); two of those go to the team.
 - Dritter gescheiterter Versuch auf derselben Verständnis-Stufe
 - Anrufdauer über `max_call_seconds` (on the phone line the tenant's value from `service_config`, read at the start of the call)

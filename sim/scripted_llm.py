@@ -103,6 +103,9 @@ _SAFETY = re.compile(
     r"|\bin kontakt|\bkontakt mit|\bist das sicher",
     re.IGNORECASE,
 )
+# A question about one ingredient ("Ist da Erdnuss drin?"): with kitchen notes
+# only the prompt puts it on the dish's note (`prompts/allergy_notes_v3.md`).
+_ASKED_INGREDIENT = re.compile(r"\b(?:ist|sind)\b.*?\b(\w+) drin\b", re.IGNORECASE)
 PICKUP = ("abhol", "mitnehmen")
 DELIVERY = ("liefer",)
 # "bestellen" allein ist keine Abholung: "einen Tisch bestellen" ist eine
@@ -415,6 +418,9 @@ class ScriptedLLM:
                 if dish is None:
                     return self._pickup.start(patch=patch)
                 text = dish
+            asked = _ASKED_INGREDIENT.search(text)
+            if asked and self._pickup.cart and not settings.allergen_answers:
+                return self._pickup.note_question(asked.group(1), slots, patch)
             turn = self._pickup.on_customer(text, slots, patch)
             self._remember_query(turn)
             return turn

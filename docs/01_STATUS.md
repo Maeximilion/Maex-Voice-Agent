@@ -185,7 +185,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.1.0 · 01.12.2026:** Allergies are kitchen notes only (Maxi, 01.12.2026): ALLERGEN_ANSWERS off by default, no allergen answers or team callbacks for traces, certainty or additives; the old path stays behind the switch, its six eval cases in evals/allergen_answers
+- **v3.1.0 · 01.12.2026:** Allergies are kitchen notes only (Maxi, 01.12.2026): ALLERGEN_ANSWERS off by default, no allergen answers or team callbacks for traces, certainty or additives; the old path stays behind the switch, its eight eval cases in evals/allergen_answers; model sentences that state allergens are dropped sentence by sentence, ingredient questions and allergen removals arm the draft's safety net, get_item_details reveals no allergen over HTTP either
 - **v3.0.0 · 30.11.2026:** Gate G0 passed (D40): stage 1 begins, next gate G1; README version 0.1.0, CHANGELOG section 0.1.0
 - **v2.71.1 · 01.12.2026:** make test passes on a fresh clone: whole checkout mounted and ENV=test as in CI, git tests skip without git, the call log test ignores TEAM_PHONE of the stack
 - **v2.71.0 · 30.11.2026:** D40: G0 takes the telephony path with one AI call at a time; several calls at once and the access for sales (device in the restaurant preferred, SIP trunk as fallback) move to the optional gate G6; nothing that costs money during the pilot

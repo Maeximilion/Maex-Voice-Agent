@@ -36,7 +36,6 @@ from api.domain.menu import get_item_details, search_menu
 from api.domain.menu.items import card_format
 from api.domain.menu.search import (
     CLEAR_MATCHES,
-    SAY_ALLERGY_NOTED,
     position_parts,
     say_understood,
 )
@@ -389,7 +388,8 @@ def _search_menu(
         positions=positions,
         say=_join(
             say_understood(understood, req.query),
-            *notices,
+            # Once: two allergies noted say the same sentence (notes only).
+            *dict.fromkeys(notices),
             SAY_ALLERGY_SCOPE if allergy else None,
         ),
         allergy=allergy.model_dump() if allergy else None,
@@ -457,14 +457,9 @@ def _item_details(
     now: datetime | None,
 ) -> BaseModel:
     req = ItemDetailsRequest(call_id=call_id, tenant_id=tenant_id, **args)
-    asked = req.allergen_question and settings.allergen_answers
-    details = get_item_details(session, tenant_id, req.menu_item_id, asked, now=now)
-    if req.allergen_question and not asked:
-        # Kitchen notes only (`settings.allergen_answers`): no allergen is
-        # looked up or said, the guest hears that the kitchen is told.
-        said = (SAY_ALLERGY_NOTED, details.say)
-        details.say = " ".join(s for s in said if s)
-    return details
+    return get_item_details(
+        session, tenant_id, req.menu_item_id, req.allergen_question, now=now
+    )
 
 
 def _draft_order(

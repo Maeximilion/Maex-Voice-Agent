@@ -19,11 +19,12 @@ from datetime import datetime
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
+from api.config import settings
 from api.core.errors import NotFound
 from api.core.time import tz, utcnow
 from api.domain.menu.items import is_sold_out, option_groups
 from api.domain.menu.numberwords import spoken_card
-from api.domain.menu.search import SAY_SOLD_OUT
+from api.domain.menu.search import SAY_ALLERGY_NOTED, SAY_SOLD_OUT
 from api.models import ItemAllergen, MenuItem, Tenant
 from api.models.menu import ALLERGEN_CODES
 from api.schemas.menu import Allergens, ItemDetails
@@ -74,7 +75,13 @@ def get_item_details(
     if item is None:
         raise NotFound("Gericht unbekannt")
 
-    allergens = _allergens(session, tenant_id, item.id)
+    # Kitchen notes only (`settings.allergen_answers` off, Maxi 01.12.2026):
+    # no allergen leaves the database, for the agent nor the HTTP tool.
+    allergens = (
+        _allergens(session, tenant_id, item.id)
+        if settings.allergen_answers
+        else Allergens(known=False)
+    )
     sold_out = is_sold_out(item, now)
     return ItemDetails(
         menu_item_id=item.id,
@@ -101,10 +108,13 @@ def _say(
     wollte. Die Absicht kann nur der Anrufer kennen, deshalb steht sie im
     Request und nicht hier.
     """
-    if allergen_question and not allergens.known:
-        return SAY_ALLERGENS_UNKNOWN
     said = []
-    if allergen_question:
+    if allergen_question and not settings.allergen_answers:
+        # Kitchen notes only: the guest hears that the kitchen is told.
+        said.append(SAY_ALLERGY_NOTED)
+    elif allergen_question and not allergens.known:
+        return SAY_ALLERGENS_UNKNOWN
+    elif allergen_question:
         said.append(say_allergens(item.number, item.name, allergens.names))
     if sold_out:
         said.append(SAY_SOLD_OUT.format(name=item.name))
