@@ -64,7 +64,6 @@ from api.agent.state import (
     replace_cart,
     same_order,
 )
-from api.config import settings
 from api.domain.menu.details import SAY_ALLERGENS_LEAD, say_allergens
 from api.domain.menu.items import option_key
 from api.domain.menu.normalize import normalize_query
@@ -1672,21 +1671,6 @@ def _without_dish_names(
     return text
 
 
-# A removal and what it leaves out, up to the end of its clause.
-_REMOVAL = re.compile(r"\b(?:ohne|kein|keine|nicht)\b([^,;.!?]*)", re.IGNORECASE)
-
-
-def removes_an_allergen(text: str) -> bool:
-    """Does `text` leave an allergen out ("ohne Erdnuss", "keine Garnelen")?"""
-    return any(names_an_allergen(left) for left in _REMOVAL.findall(text))
-
-
-def without_dish_names(state: ConversationState, text: str) -> str:
-    """`text` without the plain names of the dishes the call found, as the
-    guest's words are read (`begin_allergen_turn`)."""
-    return _without_dish_names(state, text, plain_only=True)
-
-
 def table_says(turn: AllergenTurn) -> list[str] | None:
     """The core's table sentence of every dish looked up in this turn (row
     1); None when one of them has no maintained value: the team answers
@@ -1798,14 +1782,10 @@ def unnoted_allergy(state: ConversationState, call: ToolCall) -> ToolResult | No
     fixed question about the dish."""
     if not state.allergy_said or call.name not in NOTED:
         return None
-    # Kitchen notes only: an allergen left out ("ohne Erdnüsse") is noted too,
-    # as the guest asked for it (`loop._asks_about_an_allergen`).
-    removal = not settings.allergen_answers
     health = [
         note
         for note in _notes(call)
-        if (HEALTH_NOTE_RE.search(note) or (removal and removes_an_allergen(note)))
-        and not any(t in note for t in _TEMPLATE)
+        if HEALTH_NOTE_RE.search(note) and not any(t in note for t in _TEMPLATE)
     ]
     if not health:
         hint = HINT_UNNOTED_ALLERGY + _HINT_UNNOTED_SAID.format(said=_said(state))

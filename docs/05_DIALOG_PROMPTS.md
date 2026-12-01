@@ -184,9 +184,10 @@ allergens (a promise such as "erdnussfrei" or "sicher", an allergen
 outside the dish names of the call, an allergy) is replaced by the note
 sentence, once, the rest stays, its questions too
 (`guards.without_allergen_sentences`), no handover. A guest question
-about an allergen or an allergen left out ("ohne Erdnuss") arms the
-draft's safety net like an allergy said (`loop._asks_about_an_allergen`),
-and `get_item_details` returns no allergen values, over HTTP too. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
+about an ingredient reaches the note through the prompt alone: no pattern
+over the guest's German words decides that it was an allergy (AGENTS.md,
+#798; Codex review of #1134), so only a stated allergy arms the draft's
+net. `get_item_details` returns no allergen values, over HTTP too. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
 `item_allergens`, the allergen turn of #798 and #1022, the offer to look a
 dish up, and every handover to the team for traces, certainty, additives or a
 dish without values. The prompt swaps its one allergy line

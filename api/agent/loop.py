@@ -2237,9 +2237,7 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
         if asked:
             state.allergy_said = _taken_back(state.allergy_said, text)
         return False
-    armed = escalation.arms_the_net(text) or (
-        not settings.allergen_answers and _asks_about_an_allergen(state, text)
-    )
+    armed = escalation.arms_the_net(text)
     if armed or asked or unheard:
         # A sentence said again is kept once, as the newest, also in other
         # case or punctuation ("ich habe eine Erdnussallergie!").
@@ -2259,24 +2257,6 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
     # An answer to the model's question ("Gegen Erdnüsse.") is new health
     # information too: a read-back before it lacks it (Codex PR #788, P1).
     return armed or asked or unheard
-
-
-def _asks_about_an_allergen(state: ConversationState, text: str) -> bool:
-    """Kitchen notes only (`settings.allergen_answers` off, Maxi 01.12.2026):
-    does the guest ask about an allergen ("Ist in der Pho Bo Erdnuss drin?")
-    or want one left out ("die Pho Bo ohne Erdnuss")? Both end on the dish's
-    note like an allergy said. The names of the dishes the call found are no
-    allergen, nor is a plain order ("Einmal die Sommerrollen mit Garnelen").
-    shortcut: before its search a dish named like an allergen in a question
-    ("Gibt es die Sommerrollen mit Garnelen scharf?") arms too: a hop and a
-    note, the careful side."""
-    for sentence in guards.WHOLE_SENTENCE.findall(text):
-        rest = guards.without_dish_names(state, sentence)
-        if escalation.is_question(sentence) and names_an_allergen(rest):
-            return True
-        if guards.removes_an_allergen(rest):
-            return True
-    return False
 
 
 def _taken_back(kept: list[str], denial: str) -> list[str]:

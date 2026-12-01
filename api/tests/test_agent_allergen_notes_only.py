@@ -21,7 +21,6 @@ from sqlalchemy.orm import Session
 from api.agent import prompt
 from api.agent.guards import SAY_ALLERGY_NOTED
 from api.agent.llm import LLMTurn, ToolCall
-from api.agent.loop import _asks_about_an_allergen
 from api.agent.prompt import CORE_TOKEN_BUDGET
 from api.config import settings
 from api.domain.menu.importer import ALLERGENS_FILE, apply, parse
@@ -161,70 +160,30 @@ def test_a_promise_on_a_note_is_refused_next_to_an_additive(session, known_tenan
     assert drafts_logged(session, state) == ["invalid_input", None]
 
 
-def test_an_ingredient_question_reaches_the_note(session, known_tenant):
-    """The guest heard that the kitchen is told: a draft without the note
-    goes back once."""
-    state = state_for(session, known_tenant, phone=CALLER)
-    run(
-        session,
-        state,
-        "Ist in der Pho Bo Erdnuss drin?",
-        LLMTurn(say=SAY_ALLERGY_NOTED),
-    )
-
-    run(
-        session,
-        state,
-        "Dann einmal die Pho Bo auf Müller.",
-        search(),
-        draft(session, known_tenant),
-        draft(session, known_tenant, line_note="WICHTIG !!! Allergie: Erdnuss"),
-        LLMTurn(say="Passt das so?"),
-    )
-
-    assert stored(session) == (None, ["WICHTIG !!! Allergie: Erdnuss"])
-    assert drafts_logged(session, state) == ["invalid_input", None]
-
-
-@pytest.mark.parametrize("note", ["ohne Erdnuss", "WICHTIG !!! Allergie: Erdnuss"])
-def test_an_allergen_left_out_reaches_the_note(session, known_tenant, note):
-    state = state_for(session, known_tenant, phone=CALLER)
-
-    run(
-        session,
-        state,
-        "Einmal die Pho Bo auf Müller, ohne Erdnuss.",
-        search(),
-        draft(session, known_tenant),
-        draft(session, known_tenant, line_note=note),
-        LLMTurn(say="Passt das so?"),
-    )
-
-    assert stored(session) == (None, [note])
-    assert drafts_logged(session, state) == ["invalid_input", None]
-
-
 @pytest.mark.parametrize(
-    ("said", "arms"),
+    "said",
     [
-        ("Ist in der Pho Bo Erdnuss drin?", True),
-        ("Einmal die Pho Bo, ohne Erdnuss.", True),
-        ("Die 13 bitte, aber keine Garnelen.", True),
-        ("Ist da Milch drin", True),
-        ("Einmal die 47 mit Erdnuss.", False),
-        ("Einmal die Garnelen.", False),
-        ("Gibt es die Sommerrollen mit Garnelen auch scharf?", False),
-        ("Einmal die Pho Bo, ohne Koriander.", False),
-        ("Ist die Pho Bo scharf?", False),
+        "Nicht die Garnelen, sondern die Pho Bo auf Müller.",
+        "Ist in der Pho Bo Erdnuss drin? Dann einmal auf Müller.",
     ],
 )
-def test_which_guest_sentence_arms_the_net(session, known_tenant, said, arms):
-    """A plain order of a dish named like an allergen arms nothing, nor does
-    a question about a dish the call found (the Sommerrollen)."""
+def test_the_core_reads_no_guest_words_for_a_note(session, known_tenant, said):
+    """No German-word pattern decides that a guest stated an allergy (AGENTS.md,
+    #798): a rejected dish or an ingredient question forces no note; the
+    prompt has the model note the question (Codex review of #1134)."""
     state = state_for(session, known_tenant, phone=CALLER)
-    state.seen_items["x"] = {"number": "24", "name": "Sommerrollen mit Garnelen"}
 
-    assert _asks_about_an_allergen(state, said) is arms
+    run(
+        session,
+        state,
+        said,
+        search(),
+        draft(session, known_tenant),
+        LLMTurn(say="Passt das so?"),
+    )
+
+    assert stored(session) == (None, [None])
+    assert state.allergy_said == []
 
 
 def test_two_allergies_say_the_noted_sentence_once(session, known_tenant):
