@@ -11,6 +11,8 @@ tools and their arguments from the prompt (T-2.4).
 
 from pathlib import Path
 
+from api.config import settings
+
 PROMPT_VERSION = "v3"
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # Budget in estimated tokens (characters / 4) for everything the own core sends
@@ -18,12 +20,36 @@ PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # format (CLAUDE.md §2 rule 6). `system_vN.md` alone keeps its own budget of
 # 800 (docs/05 §5).
 CORE_TOKEN_BUDGET = 2600
+# The line of `system_vN.md` that `allergy_notes_vN.md` replaces.
+ALLERGY_LINE = "- Allergien:"
+# Kitchen notes only: the allergen words of the other lines go too, from the
+# system prompt and the tool reference (`settings.allergen_answers` off).
+NOTES_SWAPS = {
+    "Liefergebiet, Optionen und Allergene": "Liefergebiet und Optionen",
+    "Optionen, Beschreibung oder Allergenen": "Optionen oder Beschreibung",
+    "(Pflicht, `true` nur bei einer Allergenfrage)": "(Pflicht, immer `false`)",
+    ", Allergene nicht: die sagt nur der Kern, in `say`.": ".",
+}
 
 
 def build_system_prompt(*, version: str = PROMPT_VERSION, tools: bool = False) -> str:
     prompt = (PROMPTS_DIR / f"system_{version}.md").read_text(encoding="utf-8").strip()
     if tools:
         prompt = f"{prompt}\n\n# Tools\n{tool_reference(version)}"
+    notes = PROMPTS_DIR / f"allergy_notes_{version}.md"
+    if not settings.allergen_answers and notes.exists():
+        # Kitchen notes only: the allergy line of the prompt is swapped, the
+        # one for allergen answers stays in `system_vN.md` for the switch.
+        if f"\n{ALLERGY_LINE}" not in prompt:
+            raise ValueError(f"system_{version}.md has no line {ALLERGY_LINE!r}")
+        prompt = "\n".join(
+            notes.read_text(encoding="utf-8").strip()
+            if line.startswith(ALLERGY_LINE)
+            else line
+            for line in prompt.split("\n")
+        )
+        for old, new in NOTES_SWAPS.items():
+            prompt = prompt.replace(old, new)
     return prompt
 
 

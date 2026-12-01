@@ -70,6 +70,7 @@ from api.domain.menu.normalize import normalize_query
 from api.domain.menu.numberwords import canonical_card, find_numbers, spoken_card
 from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.search import CLEAR_MATCHES
+from api.domain.menu.search import SAY_ALLERGY_NOTED as SAY_ALLERGY_NOTED
 from api.domain.menu.wishes import (
     HEALTH_NOTE_RE,
     _ingredient,
@@ -374,7 +375,9 @@ def without_menu_names(state: ConversationState, text: str) -> str:
     return text
 
 
-def allergen_claim(state: ConversationState, say: str) -> ToolResult | None:
+def allergen_claim(
+    state: ConversationState, say: str, *, additives: bool = True
+) -> ToolResult | None:
     """Does the model's sentence claim about allergens what no database value
     answers, or say it cannot answer such a question? The word lists that
     stay after #798: a word that names an allergen's absence itself
@@ -386,7 +389,8 @@ def allergen_claim(state: ConversationState, say: str) -> ToolResult | None:
     where it comes from (`AllergenTurn`). The loop hands the call to the
     team instead of saying it (L17, redesign of PR #369). Returns what the
     log shows for it: `ADDITIVE_CLAIM` for an additive, `ALLERGEN_CLAIM`
-    otherwise, None for no claim."""
+    otherwise, None for no claim. `additives` False skips the additive: a
+    note "erdnussfrei, ohne Glutamat" is still a promise (`_claims_in`)."""
     rest = say
     for own in (state.booking_say, state.readback):
         if own:
@@ -400,7 +404,7 @@ def allergen_claim(state: ConversationState, say: str) -> ToolResult | None:
     # that names one never reaches the model, so whatever a model says about
     # one is its own. Absence has too many forms to list ("glutamatfrei",
     # "ohne Glutamat zubereitet"; Codex PR #643).
-    if names_an_additive(lowered):
+    if additives and names_an_additive(lowered):
         return ADDITIVE_CLAIM
     # "ß" as the allergen names read it: "erdnußfrei" (deep review of #1065).
     if _ALWAYS.search(lowered.replace("ß", "ss")) or (
@@ -699,8 +703,8 @@ _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_
 _NOT_BOOKED = ToolResult(ok=False, error_code="conflict", hint=HINT_NOT_BOOKED)
 # The fixed sentences of an allergy turn (#798). The prompt gives the model
 # all but the offer, which the core says itself (`loop.py`). Drafts for the
-# legal check of the announcements (docs/09), like `SAY_ALLERGY_NOTE`.
-SAY_ALLERGY_NOTED = "Ihren Hinweis gebe ich an die Küche weiter."
+# legal check of the announcements (docs/09), like `SAY_ALLERGY_NOTE`. The
+# noted sentence lives with the search, which says it too (re-exported here).
 SAY_ASK_ALLERGY = "Worauf genau soll die Küche achten?"
 # A later allergy whose dish is unclear ("Meine Frau verträgt keinen Sesam",
 # #929, Maxi 24.11.2026).
@@ -1198,6 +1202,73 @@ def core_only(turn: AllergenTurn, state: ConversationState, say: str) -> bool:
     return _WORDS.search(_without_core(turn, state, say)) is None
 
 
+# A sentence with its end mark.
+WHOLE_SENTENCE = re.compile(r"[^.!?]+[.!?]*")
+
+
+def without_allergen_sentences(
+    turn: AllergenTurn, state: ConversationState, say: str
+) -> tuple[str, ToolResult | None]:
+    """Kitchen notes only (`settings.allergen_answers` off, Maxi 01.12.2026):
+    `say` without each sentence of the model's own words that states
+    something about allergens: a promise (`allergen_claim`), an allergen
+    outside the names of the dishes the call found ("Nein, da ist keine
+    Erdnuss drin."), or an allergy ("Bei Ihrer Allergie ist die 13 kein
+    Problem."). Its questions stay ("Möchten Sie normale oder glutenfreie
+    Nudeln?"), and so do the core's sentences (read-back, booking, the tools'
+    and the fixed ones but the offer to look allergens up). The first dropped
+    sentence becomes `SAY_ALLERGY_NOTED`, once, the others keep their order.
+    Returns the sentence to say and the refusal for the log, None when
+    nothing was dropped.
+    shortcut: a promise worded as a question passes, and so does an option
+    name of a dish the call found stated of another dish ("Die 13 enthält
+    Garnelen"); with a negation word the options and the names made of
+    allergens alone count ("keine Garnelen"). More when the call log shows it."""
+    core = sorted(
+        {
+            own
+            for own in (
+                state.readback,
+                state.booking_say,
+                *turn.tool_says,
+                named_allergy_question(state),
+                *FIXED_ALLERGY_SAYS,
+            )
+            if own and own != SAY_ALLERGENS_OFFER
+        },
+        key=len,
+        reverse=True,
+    )
+    pattern = "|".join(re.escape(own) for own in core)
+    parts = re.split(f"({pattern})", say, flags=re.IGNORECASE)
+    said: list[str | None] = []
+    refused = None
+    for at, part in enumerate(parts):
+        # Odd parts are the core's sentences the split kept.
+        for sentence in [part] if at % 2 else WHOLE_SENTENCE.findall(part):
+            if at % 2 or not _states_allergens(state, sentence):
+                said.append(sentence.strip())
+            elif refused is None:
+                refused = ALLERGEN_CLAIM
+                said.append(None)
+    if refused is None:
+        return say, None
+    noted = None if SAY_ALLERGY_NOTED in said else SAY_ALLERGY_NOTED
+    return " ".join(s for s in (noted if s is None else s for s in said) if s), refused
+
+
+def _states_allergens(state: ConversationState, sentence: str) -> bool:
+    """Does one sentence of the model's own words state something about
+    allergens (`without_allergen_sentences`)?"""
+    if sentence.rstrip().endswith("?"):
+        return False
+    if allergen_claim(state, sentence, additives=False):
+        return True
+    negated = _CLAIMED_ABSENCE.search(sentence) is not None
+    rest = _without_dish_names(state, sentence, plain_only=negated, options=not negated)
+    return names_an_allergen(rest) or "allerg" in rest.lower()
+
+
 def about_a_dish(
     turn: AllergenTurn, state: ConversationState, say: str, *, changed: bool
 ) -> bool:
@@ -1564,14 +1635,26 @@ def _names_it(clause: str, seen: dict[str, Any]) -> bool:
 
 
 def _without_dish_names(
-    state: ConversationState, text: str, *, plain_only: bool = False
+    state: ConversationState,
+    text: str,
+    *,
+    plain_only: bool = False,
+    options: bool = False,
 ) -> str:
     """`text` without the whole names of the dishes the call found.
     `plain_only`: only names with a word that names no allergen ("Nudeln mit
     Garnelen"); "Erdnusssauce" or "Milch" said by the guest may be the
-    allergen they ask about."""
+    allergen they ask about. `options`: the option names of those dishes too
+    ("Garnelen" of the 30)."""
     names = {seen.get("name") for seen in state.seen_items.values()}
     names |= {name for _, name in state.offered_items.values()}
+    if options:
+        names |= {
+            option
+            for seen in state.seen_items.values()
+            for group in (*seen.get("required", []), *seen.get("optional", []))
+            for option in group.get("options", [])
+        }
     if plain_only:
         names = {
             n
@@ -1904,7 +1987,7 @@ def _claims_in(
     lines = {(str(line["menu_item_id"]), line.get("note")) for line in state.cart}
     whole = {state.order_note, state.table_note}
     for note, item_id in notes:
-        if allergen_claim(state, note) is ALLERGEN_CLAIM or _names_a_dish(state, note):
+        if allergen_claim(state, note, additives=False) or _names_a_dish(state, note):
             return NOTE_CLAIM
         old = (item_id, note) in lines if item_id else note in whole
         on = [item_id] if item_id else ids

@@ -94,7 +94,7 @@ Pflicht: **Positionen mit menu_item_id · Name · Rufnummer**
 je Position → search_menu
    exact_number / alias / fuzzy_single → übernehmen
    ambiguous → nachfragen, max. 3 Optionen vorlesen
-   not_found → Verständnis-Leiter (an allergy question goes to the team, §4)
+   not_found → Verständnis-Leiter (an allergy question goes to the team with `ALLERGEN_ANSWERS=true`, §4; default: the kitchen note)
    wish → note / option übernehmen, unknown nicht anbieten, allergy ohne Zusage
 → draft_order → readback vorlesen → Ja → confirm → Abholzeit und Code nennen
 ```
@@ -168,6 +168,32 @@ The AI Act asks for a truthful answer every time (docs/09 §1 L1), so the code g
 **Taken for a person without asking (#638).** The Art. 50 guidelines (point 40) want the notice also where the exchange shows that the caller is misled about who speaks. A guest who asks for the agent's name ("Wie heißen Sie?", "Wie war Ihr Name?", "Mit wem spreche ich?") is read like the question above: the fixed sentence with the offer of the team when the sentence holds nothing else, the truthful sentence before the model's answer when it holds a request (`escalation._ASKS_ITS_NAME`, eval `eskalation_0019`). A guest who addresses it as a person ("junge Frau", "junger Mann", "Fräulein", "gute Frau", "guter Mann") asks nothing: the truthful sentence comes first and the model answers the sentence as it stands, with no offer, so a "Ja, junge Frau" still answers what the agent asked (`escalation.addresses_a_person`, eval `eskalation_0020`). The five forms are also cut out of the sentence before the yes and no readers of `consent.py` look at it (`is_yes`, `consent_answer`, `recording_answer`), as its harmless phrases are: "Ja, junge Frau" confirms a read-back, takes a remedy offer and logs consent as a yes, "Nein, junger Mann" is a no, and a form with nothing else is no answer (#648). "das" right before "Fräulein" is its article, the form names a third person and is not cut: "Ja, das Fräulein" is no yes (#862). The two lists are one set of five forms, kept equal by a test. Said every time such a cue comes, like the answer to the question, on every way out of the turn: also in the answer to the question for the callback number, to an offer of the complaint catalogue and past the call limit (`loop._guest_sentence`, one place since #649), and on the line in mode `shadow` (`escalation.takes_for_a_person`). A filler on either side of the name ("Wie ist Ihr Name, bitte?", "Wie war Ihr Name noch mal?") belongs to the question (#649). A closed list of clear cues: another one ("Kochen Sie das selbst?", which also asks about the kitchen) reaches the model. "Wie heißen sie denn?" said of dishes reads the same and gets the fixed answer with the offer instead of the model's answer; a "Ja" to it hands the call to the team (#649).
 
 ### Allergie
+
+**Production default since 01.12.2026 (Maxi): kitchen notes only.** With
+`ALLERGEN_ANSWERS` off (`api/config.py`) the agent states no allergen at all.
+An allergy, and any question about an ingredient, ends as the dish's kitchen
+note ("WICHTIG !!! Allergie: Erdnuss", else "WICHTIG !!! " and the guest's
+words), printed on the slip, and one sentence to the guest: "Ihren Hinweis
+gebe ich an die Küche weiter." With several dishes in play the model asks
+"Gilt dies für alle Speisen oder für eine einzelne?". Even where the menu's
+allergens are wrong or missing, the kitchen reads the note. What stays:
+the safety net of the draft (`guards.unnoted_allergy`, no draft without the
+allergy on a note), the check of notes (`guards.claims_in_a_note`), and one
+check of the model's sentence: each of its own sentences that states
+allergens (a promise such as "erdnussfrei" or "sicher", an allergen
+outside the dish names of the call, an allergy) is replaced by the note
+sentence, once, the rest stays, its questions too
+(`guards.without_allergen_sentences`), no handover. A guest question
+about an ingredient reaches the note through the prompt alone: no pattern
+over the guest's German words decides that it was an allergy (AGENTS.md,
+#798; Codex review of #1134), so only a stated allergy arms the draft's
+net. `get_item_details` returns no allergen values, over HTTP too. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
+`item_allergens`, the allergen turn of #798 and #1022, the offer to look a
+dish up, and every handover to the team for traces, certainty, additives or a
+dish without values. The prompt swaps its one allergy line
+(`prompts/allergy_notes_v3.md`). The rest of this section describes the
+behaviour with the switch on; its eval cases are `evals/allergen_answers/`.
+
 ```text
 get_item_details mit allergen_question: true
    known: true  → the guest hears the core's sentence from the table
@@ -491,7 +517,7 @@ Sofort und ohne Diskussion:
 - Änderung oder Storno einer laufenden Bestellung
 - Große oder ungewöhnliche Bestellung (Vorschlag: über 150 € oder über 20 Positionen)
 - Catering, Feier, Sonderwunsch außerhalb der Karte
-- Allergie ohne gepflegten DB-Wert, and any allergen question beyond the maintained values (traces, contact, a promise of safety): the core hands over before the model and before any `confirm` (T-11.1, L17)
+- With `ALLERGEN_ANSWERS=true`: Allergie ohne gepflegten DB-Wert, and any allergen question beyond the maintained values (traces, contact, a promise of safety): the core hands over before the model and before any `confirm` (T-11.1, L17). With the default off the question becomes the dish's kitchen note, no handover (Maxi, 01.12.2026)
 - An allergy question on a dish the search does not find (`allergie_0002`): no dish means no allergens to read, so the core hands over when `search_menu` finds nothing, also in every part of a sentence with several positions (`loop._found_nothing`), and the guest asks about an allergy. That is `escalation.asks_about_allergies`: a question, by its mark or by its word order (`escalation.is_question`), that speaks of allergies or names an allergen, next to an allergy that is not denied. It reads whole sentences on purpose: narrowing it to clauses lost real questions (audits of 30. and 31.10.2026, PR #447), and D24 says this parser is not to grow. The sentence says nothing about what is stored (`SAY_ALLERGENS_BEYOND`), the dish may well be maintained. What the model may say in such a turn is the rule of provenance above (#798). A read-back table stays on the card, and the search words stay off it, they can hold the guest's allergy (L13). The cost is on the safe side: a guest who asks for an allergen-named dish we do not have, or whose number was misheard, goes to the team, so does a model that searched with the allergen in the query although the dish exists, so does a guest who names no dish and whose question the model answers by asking which one, a statement next to the question after a search ("Gern. Welche Nummer?" goes back once), and a question back that names an allergen-bearing dish ("Meinen Sie die Erdnusssuppe?"). An allergy in passing next to a question on something else goes to the team too, and the table with it ("Ich habe eine Nussallergie, haben Sie Platz?"), as does an assent in front of an allergy ("Ist gut, ich habe eine Erdnussallergie", also the card number "ist zwölf"). A surname or a street that reads like an allergen no longer does: "Fischer", "Nussbaum", "Senft" and words ending in a street suffix ("Fischerstraße", "Nussbaumweg") name none (`pos_convert._NAMES_OF_PEOPLE`, `_STREETS`, deep review of #860); a name outside that short list still counts. "Keine Allergie, aber gegen acht wäre gut" asks "Wogegen?" once too often. An answer to "Wogegen?" with `ist`, `stimmt` or `passt` in it is not read and costs an answer ("Erdnüsse, stimmt"); two of those go to the team.
 - Dritter gescheiterter Versuch auf derselben Verständnis-Stufe
 - Anrufdauer über `max_call_seconds` (on the phone line the tenant's value from `service_config`, read at the start of the call)

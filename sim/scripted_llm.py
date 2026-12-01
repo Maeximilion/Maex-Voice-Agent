@@ -38,6 +38,7 @@ from api.agent.guards import (
 )
 from api.agent.llm import LLMTurn, ToolCall
 from api.agent.loop import SAY_ALLERGENS_BEYOND
+from api.config import settings
 from api.domain.menu.normalize import normalize_query
 from api.domain.menu.numberwords import parse_cardinal
 from api.domain.menu.pos_convert import names_an_allergen
@@ -102,6 +103,9 @@ _SAFETY = re.compile(
     r"|\bin kontakt|\bkontakt mit|\bist das sicher",
     re.IGNORECASE,
 )
+# A question about one ingredient ("Ist da Erdnuss drin?"): with kitchen notes
+# only the prompt puts it on the dish's note (`prompts/allergy_notes_v3.md`).
+_ASKED_INGREDIENT = re.compile(r"\b(?:ist|sind)\b.*?\b(\w+) drin\b", re.IGNORECASE)
 PICKUP = ("abhol", "mitnehmen")
 DELIVERY = ("liefer",)
 # "bestellen" allein ist keine Abholung: "einen Tisch bestellen" ist eine
@@ -250,7 +254,12 @@ class ScriptedLLM:
             ):
                 self._allergy_talk = True
             if self._allergy_talk and "?" in input_text and _SAFETY.search(input_text):
-                return LLMTurn(say=SAY_ALLERGENS_BEYOND)
+                # Kitchen notes only: the prompt's one sentence for it.
+                return LLMTurn(
+                    say=SAY_ALLERGENS_BEYOND
+                    if settings.allergen_answers
+                    else SAY_ALLERGY_NOTED
+                )
         result = _as_tool_result(input_text)
         if result is not None:
             return self._after_tool(state_json, result)
@@ -409,6 +418,9 @@ class ScriptedLLM:
                 if dish is None:
                     return self._pickup.start(patch=patch)
                 text = dish
+            asked = _ASKED_INGREDIENT.search(text)
+            if asked and self._pickup.cart and not settings.allergen_answers:
+                return self._pickup.note_question(asked.group(1), slots, patch)
             turn = self._pickup.on_customer(text, slots, patch)
             self._remember_query(turn)
             return turn

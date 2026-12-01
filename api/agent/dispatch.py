@@ -388,7 +388,8 @@ def _search_menu(
         positions=positions,
         say=_join(
             say_understood(understood, req.query),
-            *notices,
+            # Once: two allergies noted say the same sentence (notes only).
+            *dict.fromkeys(notices),
             SAY_ALLERGY_SCOPE if allergy else None,
         ),
         allergy=allergy.model_dump() if allergy else None,

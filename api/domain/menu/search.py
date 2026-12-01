@@ -100,6 +100,18 @@ SAY_ALLERGY_NOTE = (
     "Ob {name} frei davon ist, kann ich Ihnen nur sagen, wenn es bei uns "
     "hinterlegt ist."
 )
+# The same place when the agent states no allergens (`settings.allergen_answers`
+# off, Maxi 01.12.2026): the allergy is on the kitchen note, nothing more.
+SAY_ALLERGY_NOTED = "Ihren Hinweis gebe ich an die Küche weiter."
+
+
+def say_allergy_note(name: str) -> str:
+    """The sentence after an allergy went onto a dish's note."""
+    if settings.allergen_answers:
+        return SAY_ALLERGY_NOTE.format(name=name)
+    return SAY_ALLERGY_NOTED
+
+
 SAY_UNDERSTOOD = (
     "Gern, {items}.",
     "Alles klar, {items}.",
@@ -758,7 +770,7 @@ def say_for_wish(hit: MenuHit, wish: Wish) -> str | None:
             option=wish.option, groups=" oder bei ".join(wish.groups)
         )
     if wish.kind == "allergy" and wish.ingredient:
-        return SAY_ALLERGY_NOTE.format(name=hit.name)
+        return say_allergy_note(hit.name)
     return None
 
 
