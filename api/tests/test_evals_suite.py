@@ -19,6 +19,9 @@ from evals.judge import validate_case
 
 CASES = runner.CASES
 TARGETS = runner.HERE / "targets"
+# The cases of the allergen answers, played with `allergen_answers` on
+# (test_evals_runner.py); kitchen notes only is the default (01.12.2026).
+ALLERGEN_ANSWERS = runner.HERE / "allergen_answers"
 DOCS_08 = Path(runner.__file__).parents[1] / "docs" / "08_EVALS.md"
 MIN_CI = 15
 MIN_TOTAL = 40
@@ -62,8 +65,10 @@ def test_mandatory_table_is_readable():
 
 def test_every_mandatory_case_has_a_case():
     """In cases/ or targets/: zone and minimum order value only exist with T-6.5,
-    they are ready as target cases."""
-    tags = {tag for _, case in _all() for tag in case.get("tags", [])}
+    they are ready as target cases. The additive question to the team lives in
+    allergen_answers/, the behaviour of the switch."""
+    every = _all() + _cases(ALLERGEN_ANSWERS)
+    tags = {tag for _, case in every for tag in case.get("tags", [])}
     missing = [line for line, tag in _mandatory().items() if tag not in tags]
     assert missing == [], f"docs/08 §6 without a case: {missing}"
 

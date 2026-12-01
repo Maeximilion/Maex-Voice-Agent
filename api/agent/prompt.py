@@ -11,6 +11,8 @@ tools and their arguments from the prompt (T-2.4).
 
 from pathlib import Path
 
+from api.config import settings
+
 PROMPT_VERSION = "v3"
 PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # Budget in estimated tokens (characters / 4) for everything the own core sends
@@ -18,10 +20,22 @@ PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # format (CLAUDE.md §2 rule 6). `system_vN.md` alone keeps its own budget of
 # 800 (docs/05 §5).
 CORE_TOKEN_BUDGET = 2600
+# The line of `system_vN.md` that `allergy_notes_vN.md` replaces.
+ALLERGY_LINE = "- Allergien:"
 
 
 def build_system_prompt(*, version: str = PROMPT_VERSION, tools: bool = False) -> str:
     prompt = (PROMPTS_DIR / f"system_{version}.md").read_text(encoding="utf-8").strip()
+    notes = PROMPTS_DIR / f"allergy_notes_{version}.md"
+    if not settings.allergen_answers and notes.exists():
+        # Kitchen notes only: the allergy line of the prompt is swapped, the
+        # one for allergen answers stays in `system_vN.md` for the switch.
+        prompt = "\n".join(
+            notes.read_text(encoding="utf-8").strip()
+            if line.startswith(ALLERGY_LINE)
+            else line
+            for line in prompt.split("\n")
+        )
     if tools:
         prompt = f"{prompt}\n\n# Tools\n{tool_reference(version)}"
     return prompt

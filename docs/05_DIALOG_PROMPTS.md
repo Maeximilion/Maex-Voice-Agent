@@ -168,6 +168,26 @@ The AI Act asks for a truthful answer every time (docs/09 §1 L1), so the code g
 **Taken for a person without asking (#638).** The Art. 50 guidelines (point 40) want the notice also where the exchange shows that the caller is misled about who speaks. A guest who asks for the agent's name ("Wie heißen Sie?", "Wie war Ihr Name?", "Mit wem spreche ich?") is read like the question above: the fixed sentence with the offer of the team when the sentence holds nothing else, the truthful sentence before the model's answer when it holds a request (`escalation._ASKS_ITS_NAME`, eval `eskalation_0019`). A guest who addresses it as a person ("junge Frau", "junger Mann", "Fräulein", "gute Frau", "guter Mann") asks nothing: the truthful sentence comes first and the model answers the sentence as it stands, with no offer, so a "Ja, junge Frau" still answers what the agent asked (`escalation.addresses_a_person`, eval `eskalation_0020`). The five forms are also cut out of the sentence before the yes and no readers of `consent.py` look at it (`is_yes`, `consent_answer`, `recording_answer`), as its harmless phrases are: "Ja, junge Frau" confirms a read-back, takes a remedy offer and logs consent as a yes, "Nein, junger Mann" is a no, and a form with nothing else is no answer (#648). "das" right before "Fräulein" is its article, the form names a third person and is not cut: "Ja, das Fräulein" is no yes (#862). The two lists are one set of five forms, kept equal by a test. Said every time such a cue comes, like the answer to the question, on every way out of the turn: also in the answer to the question for the callback number, to an offer of the complaint catalogue and past the call limit (`loop._guest_sentence`, one place since #649), and on the line in mode `shadow` (`escalation.takes_for_a_person`). A filler on either side of the name ("Wie ist Ihr Name, bitte?", "Wie war Ihr Name noch mal?") belongs to the question (#649). A closed list of clear cues: another one ("Kochen Sie das selbst?", which also asks about the kitchen) reaches the model. "Wie heißen sie denn?" said of dishes reads the same and gets the fixed answer with the offer instead of the model's answer; a "Ja" to it hands the call to the team (#649).
 
 ### Allergie
+
+**Production default since 01.12.2026 (Maxi): kitchen notes only.** With
+`ALLERGEN_ANSWERS` off (`api/config.py`) the agent states no allergen at all.
+An allergy, and any question about an ingredient, ends as the dish's kitchen
+note ("WICHTIG !!! Allergie: Erdnuss", else "WICHTIG !!! " and the guest's
+words), printed on the slip, and one sentence to the guest: "Ihren Hinweis
+gebe ich an die Küche weiter." With several dishes in play the model asks
+"Gilt dies für alle Speisen oder für eine einzelne?". Even where the menu's
+allergens are wrong or missing, the kitchen reads the note. What stays:
+the safety net of the draft (`guards.unnoted_allergy`, no draft without the
+allergy on a note), the check of notes (`guards.claims_in_a_note`), and one
+check of the model's sentence: a promise ("erdnussfrei", "sicher",
+"garantiert", `guards.allergen_claim`) is replaced by the note sentence, with
+no handover. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
+`item_allergens`, the allergen turn of #798 and #1022, the offer to look a
+dish up, and every handover to the team for traces, certainty, additives or a
+dish without values. The prompt swaps its one allergy line
+(`prompts/allergy_notes_v3.md`). The rest of this section describes the
+behaviour with the switch on; its eval cases are `evals/allergen_answers/`.
+
 ```text
 get_item_details mit allergen_question: true
    known: true  → the guest hears the core's sentence from the table

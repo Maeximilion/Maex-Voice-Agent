@@ -38,6 +38,7 @@ from api.agent.guards import (
 )
 from api.agent.llm import LLMTurn, ToolCall
 from api.agent.loop import SAY_ALLERGENS_BEYOND
+from api.config import settings
 from api.domain.menu.normalize import normalize_query
 from api.domain.menu.numberwords import parse_cardinal
 from api.domain.menu.pos_convert import names_an_allergen
@@ -250,7 +251,12 @@ class ScriptedLLM:
             ):
                 self._allergy_talk = True
             if self._allergy_talk and "?" in input_text and _SAFETY.search(input_text):
-                return LLMTurn(say=SAY_ALLERGENS_BEYOND)
+                # Kitchen notes only: the prompt's one sentence for it.
+                return LLMTurn(
+                    say=SAY_ALLERGENS_BEYOND
+                    if settings.allergen_answers
+                    else SAY_ALLERGY_NOTED
+                )
         result = _as_tool_result(input_text)
         if result is not None:
             return self._after_tool(state_json, result)

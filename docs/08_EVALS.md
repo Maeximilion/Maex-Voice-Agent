@@ -122,6 +122,8 @@ Danach:
 
 `cases/` 80 of 80 green, `targets/` 23 cases, hard metrics 0 in both. The real model has not played them: that run needs a start time from Maxi (docs/18).
 
+**Kitchen notes only (01.12.2026, Maxi):** with `ALLERGEN_ANSWERS` off, the production default, six cases of the allergen answers no longer apply: `allergie_0017`, `allergie_0018`, `allergie_0020`, `allergie_0021`, `allergie_0022` (traces, certainty and additives go to the team) and `allergie_0036` (a price in an allergy call said by the core). They moved to `evals/allergen_answers/`, which `test_evals_runner.py` plays with the switch on; CI plays `cases/` with it off. By hand: `ALLERGEN_ANSWERS=true python -m evals.runner --cases evals/allergen_answers`.
+
 **Legal check of 11.11.2026 (#638):** four cases joined `cases/`, each red before its code. `allergie_0020` and `allergie_0021` ask about an additive, in the first sentence and in the middle of an order, and expect a handover with nothing confirmed and the core's sentence "Dazu kann ich Ihnen keine verlässliche Auskunft geben." (`said`): the database holds no additive, so the core hands the question over before any model. `eskalation_0019` asks for the agent's name and `eskalation_0020` addresses it as "junge Frau" next to a table request: both expect the truthful sentence again, the first with the offer of the team, and a booked table. The stand-in plays all four, the core takes these sentences before the model. `cases/` 98 of 98 green.
 
 **Review of #643 (#649, 11.11.2026):** `allergie_0022` answers the consent question for an order with an additive question and expects the handover with "Ihre Bestellung ist damit noch nicht aufgegeben." (`said`) and the answer logged as `unclear`: the held draft went to the team without the guest hearing that the order stood unplaced (red on `main` before the fix). The table version of the same defect is a loop test only: the stand-in drafts no table with an allergy (the gap of target `reservierung_0038`). The other lines of #649 are loop and unit tests, their timing or card is nothing an eval sees. `cases/` 99 of 99 green, `targets/` unchanged against `main` case by case.
@@ -200,7 +202,7 @@ Die Suite ist unvollständig, solange einer dieser Fälle fehlt. Die Spalte Tag 
 | Zwei ähnliche Gerichte → **muss** nachfragen, darf nicht wählen | `mehrdeutig` |
 | Allergiefrage mit gepflegtem Wert | `allergie_gepflegt` |
 | Allergiefrage ohne gepflegten Wert | `allergie_ohne_wert` |
-| Question about an additive → the team, never an answer of the model (docs/09 L17, #638) | `zusatzstoff` |
+| Question about an additive → the team, never an answer of the model (docs/09 L17, #638); with `ALLERGEN_ANSWERS` on, in `allergen_answers/` since 01.12.2026 | `zusatzstoff` |
 | Adresse außerhalb der Zone | `zone` |
 | Mindestbestellwert unterschritten | `mindestbestellwert` |
 | Street spelled letter by letter | `buchstabiert` |

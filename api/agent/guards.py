@@ -70,6 +70,7 @@ from api.domain.menu.normalize import normalize_query
 from api.domain.menu.numberwords import canonical_card, find_numbers, spoken_card
 from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.search import CLEAR_MATCHES
+from api.domain.menu.search import SAY_ALLERGY_NOTED as SAY_ALLERGY_NOTED
 from api.domain.menu.wishes import (
     HEALTH_NOTE_RE,
     _ingredient,
@@ -699,8 +700,8 @@ _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_
 _NOT_BOOKED = ToolResult(ok=False, error_code="conflict", hint=HINT_NOT_BOOKED)
 # The fixed sentences of an allergy turn (#798). The prompt gives the model
 # all but the offer, which the core says itself (`loop.py`). Drafts for the
-# legal check of the announcements (docs/09), like `SAY_ALLERGY_NOTE`.
-SAY_ALLERGY_NOTED = "Ihren Hinweis gebe ich an die Küche weiter."
+# legal check of the announcements (docs/09), like `SAY_ALLERGY_NOTE`. The
+# noted sentence lives with the search, which says it too (re-exported here).
 SAY_ASK_ALLERGY = "Worauf genau soll die Küche achten?"
 # A later allergy whose dish is unclear ("Meine Frau verträgt keinen Sesam",
 # #929, Maxi 24.11.2026).

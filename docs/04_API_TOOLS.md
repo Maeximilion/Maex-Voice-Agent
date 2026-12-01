@@ -360,6 +360,8 @@ abgestimmt (docs/09); der Wortlaut des Küchenhinweises steht fest (E14).
 ## `get_item_details`
 Für Rückfragen zu Optionen, Extras und Allergenen.
 
+With `ALLERGEN_ANSWERS` off (the default since 01.12.2026, docs/05 §3 Allergie) an `allergen_question: true` looks up no allergens: the `say` is "Ihren Hinweis gebe ich an die Küche weiter." (plus the sold-out sentence where it applies) and the model puts the question on the dish's note.
+
 **Request** `{ "call_id": "…", "tenant_id": "…", "menu_item_id": "…", "allergen_question": false }`
 
 `allergen_question` ist **Pflicht** und hat keine Vorgabe: nur der Agent weiß, ob der Gast nach Allergenen gefragt hat oder nach der Sauce. Fehlt das Feld, antwortet das Tool `invalid_input` - das fällt auf, ein stiller Vorgabewert nicht. The model never reads the `allergens` field of the result (`loop._tool_result_as_input`, #798): only the core's table sentence speaks a dish's allergens. In a turn that speaks of an allergy or of allergens the guest hears that table sentence for every dish looked up, flagged or not, or the team takes the call where a dish has no maintained value (docs/05 §4).

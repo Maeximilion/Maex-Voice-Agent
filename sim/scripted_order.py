@@ -29,9 +29,9 @@ from api.domain.menu.numberwords import (
     sole_item_number,
 )
 from api.domain.menu.search import (
-    SAY_ALLERGY_NOTE,
     SAY_NOT_FOUND,
     SAY_SOLD_OUT,
+    say_allergy_note,
     say_for_wish,
     say_understood,
 )
@@ -771,7 +771,7 @@ class PickupScript:
             item.note = kitchen_note(
                 item.note, ALLERGY_NOTE.format(ingredient=answer.ingredient)
             )
-            lead = SAY_ALLERGY_NOTE.format(name=item.name)
+            lead = say_allergy_note(item.name)
         if not self._allergy_for:
             self._allergy_named = False
         return self._next(slots, patch, lead=_join(lead, self._take_deferred()))

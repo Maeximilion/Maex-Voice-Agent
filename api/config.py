@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     # host of a setup link the stack makes (#571). Empty: the path alone.
     agent_domain: str = ""
     max_call_seconds: int = 420
+    # Off (Maxi, 01.12.2026): the agent never states allergens. An allergy or
+    # an ingredient question ends as the dish's kitchen note, nothing else. On
+    # brings back the answers from `item_allergens` with all their guards and
+    # the team callback for what no table answers (#798, L17).
+    allergen_answers: bool = False
     # Written into a new tenant by the seed (service_config.privacy_notice_address,
     # docs/09 L4). Empty: none, and the greeting leaves the sentence out.
     privacy_notice_address: str = ""

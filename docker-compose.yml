@@ -36,6 +36,8 @@ x-settings: &settings
   # setup link the operator makes in the dashboard (#571).
   AGENT_DOMAIN:
   MAX_CALL_SECONDS:
+  # Allergen answers from the database, off by default: kitchen notes only.
+  ALLERGEN_ANSWERS:
   PRIVACY_NOTICE_ADDRESS:
   N8N_WEBHOOK_URL:
   N8N_BASIC_AUTH_USER:
