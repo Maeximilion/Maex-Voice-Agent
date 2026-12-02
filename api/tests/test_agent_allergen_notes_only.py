@@ -83,6 +83,55 @@ def test_a_promise_of_the_model_becomes_the_note_sentence(session, known_tenant,
     assert session.scalars(select(Callback)).all() == []
 
 
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Nein, da sind keine Muscheln drin.",
+        "Die Pho Bo enthält keine Shrimps.",
+        "Da ist kein Lachs drin.",
+        "Da ist keine Austernsauce drin.",
+        "Da sind keine Calamari drin.",
+        "Da ist keine Butter drin.",
+        "Da ist kein Eigelb drin.",
+        "Die Pizza hat keinen Mozzarella.",
+    ],
+)
+def test_an_everyday_allergen_word_is_a_claim_too(session, known_tenant, claim):
+    """Shellfish, molluscs, fish, egg and milk in the words guests and
+    kitchens use (G0 code review #1130, finding 2)."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    result, _ = run(
+        session,
+        state,
+        "Ich habe eine Allergie gegen Meeresfrüchte, geht die Pho Bo?",
+        LLMTurn(say=claim),
+    )
+
+    assert result.say == [SAY_ALLERGY_NOTED]
+
+
+@pytest.mark.parametrize(
+    ("said", "answer"),
+    [
+        ("Haben Sie Lachs?", "Nein, Lachs haben wir leider nicht."),
+        ("Haben Sie Lachs?", "Wir haben leider keinen Lachs."),
+        ("Was ist die 13?", "Das ist ein mildes Butter Chicken."),
+        ("Einmal die Pho Bo auf den Namen Krebs.", "Danke, Herr Krebs."),
+        ("Einmal die Pho Bo auf den Namen Hummer.", "Danke, Herr Hummer."),
+        ("Was ist die 13?", "Das sind gebratene Austernpilze mit Gemüse."),
+    ],
+)
+def test_menu_talk_with_an_everyday_word_stays(session, known_tenant, said, answer):
+    """The everyday words count only where a dish is said to hold none (#1130
+    review)."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    result, _ = run(session, state, said, LLMTurn(say=answer))
+
+    assert result.say == [answer]
+
+
 def test_only_the_sentence_that_states_an_allergen_goes(session, known_tenant):
     state = state_for(session, known_tenant, phone=CALLER)
 

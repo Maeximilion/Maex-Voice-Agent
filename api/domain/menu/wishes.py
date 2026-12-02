@@ -1130,7 +1130,11 @@ HEALTH_NOTE = (
     "allergi|unvertr(ä|Ä|ae)glich|intoleran|wichtig *!!!"
     # The health words of `speaks_of_health` too: a note "Zöliakie" the model
     # wrote is deleted with the rest (Codex PR #788, P1).
-    "|[zc](ö|Ö|oe)liak|reagier|darf kein|vertr(ä|Ä|ae|a)gt? kein|meiden"
+    # The person forms of "vertragen", also with the negation behind
+    # ("verträgt Nüsse nicht", #1130 finding 5); "Verträge" and "Vertrages"
+    # stay out.
+    "|[zc](ö|Ö|oe)liak|reagier|darf kein|meiden"
+    "|vertr(ä|Ä|ae)gt|vertragt|vertrage |vertragen |vertrag kein"
 )
 HEALTH_NOTE_RE = re.compile(HEALTH_NOTE, re.IGNORECASE)
 

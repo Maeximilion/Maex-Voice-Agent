@@ -754,3 +754,23 @@ def test_eine_position_wird_nur_einmal_zerlegt(
     monkeypatch.setattr(dispatch_module, "position_parts", spy)
     run(session, tenant_id, call_id, "search_menu", {"query": "die 23 ohne Karotten"})
     assert calls.count("die 23 ohne Karotten") == 1
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "Ich habe eine Erdnussallergie, die 13 bitte",
+        "Ich habe eine Erdnussallergie, Nummer 13",
+    ],
+)
+def test_an_allergy_in_front_of_a_card_number_finds_the_dish(
+    session, tenant_id, call_id, query
+):
+    """`position_parts` puts the allergy behind its dish; the search reads
+    that part, not the sentence as said, which asked "Welche Nummer meinen
+    Sie?" (G0 code review #1130, finding 6)."""
+    result = run(session, tenant_id, call_id, "search_menu", {"query": query})
+
+    assert result.ok, result.say
+    assert [r["number"] for r in result.data["results"]] == ["13"]
+    assert result.data["wish"]["kind"] == "allergy"
