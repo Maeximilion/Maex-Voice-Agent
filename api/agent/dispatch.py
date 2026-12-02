@@ -304,10 +304,13 @@ def _search_menu(
     founds: list[SearchResult | AppError] = []
     if len(parts) <= 1:
         # Already split: search_menu does not check again (review PR #139).
+        # The one part as `position_parts` made it: an allergy said in front
+        # of a card number stands behind its dish there, while the sentence
+        # as said holds "more next to the number" and asks (#1130, finding 6).
         found = search_menu(
             session,
             tenant_id,
-            req.query,
+            parts[0] if parts else req.query,
             req.max_results,
             now=now,
             split_check=False,

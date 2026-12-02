@@ -1257,6 +1257,23 @@ def without_allergen_sentences(
     return " ".join(s for s in (noted if s is None else s for s in said) if s), refused
 
 
+# Everyday words for shellfish, molluscs, fish, egg and milk that no allergen
+# name of `pos_convert` holds (#1130, finding 2). They count only in a sentence
+# that says a dish holds none ("Da sind keine Muscheln drin", "Die Pizza hat
+# keinen Mozzarella"): plain menu talk ("Lachs haben wir leider nicht") and a
+# guest's name ("Danke, Herr Hummer") stay the model's.
+# shortcut: a closed word list, add a word when the call log shows it.
+_EVERYDAY_ALLERGEN = re.compile(
+    r"\b(?:muschel|auster(?!npilz)|calamar|kalmar|oktopus|pulpo|shrimp|scampi"
+    r"|gambas|hummer|languste|meeresfr(?:ü|ue)cht|lachs|forelle|sardelle"
+    r"|sardine|anchovi|kabeljau|eigelb|spiegelei|r(?:ü|ue)hrei|butter|joghurt"
+    r"|jogurt|quark|schmand|mozzarella|parmesan|feta|gouda)",
+    re.IGNORECASE,
+)
+_HOLDS_NONE = re.compile(r"\bkein\w*\b", re.IGNORECASE)
+_HOLDS = re.compile(r"\b(?:drin|enth(?:ä|ae)lt|enthalten|hat)\b", re.IGNORECASE)
+
+
 def _states_allergens(state: ConversationState, sentence: str) -> bool:
     """Does one sentence of the model's own words state something about
     allergens (`without_allergen_sentences`)?"""
@@ -1266,7 +1283,13 @@ def _states_allergens(state: ConversationState, sentence: str) -> bool:
         return True
     negated = _CLAIMED_ABSENCE.search(sentence) is not None
     rest = _without_dish_names(state, sentence, plain_only=negated, options=not negated)
-    return names_an_allergen(rest) or "allerg" in rest.lower()
+    if names_an_allergen(rest) or "allerg" in rest.lower():
+        return True
+    return bool(
+        _HOLDS_NONE.search(rest)
+        and _HOLDS.search(rest)
+        and _EVERYDAY_ALLERGEN.search(rest)
+    )
 
 
 def about_a_dish(
