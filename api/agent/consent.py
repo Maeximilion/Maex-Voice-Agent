@@ -299,8 +299,7 @@ def acknowledges(text: str) -> bool:
     if words and words[-1] == "dann" and words[-2:-1] != ["bis"]:
         return False
     return any(
-        (word in _ACKNOWLEDGING or word in _YES)
-        and not (word == "ja" and i in hedged)
+        (word in _ACKNOWLEDGING or word in _YES) and not (word == "ja" and i in hedged)
         for i, word in enumerate(words)
     ) and all(word in _YES or word in _FILLER or word in _CLOSING for word in words)
 

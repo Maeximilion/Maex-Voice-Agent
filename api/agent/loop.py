@@ -435,13 +435,14 @@ class ConversationLoop:
         # What the call was about before this sentence: a delivery the guest
         # complains about is no wish the call still has to serve.
         wish = state.intent
+        # The table read back, before a new number or allergy takes its draft
+        # back: a handover in this very turn still names it (Codex PR #369,
+        # G0 review #1130 finding 9).
+        open_table = self._open_table(state)
         if note_guest_details(state, user_text):
             # The core wrote the number itself, so a model has nothing to
             # report as understood (Codex PR #244, P2).
             self._ladder.record_success("phone")
-        # The table read back, before a new allergy takes its draft back: a
-        # handover in this very turn still names it (Codex PR #369).
-        open_table = self._open_table(state)
         kept = _note_allergy_said(state, user_text)
         if kept:
             # The draft read out before may not carry what the guest just
@@ -1173,6 +1174,7 @@ class ConversationLoop:
                     detail=user_text,
                     summary=lead or _DEFAULT_HANDOFF_SUMMARY,
                     ask_number=True,
+                    table=open_table,
                 )
                 handover.say = [s for s in (lead, *handover.say) if s]
                 if not handover.ended:
@@ -1212,6 +1214,21 @@ class ConversationLoop:
                 if late is not None:
                     late.say = [state.booking_say, *late.say]
                     return late
+                if state.order_id is not None and self._open_table(state):
+                    # The order is booked, the heard table it took the place
+                    # of is not: the guest hears so and the team books it,
+                    # the card names it (G0 review #1130, finding 8).
+                    handover = self._handoff(
+                        state,
+                        SAY_TO_THE_TEAM,
+                        detail=user_text,
+                        summary=_DEFAULT_HANDOFF_SUMMARY,
+                        ask_number=True,
+                    )
+                    handover.say = [state.booking_say, *handover.say]
+                    if not handover.ended:
+                        guards.note_said(state, " ".join(handover.say))
+                    return handover
                 # A table booked while an order stands unplaced: the line
                 # hangs up after this sentence, so it says so, as the team
                 # path does (`_table_to_team`; Codex PR #347).
@@ -1806,10 +1823,17 @@ class ConversationLoop:
 
     def _open_table(self, state: ConversationState) -> str | None:
         """The table read back and not yet confirmed, as the team reads it on
-        a card: party size, time in the restaurant's clock, the name."""
-        if state.stage != "readback_pending" or state.reservation_id is None:
+        a card: party size, time in the restaurant's clock, the name. Else the
+        heard table an order took the place of, while it is a draft
+        (`state.table_left`)."""
+        if state.stage == "readback_pending" and state.reservation_id is not None:
+            reservation = self._session.get(Reservation, state.reservation_id)
+        elif state.table_left is not None:
+            reservation = self._session.get(Reservation, state.table_left)
+            if reservation is not None and reservation.status != "draft":
+                return None
+        else:
             return None
-        reservation = self._session.get(Reservation, state.reservation_id)
         if reservation is None:
             return None
         when = reservation.reserved_for.astimezone(self._local_now(state).tzinfo)
