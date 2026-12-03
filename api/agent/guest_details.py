@@ -349,7 +349,24 @@ def numbers_said(sentence: str) -> set[str]:
     if _ends_with_other_digits(groups[-1]):
         return set()
     number = e164(groups[-1])
-    return {number} if number else set()
+    return {number} if number and not _cut_short(number) else set()
+
+
+# German mobile numbers (015, 016, 017) have ten or eleven digits behind +49.
+_GERMAN_MOBILE = re.compile(r"\+491[5-7]")
+
+
+def _cut_short(number: str) -> bool:
+    """Is the German `number` shorter than any number of its kind? A guest who
+    pauses inside the number ("0171 234", pause) is heard up to the pause, and
+    a callback to those digits reaches nobody (G0 review #1130, finding 11).
+    The same floor as digits said in words (`_SHORTEST_NUMBER`, the zero
+    included), ten digits for a mobile."""
+    if not number.startswith("+49"):
+        return False
+    national = len(number) - 3
+    shortest = 10 if _GERMAN_MOBILE.match(number) else _SHORTEST_NUMBER - 1
+    return national < shortest
 
 
 def _in_digits(sentence: str) -> str:
