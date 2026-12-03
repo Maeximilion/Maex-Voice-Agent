@@ -2225,6 +2225,15 @@ def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
         ("Okay, dann bis gleich", True),
         ("Ja dann, tschüss", True),
         ("Ja, bis dann", True),
+        # A goodbye before the "dann" is a whole goodbye; a sound, "bis" or a
+        # doubting "ja" at the end were cut off (code review of #1130 block 2).
+        ("Okay, bis gleich dann", True),
+        ("Okay, tschüss dann", True),
+        ("Alles klar, bis später dann", True),
+        ("Ja, ach", False),
+        ("Okay, bis", False),
+        ("Ja, na ja", False),
+        ("Okay, auf", False),
     ],
 )
 def test_what_answers_the_stated_time(text, taken):

@@ -104,11 +104,14 @@ class ConversationState(BaseModel):
     # booking sentence the model may say, and only word for word
     # (`guards.false_booking`); a new draft takes it back.
     booking_say: str | None = None
-    # A table read back and heard that the guest's order took the place of
-    # ("Ja, und dazu noch zwei Frühlingsrollen"): still a draft, never booked.
-    # Every handover names it and the order's yes hands it to the team, or the
-    # guest believes it booked (G0 review #1130, finding 8).
-    table_left: uuid.UUID | None = None
+    # The table draft whose read-back the guest heard (`guards.note_said`).
+    # Taken out of the state by an order ("Ja, und dazu noch zwei
+    # Frühlingsrollen"), a new number or an allergy, it is still a draft the
+    # guest may believe booked: handovers name it and the order's yes hands
+    # it to the team (G0 review #1130, finding 8). A correction of the table
+    # itself (`check_slot`, `create_reservation`) or a refused `confirm`
+    # clears it.
+    table_heard: uuid.UUID | None = None
     # Memory of the core, never sent to the model (guards.py, rule 2): the
     # dishes an order may name. `known` came from a clear match of search_menu,
     # or was a candidate the guest heard by name or card number. `offered` are
@@ -597,6 +600,8 @@ def apply_tool_result(
 
     Ausnahme: der Gast korrigiert nach dem Vorlesen. Dann ist der vorgelesene
     Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert."""
+    if name in _CORRECTING_THE_TABLE or _refused_for_good(name, result):
+        state.table_heard = None
     if state.stage == "readback_pending" and _supersedes(name, result):
         _drop_readback(state, name)
     if state.stage == "readback_pending" and _refused_for_good(name, result):
@@ -620,7 +625,6 @@ def apply_tool_result(
     # stuenden zwei bestaetigbare Vorgaenge im Prompt, und das naechste Ja
     # koennte den verlassenen bestaetigen (Codex PR #127).
     if name == "create_reservation":
-        state.table_left = None
         state.intent = "reservation"
         state.reservation_id = uuid.UUID(result.data["reservation_id"])
         state.order_id = None
@@ -629,7 +633,6 @@ def apply_tool_result(
         state.table_note = _note_of(args)
         _to_read_out(state, result)
     elif name == "draft_order":
-        _note_table_left(state, name)
         state.intent = (args or {}).get("type", "pickup")
         state.order_id = uuid.UUID(result.data["order_id"])
         state.reservation_id = None
@@ -771,6 +774,7 @@ _CORRECTING = frozenset({"check_slot", "create_reservation", "draft_order"})
 # get_item_details nicht: es beantwortet eine Frage (Allergene, Beschreibung) und
 # aendert nichts; eine andere Option geht nur ueber draft_order (Codex PR #127, P2).
 _MENU_LOOKUP = frozenset({"search_menu"})
+_CORRECTING_THE_TABLE = frozenset({"check_slot", "create_reservation"})
 _PICKUP_TOOLS = frozenset({"draft_order"}) | _MENU_LOOKUP
 
 
@@ -806,23 +810,10 @@ def _refused_for_good(name: str, result: ToolResult) -> bool:
     )
 
 
-def _note_table_left(state: ConversationState, name: str) -> None:
-    """Keeps the heard table read-back that order work (`name`) takes the
-    place of (`table_left`); a correction of the table itself leaves none."""
-    if (
-        name in _PICKUP_TOOLS
-        and state.stage == "readback_pending"
-        and state.reservation_id is not None
-        and state.readback_heard
-    ):
-        state.table_left = state.reservation_id
-
-
 def _drop_readback(state: ConversationState, name: str) -> None:
     """Die Absicht folgt dem Ablauf, der den alten Entwurf abloest: wechselt der
     Gast von der Bestellung zum Tisch und der Slot ist belegt, geht es danach um
     Alternativen, nicht mehr um die Abholung (Codex PR #127, P2)."""
-    _note_table_left(state, name)
     state.order_id = None
     state.reservation_id = None
     state.readback = None

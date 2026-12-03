@@ -242,6 +242,9 @@ SAY_ORDER_DROPPED = (
 # The same for a table read back and not yet confirmed (own review of PR #369).
 SAY_TABLE_NOT_BOOKED = "Ihre Reservierung ist damit noch nicht bestätigt."
 SUMMARY_OPEN_TABLE = "Offene Reservierung, nicht bestätigt:"
+# The card when the order's yes leaves a heard table open (G0 review #1130,
+# finding 8): the order is booked, the team books the table. Draft wording.
+SUMMARY_TABLE_LEFT = "Bestellung aufgegeben, der Tisch dazu ist noch nicht gebucht."
 # An open order that was a delivery, with the address the guest gave in the
 # call: the team does not ask for it again when it calls back (docs/24).
 SUMMARY_DELIVERY = "Lieferung an"
@@ -1214,15 +1217,16 @@ class ConversationLoop:
                 if late is not None:
                     late.say = [state.booking_say, *late.say]
                     return late
-                if state.order_id is not None and self._open_table(state):
+                if state.order_id is not None and self._left_table(state):
                     # The order is booked, the heard table it took the place
                     # of is not: the guest hears so and the team books it,
-                    # the card names it (G0 review #1130, finding 8).
+                    # the card names it (G0 review #1130, finding 8). The
+                    # call was understood: no "Nicht verstanden" (#977).
                     handover = self._handoff(
                         state,
                         SAY_TO_THE_TEAM,
-                        detail=user_text,
-                        summary=_DEFAULT_HANDOFF_SUMMARY,
+                        "out_of_scope",
+                        summary=SUMMARY_TABLE_LEFT,
                         ask_number=True,
                     )
                     handover.say = [state.booking_say, *handover.say]
@@ -1822,18 +1826,36 @@ class ConversationLoop:
         return None
 
     def _open_table(self, state: ConversationState) -> str | None:
+        """The table read back and not yet confirmed, else the heard one the
+        state no longer shows (`_left_table`)."""
+        return self._read_back_table(state) or self._left_table(state)
+
+    def _read_back_table(self, state: ConversationState) -> str | None:
         """The table read back and not yet confirmed, as the team reads it on
-        a card: party size, time in the restaurant's clock, the name. Else the
-        heard table an order took the place of, while it is a draft
-        (`state.table_left`)."""
-        if state.stage == "readback_pending" and state.reservation_id is not None:
-            reservation = self._session.get(Reservation, state.reservation_id)
-        elif state.table_left is not None:
-            reservation = self._session.get(Reservation, state.table_left)
-            if reservation is not None and reservation.status != "draft":
-                return None
-        else:
+        a card: party size, time in the restaurant's clock, the name."""
+        if state.stage != "readback_pending" or state.reservation_id is None:
             return None
+        return self._table_text(
+            state, self._session.get(Reservation, state.reservation_id)
+        )
+
+    def _left_table(self, state: ConversationState) -> str | None:
+        """The table the guest heard read back and the state no longer shows
+        (`state.table_heard`), while it is a draft: an order, a new number or
+        an allergy took its place, and the guest may believe it booked."""
+        if state.table_heard is None or (
+            state.stage == "readback_pending"
+            and state.reservation_id == state.table_heard
+        ):
+            return None
+        reservation = self._session.get(Reservation, state.table_heard)
+        if reservation is None or reservation.status != "draft":
+            return None
+        return self._table_text(state, reservation)
+
+    def _table_text(
+        self, state: ConversationState, reservation: Reservation | None
+    ) -> str | None:
         if reservation is None:
             return None
         when = reservation.reserved_for.astimezone(self._local_now(state).tzinfo)
@@ -2021,14 +2043,18 @@ class ConversationLoop:
         if open_named:
             where = self._delivery_address(state)
             return _marked(state, _judged_again(state, head + said, where)), []
-        table = self._open_table(state) or table
-        if table:
+        # The table read back, else the one the handover passes, and a heard
+        # table the state no longer shows next to it (G0 review #1130).
+        table = self._read_back_table(state) or table
+        left = self._left_table(state)
+        for each in dict.fromkeys(t for t in (table, left) if t):
             label = (
                 SUMMARY_REFUSED_TABLE
-                if isinstance(table, RefusedTable)
+                if isinstance(each, RefusedTable)
                 else SUMMARY_OPEN_TABLE
             )
-            head += f" {label} {table}."
+            head += f" {label} {each}."
+        table = table or left
         # The guest spoke of an allergy in the call: the team asks about the
         # kitchen note when it calls back, also where a note may carry it
         # already (ledger #764 review), and the card never names it (L13).

@@ -293,10 +293,15 @@ def acknowledges(text: str) -> bool:
     das richtig") or a bare "Alles richtig" asks."""
     words = _plain_words(text, asking=_asks_after_sounds)
     # A hedge is no yes (G0 review #1130, finding 7): the "ja" right after a
-    # sound doubts ("Na ja", "Ach ja", "Oh ja"), and a "dann" that ends the
-    # words and closes no "bis dann" was cut off before the rest ("Gut, dann").
+    # sound doubts ("Na ja", "Ach ja", "Oh ja"). Words that end in a sound, a
+    # hedged "ja", a "bis" or "auf", or a "dann" behind no goodbye ("Gut,
+    # dann", not "Tschüss dann") were cut off before the rest.
     hedged = {i + 1 for i, word in enumerate(words[:-1]) if word in _SOUNDS}
-    if words and words[-1] == "dann" and words[-2:-1] != ["bis"]:
+    if words and (
+        words[-1] in _SOUNDS | {"bis", "auf"}
+        or (words[-1] == "ja" and len(words) - 1 in hedged)
+        or (words[-1] == "dann" and not set(words[-2:-1]) & (_CLOSING - _SOUNDS))
+    ):
         return False
     return any(
         (word in _ACKNOWLEDGING or word in _YES) and not (word == "ja" and i in hedged)
