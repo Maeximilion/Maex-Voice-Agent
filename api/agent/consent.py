@@ -265,11 +265,12 @@ _ACKNOWLEDGING = frozenset(
 # "Alles klar, tschüss", "Okay, bis gleich", "Oh, okay", "Na gut". Refused, the
 # guest hangs up on a draft nobody sees (review of #678). Never an answer
 # alone: "Tschüss" or "Bis gleich" acknowledges nothing.
+_SOUNDS = frozenset({"oh", "ah", "aha", "ach", "na"})
 _CLOSING = frozenset(
     {"tschüss", "tschüs", "tschuess", "tschues", "tschau", "ciao", "bye"}
     | {"servus", "ade", "bis", "gleich", "später", "spaeter", "dann", "nachher"}
     | {"auf", "wiederhören", "wiederhoeren", "wiedersehen"}
-    | {"oh", "ah", "aha", "ach", "na"}
+    | _SOUNDS
 )
 
 
@@ -291,9 +292,17 @@ def acknowledges(text: str) -> bool:
     here; a question mark, a verb before its subject ("Ist das gut", "Oh, ist
     das richtig") or a bare "Alles richtig" asks."""
     words = _plain_words(text, asking=_asks_after_sounds)
-    return any(word in _ACKNOWLEDGING or word in _YES for word in words) and all(
-        word in _YES or word in _FILLER or word in _CLOSING for word in words
-    )
+    # A hedge is no yes (G0 review #1130, finding 7): the "ja" right after a
+    # sound doubts ("Na ja", "Ach ja", "Oh ja"), and a "dann" that ends the
+    # words and closes no "bis dann" was cut off before the rest ("Gut, dann").
+    hedged = {i + 1 for i, word in enumerate(words[:-1]) if word in _SOUNDS}
+    if words and words[-1] == "dann" and words[-2:-1] != ["bis"]:
+        return False
+    return any(
+        (word in _ACKNOWLEDGING or word in _YES)
+        and not (word == "ja" and i in hedged)
+        for i, word in enumerate(words)
+    ) and all(word in _YES or word in _FILLER or word in _CLOSING for word in words)
 
 
 def _asks_after_sounds(lowered: str) -> bool:

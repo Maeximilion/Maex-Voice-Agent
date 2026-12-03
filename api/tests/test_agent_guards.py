@@ -2211,6 +2211,20 @@ def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
         ("Nein", False),
         ("Oh, so lange?", False),
         ("Gut, dann hole ich es ab", False),
+        # A hedge is no yes (G0 review #1130, finding 7): a sound before the
+        # "ja" doubts, a trailing "dann" was cut off before the rest.
+        ("Na ja.", False),
+        ("Na ja ...", False),
+        ("Ach ja.", False),
+        ("Oh ja.", False),
+        ("Ja, dann.", False),
+        ("Gut, dann.", False),
+        ("Na dann.", False),
+        ("Na ja, okay", True),
+        ("Ach ja, stimmt", True),
+        ("Okay, dann bis gleich", True),
+        ("Ja dann, tschüss", True),
+        ("Ja, bis dann", True),
     ],
 )
 def test_what_answers_the_stated_time(text, taken):
