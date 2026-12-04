@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from api.domain.menu.numberwords import spoken_card
+from api.domain.menu.wishes import names_a_removal
 from api.domain.reservations.spoken import COUNTS
 from api.models import Address, Order
 
@@ -83,8 +84,14 @@ def spoken_line(line: SpokenLine) -> str:
         f"{spoken_times(line.quantity).capitalize()} Nummer {spoken_card(line.number)} "
         f"{line.name}"
     )
-    if line.options:
-        text += " mit " + " und ".join(o["option"] for o in line.options)
+    names = [o["option"] for o in line.options]
+    added = [name for name in names if not names_a_removal(name)]
+    if added:
+        text += " mit " + " und ".join(added)
+    # The register's deductions ("Ohne Fleisch") are read back as they are.
+    for name in names:
+        if names_a_removal(name):
+            text += f", {name}"
     if line.note:
         # The guest's note, named as theirs (#798).
         text += f", Ihr Hinweis: {line.note}"
