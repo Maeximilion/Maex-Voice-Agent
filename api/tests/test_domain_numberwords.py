@@ -876,6 +876,32 @@ def test_prefixed_number_next_to_number_or_name_asks_back(text):
     assert sole_item_number(text, CARD) == (None, True)
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "S12 Nummer 13",
+        "die S12 Nummer 13",
+        "S zwölf Nummer dreizehn",
+        "Sushi zwölf Nummer dreizehn",
+        "SM1 Nummer 12",
+        "zwei S zwölf Nummer 13",
+    ],
+)
+def test_prefixed_number_before_a_marker_is_no_quantity(text):
+    """A prefixed number before "Nummer" is a dish of its own, never the
+    quantity of the marked one: S12 is not dropped silently, the sentence
+    asks back (G0 code review #1130 finding 14)."""
+    assert sole_item_number(text, CARD) == (None, True)
+
+
+@pytest.mark.parametrize(
+    ("text", "cards"), [("zwei Nummer 23", ("23",)), ("2 Nummer 23", ("23",))]
+)
+def test_plain_quantity_before_a_marker_stays(text, cards):
+    ref, unclear = sole_item_number(text, CARD)
+    assert not unclear and ref is not None and ref.cards == cards
+
+
 @pytest.mark.parametrize("text", ["Nummer n 23", "Nummer, n 23"])
 def test_colloquial_n_is_not_a_prefix(text):
     """'n (einen) after the marker is not a number "n23"."""
