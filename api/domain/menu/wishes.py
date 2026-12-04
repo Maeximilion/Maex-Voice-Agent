@@ -1982,7 +1982,7 @@ def _removal_option(text: str, groups: list[OptionGroup]) -> Wish | None:
     for group in groups:
         for option in group.options:
             name = _words(option.name)
-            if not names_a_removal(option.name):
+            if not name or name[0] not in _REMOVE:
                 continue
             n = len(name)
             for i in range(len(said) - n + 1):
