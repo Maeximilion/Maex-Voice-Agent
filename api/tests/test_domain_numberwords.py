@@ -895,7 +895,13 @@ def test_prefixed_number_before_a_marker_is_no_quantity(text):
 
 
 @pytest.mark.parametrize(
-    ("text", "cards"), [("zwei Nummer 23", ("23",)), ("2 Nummer 23", ("23",))]
+    ("text", "cards"),
+    [
+        ("zwei Nummer 23", ("23",)),
+        ("2 Nummer 23", ("23",)),
+        # "ist" or "es" may be the letter S, or not: no definite prefix.
+        ("ist zwei Nummer 13", ("13",)),
+    ],
 )
 def test_plain_quantity_before_a_marker_stays(text, cards):
     ref, unclear = sole_item_number(text, CARD)

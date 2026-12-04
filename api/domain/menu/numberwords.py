@@ -1511,9 +1511,8 @@ def sole_item_number(
             continue
         if any(k in invalid_at for k in range(span.start, span.end)):
             continue
-        if (span.end in marker_at and not span.prefixes) or _quantity_before_prefix(
-            span
-        ):
+        definite = bool(span.prefixes) and "" not in span.prefixes
+        if (span.end in marker_at and not definite) or _quantity_before_prefix(span):
             # "zwei Nummer 23", "zwei S zwölf": quantity before marker or prefix.
             # A prefixed number is a dish of its own ("S12 Nummer 13" asks
             # back, G0 code review #1130 finding 14).
