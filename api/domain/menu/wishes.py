@@ -1403,6 +1403,11 @@ def removal_with(wish: Wish) -> str | None:
     Pho Bo, ohne Zwiebeln")."""
     if wish.kind == "note":
         return wish.text
+    if wish.kind == "option" and wish.option and names_a_removal(wish.option):
+        # The register's "Ohne Fleisch" is a removal to the kitchen as well;
+        # next to an allergy it stays in the note (shortcut: its deduction is
+        # not taken there; take it when the allergy path keeps options).
+        return wish.text
     if wish.kind != "allergy" or wish.note:
         return wish.note
     if wish.ingredient is None:
@@ -1958,8 +1963,74 @@ def _plain_removals(head: str, groups: list[OptionGroup]) -> bool:
     return not speaks_of_health(head)
 
 
+def names_a_removal(option: str) -> bool:
+    """Does the option's name begin with a removal word, as the register's
+    deductions do ("Ohne Fleisch" -1,00 EUR)? It is read back without "mit"."""
+    words = _words(option)
+    return bool(words) and words[0] in _REMOVE
+
+
+def _removal_option(text: str, groups: list[OptionGroup]) -> Wish | None:
+    """The wish that names an option called with a removal word ("ohne
+    Fleisch" for the register's "Ohne Fleisch"), or None. A plain removal
+    next to it stays its note; anything else next to it is asked about, never
+    a note that hides the deduction (G0 code review #1130 finding 12)."""
+    tokens, folded = _tokens(text)
+    said = [
+        (token, word) for token, word in zip(tokens, folded, strict=True) if word != ","
+    ]
+    for group in groups:
+        for option in group.options:
+            name = _words(option.name)
+            if not names_a_removal(option.name):
+                continue
+            n = len(name)
+            for i in range(len(said) - n + 1):
+                # Any removal word in front: "kein Fleisch" is "Ohne Fleisch".
+                if (
+                    said[i][1] not in _REMOVE
+                    or [word for _, word in said[i + 1 : i + n]] != name[1:]
+                ):
+                    continue
+                start, end = said[i][0].start(), said[i + n - 1][0].end()
+                rest = [
+                    part
+                    for part in (text[:start], text[end:])
+                    if any(w not in _FILL and w != "," for w in _words(part))
+                ]
+                note = None
+                if rest:
+                    left = _classify(_clean(_without_lead(rest[0])), groups)
+                    if len(rest) > 1 or left.kind != "note":
+                        return Wish(text=text, kind="unknown")
+                    note = left.text
+                return Wish(
+                    text=text,
+                    kind="option",
+                    group=group.group,
+                    option=option.name,
+                    price_delta_cents=option.price_delta_cents,
+                    reason=option.reason,
+                    note=note,
+                )
+    return None
+
+
+def _without_lead(part: str) -> str:
+    """`part` from its first word that is no joining word on ("und ohne
+    Zwiebeln" -> "ohne Zwiebeln")."""
+    tokens, folded = _tokens(part)
+    for token, word in zip(tokens, folded, strict=True):
+        if word != "," and word not in _LEAD_FILLER:
+            return part[token.start() :]
+    return ""
+
+
 def _classify(text: str, groups: list[OptionGroup]) -> Wish:
     """A wish without an allergy in it, `text` already cleaned."""
+    removal_option = _removal_option(text, groups)
+    if removal_option is not None:
+        return removal_option
     words = _words(text)
     lead = next((w for w in words if w not in _LEAD_FILLER), None)
     if lead in _REMOVE:
@@ -2054,6 +2125,13 @@ def _classify(text: str, groups: list[OptionGroup]) -> Wish:
                 groups=[group.group for group, _, _ in found],
             )
         chosen.append(found[0])
+    if any(
+        group.required and _adds_a_portion(head, _spots(option.name, group.group, head))
+        for group, option, _ in chosen
+    ):
+        # A required group only swaps one choice for another: "mit extra
+        # Huhn" is no extra portion (G0 code review #1130 finding 13).
+        return Wish(text=text, kind="unknown")
     said = set().union(*(used for _, _, used in chosen))
     if len({group.group for group, _, _ in chosen}) < len(chosen) or sum(
         len(used) for _, _, used in chosen
@@ -2333,6 +2411,16 @@ def _names(option: str, group: str, said: list[str]) -> set[str]:
         return set(words)
     compound = words[0] + "".join(_words(group)) if len(words) == 1 else None
     return {compound} if compound in said else set()
+
+
+def _adds_a_portion(said: list[str], spots: set[int]) -> bool:
+    """Is the option at `spots` wished on top: "extra Huhn", "noch Huhn
+    dazu"? An "extra" inside the option's own name is part of `spots`."""
+    if not spots:
+        return False
+    at = min(spots)
+    before = said[at - 1] if at > 0 else None
+    return before == "extra" or (before == "noch" and "dazu" in said[at:])
 
 
 def _spots(option: str, group: str, said: list[str]) -> set[int]:
