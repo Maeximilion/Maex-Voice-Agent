@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 
@@ -19,7 +20,12 @@ from api.core import envelope
 from api.core.auth import require_kitchen_token, require_ops_token, require_token
 from api.core.database_role import refuse_a_superuser_role
 from api.core.errors import AppError
-from api.core.logging import configure_logging, get_logger, request_context_middleware
+from api.core.logging import (
+    configure_logging,
+    error_text,
+    get_logger,
+    request_context_middleware,
+)
 from api.core.tool_log import tool_call_log_middleware
 from api.db import engine, get_db
 from api.domain.calls import end_call, start_call
@@ -67,8 +73,24 @@ mount_gui(app)
 
 
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "env": settings.env}
+def health(session: Session = Depends(get_db)) -> JSONResponse:
+    """The off-site uptime check and the container's healthcheck read this,
+    and nothing else would see a dead customer database (docs/02 section 5,
+    #1130): 503 when it does not answer.
+    shortcut: the request engine has no connect timeout, so a database
+    stalled at the network level holds this request until the caller's own
+    timeout counts it as down; give it a bounded engine if that ever piles up."""
+    try:
+        session.execute(text("select 1"))
+    except Exception as exc:  # noqa: BLE001 - any failure is a database that is down
+        logger.error(
+            "health: the database does not answer",
+            extra={"extra": {"error": error_text(exc)}},
+        )
+        return JSONResponse(
+            {"status": "database_down", "env": settings.env}, status_code=503
+        )
+    return JSONResponse({"status": "ok", "env": settings.env})
 
 
 @app.post("/v1/tools/ping", dependencies=[Depends(require_token)])

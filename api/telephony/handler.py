@@ -739,6 +739,22 @@ class CallHandler:
             if isinstance(exc, _DATABASE_DOWN):
                 live.database_lost = True
             self._fail(live.session_id, live)
+            return
+        self._release(live)
+
+    def _release(self, live: _LiveCall) -> None:
+        """Ends the transaction the step's reads opened (every write commits
+        itself), so the call's connection goes back to the pool between two
+        events. Held idle in transaction, a database restart while the guest
+        speaks sent the call to the team on its next turn, where the pool's
+        pre-ping hands a fresh connection (#1130 finding 18)."""
+        if live.finished:
+            return  # the log's writer has the session now, maybe on another thread
+        try:
+            live.session.rollback()
+        except Exception:
+            # The next event checks a connection out again, or fails there.
+            logger.exception("the call's transaction could not be ended")
 
     def _fail(
         self,

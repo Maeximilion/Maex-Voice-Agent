@@ -1690,6 +1690,42 @@ def test_a_turn_that_waits_on_a_lock_goes_to_the_team_at_the_bound(
     assert _logged(session, "s-1").outcome == "error"
 
 
+def test_a_database_restart_between_two_turns_keeps_the_call(
+    session, tenant, migrated_db_url, bounded
+):
+    """The key terms' savepoint left every turn inside a transaction, so the
+    call's connection stayed checked out, idle in transaction, and a database
+    restart between two turns sent the guest to the team although a fresh
+    connection would work (#1130 finding 18). A turn ends its transaction:
+    the pool's pre-ping replaces the dead connection on the next one."""
+    from sqlalchemy import event
+
+    pids: list[int] = []
+    event.listen(
+        bounded.kw["bind"],
+        "connect",
+        lambda dbapi, _record: pids.append(dbapi.info.backend_pid),
+    )
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port, session_factory=bounded)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", WISH)
+    assert pids
+
+    holder = create_engine(migrated_db_url)
+    with holder.connect() as conn:
+        for pid in pids:
+            conn.execute(text("select pg_terminate_backend(:pid)"), {"pid": pid})
+    holder.dispose()
+    handler.on_user_turn("s-1", "Auf den Namen Mueller.")
+
+    assert SAY_OUTAGE not in port.says("s-1")
+    assert port.transfers("s-1") == []
+    handler.on_call_ended("s-1")
+    assert _logged(session, "s-1").outcome != "error"
+
+
 class _LateModel:
     """The scripted model, taking `late` seconds of the call's clock per
     answer: what the guest has waited when a tool starts."""
@@ -2856,14 +2892,16 @@ def test_a_guest_who_hangs_up_on_the_outage_sentence_keeps_the_kitchen_marker(
 
 
 def _booked_then_broken(session, tenant) -> "_Wire":
-    """On the wire: a table is booked, and the line breaks while the guest
-    hears the confirmation, so the outage sentence follows it."""
+    """On the wire: a table is booked, and the line never reports the end of
+    the confirmation, so the outage sentence follows it. Not a line that
+    reports itself broken: the close behind that is the router's, not the
+    guest's (#1130)."""
     wire = _Wire(session, tenant)
     wire.until_the_read_back()
     wire.played()
     wire.says("Ja, passt so.")
     assert _reservation_of(session, "voice-1").status == "confirmed"
-    wire.call.broken()
+    wire.now += 60.0
     wire.call.drain()
     assert wire.line.played()[-1] == SAY_OUTAGE
     return wire

@@ -648,7 +648,7 @@ With a rule of the catalogue that answers the guest's sentence, the conversation
 
 | Endpunkt | Zweck |
 |---|---|
-| `GET /health` | Liveness für Monitoring und Compose |
+| `GET /health` | Liveness and readiness for monitoring and Compose: `select 1` on the database, 503 `{"status": "database_down"}` when it does not answer (#1130) |
 | `POST /v1/calls/start` | Opens the call log; exists in `ENV=dev` and `test` only (Maxi, 03.11.2026, #252): it takes any caller ID and recognition trusts it, while the voice layer opens its calls in its own process. Elsewhere the path answers 404 |
 | `POST /v1/calls/end` | Closes the call log of a call that exists; like `start`, in `ENV=dev` and `test` only (Maxi, 03.11.2026): the voice layer ends its calls in its own process, and elsewhere a token holder with a call's id could end its log early. Elsewhere the path answers 404 |
 | `GET /v1/gui/...` | Daten für die Oberfläche |

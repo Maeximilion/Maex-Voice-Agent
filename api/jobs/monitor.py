@@ -137,8 +137,9 @@ def asterisk_seen() -> float | None:
         f"{settings.voice_url}/asterisk/seen", timeout=settings.n8n_timeout_seconds
     )
     response.raise_for_status()
-    seconds: float | None = response.json()["seconds"]
-    return seconds
+    seconds = response.json()["seconds"]
+    # Anything but a number is an answer the monitor cannot read (#1130).
+    return None if seconds is None else float(seconds)
 
 
 def check(
@@ -354,7 +355,8 @@ def _no_caller_audio(session: Session, tenant: Tenant, since: datetime) -> bool:
 def _voice_layer(hour: str, probe: Callable[[], float | None]) -> list[Alarm]:
     try:
         seen = probe()
-    except (httpx.HTTPError, ValueError, KeyError) as exc:
+    except Exception as exc:  # noqa: BLE001 - a mistyped VOICE_URL or an odd answer
+        # must not drop the tenant's whole pass with every other alarm (#1130).
         return [
             (
                 "voice_down",

@@ -477,6 +477,39 @@ def test_a_healthy_voice_layer_stays_quiet(session, tenant_id, with_voice):
     assert run_voice(session, 15.0).sent == []
 
 
+def test_a_mistyped_voice_url_is_a_voice_down_not_a_lost_pass(
+    session, tenant_id, monkeypatch
+):
+    """A letter in the port (`8OO1`): httpx raises InvalidURL, which escaped
+    the voice check and dropped the tenant's whole pass, with every other
+    alarm and the day report in it (#1130 finding 23)."""
+    monkeypatch.setattr(settings, "voice_url", "http://voice:8OO1")
+    pushes = Pushes()
+
+    monitor.check(session, NOW, send=pushes)
+
+    assert pushes.titles() == ["Voice layer not answering"]
+
+
+@pytest.mark.parametrize("answer", [{"seconds": "soon"}, {"seconds": [1]}, [1]])
+def test_an_odd_answer_of_voice_is_a_voice_down(
+    session, tenant_id, with_voice, monkeypatch, answer
+):
+    class Response:
+        def raise_for_status(self) -> None:
+            pass
+
+        def json(self) -> object:
+            return answer
+
+    monkeypatch.setattr(httpx, "get", lambda url, **kwargs: Response())
+    pushes = Pushes()
+
+    monitor.check(session, NOW, send=pushes)
+
+    assert pushes.titles() == ["Voice layer not answering"]
+
+
 def test_a_stack_without_voice_is_not_probed(session, tenant_id, monkeypatch):
     monkeypatch.setattr(settings, "voice_url", "")
 

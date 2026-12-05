@@ -188,6 +188,8 @@ class CallSession:
         # The voice failed on this call, and the core knows.
         self._failed = False
         self._failure_told = False
+        # The line reported itself broken (`broken`): the close behind it is ours.
+        self._line_broke = False
         # The mouth failed on this call: it is not asked again.
         self._mouth_failed = False
         # The recording of this call while it runs, and its file until a
@@ -221,8 +223,11 @@ class CallSession:
         """The caller's leg is gone."""
         # Read here, on the line's side: a first sentence still being made
         # answers the leg after this, while the event waits behind it (#652).
-        self._closed_unanswered = not self._answered
-        self._closed_at = self._clock()
+        # The first report only: the router's writer reports the same close
+        # again once a send into it fails, after the leg was answered (#1130).
+        if self._closed_at is None:
+            self._closed_unanswered = not self._answered
+            self._closed_at = self._clock()
         self._post("closed")
 
     def broken(self) -> None:
@@ -565,9 +570,12 @@ class CallSession:
         self._team_leg = True
 
     def _on_closed(self, at: float, _: None) -> None:
-        self._end("closed")
+        # Behind a broken line the router closed the leg itself: no caller
+        # who hung up, the dialplan rings the team (#1130, docs/20 section 4).
+        self._end("failed" if self._line_broke else "closed")
 
     def _on_broken(self, at: float, _: None) -> None:
+        self._line_broke = True
         self._voice_failed()
 
     def _timers(self, now: float) -> None:
