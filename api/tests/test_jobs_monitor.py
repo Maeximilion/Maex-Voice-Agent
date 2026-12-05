@@ -491,7 +491,18 @@ def test_a_mistyped_voice_url_is_a_voice_down_not_a_lost_pass(
     assert pushes.titles() == ["Voice layer not answering"]
 
 
-@pytest.mark.parametrize("answer", [{"seconds": "soon"}, {"seconds": [1]}, [1]])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"seconds": "soon"},
+        {"seconds": "12"},
+        {"seconds": [1]},
+        {"seconds": True},
+        {"seconds": float("nan")},
+        {"seconds": -1},
+        [1],
+    ],
+)
 def test_an_odd_answer_of_voice_is_a_voice_down(
     session, tenant_id, with_voice, monkeypatch, answer
 ):

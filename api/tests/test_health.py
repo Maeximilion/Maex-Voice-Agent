@@ -107,19 +107,22 @@ def test_health_is_down_without_its_database():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
 
-    from api.db import get_db
+    from api.main import health_db
 
-    dead = create_engine("postgresql+psycopg://maex:maex@127.0.0.1:9/maex")
+    dead = create_engine(
+        "postgresql+psycopg://maex:maex@127.0.0.1:9/maex",
+        connect_args={"connect_timeout": 1},
+    )
 
     def no_database():
         with Session(dead) as session:
             yield session
 
-    app.dependency_overrides[get_db] = no_database
+    app.dependency_overrides[health_db] = no_database
     try:
         r = client.get("/health")
     finally:
-        app.dependency_overrides.pop(get_db)
+        app.dependency_overrides.pop(health_db)
         dead.dispose()
 
     assert r.status_code == 503

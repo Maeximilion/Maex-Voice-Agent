@@ -39,6 +39,7 @@ details.
 """
 
 import logging
+import math
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 
@@ -138,8 +139,18 @@ def asterisk_seen() -> float | None:
     )
     response.raise_for_status()
     seconds = response.json()["seconds"]
-    # Anything but a number is an answer the monitor cannot read (#1130).
-    return None if seconds is None else float(seconds)
+    if seconds is None:
+        return None
+    # Anything but a plain age in seconds is an answer the monitor cannot
+    # read, never a healthy Asterisk (#1130): NaN would pass every limit.
+    if (
+        isinstance(seconds, bool)
+        or not isinstance(seconds, int | float)
+        or not math.isfinite(seconds)
+        or seconds < 0
+    ):
+        raise ValueError(f"voice answered no age in seconds: {seconds!r}")
+    return float(seconds)
 
 
 def check(
@@ -355,8 +366,12 @@ def _no_caller_audio(session: Session, tenant: Tenant, since: datetime) -> bool:
 def _voice_layer(hour: str, probe: Callable[[], float | None]) -> list[Alarm]:
     try:
         seen = probe()
-    except Exception as exc:  # noqa: BLE001 - a mistyped VOICE_URL or an odd answer
+    except Exception as exc:
+        # A mistyped VOICE_URL or an odd answer
         # must not drop the tenant's whole pass with every other alarm (#1130).
+        if not isinstance(exc, httpx.HTTPError):
+            # Not an outage of voice: a setting or the probe is wrong.
+            logger.exception("the voice probe failed")
         return [
             (
                 "voice_down",
