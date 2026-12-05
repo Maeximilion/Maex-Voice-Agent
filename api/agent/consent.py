@@ -472,24 +472,33 @@ _TAKE_BACK = ("widerruf",)
 _CONSENT = frozenset(
     {"einwilligung", "zustimmung", "einverständnis", "einverstaendnis"}
 )
-_BACK = frozenset({"zurück", "zurueck"})
+# Word starts: "zurückziehen", "zurücknehmen" (#1130 finding 17).
+_BACK = ("zurück", "zurueck")
 # A refusal of the recording question may carry these besides its no: "Nein,
 # das möchte ich nicht", "Nein, auf keinen Fall", "Nein, ich bin dagegen".
 # Never part of a yes: "Ja, auf keinen Fall" stays unclear.
 _REFUSE = frozenset({"möchte", "moechte", "will", "dagegen", "auf", "keinen", "fall"})
 _STOPPED = ("stop", "beend", "lösch", "loesch", "abbrech", "ende", "aufhör", "aufhoer")
-_NOT = frozenset({"aus", "nicht", "keine", "kein", "ohne", "weg", "abschalten"})
+# "Ich widerspreche der Aufnahme": an objection names the recording, unlike
+# the plain "Da muss ich widersprechen" about an order.
+_OBJECTED = ("widersprech", "widerspruch")
+_NOT = frozenset(
+    {"aus", "nicht", "nichts", "keine", "kein", "keinen", "ohne", "weg"}
+    | {"abschalten", "abstellen"}
+)
 # "Aufnahmestopp", "Aufzeichnungsende": the stop in one word, the noun first.
 _RECORDING_NOUNS = ("aufnahme", "aufzeichnung", "mitschnitt")
 # "Hören Sie auf, mich aufzunehmen": "aufhören" split in two, as German does.
 _HEAR = ("hör", "hoer")
+# "Schalten Sie die Aufnahme ab": "abschalten" split the same way.
+_SWITCH = ("schalt", "stell")
 # What may stand next to the words of a stop without saying anything else.
 _ONLY_A_STOP = frozenset(
     {"sie", "die", "ich", "will", "möchte", "moechte", "werden", "wieder", "jetzt"}
     | {"mich", "uns", "auf", "das", "meine", "mehr", "bin", "damit"}
     | _SPLIT_VERBS
     | _CONSENT
-    | _BACK
+    | {"ab", "der", "gegen"}
     | {"nehme", "einverstanden"}
 )
 
@@ -597,15 +606,18 @@ def stops_recording(text: str) -> bool:
     said = set(words)
     if any(_stop_in_one_word(word) or word.startswith(_TAKE_BACK) for word in words):
         return True
-    if _CONSENT & said and _BACK & said:
+    if _CONSENT & said and any(word.startswith(_BACK) for word in words):
         return True
     if {"nicht", "mehr", "einverstanden"} <= said:
         return True
     if "auf" in said and _SPLIT_VERBS & said and _PLAIN_NOT & said:
         return True
-    split_stop = "auf" in said and any(word.startswith(_HEAR) for word in words)
+    split_stop = ("auf" in said and any(word.startswith(_HEAR) for word in words)) or (
+        "ab" in said and any(word.startswith(_SWITCH) for word in words)
+    )
     return bool(_RECORDED & said) and (
-        split_stop or any(word in _NOT or word.startswith(_STOPPED) for word in words)
+        split_stop
+        or any(word in _NOT or word.startswith(_STOPPED + _OBJECTED) for word in words)
     )
 
 
@@ -614,8 +626,7 @@ def only_stops_recording(text: str) -> bool:
     return stops_recording(text) and all(
         word in _RECORDED
         or word in _NOT
-        or word.startswith(_STOPPED)
-        or word.startswith(_HEAR)
+        or word.startswith(_STOPPED + _OBJECTED + _HEAR + _SWITCH + _BACK)
         or word.startswith(_TAKE_BACK)
         or _stop_in_one_word(word)
         or word in _FILLER

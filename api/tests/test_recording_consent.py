@@ -270,6 +270,15 @@ def test_what_follows_the_answer_goes_on_without_it(said, rest):
         "Ich bin damit nicht mehr einverstanden.",
         "Ich widerrufe meine Einwilligung.",
         "Ich nehme meine Zustimmung zurück.",
+        # #1130 finding 17: ordinary wordings of the G0 code review.
+        "Ich möchte meine Einwilligung zurückziehen.",
+        "Ich ziehe meine Zustimmung zurück.",
+        "Ich widerspreche der Aufnahme.",
+        "Widerspruch gegen die Aufzeichnung.",
+        "Bitte keinen Mitschnitt.",
+        "Nichts aufnehmen, bitte.",
+        "Schalten Sie die Aufnahme ab.",
+        "Stellen Sie die Aufzeichnung ab.",
     ],
 )
 def test_a_withdrawal_is_heard_in_many_wordings(said):
@@ -290,6 +299,9 @@ def test_a_withdrawal_is_heard_in_many_wordings(said):
         "Nehmen Sie bitte meine Bestellung auf.",
         "Nehmen Sie meine Bestellung auf, ohne Zwiebeln.",
         "Ich bin damit einverstanden.",
+        "Da muss ich widersprechen, ich wollte die 23.",
+        "Schalten Sie bitte ab.",
+        "Die Aufnahme ab 18 Uhr?",
     ],
 )
 def test_a_sentence_without_both_halves_is_no_withdrawal(said):
@@ -302,6 +314,10 @@ def test_a_stop_with_more_in_it_is_not_only_a_stop():
     assert only_stops_recording("Aufnahmestopp.")
     assert only_stops_recording("Nehmen Sie das bitte nicht auf.")
     assert only_stops_recording("Ich widerrufe meine Einwilligung.")
+    assert only_stops_recording("Ich möchte meine Einwilligung zurückziehen.")
+    assert only_stops_recording("Ich widerspreche der Aufnahme.")
+    assert only_stops_recording("Bitte keinen Mitschnitt.")
+    assert only_stops_recording("Schalten Sie die Aufnahme ab.")
     assert not only_stops_recording("Aufnahme stoppen, und noch eine Cola.")
     assert not only_stops_recording("Aufnahmestopp, und noch eine Cola.")
 
