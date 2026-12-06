@@ -232,9 +232,9 @@ def backup_passphrase(stack: Path, env_path: Path) -> None:
     if not path.exists():
         passphrase = secrets.token_hex(32)
         write_private(path, passphrase + "\n", 0o600)
-        # Shown once, as the push passwords: a lost server takes the file along,
-        # and the off-site copies open only with it.
-        print(f"Backup passphrase, once, keep it with the .env: {passphrase}")
+        # Named, never printed: a lost server takes the file along, and the
+        # off-site copies open only with it.
+        print(f"Backup passphrase in {path}: keep a copy with the .env")
     current = env_path.read_text(encoding="utf-8")
     write_private(
         env_path, env_text(current, {"BACKUP_PASSPHRASE_FILE": str(path)}), 0o600

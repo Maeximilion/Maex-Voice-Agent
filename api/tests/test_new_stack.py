@@ -813,9 +813,10 @@ def test_every_stack_gets_a_backup_passphrase_of_its_own(tmp_path, monkeypatch, 
     assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in files)
     first, second = (f.read_text().strip() for f in files)
     assert len(first) >= 32 and first != second
-    # Shown once: a lost server takes the file, the off-site dumps need it.
+    # Named for the password manager, never printed (CodeQL clear-text logging).
     out = capsys.readouterr().out
-    assert first in out and second in out
+    assert all(str(f) in out for f in files)
+    assert first not in out and second not in out
 
 
 def test_a_rerun_keeps_the_passphrase_and_does_not_show_it_again(
@@ -830,7 +831,7 @@ def test_a_rerun_keeps_the_passphrase_and_does_not_show_it_again(
     again = Path(_create(tmp_path, root)["BACKUP_PASSPHRASE_FILE"]).read_text()
 
     assert again == first
-    assert first.strip() not in capsys.readouterr().out
+    assert "Backup passphrase" not in capsys.readouterr().out
 
 
 def test_an_older_stack_gets_the_line_and_its_own_file_stays(tmp_path, monkeypatch):
