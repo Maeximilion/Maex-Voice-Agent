@@ -10,6 +10,8 @@ files rendered from the real deploy/Caddyfile for two customers.
 import json
 import re
 import stat
+import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -307,7 +309,6 @@ class FakeDocker:
         self.ipv6 = ipv6
 
     def __call__(self, command, cwd, **options):
-        import subprocess
 
         self.commands.append(command)
         self.inputs.append(options.get("input"))
@@ -787,3 +788,94 @@ def test_no_customer_is_set_up_next_to_a_load_test(tmp_path, monkeypatch):
     # Without the marker a customer is set up as always.
     (root / new_stack.LOAD_RUN).unlink()
     assert new_stack.main([*real, "--dry-run"]) == 0
+
+
+def _create(tmp_path, root, key="pilot"):
+    new_stack.create(_customer(tmp_path, key), f"{key}.example.org", root, False)
+    return new_stack.read_env(root / key / ".env")
+
+
+def test_every_stack_gets_a_backup_passphrase_of_its_own(tmp_path, monkeypatch, capsys):
+    """#1130 finding 20: no stack's .env named BACKUP_PASSPHRASE_FILE, so the
+    nightly backup of every new customer exited 2 and wrote nothing."""
+    root = tmp_path / "srv"
+    monkeypatch.setattr(new_stack, "run", FakeDocker())
+    files = []
+    for key in ("pilot", "nord"):
+        _stack(root, key)
+        files.append(Path(_create(tmp_path, root, key)["BACKUP_PASSPHRASE_FILE"]))
+
+    assert files == [
+        root / "pilot" / "backup.passphrase",
+        root / "nord" / "backup.passphrase",
+    ]
+    # backup.sh refuses a file group or others may open (lib_pg.sh).
+    assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in files)
+    first, second = (f.read_text().strip() for f in files)
+    assert len(first) >= 32 and first != second
+    # Shown once: a lost server takes the file, the off-site dumps need it.
+    out = capsys.readouterr().out
+    assert first in out and second in out
+
+
+def test_a_rerun_keeps_the_passphrase_and_does_not_show_it_again(
+    tmp_path, monkeypatch, capsys
+):
+    root = tmp_path / "srv"
+    _stack(root)
+    monkeypatch.setattr(new_stack, "run", FakeDocker())
+    first = Path(_create(tmp_path, root)["BACKUP_PASSPHRASE_FILE"]).read_text()
+    capsys.readouterr()
+
+    again = Path(_create(tmp_path, root)["BACKUP_PASSPHRASE_FILE"]).read_text()
+
+    assert again == first
+    assert first.strip() not in capsys.readouterr().out
+
+
+def test_an_older_stack_gets_the_line_and_its_own_file_stays(tmp_path, monkeypatch):
+    """A stack made before the fix: the rerun adds the line, and a passphrase
+    file already there (made by hand) is never overwritten."""
+    root = tmp_path / "srv"
+    stack = _stack(root)
+    monkeypatch.setattr(new_stack, "run", FakeDocker())
+    _create(tmp_path, root)
+    env_path = stack / ".env"
+    lines = env_path.read_text().splitlines()
+    env_path.write_text(
+        "\n".join(
+            line for line in lines if not line.startswith("BACKUP_PASSPHRASE_FILE=")
+        )
+        + "\n"
+    )
+    (stack / "backup.passphrase").write_text("kept by hand\n")
+
+    env = _create(tmp_path, root)
+
+    assert env["BACKUP_PASSPHRASE_FILE"] == str(stack / "backup.passphrase")
+    assert (stack / "backup.passphrase").read_text() == "kept by hand\n"
+
+
+def test_no_call_takes_the_operators_compose_variables(tmp_path, monkeypatch):
+    """#1130 finding 22: an exported COMPOSE_PROJECT_NAME or COMPOSE_FILE beats
+    the stack's .env, so a call in one stack's folder could recreate another
+    customer's database. Every call, Caddy's and the scripts' too, goes without them."""
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", "maex-other")
+    monkeypatch.setenv("COMPOSE_FILE", "elsewhere.yml")
+    monkeypatch.setenv("DOCKER_HOST", "unix:///kept.sock")
+    seen = []
+
+    def fake_run(command, **options):
+        seen.append(options["env"])
+        return subprocess.CompletedProcess(command, 0, stdout="")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    new_stack.run(["docker", "compose", "up", "-d", "db"], tmp_path)
+    command, caddy_env = new_stack.caddy(tmp_path, "up", "-d")
+    new_stack.run(command, tmp_path, env=caddy_env)
+    new_stack.run(["bash", "scripts/migrate.sh"], tmp_path, env={"COMPOSE_FILE": "x"})
+
+    assert len(seen) == 3
+    assert not any(k.startswith("COMPOSE_") for env in seen for k in env)
+    assert seen[0]["DOCKER_HOST"] == seen[1]["DOCKER_HOST"] == "unix:///kept.sock"
+    assert seen[1]["MAEX_SITES"] == str(tmp_path / "caddy" / "sites")

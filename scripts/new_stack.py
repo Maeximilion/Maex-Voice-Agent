@@ -224,6 +224,23 @@ def read_env(path: Path) -> dict[str, str]:
     return values
 
 
+def backup_passphrase(stack: Path, env_path: Path) -> None:
+    """The stack's own passphrase for its nightly dumps, named in its .env
+    (#1130 finding 20: without it every backup exited 2). A file already there
+    is kept: the dumps made with it open only with it."""
+    path = stack / "backup.passphrase"
+    if not path.exists():
+        passphrase = secrets.token_hex(32)
+        write_private(path, passphrase + "\n", 0o600)
+        # Shown once, as the push passwords: a lost server takes the file along,
+        # and the off-site copies open only with it.
+        print(f"Backup passphrase, once, keep it with the .env: {passphrase}")
+    current = env_path.read_text(encoding="utf-8")
+    write_private(
+        env_path, env_text(current, {"BACKUP_PASSPHRASE_FILE": str(path)}), 0o600
+    )
+
+
 def write_private(path: Path, text: str, mode: int) -> None:
     """Written under a temporary name with its mode from the first byte, then
     moved over: no moment with a readable or half-written file."""
@@ -357,14 +374,19 @@ def _write_networks(root: Path) -> None:
         (root / "ops" / "networks.json").write_text(operator_networks_file(keys))
 
 
-# `options` are subprocess.run keywords (env, input, stdout), passed on as given.
+# `options` are subprocess.run keywords (env, input, stdout), passed on as given,
+# env without COMPOSE_*.
 def run(
     command: list[str], cwd: Path, **options: Any
 ) -> subprocess.CompletedProcess[str]:
     print("+ " + " ".join(command), file=sys.stderr)
     # Docker's progress goes to stderr: stdout keeps the result and the link.
     options.setdefault("stdout", sys.stderr)
-    done = subprocess.run(command, cwd=cwd, text=True, **options)
+    # An exported COMPOSE_PROJECT_NAME or COMPOSE_FILE beats the stack's .env and
+    # would act on another customer's stack (#1130 finding 22): never passed on.
+    env = options.pop("env", os.environ)
+    env = {k: v for k, v in env.items() if not k.startswith("COMPOSE_")}
+    done = subprocess.run(command, cwd=cwd, text=True, env=env, **options)
     if done.returncode != 0:
         raise Refused(f"failed with exit code {done.returncode}: {' '.join(command)}")
     return done
@@ -643,6 +665,8 @@ def _create(spec_path: Path, domain: str, root: Path, dry_run: bool) -> None:
             # Shown once, right away: .env keeps only the hash, and a later
             # step that fails would lose them, a rerun skips them (#687).
             print(f"Push server user {user}, password once: {password}")
+    if not env.get("BACKUP_PASSPHRASE_FILE"):
+        backup_passphrase(stack, env_path)
     if bool(env.get("N8N_EDITOR_AUTH_USER")) != bool(env.get("N8N_EDITOR_AUTH_HASH")):
         # Half a pair makes a site file the shared Caddy cannot load (#687).
         raise BadInput(

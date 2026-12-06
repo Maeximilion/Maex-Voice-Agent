@@ -1203,3 +1203,90 @@ def test_a_hung_script_is_reported_with_what_still_runs(tmp_path):
     assert run.poll() is not None
     assert "scripts/restore.sh hung" in report
     assert "sleep 30" in report or "ps not found" in report
+
+
+def _replace(db, dump, backup_dir, passphrase_file):
+    return _run(
+        "restore.sh",
+        dump.as_posix(),
+        "--replace",
+        make_url(db).database,
+        db_url=db,
+        backup_dir=backup_dir,
+        passphrase_file=passphrase_file,
+    )
+
+
+def _add_tenant(db, key: str) -> None:
+    _sql(
+        db,
+        "insert into tenants (id, name, customer_key) "
+        f"values (gen_random_uuid(), 'Pizzeria', '{key}')",
+    )
+
+
+def test_restore_replace_refuses_the_dump_of_another_stack(
+    db, backup_dir, passphrase_file
+):
+    """#1130 finding 21: every stack's database is `maex_agent`, so the name alone
+    let another customer's dump swap in without a word."""
+    _add_tenant(db, "nord")
+    dump = _backup(db, backup_dir, passphrase_file)
+    _sql(db, "update tenants set customer_key = 'pilot' where customer_key = 'nord'")
+    _sql(db, "update backup_probe set note = 'after'")
+    name = make_url(db).database
+
+    done = _replace(db, dump, backup_dir, passphrase_file)
+
+    assert done.returncode == 1
+    assert "nord" in done.stderr and "pilot" in done.stderr
+    assert "nothing changed" in done.stderr
+    assert _note(db) == "after"
+    assert _databases_like(f"{name}_") == []
+    # The rehearsal still runs: it touches nothing, and it names whose data it holds.
+    check = _run(
+        "restore.sh",
+        dump.as_posix(),
+        "--check",
+        db_url=db,
+        backup_dir=backup_dir,
+        passphrase_file=passphrase_file,
+    )
+    assert check.returncode == 0, check.stderr
+    assert "nord" in check.stdout
+
+
+def test_restore_replace_fills_a_database_without_tenants(
+    db, backup_dir, passphrase_file
+):
+    """A fresh stack after a lost server: migrated, no tenant yet. Nothing there
+    can be lost, so the dump goes in."""
+    _add_tenant(db, "nord")
+    dump = _backup(db, backup_dir, passphrase_file)
+    _sql(db, "truncate tenants cascade")
+    _sql(db, "update backup_probe set note = 'after'")
+
+    done = _replace(db, dump, backup_dir, passphrase_file)
+
+    assert done.returncode == 0, done.stderr
+    assert _note(db) == "before"
+    assert _sql(db, "select count(*) from tenants where customer_key = 'nord'") == [
+        (1,)
+    ]
+
+
+def test_restore_replace_refuses_a_database_of_another_kind(
+    db, backup_dir, passphrase_file
+):
+    """A database with tables but no tenants table, the operator stack's say,
+    is not a customer's to overwrite."""
+    _add_tenant(db, "nord")
+    dump = _backup(db, backup_dir, passphrase_file)
+    _sql(db, "drop table tenants cascade")
+
+    done = _replace(db, dump, backup_dir, passphrase_file)
+
+    assert done.returncode == 1
+    assert "no tenants table" in done.stderr
+    assert _note(db) == "before"
+    assert _sql(db, "select to_regclass('public.tenants')") == [(None,)]
