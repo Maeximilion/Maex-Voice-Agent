@@ -104,6 +104,14 @@ class ConversationState(BaseModel):
     # booking sentence the model may say, and only word for word
     # (`guards.false_booking`); a new draft takes it back.
     booking_say: str | None = None
+    # The table draft whose read-back the guest heard (`guards.note_said`).
+    # Taken out of the state by an order ("Ja, und dazu noch zwei
+    # Frühlingsrollen"), a new number or an allergy, it is still a draft the
+    # guest may believe booked: handovers name it and the order's yes hands
+    # it to the team (G0 review #1130, finding 8). A correction of the table
+    # itself (`check_slot`, `create_reservation`) or a refused `confirm`
+    # clears it.
+    table_heard: uuid.UUID | None = None
     # Memory of the core, never sent to the model (guards.py, rule 2): the
     # dishes an order may name. `known` came from a clear match of search_menu,
     # or was a candidate the guest heard by name or card number. `offered` are
@@ -592,6 +600,8 @@ def apply_tool_result(
 
     Ausnahme: der Gast korrigiert nach dem Vorlesen. Dann ist der vorgelesene
     Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert."""
+    if name in _CORRECTING_THE_TABLE or _refused_for_good(name, result):
+        state.table_heard = None
     if state.stage == "readback_pending" and _supersedes(name, result):
         _drop_readback(state, name)
     if state.stage == "readback_pending" and _refused_for_good(name, result):
@@ -764,6 +774,7 @@ _CORRECTING = frozenset({"check_slot", "create_reservation", "draft_order"})
 # get_item_details nicht: es beantwortet eine Frage (Allergene, Beschreibung) und
 # aendert nichts; eine andere Option geht nur ueber draft_order (Codex PR #127, P2).
 _MENU_LOOKUP = frozenset({"search_menu"})
+_CORRECTING_THE_TABLE = frozenset({"check_slot", "create_reservation"})
 _PICKUP_TOOLS = frozenset({"draft_order"}) | _MENU_LOOKUP
 
 

@@ -565,7 +565,20 @@ def _by_address(
     session: Session, tenant_id: uuid.UUID, details: Details, name: str
 ) -> list[Customer]:
     """As in `_by_day`, only a customer with a confirmed delivery from their own
-    line: the address of a draft under a named number is the planter's."""
+    line: the address of a draft under a named number is the planter's. And only
+    an address the team's mark made the default, or one a booking said yes to
+    on its own line: a draft on a presented number hangs its spoken address on
+    the customer it recognizes, no yes needed (#1130 finding 16)."""
+    said_yes = (
+        select(Order.id)
+        .where(
+            Order.tenant_id == Address.tenant_id,
+            Order.address_id == Address.id,
+            Order.status != "draft",
+            Order.booked_on_own_line,
+        )
+        .exists()
+    )
     rows = session.execute(
         select(Customer, Address)
         .join(Address, Address.customer_id == Customer.id)
@@ -573,6 +586,7 @@ def _by_address(
             Customer.tenant_id == tenant_id,
             Customer.order_count > 0,
             Address.postal_code == (details.postal_code or "").strip(),
+            or_(Address.is_default, said_yes),
         )
     ).all()
     return [
@@ -621,17 +635,25 @@ def _calls_and_callbacks(
     claimed: Collection[uuid.UUID],
 ) -> tuple[list[Call], list[Callback], list[Call], list[Callback]]:
     """The person's calls and callbacks, then the ones to ask the guest about. A
-    call with the name of nobody else is theirs; one with only the number, or
-    with a second guest on it, is theirs once claimed; one with only another
-    guest's name is not on offer at all."""
+    call from the person's line with the name of nobody else is theirs; one
+    from another or a withheld line, with only the number, or with a second
+    guest on it, is theirs once claimed; one with only another guest's name is
+    not on offer at all. Anyone can book under the person's name and number
+    from a phone of their own (#1130 finding 15)."""
     names_on = _names_on_calls(session, tenant_id)
-    own_calls = {order.call_id for order in orders}
+    bookings: list[Order | Reservation] = [*orders, *tables]
     # A table the team entered by hand has no call (T-3.12).
-    own_calls |= {table.call_id for table in tables if table.call_id is not None}
+    own_calls = {row.call_id for row in bookings if row.call_id is not None}
+    # The flag outlives the caller ID, which goes with its period (#523).
+    own_lines = {
+        row.call_id
+        for row in bookings
+        if row.booked_on_own_line and row.phone in phones
+    }
     own_names = {_folded(order.customer_name) for order in orders} | {
         _folded(table.guest_name) for table in tables
     }
-    sole = {call for call in own_calls if names_on[call] <= own_names}
+    sole = {call for call in own_calls & own_lines if names_on[call] <= own_names}
     offered: set[uuid.UUID] = set()
 
     def sort_out(

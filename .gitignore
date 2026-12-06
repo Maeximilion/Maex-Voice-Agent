@@ -13,6 +13,8 @@ recordings/
 transcripts/
 exports/
 backups/
+# A stack's backup passphrase, written by scripts/new_stack.py (docs/13 §4)
+/backup.passphrase
 *.wav
 *.mp3
 evals/reports/

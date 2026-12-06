@@ -554,6 +554,20 @@ def _rests(sentence: str) -> list[str]:
 # --- The differential tests ---
 
 
+def _prefixed_before_marker(text: str, card: CardFormat) -> bool:
+    """A prefixed number right before "Nummer" ("S12 Nummer 13"): the old
+    version took it as the quantity, now the sentence asks back (G0 code
+    review #1130 finding 14). The comparison is outdated there."""
+    tokens = numberwords._tokens(text)
+    spans = numberwords._number_spans(tokens, card, numberwords._prefixed(text))
+    return any(
+        s.prefixes
+        and s.end < len(tokens)
+        and tokens[s.end] in numberwords._ITEM_NUMBER_MARKERS
+        for s in spans
+    )
+
+
 @pytest.mark.parametrize("card", CARDS, ids=["plain", "prefixes"])
 def test_sole_item_number_matches_the_old_version(card: CardFormat) -> None:
     old = _old()
@@ -561,7 +575,10 @@ def test_sole_item_number_matches_the_old_version(card: CardFormat) -> None:
     for sentence in _sentences():
         for text in _rests(sentence):
             was = _read(old, "sole_item_number", text, card)
-            if _read(None, "sole_item_number", text, card) != was:
+            now = _read(None, "sole_item_number", text, card)
+            if now == repr((None, True)) and _prefixed_before_marker(text, card):
+                continue
+            if now != was:
                 differ.append((text, was))
     assert differ == []
 

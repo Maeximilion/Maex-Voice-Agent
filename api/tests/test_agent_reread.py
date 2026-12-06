@@ -23,11 +23,16 @@ from api.agent.ladder import UnderstandingLadder
 from api.agent.llm import LLMTurn, ToolCall
 from api.agent.loop import (
     SAY_ORDER_DROPPED,
+    SAY_TABLE_NOT_BOOKED,
     SAY_TIMEOUT,
     SUMMARY_NOTE_TO_CLEAR,
     SUMMARY_OPEN_ORDER,
+    SUMMARY_OPEN_TABLE,
     SUMMARY_READBACK_UNANSWERED,
+    SUMMARY_REFUSED_TABLE,
+    SUMMARY_TABLE_LEFT,
     ConversationLoop,
+    RefusedTable,
 )
 from api.agent.state import ConversationState, apply_tool_result
 from api.domain.callbacks import create_callback, transfer
@@ -97,17 +102,21 @@ class Flow:
 @pytest.fixture(params=["reservation", "order"])
 def flow(request, session, tenant_id) -> Flow:
     if request.param == "reservation":
-        table = ToolCall(
-            "create_reservation",
-            {
-                "guest_name": "Müller",
-                "phone": CALLER,
-                "party_size": 4,
-                "reserved_for": "2026-09-15T19:00:00+02:00",
-            },
-        )
-        return Flow("reservation", Reservation, RESERVATION_CONFIRMED, (table,))
+        return _table_flow()
     return _order_flow(session, tenant_id)
+
+
+def _table_flow() -> Flow:
+    table = ToolCall(
+        "create_reservation",
+        {
+            "guest_name": "Müller",
+            "phone": CALLER,
+            "party_size": 4,
+            "reserved_for": "2026-09-15T19:00:00+02:00",
+        },
+    )
+    return Flow("reservation", Reservation, RESERVATION_CONFIRMED, (table,))
 
 
 def _order_flow(session, tenant_id) -> Flow:
@@ -989,3 +998,124 @@ def test_a_decline_past_the_call_limit_ends_with_the_team(session, state, order)
 
     assert SAY_TIMEOUT in said and SAY_ORDER_DROPPED not in said
     assert state.order_id is not None
+
+
+def _handover_card(session, state) -> str:
+    """The card of the handover: with the call on the team leg, else written."""
+    if state.stage == "transferred":
+        return state.handoff_summary
+    return session.scalars(select(Callback)).one().summary
+
+
+def _table_left_for_an_order(
+    session, state, order: Flow, path: str = "same turn"
+) -> uuid.UUID:
+    """A table read back and heard, then an order in its place, read back and
+    heard too. Returns the table's id. `path`: the order in the same sentence
+    as the yes ("Ja, und dazu noch ..."), after a question in between, or
+    with a new number that drops the read-back before the model."""
+    table = _table_flow()
+    read_to_the_guest(session, state, table)
+    reservation_id = state.reservation_id
+    if path == "question between":
+        turn(
+            session,
+            state,
+            "Ja, und ich möchte auch noch etwas zum Mitnehmen bestellen.",
+            Model(say="Gerne, was darf es sein?"),
+        )
+        turn(session, state, "Zweimal die 23.", Model(*order.calls))
+    elif path == "new number":
+        search, draft = order.calls
+        args = copy.deepcopy(draft.args)
+        args["customer"]["phone"] = "+491712345678"
+        turn(
+            session,
+            state,
+            "Ja, und dazu noch zweimal die 23, meine Nummer ist 0171 2345678.",
+            Model(search, ToolCall("draft_order", args)),
+        )
+    else:
+        turn(
+            session,
+            state,
+            "Ja, und dazu noch zweimal die 23 zum Mitnehmen.",
+            Model(*order.calls),
+        )
+    assert state.stage == "readback_pending" and state.readback_heard
+    assert state.order_id is not None and state.reservation_id is None
+    return reservation_id
+
+
+TABLE_ON_CARD = f"{SUMMARY_OPEN_TABLE} 4 Personen, 15.09.2026 19:00 Uhr, Name Müller."
+
+
+@pytest.mark.parametrize("path", ["same turn", "question between", "new number"])
+def test_the_yes_to_an_order_that_took_a_heard_tables_place_hands_the_table_over(
+    session, state, order, path
+):
+    """G0 review #1130, finding 8: the order was booked and the line hung up,
+    the table stayed a draft nobody sees, and the guest believed it booked.
+    The order stands, the guest hears the table is not booked, and the team
+    gets it on a card that says why, not "Nicht verstanden" (#977)."""
+    reservation_id = _table_left_for_an_order(session, state, order, path)
+    order_id = state.order_id
+
+    said = turn(session, state, "Ja.", Model(order.confirm(order_id), say="Danke."))
+
+    assert status(session, order, order_id) == "confirmed"
+    assert session.get(Reservation, reservation_id).status == "draft"
+    assert said[0] == state.booking_say and said[1] == SAY_TABLE_NOT_BOOKED
+    card = _handover_card(session, state)
+    assert card.startswith(f"{SUMMARY_TABLE_LEFT} {TABLE_ON_CARD}")
+    assert "Kunde sagte" not in card
+    if state.stage == "callback":
+        assert session.scalars(select(Callback)).one().reason == "out_of_scope"
+    else:
+        assert state.stage == "transferred"
+
+
+def test_a_handover_after_an_order_took_a_heard_tables_place_names_the_table(
+    session, state, order
+):
+    """Any later handover of the call names the table left open too."""
+    _table_left_for_an_order(session, state, order)
+
+    said = turn(session, state, "Ich möchte mit einem Mitarbeiter sprechen.", Model())
+
+    # After the order read back and not yet confirmed, which is said first.
+    assert said[1] == SAY_TABLE_NOT_BOOKED
+    assert TABLE_ON_CARD in _handover_card(session, state)
+
+
+def test_a_card_names_the_table_it_is_given_and_the_one_left(session, state, order):
+    """A table the handover passes (one held back, one refused) is not hidden
+    by the older one left open: the card names both."""
+    _table_left_for_an_order(session, state, order)
+    loop = ConversationLoop(session, Model(), "system", now=NOW, clock=lambda: 0)
+    other = "2 Personen, 16.09.2026 20:00 Uhr, Name Müller"
+
+    card, lead = loop._card(state, "not_understood", None, table=RefusedTable(other))
+
+    assert f"{SUMMARY_REFUSED_TABLE} {other}." in card
+    assert TABLE_ON_CARD in card
+    assert SAY_TABLE_NOT_BOOKED in lead
+
+
+def test_a_table_drafted_again_after_the_order_is_no_table_left(session, state, order):
+    """The guest comes back to the table: its new draft is what is open."""
+    _table_left_for_an_order(session, state, order)
+
+    turn(session, state, "Und den Tisch bitte auch.", Model(*_table_flow().calls))
+
+    assert state.table_heard == state.reservation_id
+
+
+def test_a_table_read_back_but_not_heard_is_no_table_left(session, state, order):
+    """Only a table the guest heard read back can be believed booked."""
+    turn(session, state, GUEST, Model(*_table_flow().calls, say="Einen Moment."))
+    assert state.stage == "readback_pending" and not state.readback_heard
+
+    turn(session, state, "Zweimal die 23 zum Mitnehmen.", Model(*order.calls))
+
+    assert state.table_heard is None

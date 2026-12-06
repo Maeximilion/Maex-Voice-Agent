@@ -1393,3 +1393,34 @@ def test_a_compact_clock_time_is_no_head_of_the_number(sentence):
 )
 def test_four_digits_that_are_no_lone_clock_time_keep_the_number_out(sentence):
     assert numbers_said(sentence) == set()
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        # G0 review #1130, finding 11: a pause cut the number; the callback
+        # would go to a dead one.
+        "Meine Nummer ist 0171 234",
+        "0172 12",
+        "089 123",
+        "Meine Nummer ist 0171 23456",
+        "+49 171 234",
+        "0151 123456",
+    ],
+)
+def test_digits_too_short_for_a_german_number_are_none(sentence):
+    assert numbers_said(sentence) == set()
+
+
+@pytest.mark.parametrize(
+    ("sentence", "number"),
+    [
+        ("Meine Nummer ist 0171 2345678", "+491712345678"),
+        ("01511 2345678", "+4915112345678"),
+        ("0721 5551234", "+497215551234"),
+        ("07221 1234", "+4972211234"),
+        ("+33 6 12 34 56 78", "+33612345678"),
+    ],
+)
+def test_digits_long_enough_stay_a_number(sentence, number):
+    assert numbers_said(sentence) == {number}

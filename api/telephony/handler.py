@@ -686,7 +686,10 @@ class CallHandler:
         savepoint, so the turn's transaction stays usable."""
         try:
             with live.session.begin_nested():
-                return active_count(live.session, live.tenant_id)
+                size = active_count(live.session, live.tenant_id)
+            # The database answers again: the call outlived a blip (#1130).
+            live.database_lost = False
+            return size
         except Exception as exc:
             logger.exception("the menu size for the key terms could not be read")
             if isinstance(exc, _DATABASE_DOWN):
@@ -739,6 +742,27 @@ class CallHandler:
             if isinstance(exc, _DATABASE_DOWN):
                 live.database_lost = True
             self._fail(live.session_id, live)
+            return
+        self._release(live)
+
+    def _release(self, live: _LiveCall) -> None:
+        """Ends the transaction the step's reads opened (every write commits
+        itself), so the call's connection goes back to the pool between two
+        events. Held idle in transaction, a database restart while the guest
+        speaks sent the call to the team on its next turn, where the pool's
+        pre-ping hands a fresh connection (#1130 finding 18)."""
+        session = live.session
+        if session.new or session.dirty or session.deleted:
+            # Not to be dropped unseen: kept for the commit that comes with it.
+            logger.warning(
+                "a step left writes not yet committed, the transaction stays"
+            )
+            return
+        try:
+            session.rollback()
+        except Exception:
+            # The next event checks a connection out again, or fails there.
+            logger.exception("the call's transaction could not be ended")
 
     def _fail(
         self,
@@ -829,7 +853,13 @@ class CallHandler:
             log_usage(logger, live.call_id, usage)
             # A statement that failed and was caught leaves the transaction
             # aborted, and nothing more would run in it.
-            live.session.rollback()
+            try:
+                live.session.rollback()
+            except Exception:
+                # A connection the database dropped meanwhile (a restart while
+                # the last sentence played): the writes below take a fresh one
+                # instead of leaving the log open (#1130 review).
+                logger.exception("the call's transaction could not be rolled back")
             if live.loop is not None:
                 # A database error on that card costs the card, never the log
                 # below: without it the call counts as an outage (#953 review).
