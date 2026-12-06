@@ -5,12 +5,13 @@ Jede Antwort folgt der Hülle aus docs/04 §1. Der Agent liest unsere Antworten 
 deshalb darf nie ein Stacktrace nach außen gelangen.
 """
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Generator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 
@@ -19,9 +20,14 @@ from api.core import envelope
 from api.core.auth import require_kitchen_token, require_ops_token, require_token
 from api.core.database_role import refuse_a_superuser_role
 from api.core.errors import AppError
-from api.core.logging import configure_logging, get_logger, request_context_middleware
+from api.core.logging import (
+    configure_logging,
+    error_text,
+    get_logger,
+    request_context_middleware,
+)
 from api.core.tool_log import tool_call_log_middleware
-from api.db import engine, get_db
+from api.db import bounded_sessions, engine, get_db
 from api.domain.calls import end_call, start_call
 from api.gui import mount_gui
 from api.gui.session import no_store, slide_cookies
@@ -66,9 +72,32 @@ app.include_router(ops_router)
 mount_gui(app)
 
 
+# A pool of its own with a 2 s bound: a database that stalls at the network
+# level holds no connection of the requests' pool through a row of probes.
+_health_sessions = bounded_sessions(2000)
+
+
+def health_db() -> Generator[Session]:
+    with _health_sessions() as session:
+        yield session
+
+
 @app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok", "env": settings.env}
+def health(session: Session = Depends(health_db)) -> JSONResponse:
+    """The off-site uptime check and the container's healthcheck read this,
+    and nothing else would see a dead customer database (docs/02 section 5,
+    #1130): 503 when it does not answer."""
+    try:
+        session.execute(text("select 1"))
+    except Exception as exc:  # noqa: BLE001 - any failure is a database that is down
+        logger.error(
+            "health: the database does not answer",
+            extra={"extra": {"error": error_text(exc)}},
+        )
+        return JSONResponse(
+            {"status": "database_down", "env": settings.env}, status_code=503
+        )
+    return JSONResponse({"status": "ok", "env": settings.env})
 
 
 @app.post("/v1/tools/ping", dependencies=[Depends(require_token)])

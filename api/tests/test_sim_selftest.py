@@ -208,6 +208,27 @@ def test_an_api_that_does_not_answer_stops_at_health(stack):
     ]
 
 
+def test_an_api_without_its_database_goes_on_to_the_database_check():
+    """/health answers 503 database_down without a database (#1130): the run
+    names the database (exit 4), not the API (exit 3)."""
+    no_database = httpx.Client(
+        transport=httpx.MockTransport(
+            lambda _request: httpx.Response(
+                503, json={"status": "database_down", "env": "test"}
+            )
+        )
+    )
+    engine = create_engine("postgresql+psycopg://nobody:x@127.0.0.1:1/none")
+    try:
+        code, lines = selftest_run(engine, client=no_database)
+    finally:
+        engine.dispose()
+
+    assert code == selftest.CODES["database"]
+    assert lines[0].startswith("ok    health: ")
+    assert lines[-1] == "not connected: database"
+
+
 def test_the_health_check_reads_the_real_route(stack):
     from api.main import app
 
