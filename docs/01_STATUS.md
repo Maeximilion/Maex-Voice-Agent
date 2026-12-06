@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 06.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.8
+> Status: 06.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.9
 
 ---
 
@@ -178,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.9 · 06.12.2026:** httpx 0.29, pydantic-settings 2.16.4, uvicorn 0.55 and nvidia-cudnn 9.29 pins (#1149)
 - **v3.1.8 · 06.12.2026:** packaging 26.4 in the print bridge build requirements (#1138)
 - **v3.1.7 · 06.12.2026:** filelock 4.3.0 in the voice requirements (#1146), closes the 29 filelock Dependabot alerts
 - **v3.1.6 · 06.12.2026:** G0 code review #1130 block 6: every stack backs up with a passphrase of its own, a restore refuses another stack's dump, stack commands ignore the caller's COMPOSE variables
