@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.22
+> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.23
 
 ---
 
@@ -148,6 +148,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 | Date | What |
 |---|---|
 | 07.12.2026 | **#1104: the workbench run of `evals.latency` after #1161.** The same call as on 28.11.2026 on `855516ed`: the path without the model fell from 1.48 / 1.65 s to 1.00 / 1.21 s (p50 / p95, one call) and to 1.00 to 1.05 s p50 at two and three calls; the target is still missed by the model (4.35 / 6.43 s total at one call). No early engine request was in vain, since the synthetic caller never pauses 0.3 to 0.7 s; that cost on real speech stays open in #1104 with the ear's own card and the target split for #920 (docs/22 "Result of 07.12.2026") |
+| 07.12.2026 | **#1141 last part: the n8n 3.4.5 editor behind Caddy, and the visitor address behind the proxy.** A throwaway stack with the repository's `deploy/Caddyfile` showed the editor working in a headless browser (owner setup, sign-in, the imported workflow, the push connection over `wss://`, no content security policy violation). n8n trusted no proxy, so its per-address limits counted every visitor as Caddy: one visitor's password reset tries answered 429 to the next. `deploy/docker-compose.prod.yml` sets `N8N_PROXY_HOPS=1` (the base file has no proxy in front and stays without), test `test_n8n_counts_each_visitor_behind_the_proxy_on_its_own`. Details in `n8n/README.md`. |
 | 07.12.2026 | **#1158 C1: a model's callback card no longer carries the core's remedy words as its own.** A model's `create_callback` summary with a fixed part of the booked remedy card ("Gast hat zugestimmt", "bitte ausführen", "Betrifft die letzte Bestellung der Nummer", whole words after folding) now leads with the sentence of its reason and stands behind it as said (`api/agent/loop.py` `_card_without_remedy`): nothing of a real wish is lost, and the guest is still called back. Red test first (`test_a_caller_cannot_dictate_a_booked_remedy_card`, now `test_a_model_card_cannot_carry_a_dictated_remedy`); local `/code-review max` before the PR, its findings fixed (whole words, folds, quote instead of replace). Other routes to such a card (a paraphrase, the caller's quote, notes, a booking name) stay a docs/24 row, due before the complaint catalogue gets its first rule. |
 | 07.12.2026 | **#1104 point 1, part one: the ear asks its engine during the turn end.** `SegmentingEar` (`api/telephony/adapters/stt_whisper.py`) starts the transcription once the silence covers the 0.29 s pad the engine hears after the speech, instead of after the whole 0.7 s turn end; the turn still ends after 0.7 s with the same `ended_at`, speech before it drops the early text, and changed key terms ask again. With a stand-in engine of 0.53 s (the workbench ear's p50), the final came 1.25 s after the end of speech before and 0.83 s after. Open in #1104: the run of `evals.latency` on the workbench (needs the graphics card), the cost of requests in vain at pauses of 0.3 to 0.7 s, a shorter or transcript-aware turn end, the ear on its own card, and the target split for #920 |
 | 07.12.2026 | **#1158 E5: the chown helpers no longer carry `DAC_READ_SEARCH`.** `caddy-chown` and `push-chown` (all four Compose files) now pass Caddy's 0700 folders with `DAC_OVERRIDE`, which does not unlock `open_by_handle_at` in Docker's seccomp profile. Red test first (`test_no_service_can_open_host_files_by_handle`); measured on Docker 29.10.1: `CHOWN` alone fails on the second run, `CHOWN` plus `DAC_OVERRIDE` passes it and the root-owned upgrade case, and the real `caddy-chown` service ran twice with exit 0. |
@@ -179,7 +180,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.1.22 · 07.12.2026:** #1104: workbench run of `evals.latency` after #1161, the path without the model 1.48 to 1.00 s p50
+- **v3.1.23 · 07.12.2026:** #1104: workbench run of `evals.latency` after #1161, the path without the model 1.48 to 1.00 s p50
+- **v3.1.22 · 07.12.2026:** n8n behind Caddy takes the visitor address from the proxy (`N8N_PROXY_HOPS=1` in production); the 3.4.5 editor checked in a browser behind Caddy (#1141)
 - **v3.1.21 · 07.12.2026:** a model card with the core's remedy words gets its reason's sentence (#1158 C1)
 - **v3.1.20 · 07.12.2026:** #1104: the ear asks its engine during the turn end (1.25 s to 0.83 s with a 0.53 s stand-in engine)
 - **v3.1.19 · 07.12.2026:** chown helpers drop DAC_READ_SEARCH for DAC_OVERRIDE (#1158 E5)

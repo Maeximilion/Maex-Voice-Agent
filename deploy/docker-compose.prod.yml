@@ -91,6 +91,10 @@ services:
   n8n:
     logging: *journald
     restart: always
+    environment:
+      # Caddy stands in front: take the visitor address from its header, else
+      # every visitor shares Caddy's address in n8n's per-address limits (#1141).
+      N8N_PROXY_HOPS: "1"
     volumes:
       # The workflow exports are read for the import, never written back here.
       - ./n8n:/workflows:ro
