@@ -52,7 +52,7 @@ from api.tests.test_telephony_voice import (  # noqa: F401 - fixtures
 )
 
 AFTER = 540
-GREETING_START = "Guten Tag, hier ist der KI-Assistent"
+GREETING_START = "Testbetrieb, guten Tag"
 
 
 def answer(content: str = '{"say": "Gern."}', status: int = 200) -> httpx.Response:
