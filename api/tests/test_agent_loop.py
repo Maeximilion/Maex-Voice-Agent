@@ -49,6 +49,8 @@ from api.agent.loop import (
     SUMMARY_OPEN_TABLE,
     SUMMARY_OUTAGE,
     SUMMARY_REFUSED_TABLE,
+    SUMMARY_REMEDY_BOOKED,
+    SUMMARY_REMEDY_OPEN,
     SUMMARY_TABLE_UNREAD,
     ConversationLoop,
     TurnResult,
@@ -3156,6 +3158,15 @@ def test_a_model_card_that_reads_like_a_remedy_is_rewritten(summary, reason):
     card = _card_without_remedy(call).args
 
     assert card == {"reason": reason, "summary": _handoff_summary(reason, None)}
+
+
+@pytest.mark.parametrize("template", [SUMMARY_REMEDY_BOOKED, SUMMARY_REMEDY_OPEN])
+def test_the_cores_own_remedy_wording_is_caught(template):
+    """The guard's words are pieces of the core's draft wording: a reworded
+    card must not slip past it unnoticed (#1158 C1)."""
+    summary = template.format(remedy="Gutschrift, 20 Euro")
+    call = ToolCall("create_callback", {"reason": "complaint", "summary": summary})
+    assert _card_without_remedy(call).args["summary"] != summary
 
 
 def test_a_model_card_without_remedy_words_stays():
