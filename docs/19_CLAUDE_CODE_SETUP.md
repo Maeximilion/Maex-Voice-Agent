@@ -163,6 +163,10 @@ The handover thresholds of 300k and 450k stay for normal sessions (`CLAUDE.md` "
 - Whether a running session picks up the key without a restart is not verified; a session started after the change does. The coordinator reads `get_usage` for itself and reports `autoCompactsAtPercent` (about 55 when it applies).
 - Claude cannot write `~/.claude/settings.json` (above). On Ubuntu Maxi runs, on: `jq '. + {autoCompactWindow: 550000}' ~/.claude/settings.json > /tmp/s.json && cp ~/.claude/settings.json ~/.claude/settings.json.bak && mv /tmp/s.json ~/.claude/settings.json`; off: `jq 'del(.autoCompactWindow)' ~/.claude/settings.json > /tmp/s.json && mv /tmp/s.json ~/.claude/settings.json`. On Windows he adds or removes the one line by hand.
 
+### The project's /ship over the built-in one (both systems)
+
+Claude Code ships a built-in `/ship` (skill `ship-local`) and `/steward`. Both watch a pull request but are told never to merge it, and the built-in `/ship` shadows `.claude/commands/ship.md`: on 2026-12-07 `/done` handed PR #1161 to `/ship` and nothing started. Maxi decided the same day to keep the project's `/ship` and switch both built-ins off. The project file `.claude/settings.json` therefore holds `"skillOverrides": {"ship-local": "off", "steward": "off"}`, which reaches every checkout and worktree with the file; a session started before the change still has the built-ins until it is restarted. Fallback if a Claude Code version ignores the key in a project file: `CLAUDE_CODE_DISABLE_SHIP=1` in the environment of the process that starts Claude Code turns off both built-ins as well.
+
 ## 4. The scripts
 
 All of them need `bash`, `git` and `jq` on the path. Git for Windows does not ship `jq`; it is installed separately.
