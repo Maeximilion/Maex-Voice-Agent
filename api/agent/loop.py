@@ -2531,8 +2531,11 @@ def _card_without_remedy(call: ToolCall) -> ToolCall:
     text = _remedy_fold(summary)
     if not any(_remedy_fold(words) in text for words in _REMEDY_WORDS):
         return call
-    card = _handoff_summary(str(call.args.get("reason")), summary)
-    return ToolCall(call.name, {**call.args, "summary": card})
+    # The quote keeps the card's own budget, not the 400 of a caller's sentence.
+    card = (
+        f"{_handoff_summary(str(call.args.get('reason')), None)}{_SAID_TAIL}{summary}"
+    )
+    return ToolCall(call.name, {**call.args, "summary": card[:_SUMMARY_MAX]})
 
 
 def _remedy_fold(text: str) -> str:

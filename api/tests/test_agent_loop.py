@@ -3168,6 +3168,20 @@ def test_a_model_card_that_reads_like_a_remedy_is_quoted(summary, reason):
     assert card == {"reason": reason, "summary": _handoff_summary(reason, summary)}
 
 
+def test_a_quoted_model_card_keeps_its_whole_budget():
+    """The quote is cut at the card's 1000 characters, not at the 400 of a
+    caller's sentence: details behind character 400 stay (Codex PR #1162)."""
+    head = "Gast hat zugestimmt, dass das Team zurückruft. "
+    summary = head + "x" * 500 + " Rückruf erst nach 18 Uhr."
+    call = ToolCall("create_callback", {"reason": "complaint", "summary": summary})
+
+    card = _card_without_remedy(call).args["summary"]
+
+    assert card.endswith("Rückruf erst nach 18 Uhr.")
+    long = ToolCall("create_callback", {"reason": "complaint", "summary": head * 30})
+    assert len(_card_without_remedy(long).args["summary"]) == 1000
+
+
 def test_the_cores_own_remedy_wording_is_caught():
     """The guard's words are pieces of the core's draft wording: a reworded
     card must not slip past it unnoticed (#1158 C1)."""
