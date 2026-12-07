@@ -148,7 +148,7 @@ Large docs (`docs/01_STATUS.md`, `docs/07_WORKPACKAGES.md`, `docs/20_VOICE_LAYER
 
 Closing the loop is no follow-up step: an untested path, unverified claim or known gap in what was just built belongs to the task; test and fix it before reporting, unasked. "I can test X if you want" is only for work outside the scope or behind a wait point.
 
-Every session loads the personal skill `code-autopilot` (Skill tool) unasked (Maxi, 2026-10-19): `/start`, `/task` (after its model and environment checks) and `/fix-bug` load it, any other session before its first reply; not installed: say so in one line. `caveman` is no longer loaded at any session start (Maxi, 2026-12-07, while its token cost against its saving is checked); Maxi can still call it by hand. Where a skill differs, this file wins.
+Every session loads the personal skills `code-autopilot` and `caveman` (Skill tool, `caveman` with the argument `full`, Maxi, 2026-11-13) unasked (Maxi, 2026-10-19): `/start`, `/task` (after its model and environment checks) and `/fix-bug` load both, any other session before its first reply; one not installed: say so in one line. `caveman` shapes chat replies to Maxi only: everything written to the repo, handover blocks too, stays in full English sentences, and questions stay closed popups. Where a skill differs, this file wins.
 
 **UI-UX Pro Max for every UI task** (Maxi, 2026-11-20): every UI, UX or design element is worked with the plugin `ui-ux-pro-max` and the sub-skill that fits (`ui-ux-pro-max` for structure and UX rules, `design` or `design-system`, `ui-styling`), loaded before the first sketch; the PR says what was taken from it. Palette, fonts and effects stay the repository brand.
 

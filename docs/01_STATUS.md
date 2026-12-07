@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.12
+> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.13
 
 ---
 
@@ -178,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.13 · 07.12.2026:** caveman load at session start restored (reverts #1151); the measurement week 01.-07.12. stays, evaluated 08.12.2026
 - **v3.1.12 · 07.12.2026:** `caveman` no longer loaded at session start (CLAUDE.md §6, `/start`, `/task`, `/fix-bug`), Maxi's decision while its token cost is checked
 - **v3.1.11 · 07.12.2026:** pyproject.toml comment touched so GitHub's pip graph job refreshes and closes the 30 stale filelock alerts (main pins 4.3.0)
 - **v3.1.10 · 06.12.2026:** setup-node 7.2.0 and action-semantic-pull-request 6.1.4 pins (#1147)
