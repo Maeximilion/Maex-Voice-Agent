@@ -44,7 +44,6 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import (
-    FileResponse,
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
@@ -1004,13 +1003,14 @@ def _intake(db: Session, key: str, intake_id: str) -> MenuIntake:
 
 
 @app.post("/customers/{key}/intakes", response_class=HTMLResponse)
-async def intake_open(
+def intake_open(
     request: Request,
     key: str,
+    form: dict[str, str] = Depends(_form),
     operator: access.Operator = Depends(require_operator),
     db: Session = Depends(get_db),
 ) -> Response:
-    _checked(request, await _form(request))
+    _checked(request, form)
     stack = _stack(db, key)
     intake = intakes.create(db, stack.key, operator.name, now())
     return RedirectResponse(
@@ -1057,6 +1057,8 @@ async def intake_upload(
     The CSRF token travels as a header, as the operations view sends it."""
     _checked(request, {"csrf_token": request.headers.get("x-csrf-token", "")})
     intake = _intake(db, key, intake_id)
+    # Back to the pool while a slow body streams; `admit` reads the row again.
+    db.close()
     declared = request.headers.get("content-length", "")
     try:
         if declared.isdigit() and int(declared) > intakes.MAX_BYTES:
@@ -1082,11 +1084,11 @@ def intake_page_image(
     db: Session = Depends(get_db),
 ) -> Response:
     """A sanitised page, shown inline as exactly a PNG; no route reads `in/`."""
-    path = intakes.page(db, _intake(db, key, intake_id), file_id, number)
-    if path is None:
+    found = intakes.page(db, _intake(db, key, intake_id), file_id, number)
+    if found is None:
         raise HTTPException(status_code=404, detail="No such page")
-    return FileResponse(
-        path,
+    return Response(
+        found,
         media_type="image/png",
         headers={
             **NO_STORE,
@@ -1097,14 +1099,15 @@ def intake_page_image(
 
 
 @app.post("/customers/{key}/intakes/{intake_id}/delete", response_class=HTMLResponse)
-async def intake_remove(
+def intake_remove(
     request: Request,
     key: str,
     intake_id: str,
+    form: dict[str, str] = Depends(_form),
     operator: access.Operator = Depends(require_operator),
     db: Session = Depends(get_db),
 ) -> Response:
-    _checked(request, await _form(request))
+    _checked(request, form)
     intake = _intake(db, key, intake_id)
     intakes.remove(db, intake, operator.name, now(), "removed by the operator")
     return RedirectResponse(f"/customers/{key}", status_code=303)

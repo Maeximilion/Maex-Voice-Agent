@@ -96,5 +96,16 @@ class DashboardSettings(BaseSettings):
             )
         return self
 
+    @model_validator(mode="after")
+    def _the_intake_folder_is_absolute(self) -> Self:
+        # Relative, it would land wherever the process starts, and an empty
+        # one is the working directory itself, which the pruner sweeps.
+        if self.env not in LOCAL_ENVS and not self.operator_intake_dir.startswith("/"):
+            raise ValueError(
+                "OPERATOR_INTAKE_DIR must be an absolute path outside dev and "
+                "test: the intake volume, /intakes in the operator stack"
+            )
+        return self
+
 
 settings = DashboardSettings()

@@ -14,7 +14,9 @@ live intake owns (a customer removed, a crash between write and commit).
 
 import json
 import logging
+import os
 import shutil
+import stat
 import threading
 import time
 import uuid
@@ -47,6 +49,10 @@ KINDS = {
     b"%PDF-": "pdf",
 }
 SYSTEM = "system"
+# The sanitiser's result file is a line of JSON; a page a PNG of at most
+# 4096 by 4096 pixels (deploy/sanitiser/sanitiser.py, PAGE_BYTES).
+RESULT_BYTES = 4096
+PAGE_BYTES = 64 * 1024 * 1024
 
 
 class Refused(Exception):
@@ -90,6 +96,34 @@ def _id(text: str) -> uuid.UUID | None:
     except ValueError:
         return None
     return found if str(found) == text else None
+
+
+def _locked(db: Session, intake_id: uuid.UUID) -> MenuIntake | None:
+    """The intake's row under its lock, as the database has it now: without
+    populate_existing the session's earlier copy would hide a `deleted_at`
+    another request committed meanwhile."""
+    return db.scalar(
+        select(MenuIntake)
+        .where(MenuIntake.id == intake_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _read(path: Path, cap: int) -> bytes | None:
+    """A regular file's bytes, never through a link (the last part of the
+    path), never blocking on a FIFO, never more than `cap`; None otherwise."""
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        raise
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        data = handle.read(cap + 1)
+    return data if len(data) <= cap else None
 
 
 def create(db: Session, key: str, actor: str, at: datetime) -> MenuIntake:
@@ -179,11 +213,11 @@ def admit(
     at: datetime,
 ) -> None:
     """Keep a received file: under the intake's row lock, so two uploads at
-    once cannot pass the file cap together, and only while the intake lives."""
+    once cannot pass the file cap together, and only while the intake lives.
+    A file whose row does not commit is deleted again, original or part."""
+    final = part.with_name(str(file_id))
     try:
-        locked = db.scalar(
-            select(MenuIntake).where(MenuIntake.id == intake.id).with_for_update()
-        )
+        locked = _locked(db, intake.id)
         if locked is None or locked.deleted_at is not None:
             raise Refused("this intake was removed", 409)
         count = db.scalar(
@@ -191,38 +225,56 @@ def admit(
         )
         if (count or 0) >= MAX_FILES:
             raise Refused(f"this intake has its {MAX_FILES} files already", 409)
-        part.replace(part.with_name(str(file_id)))
+        try:
+            part.replace(final)
+        except FileNotFoundError as gone:
+            # Its folder went with a removal that committed before the lock.
+            raise Refused("this intake was removed", 409) from gone
+        db.add(
+            MenuIntakeFile(
+                id=file_id,
+                intake_id=intake.id,
+                kind=found,
+                size_bytes=size,
+                added_at=at,
+            )
+        )
+        locked.touched_at = at
+        audit(
+            db,
+            actor,
+            "menu.intake_file_added",
+            {
+                "intake": str(intake.id),
+                "file": str(file_id),
+                "kind": found,
+                "bytes": size,
+            },
+            target=intake.customer_key,
+        )
+        db.commit()
     except BaseException:
         db.rollback()
         part.unlink(missing_ok=True)
+        final.unlink(missing_ok=True)
         raise
-    db.add(
-        MenuIntakeFile(
-            id=file_id, intake_id=intake.id, kind=found, size_bytes=size, added_at=at
-        )
-    )
-    locked.touched_at = at
-    audit(
-        db,
-        actor,
-        "menu.intake_file_added",
-        {"intake": str(intake.id), "file": str(file_id), "kind": found, "bytes": size},
-        target=intake.customer_key,
-    )
-    db.commit()
 
 
 def _result(intake: MenuIntake, file_id: uuid.UUID) -> tuple[int | None, str | None]:
     path = folder(intake) / "out" / f"{file_id}.json"
+    unreadable = None, "the sanitiser's answer is unreadable"
     try:
-        result = json.loads(path.read_text())
+        text = _read(path, RESULT_BYTES)
+        result = json.loads(text) if text is not None else None
     except FileNotFoundError:
         return None, None
     except (OSError, ValueError):
-        return None, "the sanitiser's answer is unreadable"
+        return unreadable
+    if not isinstance(result, dict):
+        return unreadable
     pages, refused = result.get("pages"), result.get("refused")
-    if isinstance(pages, int) and pages > 0:
-        return pages, None
+    if isinstance(pages, int) and not isinstance(pages, bool):
+        return (pages, None) if 0 < pages <= MAX_PAGES else unreadable
     return None, refused if isinstance(refused, str) else "no page came out"
 
 
@@ -240,7 +292,7 @@ def files(db: Session, intake: MenuIntake) -> list[FileState]:
     ]
 
 
-def page(db: Session, intake: MenuIntake, file_id: str, number: int) -> Path | None:
+def page(db: Session, intake: MenuIntake, file_id: str, number: int) -> bytes | None:
     """The sanitised copy of one page, never anything from `in/`."""
     found = _id(file_id)
     if found is None or number < 1:
@@ -253,24 +305,38 @@ def page(db: Session, intake: MenuIntake, file_id: str, number: int) -> Path | N
         return None
     name = f"{found}-{number}.png"
     path = folder(intake) / "out" / name
-    # The sanitiser shares the volume: a link it planted anywhere below the
-    # root (after an exploit of a parser) must not hand out another file.
-    if path.resolve() != root().resolve() / str(intake.id) / "out" / name:
+    # The sanitiser shares the volume: a link planted anywhere below the root
+    # (after an exploit of it) must not hand out another file. The page is
+    # read from the one descriptor opened without following a link.
+    try:
+        if path.resolve() != root().resolve() / str(intake.id) / "out" / name:
+            return None
+        return _read(path, PAGE_BYTES)
+    except (OSError, RuntimeError, RecursionError):
         return None
-    return path if path.is_file() else None
 
 
-def remove(db: Session, intake: MenuIntake, actor: str, at: datetime, why: str) -> None:
+def remove(
+    db: Session,
+    intake: MenuIntake,
+    actor: str,
+    at: datetime,
+    why: str,
+    untouched_before: datetime | None = None,
+) -> bool:
     """Mark the intake gone under its row lock, then delete its folder: an
     upload that takes the lock after this sees `deleted_at` and drops its file,
     one that took it before has its file deleted here with the rest. A file
-    still streaming leaves at most a folder `prune` removes as a stray."""
-    locked = db.scalar(
-        select(MenuIntake).where(MenuIntake.id == intake.id).with_for_update()
-    )
-    if locked is None or locked.deleted_at is not None:
+    still streaming leaves at most a folder `prune` removes as a stray. With
+    `untouched_before` (the pruner) an intake touched since is kept."""
+    locked = _locked(db, intake.id)
+    if (
+        locked is None
+        or locked.deleted_at is not None
+        or (untouched_before is not None and locked.touched_at >= untouched_before)
+    ):
         db.rollback()
-        return
+        return False
     locked.deleted_at = at
     audit(
         db,
@@ -281,6 +347,7 @@ def remove(db: Session, intake: MenuIntake, actor: str, at: datetime, why: str) 
     )
     db.commit()
     shutil.rmtree(folder(intake), ignore_errors=True)
+    return True
 
 
 def prune(db: Session, at: datetime) -> int:
@@ -290,8 +357,10 @@ def prune(db: Session, at: datetime) -> int:
             MenuIntake.deleted_at.is_(None), MenuIntake.touched_at < at - KEEP
         )
     ).all()
-    for intake in stale:
-        remove(db, intake, SYSTEM, at, "untouched for 14 days")
+    removed = sum(
+        remove(db, intake, SYSTEM, at, "untouched for 14 days", at - KEEP)
+        for intake in stale
+    )
     if root().is_dir():
         owned = {
             str(i)
@@ -302,13 +371,17 @@ def prune(db: Session, at: datetime) -> int:
         # An hour of grace: `create` makes the folder before its row commits.
         settled = time.time() - 3600
         for left in root().iterdir():
-            if (
-                left.is_dir()
-                and left.name not in owned
-                and left.stat().st_mtime < settled
-            ):
+            # Only what `create` could have made: a folder named by an intake
+            # id, never a link or anything else someone put on the volume.
+            if _id(left.name) is None or left.name in owned:
+                continue
+            try:
+                seen = left.lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISDIR(seen.st_mode) and seen.st_mtime < settled:
                 shutil.rmtree(left, ignore_errors=True)
-    return len(stale)
+    return removed
 
 
 def _run(stop: threading.Event) -> None:

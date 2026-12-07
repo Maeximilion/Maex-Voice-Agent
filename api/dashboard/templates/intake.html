@@ -1,7 +1,8 @@
 {# One menu intake of a customer (#572 PR 1, docs/23 §9): the upload form, each
    file's state as the sanitiser reported it, and the sanitised pages. Never an
    original: the images are the dashboard's PNG copies. intake.js sends each
-   chosen file on its own; without it the form only says that it needs it. #}
+   chosen file on its own and enables the Upload button; without it the button
+   stays disabled and a noscript note says why. #}
 {% extends "base.html" %}
 {% block title %}Menu intake {{ key }}{% endblock %}
 {% block scripts %}<script type="module" src="/static/intake.js"></script>{% endblock %}
@@ -21,11 +22,12 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <label for="intake-files">Files</label>
       <input id="intake-files" name="files" type="file" multiple required accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" aria-describedby="intake-rules">
-      <button type="submit" class="primary">Upload</button>
+      <button type="submit" class="primary" disabled>Upload</button>
     </form>
+    <noscript><p class="banner warn">Uploading needs JavaScript: each file is sent on its own. Turn it on for this page.</p></noscript>
     {% endif %}
     <p id="intake-status" role="status" aria-live="polite"></p>
-    <ul id="intake-refusals" class="ops-abgelehnt" role="alert"></ul>
+    <div role="alert"><ul id="intake-refusals" class="ops-abgelehnt"></ul></div>
   </div>
 
   <div class="card ops-teil">
@@ -58,7 +60,7 @@
     <h2>Pages</h2>
     <ul class="ops-seiten">
       {% for f in files %}{% if f.pages %}{% set file_number = loop.index %}{% for n in range(1, f.pages + 1) %}
-      <li><a href="/customers/{{ key }}/intakes/{{ intake.id }}/pages/{{ f.id }}/{{ n }}"><img src="/customers/{{ key }}/intakes/{{ intake.id }}/pages/{{ f.id }}/{{ n }}" alt="File {{ file_number }}, page {{ n }}" loading="lazy" width="160" height="226"><span>File {{ file_number }}, page {{ n }}</span></a></li>
+      <li><a href="/customers/{{ key }}/intakes/{{ intake.id }}/pages/{{ f.id }}/{{ n }}"><img src="/customers/{{ key }}/intakes/{{ intake.id }}/pages/{{ f.id }}/{{ n }}" alt="" loading="lazy" width="160" height="226"><span>File {{ file_number }}, page {{ n }}</span></a></li>
       {% endfor %}{% endif %}{% endfor %}
     </ul>
   </div>

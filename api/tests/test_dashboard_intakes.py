@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import os
+import threading
 import time
 import uuid
 from datetime import timedelta
@@ -460,3 +461,259 @@ def test_a_link_in_the_sanitisers_folder_is_never_followed(operator, volume, tmp
     (volume / "elsewhere" / "out").unlink()
     (volume / "elsewhere" / "moved").rename(volume / "elsewhere" / "out")
     assert operator.get(f"{pages}/2").status_code == 404
+
+
+# --- two requests at once (review of 07.12.2026) --------------------------------
+
+
+def _two_sessions(sessions, clock):
+    with sessions() as db:
+        add_customer(db, "alpha", _url("alpha"), TOKEN_A)
+        db.commit()
+        intake = intakes.create(db, "alpha", "maxi", clock.at)
+    return intake.id
+
+
+def test_an_upload_sees_a_removal_another_request_committed(sessions, volume, clock):
+    """Each request has its own session. The upload's session loaded the
+    intake before the removal committed; under the lock it must see the
+    removal, not its own earlier copy of the row."""
+    intake_id = _two_sessions(sessions, clock)
+    with sessions() as upload, sessions() as removal:
+        seen = intakes.find(upload, "alpha", str(intake_id))
+        assert seen is not None
+        part = volume / str(intake_id) / "in" / "half.part"
+        part.write_bytes(JPEG)
+        upload.commit()
+
+        gone = intakes.find(removal, "alpha", str(intake_id))
+        assert gone is not None
+        assert intakes.remove(removal, gone, "maxi", clock.at, "removed")
+        # The removal committed; its folder delete has not run yet.
+        part.parent.mkdir(parents=True)
+        part.write_bytes(JPEG)
+
+        with pytest.raises(intakes.Refused) as refused:
+            intakes.admit(
+                upload, seen, uuid.uuid4(), part, "jpeg", 70, "maxi", clock.at
+            )
+        assert refused.value.status == 409
+        assert upload.scalars(select(MenuIntakeFile)).all() == []
+    assert _in(volume, str(intake_id)) == []
+
+
+def test_a_second_removal_from_another_session_changes_nothing(sessions, volume, clock):
+    intake_id = _two_sessions(sessions, clock)
+    with sessions() as first, sessions() as second:
+        mine = intakes.find(first, "alpha", str(intake_id))
+        theirs = intakes.find(second, "alpha", str(intake_id))
+        assert mine is not None and theirs is not None
+        first.commit()
+        second.commit()
+        assert intakes.remove(first, mine, "maxi", clock.at, "removed")
+        assert not intakes.remove(second, theirs, "system", clock.at, "untouched")
+        removals = second.scalars(
+            select(OperatorAudit.actor).where(
+                OperatorAudit.action == "menu.intake_removed"
+            )
+        ).all()
+    assert removals == ["maxi"]
+
+
+def test_a_part_whose_folder_went_meanwhile_is_a_conflict(sessions, volume, clock):
+    """The folder went (a removal's rmtree) but the row still reads live to
+    this transaction: the rename fails, and that is the removal's 409."""
+    intake_id = _two_sessions(sessions, clock)
+    with sessions() as db:
+        intake = intakes.find(db, "alpha", str(intake_id))
+        assert intake is not None
+        part = volume / str(intake_id) / "in" / "gone.part"
+        with pytest.raises(intakes.Refused) as refused:
+            intakes.admit(db, intake, uuid.uuid4(), part, "pdf", 70, "maxi", clock.at)
+    assert refused.value.status == 409
+
+
+def test_a_file_whose_row_does_not_commit_is_deleted(
+    sessions, volume, clock, monkeypatch
+):
+    intake_id = _two_sessions(sessions, clock)
+    file_id = uuid.uuid4()
+    with sessions() as db:
+        intake = intakes.find(db, "alpha", str(intake_id))
+        assert intake is not None
+        part = volume / str(intake_id) / "in" / f"{file_id}.part"
+        part.write_bytes(JPEG)
+
+        def broken(*_args, **_kwargs):
+            raise RuntimeError("the audit table is gone")
+
+        monkeypatch.setattr(intakes, "audit", broken)
+        with pytest.raises(RuntimeError):
+            intakes.admit(db, intake, file_id, part, "jpeg", 70, "maxi", clock.at)
+        assert db.scalars(select(MenuIntakeFile)).all() == []
+    assert _in(volume, str(intake_id)) == []
+
+
+def test_the_pruner_keeps_an_intake_touched_after_it_looked(
+    sessions, volume, clock, monkeypatch
+):
+    """The pruner found the intake stale; before it took the lock, the
+    operator opened the intake page."""
+    with sessions() as db:
+        add_customer(db, "alpha", _url("alpha"), TOKEN_A)
+        db.commit()
+        old = intakes.create(db, "alpha", "maxi", clock.at - timedelta(days=15))
+    real = intakes._locked
+
+    def touched_first(db, intake_id):
+        with sessions() as other:
+            row = other.get(MenuIntake, intake_id)
+            intakes.touch(other, row, clock.at)
+        return real(db, intake_id)
+
+    monkeypatch.setattr(intakes, "_locked", touched_first)
+    with sessions() as db:
+        assert intakes.prune(db, clock.at) == 0
+        assert db.get(MenuIntake, old.id).deleted_at is None
+    assert (volume / str(old.id)).exists()
+
+
+def test_the_stray_sweep_touches_only_folders_named_like_an_intake(
+    sessions, volume, clock, tmp_path_factory
+):
+    keep = tmp_path_factory.mktemp("keep")
+    (keep / "precious").write_text("x")
+    hour_ago = time.time() - 3700
+    named_link = volume / str(uuid.uuid4())
+    named_link.symlink_to(keep)
+    other = volume / "lost+found"
+    other.mkdir()
+    upper = volume / str(uuid.uuid4()).upper()
+    upper.mkdir()
+    for path in (other, upper):
+        os.utime(path, (hour_ago, hour_ago))
+    os.utime(named_link, (hour_ago, hour_ago), follow_symlinks=False)
+
+    with sessions() as db:
+        assert intakes.prune(db, clock.at) == 0
+
+    assert (keep / "precious").exists() and named_link.is_symlink()
+    assert other.exists() and upper.exists()
+
+
+# --- what the dashboard believes of the volume ------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        '{"pages": true}',
+        '{"pages": 61}',
+        '{"pages": -1}',
+        "[1, 2]",
+        '"pages"',
+        '{"pages": 1}' + " " * intakes.RESULT_BYTES,
+    ],
+)
+def test_an_odd_answer_of_the_sanitiser_shows_no_page(operator, volume, answer):
+    intake = _open(operator)
+    file_id = _upload(operator, intake, PDF).json()["file"]
+    _sanitised(volume, intake, file_id, 1)
+    (volume / intake / "out" / f"{file_id}.json").write_text(answer)
+
+    page = operator.get(f"/customers/alpha/intakes/{intake}")
+    image = operator.get(f"/customers/alpha/intakes/{intake}/pages/{file_id}/1")
+
+    assert page.status_code == 200 and "/pages/" not in page.text
+    assert image.status_code == 404
+
+
+@pytest.mark.parametrize("what", ["result link", "result fifo", "page fifo", "loop"])
+def test_no_link_or_fifo_on_the_volume_is_followed_or_waited_on(
+    operator, volume, tmp_path_factory, what
+):
+    intake = _open(operator)
+    file_id = _upload(operator, intake, PDF).json()["file"]
+    _sanitised(volume, intake, file_id, 1)
+    out = volume / intake / "out"
+    result, page_file = out / f"{file_id}.json", out / f"{file_id}-1.png"
+    if what == "result link":
+        elsewhere = tmp_path_factory.mktemp("x") / "result.json"
+        elsewhere.write_text('{"pages": 1}')
+        result.unlink()
+        result.symlink_to(elsewhere)
+    elif what == "result fifo":
+        result.unlink()
+        os.mkfifo(result)
+    elif what == "page fifo":
+        page_file.unlink()
+        os.mkfifo(page_file)
+    else:
+        page_file.unlink()
+        page_file.symlink_to(page_file)
+
+    answer = operator.get(f"/customers/alpha/intakes/{intake}/pages/{file_id}/1")
+
+    assert answer.status_code == 404
+    assert operator.get(f"/customers/alpha/intakes/{intake}").status_code == 200
+
+
+def test_the_upload_button_waits_for_its_script_and_the_page_says_so(operator, volume):
+    intake = _open(operator)
+    file_id = _upload(operator, intake, PDF).json()["file"]
+    _sanitised(volume, intake, file_id, 1)
+
+    page = operator.get(f"/customers/alpha/intakes/{intake}").text
+
+    assert '<button type="submit" class="primary" disabled>Upload</button>' in page
+    assert "<noscript>" in page and "needs JavaScript" in page
+    assert '<div role="alert"><ul id="intake-refusals"' in page
+    # The visible caption names each thumbnail; a screen reader hears it once.
+    assert 'alt="" loading="lazy"' in page and "File 1, page 1</span>" in page
+
+
+# --- the pruner beside the dashboard ------------------------------------------------
+
+
+def test_the_pruner_outlives_a_bad_round_and_stops_on_its_event(monkeypatch, caplog):
+    rounds = []
+
+    class _Db:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    def prune(_db, _at):
+        rounds.append(1)
+        if len(rounds) == 1:
+            raise RuntimeError("a bad round")
+        return 0
+
+    monkeypatch.setattr(intakes, "PRUNE_SECONDS", 0.01)
+    monkeypatch.setattr(intakes, "SessionLocal", _Db)
+    monkeypatch.setattr(intakes, "prune", prune)
+    with caplog.at_level("ERROR"):
+        stop = intakes.start()
+        deadline = time.monotonic() + 5
+        while len(rounds) < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert len(rounds) >= 3
+    assert "Menu intake prune failed" in caplog.text
+    stop.set()
+    for thread in [t for t in threading.enumerate() if t.name == "intake-prune"]:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
+def test_the_dashboard_starts_the_pruner_and_stops_it_with_the_app(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from api.dashboard import app as web
+
+    stop = threading.Event()
+    monkeypatch.setattr(intakes, "start", lambda: stop)
+    with TestClient(web.app):
+        assert not stop.is_set()
+    assert stop.is_set()

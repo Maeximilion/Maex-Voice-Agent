@@ -24,27 +24,33 @@ async function send(file, action, token) {
         });
     }
     catch {
-        return "no connection to the dashboard; try again";
+        return { status: 0, text: "no connection to the dashboard; try again" };
     }
     if (answer.ok)
         return null;
     try {
         const body = await answer.json();
         if (typeof body === "object" && body !== null && "refused" in body) {
-            return String(body.refused);
+            return { status: answer.status, text: String(body.refused) };
         }
     }
     catch {
         // Not the dashboard's JSON: a proxy's or a sign-in page's answer.
     }
-    return answer.status === 401 ? "signed out; sign in again" : `refused (${answer.status})`;
+    const text = answer.status === 401 ? "signed out; sign in again" : `refused (${answer.status})`;
+    return { status: answer.status, text };
 }
+// Signed out, or the intake is full or gone: the next file would fare the same.
+const STOPS = new Set([401, 409]);
 if (form) {
     const input = form.querySelector("input[type=file]");
     const button = form.querySelector("button[type=submit]");
     const status = document.getElementById("intake-status");
     const refusals = document.getElementById("intake-refusals");
     const maxBytes = Number(form.dataset["maxBytes"]);
+    // The page sends the button disabled: without this script it cannot upload.
+    if (button)
+        button.disabled = false;
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
         const files = input?.files ? Array.from(input.files) : [];
@@ -57,18 +63,27 @@ if (form) {
             button.disabled = true;
         if (refusals)
             refusals.replaceChildren();
+        const left = new DataTransfer();
         let kept = 0;
+        let stopped = false;
         for (const [index, file] of files.entries()) {
+            if (stopped) {
+                left.items.add(file);
+                continue;
+            }
             say(status, `Uploading ${index + 1} of ${files.length}: ${file.name}`);
             const refused = maxBytes > 0 && file.size > maxBytes
-                ? `larger than ${Math.floor(maxBytes / 1048576)} MB`
+                ? { status: 413, text: `larger than ${Math.floor(maxBytes / 1048576)} MB` }
                 : await send(file, form.action, typeof token === "string" ? token : "");
             if (refused === null) {
                 kept += 1;
+                continue;
             }
-            else if (refusals) {
+            left.items.add(file);
+            stopped = STOPS.has(refused.status);
+            if (refusals) {
                 const item = document.createElement("li");
-                item.textContent = `${file.name}: ${refused}`;
+                item.textContent = `${file.name}: ${refused.text}`;
                 refusals.append(item);
             }
         }
@@ -76,8 +91,11 @@ if (form) {
             window.location.reload();
             return;
         }
-        say(status, `${kept} of ${files.length} files kept, the others were refused (listed below). ` +
-            "Reload the page to see the kept ones.");
+        // Only the files not kept stay chosen, so a second try sends no copy.
+        if (input)
+            input.files = left.files;
+        say(status, `${kept} of ${files.length} files kept; the others stay chosen, with the reason ` +
+            "listed below. Reload the page to see the kept ones.");
         if (button)
             button.disabled = false;
     });
