@@ -11,6 +11,10 @@
       "mcp__6cdcedb4-4791-4ac1-ab52-b99fa65d13ce__graphify_node"
     ]
   },
+  "skillOverrides": {
+    "ship-local": "off",
+    "steward": "off"
+  },
   "hooks": {
     "SessionStart": [
       {
