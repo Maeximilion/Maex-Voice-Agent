@@ -47,7 +47,9 @@ MAX_PIXELS = 50_000_000
 LONG_SIDE = 4096
 PDF_DPI = 200
 # Limits of one child. The address space covers a 50 MP RGBA decode twice over.
-CHILD_SECONDS = 60
+# 60 A4 pages of scan-like noise took 20 s of CPU on the workbench (07.12.2026);
+# 180 s leaves room for a slower server core, a hang still ends.
+CHILD_SECONDS = 180
 CHILD_MEMORY = 1024 * 1024 * 1024
 CHILD_WRITTEN = 256 * 1024 * 1024
 

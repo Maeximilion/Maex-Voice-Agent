@@ -231,7 +231,6 @@ def test_an_upload_without_the_csrf_header_or_signed_out_is_refused(
     intake = _open(operator)
     assert _upload(operator, intake, JPEG, token="").status_code == 403
     assert _upload(operator, intake, JPEG, token="forged").status_code == 403
-    operator.cookies.delete("ops_session")
     for name in list(operator.cookies.keys()):
         if "session" in name:
             operator.cookies.delete(name)
@@ -406,3 +405,32 @@ def test_an_upload_goes_through_the_sanitiser_and_comes_back_without_exif(
     with image_module.open(io.BytesIO(answer.content)) as copy:
         assert (copy.format, copy.size) == ("PNG", (30, 10))
         assert not copy.getexif()
+
+
+def test_a_file_received_while_the_intake_was_removed_is_dropped(
+    sessions, volume, clock
+):
+    """The upload streamed its file, then the operator removed the intake
+    before the upload took the row lock: the file must not stay behind."""
+    with sessions() as db:
+        add_customer(db, "alpha", _url("alpha"), TOKEN_A)
+        db.commit()
+        intake = intakes.create(db, "alpha", "maxi", clock.at)
+        intake_folder = volume / str(intake.id)
+        part = intake_folder / "in" / "half.part"
+        part.write_bytes(JPEG)
+        intakes.remove(db, intake, "maxi", clock.at, "removed by the operator")
+        # A second removal, the pruner's for example, changes nothing.
+        intakes.remove(db, intake, "system", clock.at, "untouched for 14 days")
+        with pytest.raises(intakes.Refused) as refused:
+            intakes.admit(
+                db, intake, uuid.uuid4(), part, "jpeg", len(JPEG), "maxi", clock.at
+            )
+        removals = db.scalars(
+            select(OperatorAudit.actor).where(
+                OperatorAudit.action == "menu.intake_removed"
+            )
+        ).all()
+    assert refused.value.status == 409
+    assert not part.exists() and not intake_folder.exists()
+    assert removals == ["maxi"]

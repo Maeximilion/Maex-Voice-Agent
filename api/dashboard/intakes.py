@@ -256,8 +256,17 @@ def page(db: Session, intake: MenuIntake, file_id: str, number: int) -> Path | N
 
 
 def remove(db: Session, intake: MenuIntake, actor: str, at: datetime, why: str) -> None:
-    shutil.rmtree(folder(intake), ignore_errors=True)
-    intake.deleted_at = at
+    """Mark the intake gone under its row lock, then delete its folder: an
+    upload that takes the lock after this sees `deleted_at` and drops its file,
+    one that took it before has its file deleted here with the rest. A file
+    still streaming leaves at most a folder `prune` removes as a stray."""
+    locked = db.scalar(
+        select(MenuIntake).where(MenuIntake.id == intake.id).with_for_update()
+    )
+    if locked is None or locked.deleted_at is not None:
+        db.rollback()
+        return
+    locked.deleted_at = at
     audit(
         db,
         actor,
@@ -266,6 +275,7 @@ def remove(db: Session, intake: MenuIntake, actor: str, at: datetime, why: str) 
         target=intake.customer_key,
     )
     db.commit()
+    shutil.rmtree(folder(intake), ignore_errors=True)
 
 
 def prune(db: Session, at: datetime) -> int:
