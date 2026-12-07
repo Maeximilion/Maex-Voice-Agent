@@ -244,3 +244,77 @@ def test_anstattdessen_swaps_like_stattdessen(menus):
     assert found.wish is not None
     assert found.wish.option == "Nudeln"
     assert found.wish.price_delta_cents == 300
+
+
+@pytest.mark.parametrize(
+    ("menu", "said", "hidden"),
+    [
+        # Only the start of a dish name behind a removal (Maxi, 08.12.2026,
+        # decision 1 on #1110): "Soße" begins "Soße Chop Suey".
+        ("eval", "die 13 ohne Koriander und Soße", "soße"),
+        ("eval", "die 13 ohne Koriander, Soße", "soße"),
+    ],
+)
+def test_the_start_of_a_dish_name_behind_a_removal_asks(menus, menu, said, hidden):
+    parts = reading(menus, menu, said)
+    assert parts == [ASKS], parts
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A piece with an article or a count that the card does not have
+        # (Maxi, 08.12.2026, decision 2 on #1110).
+        "die 13, ich habe eine Erdnussallergie, und eine Pad Thai",
+        "die 13 ohne Koriander und ein Schnitzel",
+        "die 13 ohne Koriander und zwei Schnitzel",
+        "die 13 ohne Koriander, einmal Schnitzel",
+        # A new sentence behind the wish.
+        "die 13 ohne Zwiebeln. Und Schnitzel",
+        "die 13 mit Erdnusssauce. Und Schnitzel",
+    ],
+)
+@pytest.mark.parametrize("menu", BOTH)
+def test_a_piece_the_card_does_not_have_is_asked_about(menus, menu, said):
+    if menu == "eval" and "Pad Thai" in said:
+        pytest.skip("the eval menu has the Pad Thai: covered above")
+    parts = reading(menus, menu, said)
+    # Asked as the whole sentence, or as a position of its own that says the
+    # card does not have it; never hidden in the note.
+    assert ASKS in parts, parts
+    assert "schnitzel" not in notes(parts) and "pad thai" not in notes(parts), parts
+
+
+@pytest.mark.parametrize("menu", BOTH)
+@pytest.mark.parametrize(
+    ("said", "note"),
+    [
+        # A full dish name behind a removal stays a position of its own.
+        ("die 23 ohne Karotten und Pho Bo", None),
+        # Ingredient lists, a closing word and a second removal stay notes.
+        (
+            "die 13 ohne Koriander, Zwiebeln und Knoblauch",
+            "ohne Koriander, Zwiebeln und Knoblauch",
+        ),
+        (
+            "die 13 ohne Zwiebeln und ohne eine Karotte",
+            "ohne Zwiebeln und ohne eine Karotte",
+        ),
+        ("die 13 ohne Zwiebeln. Danke.", None),
+        ("die 13 ohne Zwiebeln und eine Erdnussallergie", None),
+    ],
+)
+def test_what_is_no_dish_stays_read(menus, menu, said, note):
+    parts = reading(menus, menu, said)
+    assert ASKS not in parts, parts
+    assert booked(parts)[0] in ("13", "23"), parts
+    if note is not None:
+        assert parts[0] == (booked(parts)[0], note), parts
+
+
+def test_a_whole_name_behind_a_removal_stays_a_position(menus):
+    """ "Pizza" is a whole name on the test menu: booked as decision 1 keeps it."""
+    assert reading(menus, "test", "die 23 ohne Karotten und Pizza") == [
+        ("23", "ohne Karotten"),
+        ("62", None),
+    ]

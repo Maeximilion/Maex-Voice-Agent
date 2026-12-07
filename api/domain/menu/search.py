@@ -63,6 +63,7 @@ from api.domain.menu.split import (
 from api.domain.menu.wishes import (
     classify_wish,
     has_number,
+    mentions_allergy,
     names_a_removal,
     names_it,
     open_wish,
@@ -711,6 +712,16 @@ def _starts_like_a_dish(session: Session, tenant_id: uuid.UUID, text: str) -> bo
     )
 
 
+def _names_a_dish_in_full(session: Session, tenant_id: uuid.UUID, text: str) -> bool:
+    """Are the words a whole name or alias of the card ("Pho Bo", "Gyoza"),
+    not only its start ("Soße" of "Soße Chop Suey")?"""
+    said = normalize_query(text).split()
+    return bool(said) and any(
+        len(words) == len(said) and all(map(_same_word, said, words))
+        for words in _dish_heads(session, tenant_id)
+    )
+
+
 class _NumberBesideMore(Ambiguous):
     """The card number the name search would strip (`_card_number_in`): the
     piece found no dish of its own, as the NotFound it raised before #1110."""
@@ -750,10 +761,31 @@ def _card_number_in(
     return None
 
 
-# What ends one piece of a wish and may start a dish behind it (#1110).
+# What ends one piece of a wish and may start a dish behind it (#1110); the
+# group holds the separator.
 _WISH_PIECES = re.compile(
-    r"\s*[,;.]\s*|\s+-\s+|\s+(?:und|oder|sowie|plus|dazu)\s+", re.IGNORECASE
+    r"(\s*[,;.!?]\s*|\s+-\s+|\s+(?:und|oder|sowie|plus|dazu)\s+)", re.IGNORECASE
 )
+_SENTENCE_END = frozenset(".!?;")
+_PIECE_JOINERS = frozenset({"und", "oder", "sowie", "plus", "dazu", "noch", "dann"})
+_PIECE_ARTICLES = frozenset({"ein", "eine", "einen", "einem", "einer", "einmal"})
+
+
+def _orders_more(head: str, after_sentence_end: bool) -> bool:
+    """Does a piece the card does not know still read as an order: an article
+    or a count in front ("und eine Pad Thai", "zwei Schnitzel"), or a joiner
+    at the start of a new sentence ("Und Schnitzel")? Maxi, 08.12.2026
+    (#1110): such a piece is asked about, not left in the kitchen note."""
+    words = [fold(w).strip(_EDGE) for w in head.split()]
+    joined = bool(words) and words[0] in _PIECE_JOINERS
+    while words and words[0] in _PIECE_JOINERS:
+        words = words[1:]
+    if not words or not normalize_query(" ".join(words)):
+        return False
+    first = words[0]
+    if first in _PIECE_ARTICLES or has_number(first):
+        return True
+    return after_sentence_end and joined
 
 
 def _dish_in_wish(
@@ -768,13 +800,17 @@ def _dish_in_wish(
     number = _card_number_in(session, tenant_id, wish, card)
     if number is not None:
         return number
-    for piece in _WISH_PIECES.split(wish)[1:]:
+    split = _WISH_PIECES.split(wish)
+    for separator, piece in zip(split[1::2], split[2::2], strict=True):
         # Only the words in front of a wish of its own ("Pho Bo aber ich habe
         # eine Erdnussallergie"); a piece that is a wish ("kein Koriander")
         # names no dish.
         candidates = wish_candidates(piece)
         head = candidates[0][0] if candidates else piece
-        if _starts_like_a_dish(session, tenant_id, head):
+        ends = bool(set(separator) & _SENTENCE_END)
+        # An allergy with its article ("und eine Sesamallergie") is no order.
+        orders = not mentions_allergy(piece) and _orders_more(head, ends)
+        if _starts_like_a_dish(session, tenant_id, head) or orders:
             return head.strip(_EDGE)
     return None
 
@@ -784,14 +820,17 @@ def _part_of_a_wish(
 ) -> bool:
     """Is a piece that hit a dish only the wish of the dish before it? So when
     it or the piece before carries a wish, and it neither names a card number
-    nor starts like a dish (`_starts_like_a_dish`)."""
+    nor a whole dish (`_names_a_dish_in_full`)."""
     candidates = wish_candidates(piece)
     if not candidates and not wish_candidates(before):
         return False
     head = candidates[0][0] if candidates else piece
+    # Only a whole name stays a dish of its own ("die 23 ohne Karotten und Pho
+    # Bo"); the start of one ("Soße" of "Soße Chop Suey") is asked about by
+    # the wish (Maxi, 08.12.2026, #1110).
     return _card_number_in(
         session, tenant_id, piece, card
-    ) is None and not _starts_like_a_dish(session, tenant_id, head)
+    ) is None and not _names_a_dish_in_full(session, tenant_id, head)
 
 
 SAY_DISH_IN_WISH = (
