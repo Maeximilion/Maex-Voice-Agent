@@ -157,9 +157,15 @@ Checked by hand against n8n 2.40.5 and the push server 2.28.0 in a throwaway sta
 
 ## Upgrading n8n across a major version
 
-n8n migrates its database forward only. A volume that 3.x has started on cannot go back to 2.x; the way back is the copy taken before. `scripts/backup.sh` saves the application database, not the volume `n8ndata`, so take that copy by hand:
+n8n migrates its database forward only. A volume that 3.x has started on cannot go back to 2.x; the way back is the copy taken before. `scripts/backup.sh` saves the application database, not n8n's volume, which holds the stored credentials and the key they are encrypted with. `scripts/volume_backup.sh` copies it, encrypted with the same `BACKUP_PASSPHRASE_FILE`, into `backups/`, and keeps the copy only after reading it back. Run each step in the folder of the stack:
 
-1. Stop the dispatcher, so no event is half sent: `docker compose stop dispatcher`. Events wait in the outbox meanwhile.
-2. Stop n8n and copy its volume: `docker compose stop n8n`, then `docker run --rm -v <project>_n8ndata:/d:ro -v "$PWD/backups:/b" alpine:3.20 tar -czpf /b/n8ndata-<date>.tgz -C /d .` (the volume holds the encryption key in `config`: keep the copy as safe as `.env`).
-3. Start the new release: `docker compose up -d n8n`, and check that the webhook answers 401 without a password, then `docker compose start dispatcher`. The outbox sends what waited; the push server shows each message once.
-4. The way back: `docker compose stop dispatcher n8n`, empty the volume and unpack the copy into it (`tar -xzpf ... -C /d`), set the old pin again, `docker compose up -d n8n`, check as in step 3, start the dispatcher. Events n8n delivered on the new release are not in the copy's remembered ids; the dispatcher does not send them again, since the outbox marked them `sent`.
+1. Stop the dispatcher, so no event is half sent (events wait in the outbox): `docker compose stop dispatcher`
+2. Stop and remove the n8n container, then copy its volume:
+
+   ```bash
+   docker compose rm -sf n8n
+   bash scripts/volume_backup.sh save n8n
+   ```
+
+3. Set the new pin, `docker compose up -d n8n`, and once the webhook answers 401 without a password, `docker compose start dispatcher`. The outbox sends what waited.
+4. The way back: `docker compose stop dispatcher`, `docker compose rm -sf n8n`, `bash scripts/volume_backup.sh restore backups/volume_maex-voice-agent_n8ndata_20261207T102401Z.tar.gz.gpg n8n` with the file step 2 printed, set the old pin again, `docker compose up -d n8n`, check as in step 3. Events delivered on the new release are not among the copy's remembered ids; the dispatcher does not send them again, since the outbox marked them `sent`.
