@@ -426,6 +426,12 @@ def test_allergy_note_stays_until_05_00_of_the_next_morning(session, tenant_id):
         "Zöliakie",
         "Coeliakie",
         "verträgt keine Milch",
+        # Plural, first person and a trailing negation, as the team types
+        # them (G0 code review #1130, finding 5).
+        "Kinder vertragen keine Nüsse",
+        "Ich vertrage keine Nüsse",
+        "verträgt Nüsse nicht",
+        "Gast sagte: ich vertrag keine Milch",
         "reagiert auf Sellerie",
         "darf kein Gluten",
     ],
@@ -1149,7 +1155,16 @@ def test_a_file_with_a_row_is_left_to_its_row(session, tenant_id, folder):
     assert (folder / row.file_name).exists()
 
 
-@pytest.mark.parametrize("note", ["ohne Zwiebeln", "Wichtig: bitte klingeln"])
+@pytest.mark.parametrize(
+    "note",
+    [
+        "ohne Zwiebeln",
+        "Wichtig: bitte klingeln",
+        # The noun stays out (#1130 review).
+        "Die Verträge liegen vor",
+        "wegen des Vertrages",
+    ],
+)
 def test_a_note_without_health_stays(session, tenant_id, note):
     order = _order(session, tenant_id, YESTERDAY_EVENING, note=note)
     session.commit()

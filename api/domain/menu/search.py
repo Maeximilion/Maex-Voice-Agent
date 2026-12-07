@@ -62,6 +62,7 @@ from api.domain.menu.split import (
 from api.domain.menu.wishes import (
     classify_wish,
     has_number,
+    names_a_removal,
     names_it,
     open_wish,
     opens_with_allergy,
@@ -100,6 +101,18 @@ SAY_ALLERGY_NOTE = (
     "Ob {name} frei davon ist, kann ich Ihnen nur sagen, wenn es bei uns "
     "hinterlegt ist."
 )
+# The same place when the agent states no allergens (`settings.allergen_answers`
+# off, Maxi 01.12.2026): the allergy is on the kitchen note, nothing more.
+SAY_ALLERGY_NOTED = "Ihren Hinweis gebe ich an die Küche weiter."
+
+
+def say_allergy_note(name: str) -> str:
+    """The sentence after an allergy went onto a dish's note."""
+    if settings.allergen_answers:
+        return SAY_ALLERGY_NOTE.format(name=name)
+    return SAY_ALLERGY_NOTED
+
+
 SAY_UNDERSTOOD = (
     "Gern, {items}.",
     "Alles klar, {items}.",
@@ -248,11 +261,11 @@ def _with_wish(item: str, wish: Wish | None) -> str:
     from api.domain.ordering.readback import spoken_euro
 
     delta = wish.price_delta_cents or 0
-    text = (
-        f"{item}, {wish.note}, mit {wish.option}"
-        if wish.note
-        else f"{item} mit {wish.option}"
-    )
+    # The register's "Ohne Fleisch" is read back as it is, never "mit Ohne".
+    deducts = wish.option is not None and names_a_removal(wish.option)
+    option = wish.option if deducts else f"mit {wish.option}"
+    head = f"{item}, {wish.note}," if wish.note else f"{item}," if deducts else item
+    text = f"{head} {option}"
     if delta > 0:
         return f"{text}, {spoken_euro(delta)} Aufpreis"
     if delta < 0:
@@ -758,7 +771,7 @@ def say_for_wish(hit: MenuHit, wish: Wish) -> str | None:
             option=wish.option, groups=" oder bei ".join(wish.groups)
         )
     if wish.kind == "allergy" and wish.ingredient:
-        return SAY_ALLERGY_NOTE.format(name=hit.name)
+        return say_allergy_note(hit.name)
     return None
 
 

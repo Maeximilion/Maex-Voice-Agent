@@ -110,7 +110,7 @@ services:
     # it through the shared Caddy at the host of NTFY_BASE_URL (ops.caddy).
     # The same image and the same closed start as a customer's push server
     # (docker-compose.yml); nothing is forwarded to an upstream relay.
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.3
     restart: always
     logging:
       driver: journald
@@ -164,7 +164,7 @@ services:
   # the volume owned by root, and a server that ran as root before #888 S10
   # left its cache and user database owned by root. A no-op once that is right.
   push-chown:
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.3
     logging:
       driver: journald
     entrypoint: ["chown", "-Rh", "10003:10003", "/var/lib/ntfy"]
@@ -174,10 +174,11 @@ services:
     network_mode: none
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    # CHOWN for the owner, DAC_READ_SEARCH to pass through directories that
+    # CHOWN for the owner, DAC_OVERRIDE to pass through directories that
     # are 0700 and already its user's on every later run. -h changes a link,
-    # never what it points to.
-    cap_add: [CHOWN, DAC_READ_SEARCH]
+    # never what it points to. Not DAC_READ_SEARCH: with it Docker's seccomp
+    # profile allows open_by_handle_at, a way out to host files (#1158 E5).
+    cap_add: [CHOWN, DAC_OVERRIDE]
     read_only: true
 
 # Both internal: neither container has a way out of the server, and no port

@@ -62,7 +62,7 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 | Tablet view for the team | built | Mode, wait times and switches in the header, today's reservations, orders and callbacks, live without reloading; pages for the owner behind an admin PIN. |
 | Kitchen slip | built | A print bridge in the restaurant fetches confirmed orders and prints them; a lost acknowledgement never prints a second slip. |
 | Team notifications | partly | Events leave through an outbox with retries, for push messages to the team's devices. |
-| Phone line and voice | partly | Our own voice layer: Asterisk, the service voice with its speech engines, and outage drills in which every failure ends at the team phone. |
+| Phone line and voice | built | Our own voice layer: Asterisk, the service voice with its speech engines, and outage drills in which every failure ends at the team phone. |
 | Language model | partly | The core runs on a scripted stand-in by default and on any chat-completions server by a switch; the eval suites measure a real model against the targets. |
 | Privacy by design | built | A call log without recording, deletion periods enforced every hour, a caller's allergy noted for the kitchen and deleted the night after the order. |
 | Data of the pilot restaurant | open | The pilot's real menu, hours and capacity in the database. |
@@ -90,13 +90,13 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 - `make test` and `make lint` run in container against real Postgres, ruff clean
 - CI additionally builds API image without local CA cert and checks startup, `/health`, and token auth (missing, wrong, valid) without bind mount
 - Specs for architecture, data model, tools, dialog, GUI, and evals are in `docs/`
+- Calls reach the agent on a phone line through the own voice layer (`docs/20_VOICE_LAYER.md`): Asterisk takes the call, the service `voice` hears and speaks with its own speech engines, and every way it can fail ends at the team telephone. On the pilot's router it takes one AI call at a time, on a number customers do not call (D40)
 - The admin view (`docs/06_GUI.md` §4) runs in the browser: the four figures above every tab, the tabs Zeiten, Lieferung, Menü, Anrufe with the detail of one call, Kennzahlen, Daten and Geräte, the owner's parts behind the admin PIN. The menu tab reads; answering a price difference stays on the board's card, and eval results are shown in the operator dashboard only
 - Orders for pickup and delivery: the menu can be imported, searched, asked about and ordered from, and a delivery order checks its zone, fee and minimum order
-- A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and a question about allergens beyond the maintained values goes to the team before `confirm` (legal check L13, L17)
+- A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and with the default `ALLERGEN_ANSWERS` off the agent states no allergen: an allergen or ingredient question becomes the dish's kitchen note too; with `ALLERGEN_ANSWERS=true` a question beyond the maintained values goes to the team before `confirm` (legal check L13, L17)
 
 **Not yet working:**
 
-- No phone line yet. The own voice layer (`docs/20_VOICE_LAYER.md`) is built up to the speech engines: the call session (T-10.4), the AI telephone as Compose services `asterisk` and `voice` behind the profile `voice` (T-1.11), and outage drills on the workbench, `python3 -m scripts.voice_drill`, in which every way the AI telephone can fail ends at the team telephone. The speech engines run inside `voice` since T-1.11 part 2 (Whisper and Piper, the model files of the speech kit). Missing: the test at the pilot's router (T-10.1 step 2, T-10.2) and real voices (T-10.7)
 - No real menu data yet: the CSVs come from the chat digitization (C1)
 - The conversation core runs against a rule-based stand-in for the model (`sim/scripted_llm.py`) by default and in CI. A real model can be switched in for the text phone and the evals with `--model <name>` (T-2.4). No real model passes the suites on target yet; the latest run with its date is the eval image under Status
 - Team notifications (`n8n/team_events.json` to the push server in the stack, D13) are built but reach nobody until the workflow is imported, the push users and token are set in `.env` and the team's devices subscribe (`n8n/README.md`); iPhones and iPads get a message at once only through an outside relay, which is not configured and not planned: the team's devices are Android devices or the web page on the tablet (D14)
@@ -112,10 +112,10 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 <!-- readme:status -->
 | | |
 |---|---|
-| Version | 0.0.1 |
-| Stage | 0, Foundation |
-| Next Gate | G0: Budget · Rights · Telephony path · Vendor chosen · Stage order |
-| As of | 2026-11-24 |
+| Version | 0.1.0 |
+| Stage | 1, Reservation through-cut |
+| Next Gate | G1: Reservation through-cut, 20 test calls error-free |
+| As of | 2026-11-28 |
 <!-- /readme:status -->
 
 <p align="center">
@@ -238,12 +238,13 @@ All settings come from `.env`. Template and description of all variables: `.env.
 | `OWNER_DATABASE_URL` | Only on the server: the owner of the schema, for migrations, backup and restore. `DATABASE_URL` then names a role without superuser that `bash scripts/db_role.sh` sets up; in `ENV=prod` the API does not start as a superuser (`docs/13_DEPLOYMENT.md` §3). Empty on the workbench |
 | `AGENT_API_TOKEN` | Bearer token for the tool endpoints (`/v1/tools`). Outside `ENV=dev` and `ENV=test`, the API does not start on the placeholder, fewer than 32 characters, or any whitespace (`openssl rand -hex 32`) |
 | `TEAM_PHONE` | Extension for forwarding to team; the AI telephone's dialplan rings it whenever the service `voice` cannot say where a call goes. Written in E.164 (`+49...`): no process starts on another form, since the staff choose and store E.164 numbers and the dialplan compares as written (#861) |
-| `VOICE_MEDIA_TOKEN`, `VOICE_NUMBER`, `VOICE_EAR`, `VOICE_MOUTH` | The service `voice` of the own voice layer (Compose profile `voice`): the token Asterisk presents, the number the AI telephone answers, and the speech engines (`whisper`, `piper`; `VOICE_EAR_DEVICE`, `VOICE_MOUTH_VOICE`, `VOICE_EAR_MEASURE` for test calls only, model files in `deploy/speech/run/models`). It does not start with one missing, with an engine it cannot load, or with the team on its own number (`docs/20_VOICE_LAYER.md` §7) |
+| `VOICE_MEDIA_TOKEN`, `VOICE_NUMBER`, `VOICE_EAR`, `VOICE_MOUTH` | The service `voice` of the own voice layer (Compose profile `voice`): the token Asterisk presents, the number the AI telephone answers, and the speech engines (`whisper`, `piper`; `VOICE_EAR_DEVICE`, `VOICE_MOUTH_VOICE`, `VOICE_EAR_MEASURE` for test calls only; `AGENT_NAME` is the first name the greeting gives, default `Tom`, empty for none, model files in `deploy/speech/run/models`). It does not start with one missing, with an engine it cannot load, or with the team on its own number (`docs/20_VOICE_LAYER.md` §7) |
 | `ACCESS_HOST`, `ACCESS_USER`, `ACCESS_PASSWORD` | Where the AI telephone registers: the pilot's router in the test phase, a SIP trunk in operation. Asterisk takes SIP only from the IPv4 addresses of the servers its `_sip._udp` SRV records name, or of `ACCESS_HOST` itself without such records, looked up when it starts; a lookup that fails stops the start until DNS answers. Read by Asterisk only |
 | `ACCESS_ALSO` | More names or IPv4 addresses Asterisk takes SIP from, comma-separated, looked up once at the start: the pilot's router calls from its public address, also through its VPN. Read by Asterisk only |
 | `ACCESS_WIREGUARD_CONF` | Test phase only: path of the router's WireGuard file for the AI telephone's own tunnel (`deploy/asterisk/docker-compose.line.yml` with the probe, `deploy/asterisk/docker-compose.tunnel.yml` on top of the product's stack) |
 | `TRANSFER_TARGETS` | Optional, comma-separated: the numbers besides `TEAM_PHONE` a transfer may go to. The dialplan dials no other number; one the AI names that is not listed rings `TEAM_PHONE`, and a listed one nobody takes is followed by `TEAM_PHONE`; a mailbox that answers takes the call (`docs/20_VOICE_LAYER.md` §5). Asterisk dials only these; the api offers them, in E.164, as today's team number on the tablet |
 | `MAX_CALL_SECONDS` | Maximum call duration a new tenant is seeded with. A call is ended by the tenant's own value (`service_config.max_call_seconds`) |
+| `ALLERGEN_ANSWERS` | `false` (default): the agent states no allergens; an allergy or ingredient question becomes the dish's kitchen note. `true`: allergen answers from the database, with the team callback for traces, certainty and additives |
 | `PRIVACY_NOTICE_ADDRESS` | Where the privacy notice is, as a caller should hear it; a new tenant is seeded with it, and the phone greeting names the tenant's own value (`service_config.privacy_notice_address`). Empty: the greeting leaves the sentence out. Set before the first real call |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY` | Language model of the conversation core, any server with the chat completions API; a `claude-*` model uses `ANTHROPIC_API_KEY` and the Messages API instead (evals only until an EU path and a DPA exist, `docs/18_MODEL_SELECTION.md` §8). Empty by default: the text phone and the evals then run on the scripted stand-in. A local model is for the workbench with invented test data only (`docs/13_DEPLOYMENT.md` §0) |
 | `LLM_WARM_UP_AFTER_SECONDS` | For a model server of our own that unloads an idle model: a call's start wakes it in the background once the model has not answered for this many seconds, two minutes less than the server's idle time (480 for 600). `0` (default) is off; sent only to an address in the house, never with a key or a `claude-*` model (`.env.example`) |

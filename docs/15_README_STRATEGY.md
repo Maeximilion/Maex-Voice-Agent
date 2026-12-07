@@ -30,7 +30,8 @@ The version in the README follows the gates. Semantic Versioning, tag in the rep
 | G3 | 0.5.0 | Delivery runs, functionally complete |
 | G4 | 0.8.0 | Shadow measurement passed, ready for real calls |
 | G5 | 1.0.0 | Overflow operation with real customers passed |
-| G6 ongoing | 1.x | Main line answered by the agent, operations |
+| Stage 6 ongoing | 1.x | Main line answered by the agent, operations |
+| G6 (optional, D40) | no version of its own | Several calls at once, access for sales |
 
 Alternative from the early planning: 1.0.0 already after G3. The argument against it: before G5 no real customer has talked to the system. A 1.0 that never ran in production is not one.
 

@@ -29,7 +29,7 @@ from api.domain.menu.importer import (
     apply,
     parse,
 )
-from api.domain.menu.search import position_parts, search_menu
+from api.domain.menu.search import position_parts, say_understood, search_menu
 from api.domain.menu.wishes import (
     classify_wish,
     denies_allergy,
@@ -40,6 +40,7 @@ from api.domain.menu.wishes import (
     speaks_of_health,
     wish_candidates,
 )
+from api.domain.ordering.readback import SpokenLine, spoken_line
 from api.models import ItemOption, MenuItem
 from api.schemas.menu import OptionGroup, OptionOut, Wish
 from api.schemas.orders import NOTE_MAX
@@ -2985,3 +2986,268 @@ def test_an_unclear_swap_next_to_an_allergy_keeps_the_removal():
     wish = wish_of(said, SWAP_OPTION)
     assert wish.kind == "allergy"
     assert "Ohne Zwiebeln" in wish.text and "Tofu" not in wish.text
+
+
+# --- G0 code review #1130 finding 13 -------------------------------------------------
+
+REQUIRED_MEAT = [
+    OptionGroup(
+        group="Fleisch",
+        required=True,
+        options=[
+            OptionOut(name="Huhn", price_delta_cents=0, default=True),
+            OptionOut(name="Rind", price_delta_cents=100, default=False),
+        ],
+    ),
+    OptionGroup(
+        group="Extras",
+        required=False,
+        options=[OptionOut(name="Spiegelei", price_delta_cents=150, default=False)],
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("said", "groups"),
+    [
+        ("mit extra Huhn", REQUIRED_MEAT),
+        ("extra Huhn", REQUIRED_MEAT),
+        ("mit extra Rind", REQUIRED_MEAT),
+        ("mit noch Huhn dazu", REQUIRED_MEAT),
+        ("mit extra Huhn", BEILAGE),
+        ("mit Spiegelei und extra Rind", REQUIRED_MEAT),
+    ],
+)
+def test_extra_before_a_required_choice_is_no_extra_portion(said, groups):
+    """A required group only swaps one choice for another: "mit extra Huhn"
+    would cook a plain portion, or chicken instead of duck at a lower price.
+    The wish is declined, never read as the choice."""
+    assert wish_of(said, groups).kind == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("said", "group", "option"),
+    [
+        ("mit Rind", "Fleisch", "Rind"),
+        ("mit Rind dazu", "Fleisch", "Rind"),
+        ("mit extra Spiegelei", "Extras", "Spiegelei"),
+    ],
+)
+def test_a_plain_choice_and_an_optional_extra_stay(said, group, option):
+    wish = wish_of(said, REQUIRED_MEAT)
+    assert (wish.kind, wish.group, wish.option) == ("option", group, option)
+
+
+def test_extra_in_the_option_name_is_chosen():
+    groups = card(("Extras", [("extra Gemüse", 150)]))
+    groups[0] = groups[0].model_copy(update={"required": True})
+    wish = wish_of("mit extra Gemüse", groups)
+    assert (wish.kind, wish.option) == ("option", "extra Gemüse")
+
+
+# --- G0 code review #1130 finding 12 -------------------------------------------------
+
+REMOVAL_EXTRA = [
+    OptionGroup(
+        group="Extras",
+        required=False,
+        options=[
+            OptionOut(name="Ohne Fleisch", price_delta_cents=-100, default=False),
+            OptionOut(name="Spiegelei", price_delta_cents=150, default=False),
+        ],
+    )
+]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ohne Fleisch",
+        "Ohne Fleisch bitte",
+        "aber ohne Fleisch",
+        "bitte ohne Fleisch",
+        "kein Fleisch",
+    ],
+)
+def test_a_register_extra_named_with_a_removal_word_is_chosen(said):
+    """The register deducts for "Ohne Fleisch"; as a free note the guest paid
+    the full price (hard rule 1)."""
+    wish = wish_of(said, REMOVAL_EXTRA)
+    assert (wish.kind, wish.group, wish.option, wish.price_delta_cents) == (
+        "option",
+        "Extras",
+        "Ohne Fleisch",
+        -100,
+    )
+    assert wish.note is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ohne Fleisch und ohne Zwiebeln",
+        "ohne Zwiebeln, ohne Fleisch",
+        "ohne Zwiebeln und ohne Fleisch",
+        "ohne Zwiebeln, aber kein Fleisch",
+        "ohne Fleisch, ohne Zwiebeln, danke",
+    ],
+)
+def test_a_removal_next_to_the_removal_extra_stays_its_note(said):
+    """Both orders, and no joining word left at the note's end (code review
+    of the block)."""
+    wish = wish_of(said, REMOVAL_EXTRA)
+    assert (wish.kind, wish.option, wish.price_delta_cents, wish.note) == (
+        "option",
+        "Ohne Fleisch",
+        -100,
+        "ohne Zwiebeln",
+    )
+
+
+@pytest.mark.parametrize("said", ["ohne Fleisch, danke", "ohne Fleisch, vielen Dank"])
+def test_thanks_next_to_the_removal_extra_wish_nothing(said):
+    wish = wish_of(said, REMOVAL_EXTRA)
+    assert (wish.kind, wish.option, wish.note) == ("option", "Ohne Fleisch", None)
+
+
+@pytest.mark.parametrize(
+    "said", ["mit Spiegelei ohne Fleisch", "ohne Fleisch, mit Spiegelei"]
+)
+def test_an_addition_next_to_the_removal_extra_is_read_as_before(said):
+    """Shortcut (docs/24): the addition is taken, the removal stays its note
+    at the full price, as without such an extra; never refused."""
+    wish = wish_of(said, REMOVAL_EXTRA)
+    assert (wish.kind, wish.option, wish.note) == (
+        "option",
+        "Spiegelei",
+        "ohne Fleisch",
+    )
+
+
+@pytest.mark.parametrize("said", ["ohne Fleisch scharf", "ohne Fleisch, wenn möglich"])
+def test_another_word_next_to_the_removal_extra_is_never_refused(said):
+    assert wish_of(said, REMOVAL_EXTRA).kind == "note"
+
+
+@pytest.mark.parametrize("said", ["ohne Zwiebeln", "keine Zwiebeln", "ohne Koriander"])
+def test_a_one_word_removal_option_takes_no_removal(said):
+    """An option called "Keine" would match every removal said."""
+    groups = card(("Sauce", [("Keine", 0), ("Chili", 50)]))
+    wish = wish_of(said, groups)
+    assert (wish.kind, wish.text) == ("note", said)
+
+
+def test_a_removal_option_in_two_groups_stays_a_note():
+    """Which group is not said; read as before (docs/24)."""
+    groups = card(
+        ("Extras", [("Ohne Zwiebeln", 0)]), ("Sauce", [("Ohne Zwiebeln", -50)])
+    )
+    assert wish_of("ohne Zwiebeln", groups).kind == "note"
+
+
+def test_the_longest_removal_option_said_wins():
+    groups = card(
+        ("Extras", [("Ohne Fleisch", -100), ("Ohne Fleisch und Fisch", -250)])
+    )
+    wish = wish_of("ohne Fleisch und Fisch", groups)
+    assert (wish.kind, wish.option, wish.price_delta_cents) == (
+        "option",
+        "Ohne Fleisch und Fisch",
+        -250,
+    )
+
+
+@pytest.mark.parametrize("said", ["extra groß", "mit extra groß"])
+def test_extra_before_a_size_is_the_size(said):
+    groups = [
+        OptionGroup(
+            group="Größe",
+            required=True,
+            options=[
+                OptionOut(name="Klein", price_delta_cents=0, default=True),
+                OptionOut(name="Groß", price_delta_cents=200, default=False),
+            ],
+        )
+    ]
+    wish = wish_of(said, groups)
+    assert (wish.kind, wish.option, wish.price_delta_cents) == ("option", "Groß", 200)
+
+
+def test_without_such_an_extra_the_removal_stays_a_note():
+    wish = wish_of("ohne Fleisch", BEILAGE)
+    assert (wish.kind, wish.text) == ("note", "ohne Fleisch")
+    wish = wish_of("ohne Zwiebeln", REMOVAL_EXTRA)
+    assert (wish.kind, wish.text) == ("note", "ohne Zwiebeln")
+
+
+def test_the_removal_extra_is_read_back_without_mit(session):
+    """ "Nummer 13 Pho Bo mit Ohne Fleisch" would be the sentence otherwise."""
+    tid = uuid.UUID(
+        seed(session, tenant_name="Kasse", timezone="Europe/Berlin").tenant_id
+    )
+    plan = parse(
+        {
+            **KARTE_WUENSCHE,
+            OPTIONS_FILE: (
+                "number;group_name;option_name;price_delta_eur;is_default;required\n"
+                "13;Extras;Ohne Fleisch;-1,00;nein;nein\n"
+            ),
+        }
+    )
+    assert plan.ok, plan.errors
+    apply(session, tid, plan, now=NOW)
+    result = search_menu(session, tid, "die 13 ohne Fleisch", now=NOW)
+    assert [h.number for h in result.results] == ["13"]
+    wish = result.wish
+    assert wish is not None
+    assert (wish.kind, wish.option, wish.price_delta_cents) == (
+        "option",
+        "Ohne Fleisch",
+        -100,
+    )
+    said = say_understood([("exact_number", result.results[0], wish)], "die 13")
+    assert said is not None
+    assert "mit Ohne" not in said and "Ohne Fleisch, ein Euro günstiger" in said
+    line = SpokenLine(
+        quantity=1,
+        number="13",
+        name="Pho Bo",
+        options=[{"group": "Extras", "option": "Ohne Fleisch"}],
+        note=None,
+    )
+    assert spoken_line(line) == "Einmal Nummer 13 Pho Bo, Ohne Fleisch."
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ohne Fleisch, ich habe eine Nussallergie",
+        "ohne Fleisch, mein Sohn hat eine Nussallergie",
+        "ich bin allergisch gegen Nüsse, aber ohne Fleisch",
+        "ohne Fleisch, danke, ich habe eine Nussallergie",
+    ],
+)
+def test_the_removal_extra_next_to_an_allergy_stays_in_the_kitchen_note(said):
+    """The allergy path keeps removals as its note; the removal extra must not
+    vanish there (shortcut: its deduction is not taken next to an allergy)."""
+    wish = wish_of(said, REMOVAL_EXTRA)
+    assert wish.kind == "allergy"
+    assert "ohne fleisch" in wish.text.casefold()
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "ohne Fleisch, ich habe keine Allergie, nur meine Frau gegen Sesam",
+        "kein Fleisch, ich habe keine Allergie, nur meine Frau gegen Sesam",
+    ],
+)
+def test_another_persons_allergy_next_to_the_removal_extra_keeps_its_ingredient(said):
+    wish = wish_of(said, REMOVAL_EXTRA)
+    assert (wish.kind, wish.ingredient) == ("allergy", "Sesam")
+    assert "fleisch" in wish.text.casefold()
+
+
+def test_a_denial_with_the_removal_extra_asks_no_allergy():
+    wish = wish_of("ich habe keine Allergie, ohne Fleisch, danke", REMOVAL_EXTRA)
+    assert wish.kind != "allergy"

@@ -2620,10 +2620,42 @@ def test_a_failed_tool_that_announces_the_team_is_carried_out(
     result = loop.run_turn(state, "Ja, passt")
 
     assert result.ended is True and state.stage == stage
-    assert result.say[0] == "Diese Reservierung wurde bereits storniert."
-    assert len(result.say) == 2 and len(llm.calls) == 1
+    assert result.say[:2] == [
+        "Diese Reservierung wurde bereits storniert.",
+        SAY_TABLE_NOT_BOOKED,
+    ]
+    assert len(result.say) == 3 and len(llm.calls) == 1
+    # The refused table is named on the card, as on every other handover
+    # (G0 review #1130, finding 10).
     assert _card(session, state) == (
-        "Diese Reservierung wurde bereits storniert. Kunde sagte: Ja, passt"
+        "Diese Reservierung wurde bereits storniert. "
+        f"{SUMMARY_REFUSED_TABLE} 4 Personen, 16.09.2026 19:00 Uhr, Name Müller. "
+        "Kunde sagte: Ja, passt"
+    )
+
+
+@HANDED_OVER
+def test_a_new_number_with_a_handover_still_names_the_table_read_back(
+    session, state, now, stage
+):
+    """The new number drops the read-back before the handover of the same
+    turn: the guest still hears that the table is not booked, and the card
+    names it (G0 review #1130, finding 9)."""
+    read_back_reservation(session, state)
+    loop = ConversationLoop(
+        session, FakeLLM([]), "system", now=now, clock=clock_from([0])
+    )
+
+    result = loop.run_turn(
+        state,
+        "Meine Nummer ist 0170 1234567, ich möchte mit einem Mitarbeiter sprechen.",
+    )
+
+    assert state.stage == stage
+    assert result.say[0] == SAY_TABLE_NOT_BOOKED
+    assert (
+        f"{SUMMARY_OPEN_TABLE} 4 Personen, 16.09.2026 19:00 Uhr, Name Müller."
+        in _card(session, state)
     )
 
 
@@ -2642,6 +2674,7 @@ def test_a_failed_tool_without_team_or_number_asks_for_one(session, state):
     assert result.ended is False
     assert result.say == [
         "Diese Reservierung wurde bereits storniert.",
+        SAY_TABLE_NOT_BOOKED,
         SAY_CALLBACK_NUMBER,
     ]
     result = loop.run_turn(state, "0721 5551234")
@@ -2649,7 +2682,9 @@ def test_a_failed_tool_without_team_or_number_asks_for_one(session, state):
     card = session.scalars(select(Callback)).one()
     assert card.phone == "+497215551234"
     assert card.summary == (
-        "Diese Reservierung wurde bereits storniert. Kunde sagte: Ja, passt"
+        "Diese Reservierung wurde bereits storniert. "
+        f"{SUMMARY_REFUSED_TABLE} 4 Personen, 16.09.2026 19:00 Uhr, Name Müller. "
+        "Kunde sagte: Ja, passt"
     )
 
 

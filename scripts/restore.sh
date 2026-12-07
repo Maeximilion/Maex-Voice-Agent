@@ -92,6 +92,19 @@ if [ -n "$kept" ]; then
     echo "kept from earlier restores, with customer data, drop them within BACKUP_KEEP_DAYS days of their restore (docs/13 §4): $kept"
 fi
 
+# Whose data a database holds (#1130 finding 21): every stack's database has the
+# same name, so --replace compares the tenants as well. Empty: no table at all, or
+# an empty tenants table, a database where nothing can be lost.
+tenants_of() {
+    local has
+    has="$(pg_sql "$1" "select to_regclass('public.tenants') is not null")" || return 1
+    if [ "$has" = t ]; then
+        pg_sql "$1" "select coalesce(string_agg(k, ', ' order by k), '') from (select coalesce(customer_key, id::text) k from tenants) t"
+    else
+        pg_sql "$1" "select case when count(*) > 0 then '(no tenants table)' else '' end from information_schema.tables where table_schema = 'public'"
+    fi
+}
+
 scratch_exists=0
 drop_scratch() {
     [ "$scratch_exists" = 1 ] || return 0
@@ -135,7 +148,9 @@ pg_sql "$maintenance" "select format('alter database %I set %s = %L;', '$scratch
 
 revision="$(pg_sql "$scratch" "select version_num from alembic_version" 2>/dev/null || true)"
 restored="$(pg_sql "$scratch" "select count(*) from information_schema.tables where table_schema = 'public'")"
-echo "restored: $restored of $tables tables, schema revision ${revision:-unknown}"
+dumped_tenants="$(tenants_of "$scratch")" ||
+    die 1 "cannot read the tenants of the restored database; nothing changed"
+echo "restored: $restored of $tables tables, schema revision ${revision:-unknown}, tenants: ${dumped_tenants:-none}"
 
 if [ "$mode" = check ]; then
     drop_scratch
@@ -146,6 +161,11 @@ fi
 swap="alter database \"$scratch\" rename to \"$PGDATABASE\""
 exists="$(pg_sql "$maintenance" "select count(*) from pg_database where datname = '$PGDATABASE'")"
 if [ "$exists" = 1 ]; then
+    current_tenants="$(tenants_of "$PGDATABASE")" ||
+        die 1 "cannot read the tenants of $PGDATABASE; nothing changed"
+    if [ -n "$current_tenants" ] && [ "$current_tenants" != "$dumped_tenants" ]; then
+        die 1 "the dump holds tenants ${dumped_tenants:-none}, $PGDATABASE holds $current_tenants, so the dump is another stack's; nothing changed. To put it there all the same, rename $PGDATABASE aside by hand first"
+    fi
     sessions="$(pg_sql "$maintenance" "select count(*) from pg_stat_activity where datname = '$PGDATABASE' and backend_type = 'client backend'")"
     [ "$sessions" = 0 ] ||
         die 1 "$sessions session(s) still connected to $PGDATABASE, stop api and dispatcher first (docker compose stop api dispatcher); nothing changed"

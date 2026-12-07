@@ -514,6 +514,59 @@ def test_the_wish_that_is_the_complaint_still_counts_as_the_complaint(said):
 
 
 @pytest.mark.parametrize(
+    "illness",
+    [
+        "ich habe seitdem Bauchschmerzen",
+        "seitdem habe ich Magenschmerzen",
+        "mir ist schlecht geworden",
+        "mir geht es seitdem schlecht",
+        "mir ist, glaube ich, schlecht",
+        "uns war die ganze Nacht schlecht",
+        "ich musste mich übergeben",
+        "mein Sohn hat sich übergeben",
+        "sie erbrach die ganze Nacht",
+    ],
+)
+def test_a_complaint_of_a_guest_who_fell_ill_is_the_teams(illness):
+    """Illness in everyday words inside a complaint gets no remedy of the
+    catalogue (G0 code review #1130, finding 3)."""
+    from api.agent.escalation import only_a_complaint
+
+    assert not only_a_complaint(
+        f"Ich möchte mich beschweren, das Essen war kalt und {illness}."
+    )
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Ich möchte mich beschweren, die Pizza war schlecht.",
+        "Ich möchte mich beschweren, das Essen war kalt.",
+        "Ich möchte mich beschweren, der Fahrer hat das Wechselgeld falsch übergeben.",
+    ],
+)
+def test_a_plain_complaint_keeps_its_remedy(said):
+    from api.agent.escalation import only_a_complaint
+
+    assert only_a_complaint(said)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Ist da Glutamat drin? Davon bekomme ich immer Kopfschmerzen.",
+        "Wird das in derselben Fritteuse gemacht? Sonst kriege ich Bauchschmerzen.",
+    ],
+)
+def test_a_symptom_next_to_a_trace_question_is_no_incident(said):
+    """The kitchen note carries it with `allergen_answers` off (Maxi,
+    01.12.2026), the team is not called (#1130 review)."""
+    from api.agent.escalation import names_an_incident
+
+    assert not names_an_incident(said)
+
+
+@pytest.mark.parametrize(
     ("said", "incident"),
     [
         ("Hat der Schwarztee Koffein?", False),

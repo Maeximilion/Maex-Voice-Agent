@@ -404,6 +404,27 @@ def test_a_leg_closed_before_we_answered_is_no_caller_who_hung_up(call):
     assert call.core.hung_up is False
 
 
+def test_a_second_report_of_the_same_close_keeps_the_first(call):
+    """The router reports one close twice: the receive loop sees the leg go
+    before we answered, the writer's send of the answer into it fails after
+    the first sentence answered it. The later report must not turn the leg
+    the dialplan closed into a caller who hung up on us (#1130 finding 25)."""
+    play = call.line.play
+
+    def play_then_the_writer_fails(audio: bytes, mark: int) -> None:
+        play(audio, mark)
+        call.s.closed()
+
+    call.line.play = play_then_the_writer_fails
+    call.core.on_start = [GREETING]
+    call.s.start()
+    call.s.closed()
+    call.s.drain()
+
+    assert ("answer",) in call.line.actions and call.s.outcome == "closed"
+    assert call.core.hung_up is False
+
+
 def test_a_hangup_the_line_refuses_ends_the_session_as_failed(call):
     """A line that raises did not carry the hangup out, and nothing says what
     the dialplan will do: the session fails and the dialplan rings the team
@@ -1235,6 +1256,23 @@ def test_a_failure_behind_a_queued_transfer_performs_it_at_once(call):
     assert call.s.outcome == "transfer"
     assert call.line.actions[-1] == ("transfer", "+4930")
     assert call.line.played()[-1] == "Ich verbinde Sie."  # no sentence behind it
+
+
+def test_the_close_behind_a_broken_line_is_no_caller_who_hung_up(call):
+    """A frame the line does not understand: the router reports the session
+    broken, then closes the leg itself. That close is ours, not the caller's:
+    the session ends as failed and the dialplan rings the team, with no card
+    "hung up before the team rang" (#1130 finding 24, docs/20 section 4)."""
+    call.core.on_failure = OUTAGE
+    call.start(GREETING)
+    call.played()
+    call.s.broken()
+    call.s.closed()
+    call.s.drain()
+
+    assert call.core.count("voice_failure") == 1
+    assert call.s.outcome == "failed"
+    assert call.core.hung_up is False and call.core.line_failed is True
 
 
 def test_speech_without_a_transcript_twice_is_a_failure_of_the_ear(call):

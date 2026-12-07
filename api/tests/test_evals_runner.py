@@ -107,6 +107,7 @@ def test_mandatory_cases_only_in_targets_stay_red_until_they_move(
     assert not [c.id for c in report.cases if c.error], "a target case crashed"
 
 
+@pytest.mark.allergen_notes
 def test_suite_aus_dem_repo_besteht_mit_report(migrated_db_url, tmp_path):
     cases = tmp_path / "cases"
     shutil.copytree(CASES, cases, ignore=shutil.ignore_patterns("*.jsonl"))
@@ -333,6 +334,20 @@ def test_a_record_behind_a_lock_gives_up_instead_of_hanging(
     engine.dispose()
     assert "not recorded in eval_runs: LockNotAvailable" in capsys.readouterr().err
     assert _rows(migrated_db_url) == []
+
+
+def test_the_allergen_answer_cases_stay_green_with_the_switch_on(
+    migrated_db_url, tmp_path
+):
+    """`evals/allergen_answers/` keeps the cases of the allergen answers
+    (traces, certainty, additives to the team), which the production default
+    no longer gives (Maxi, 01.12.2026): with `allergen_answers` on, as this
+    file runs, they stay green for the day the switch comes back."""
+    folder = runner.HERE / "allergen_answers"
+    report = run(migrated_db_url, folder, tmp_path / "reports")
+
+    assert report.total == len(list(folder.glob("*.json"))) > 0
+    assert [c.id for c in report.cases if not c.passed] == [], report.to_markdown()
 
 
 def test_the_suite_is_named_like_its_report_folder(tmp_path, monkeypatch):

@@ -383,7 +383,9 @@ def test_the_answer_to_the_models_allergy_question_is_kept(session, known_tenant
     assert llm.calls[0][1]["allergy_said"] == state.allergy_said
 
 
-@pytest.mark.parametrize("answer", ["Keine.", "Nein.", "Ich habe keine Allergie."])
+@pytest.mark.parametrize(
+    "answer", ["Keine.", "Nein.", "Gegen nichts.", "Ich habe keine Allergie."]
+)
 def test_a_bare_denial_to_the_question_takes_the_own_back(
     session, known_tenant, answer
 ):
@@ -399,6 +401,19 @@ def test_a_bare_denial_to_the_question_takes_the_own_back(
     run(session, state, answer, LLMTurn(say=SAY_ALLERGY_NOTED))
 
     assert state.allergy_said == []
+
+
+@pytest.mark.parametrize("cut", ["Gegen.", "Nein, gegen."])
+def test_a_lone_gegen_is_no_denial(session, known_tenant, cut):
+    """ "Gegen." is the ear cut of "Gegen Erdnüsse.": the allergy stays on
+    the note; "Gegen nichts." stays a denial (G0 code review #1130,
+    finding 4)."""
+    state = state_for(session, known_tenant, phone=CALLER)
+    run(session, state, "Ich habe eine Allergie.", LLMTurn(say=SAY_ASK_ALLERGY))
+
+    run(session, state, cut, LLMTurn(say=SAY_ASK_ALLERGY))
+
+    assert state.allergy_said == ["Ich habe eine Allergie.", cut]
 
 
 @pytest.mark.parametrize(

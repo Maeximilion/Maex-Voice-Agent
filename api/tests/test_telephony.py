@@ -185,7 +185,9 @@ def test_reservation_by_phone_is_confirmed_and_the_agent_hangs_up(session, tenan
     sid = port.play(RESERVATION, handler_for(session, tenant, port))
 
     says = port.says(sid)
-    assert says[0].startswith("Guten Tag, hier ist der KI-Assistent von Testbetrieb.")
+    assert says[0].startswith(
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent."
+    )
     # The disclosure comes from the code once, the model does not repeat it.
     assert sum("KI-Assistent" in line for line in says) == 1
     assert port.actions[-1].kind == "hangup"
@@ -465,7 +467,7 @@ def test_caller_hanging_up_mid_call_is_logged_as_abandoned(session, tenant):
 
 
 def test_keypad_digits_answer_the_open_question(session, tenant):
-    """Withheld number, asked for, typed on the keypad (docs/05 §2, step 4)."""
+    """Withheld number, asked for, typed on the keypad unasked (docs/05 §2)."""
     case = {
         "transcript": [
             {
@@ -516,7 +518,7 @@ def test_the_greeting_names_where_the_privacy_notice_is(session, tenant):
     handler.on_call_started("s-1")
 
     assert port.says("s-1") == [
-        "Guten Tag, hier ist der KI-Assistent von Testbetrieb. "
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent. "
         "Hinweise zum Datenschutz finden Sie unter testbetrieb.example/datenschutz. "
         "Was kann ich für Sie tun?"
     ]
@@ -546,7 +548,26 @@ def test_without_an_address_the_greeting_leaves_the_pointer_out(session, tenant)
     handler.on_call_started("s-1")
 
     assert port.says("s-1") == [
-        "Guten Tag, hier ist der KI-Assistent von Testbetrieb. Was kann ich für Sie tun?"
+        "Testbetrieb, guten Tag, hier spricht Tom, der KI-Assistent. "
+        "Was kann ich für Sie tun?"
+    ]
+
+
+def test_without_an_agent_name_the_greeting_still_names_the_ai(
+    session, tenant, monkeypatch
+):
+    """docs/09 L1: the AI notice stands in the first sentence with or without a
+    first name."""
+    monkeypatch.setattr(settings, "agent_name", " ")
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+
+    handler.on_call_started("s-1")
+
+    assert port.says("s-1") == [
+        "Testbetrieb, guten Tag, hier spricht der KI-Assistent. "
+        "Was kann ich für Sie tun?"
     ]
 
 
@@ -1669,6 +1690,44 @@ def test_a_turn_that_waits_on_a_lock_goes_to_the_team_at_the_bound(
     assert _logged(session, "s-1").outcome == "error"
 
 
+def test_a_database_restart_between_two_turns_keeps_the_call(
+    session, tenant, migrated_db_url, bounded
+):
+    """The key terms' savepoint left every turn inside a transaction, so the
+    call's connection stayed checked out, idle in transaction, and a database
+    restart between two turns sent the guest to the team although a fresh
+    connection would work (#1130 finding 18). A turn ends its transaction:
+    the pool's pre-ping replaces the dead connection on the next one."""
+    from sqlalchemy import event
+
+    pids: list[int] = []
+    event.listen(
+        bounded.kw["bind"],
+        "connect",
+        lambda dbapi, _record: pids.append(dbapi.info.backend_pid),
+    )
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port, session_factory=bounded)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", WISH)
+    assert pids
+
+    holder = create_engine(migrated_db_url)
+    with holder.connect() as conn:
+        for pid in pids:
+            # Waits until the backend has exited, or a slow runner's next
+            # pre-ping could still reach the dying connection.
+            conn.execute(text("select pg_terminate_backend(:pid, 5000)"), {"pid": pid})
+    holder.dispose()
+    handler.on_user_turn("s-1", "Auf den Namen Mueller.")
+
+    assert SAY_OUTAGE not in port.says("s-1")
+    assert port.transfers("s-1") == []
+    handler.on_call_ended("s-1")
+    assert _logged(session, "s-1").outcome != "error"
+
+
 class _LateModel:
     """The scripted model, taking `late` seconds of the call's clock per
     answer: what the guest has waited when a tool starts."""
@@ -2617,6 +2676,102 @@ def test_a_database_lost_behind_the_key_terms_is_not_read_again_for_the_team(
     assert port.transfers("s-1") == [TEAM_PHONE]
 
 
+def test_a_database_back_after_a_blip_is_read_again_for_the_team(
+    session, tenant, monkeypatch
+):
+    """#1130 review: a call now outlives a database blip (its connection is
+    released between turns), so a key-terms read that succeeds again ends
+    the blip: a later outage reads the number that holds now (#710), not the
+    one of the call's start."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    live = handler._live["s-1"]
+
+    def unreachable(session, tenant_id):
+        raise OperationalError("SELECT", {}, Exception("connection refused"))
+
+    with monkeypatch.context() as blip:
+        blip.setattr(handler_module, "active_count", unreachable)
+        assert handler._menu_size(live) == 0
+    assert live.database_lost is True
+    handler._menu_size(live)
+    assert live.database_lost is False
+
+    monkeypatch.setattr(
+        handler_module, "current_team_phone", lambda *a, **k: CHANGED_PHONE
+    )
+    handler.on_voice_failure("s-1")
+
+    assert port.transfers("s-1") == [CHANGED_PHONE]
+
+
+def test_a_failed_release_of_the_connection_leaves_the_call_going(
+    session, tenant, monkeypatch, caplog
+):
+    """The end of a step's transaction is best effort: the next event checks
+    a connection out again, or fails there and goes to the team (#1130)."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+
+    def refused() -> None:
+        raise OperationalError("ROLLBACK", {}, Exception("connection reset"))
+
+    monkeypatch.setattr(session, "rollback", refused)
+    handler.on_user_turn("s-1", WISH)
+
+    assert SAY_OUTAGE not in port.says("s-1")
+    assert port.transfers("s-1") == []
+    assert "the call's transaction could not be ended" in caplog.text
+
+
+def test_a_connection_dropped_before_the_log_still_closes_it(
+    session, tenant, monkeypatch
+):
+    """The database restarts while the last sentence plays: the rollback that
+    opens the call log's write fails on the dead connection. The log is still
+    written on a fresh one, not left open for the dispatcher's sweep (#1130
+    review)."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", WISH)
+    rollback = session.rollback
+    failures = [OperationalError("ROLLBACK", {}, Exception("connection reset"))]
+
+    def once() -> None:
+        if failures:
+            raise failures.pop()
+        rollback()
+
+    monkeypatch.setattr(session, "rollback", once)
+    handler.on_call_ended("s-1")
+
+    assert failures == []
+    assert _logged(session, "s-1").ended_at is not None
+
+
+def test_a_step_with_writes_not_yet_committed_keeps_them(session, tenant):
+    """Every write on the phone path commits itself; one that did not stays
+    in the session rather than being rolled back unseen (#1130 review)."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    live = handler._live["s-1"]
+    call = the_call(session, "s-1")
+    call.line_note = "no_caller_audio"
+
+    handler._release(live)
+
+    assert call in session.dirty
+    session.rollback()
+
+
 def test_a_constraint_error_reads_the_number_that_holds_now(
     session, tenant, monkeypatch
 ):
@@ -2713,7 +2868,7 @@ def test_an_overlong_caller_id_never_refuses_the_call(session, tenant, length, k
 
     handler_for(session, tenant, port).on_call_started("s-1")
 
-    assert port.says("s-1")[0].startswith("Guten Tag")
+    assert port.says("s-1")[0].startswith("Testbetrieb, guten Tag")
     assert not port.transfers("s-1")
     assert the_call(session, "s-1").caller_id == (caller_id if kept else None)
 
@@ -2835,17 +2990,38 @@ def test_a_guest_who_hangs_up_on_the_outage_sentence_keeps_the_kitchen_marker(
 
 
 def _booked_then_broken(session, tenant) -> "_Wire":
-    """On the wire: a table is booked, and the line breaks while the guest
-    hears the confirmation, so the outage sentence follows it."""
+    """On the wire: a table is booked, and the line never reports the end of
+    the confirmation, so the outage sentence follows it. Not a line that
+    reports itself broken: the close behind that is the router's, not the
+    guest's (#1130)."""
     wire = _Wire(session, tenant)
     wire.until_the_read_back()
     wire.played()
     wire.says("Ja, passt so.")
     assert _reservation_of(session, "voice-1").status == "confirmed"
-    wire.call.broken()
+    wire.now += 60.0
     wire.call.drain()
     assert wire.line.played()[-1] == SAY_OUTAGE
     return wire
+
+
+def test_on_the_wire_a_broken_line_closed_by_the_router_is_no_hangup(session, tenant):
+    """A frame the line does not understand: the router reports the session
+    broken and closes the leg itself. Through the real handler the call is
+    an error with no card "hung up before the team rang"; the dialplan
+    rings the team (#1130 finding 24, docs/20 section 4)."""
+    wire = _Wire(session, tenant)
+    wire.played()
+    wire.says("Einen Tisch fuer vier bitte")
+    wire.played()
+
+    wire.call.broken()
+    wire.call.closed()
+    wire.call.drain()
+
+    assert wire.call.outcome == "failed"
+    assert _logged(session, "voice-1").outcome == "error"
+    assert session.scalars(select(Callback)).all() == []
 
 
 def _table_on_the_card(session, tenant) -> str:

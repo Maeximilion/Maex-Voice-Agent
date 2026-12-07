@@ -83,8 +83,14 @@ def check_health(client: httpx.Client, url: str) -> str:
         answer = client.get(url)
     except httpx.HTTPError as error:
         raise Failed(f"{url} does not answer ({type(error).__name__})") from None
-    body = answer.json() if answer.status_code == 200 else {}
-    if body.get("status") != "ok":
+    try:
+        body = answer.json()
+    except ValueError:
+        body = {}
+    if answer.status_code == 503 and body.get("status") == "database_down":
+        # The API runs: the database check right after names what is wrong.
+        return f"{url} answers, its database does not"
+    if answer.status_code != 200 or body.get("status") != "ok":
         raise Failed(f"{url} answered {answer.status_code}, not ok")
     return f"{url} ok, env {body.get('env')}"
 

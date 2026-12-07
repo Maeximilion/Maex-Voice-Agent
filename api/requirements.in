@@ -1,12 +1,12 @@
 fastapi==0.165.*
-uvicorn[standard]==0.54.*
+uvicorn[standard]==0.55.*
 jinja2==3.*
 pydantic==2.*
 pydantic-settings==2.*
 sqlalchemy==2.*
 alembic==1.*
 psycopg[binary]==3.*
-httpx==0.28.*
+httpx==0.29.*
 # passkeys of the operator dashboard, imported by api/dashboard only (docs/23 §10)
 webauthn==3.*
 pytest==9.*

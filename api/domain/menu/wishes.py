@@ -36,6 +36,7 @@ from api.domain.menu.numberwords import (
     parse_cardinal,
     sole_item_number,
 )
+from api.domain.menu.pos_convert import SIZE_GROUP
 from api.schemas.menu import OptionGroup, OptionOut, Wish, WishOption
 from api.schemas.orders import NOTE_MAX
 
@@ -1130,7 +1131,11 @@ HEALTH_NOTE = (
     "allergi|unvertr(ä|Ä|ae)glich|intoleran|wichtig *!!!"
     # The health words of `speaks_of_health` too: a note "Zöliakie" the model
     # wrote is deleted with the rest (Codex PR #788, P1).
-    "|[zc](ö|Ö|oe)liak|reagier|darf kein|vertr(ä|Ä|ae|a)gt? kein|meiden"
+    # The person forms of "vertragen", also with the negation behind
+    # ("verträgt Nüsse nicht", #1130 finding 5); "Verträge" and "Vertrages"
+    # stay out.
+    "|[zc](ö|Ö|oe)liak|reagier|darf kein|meiden"
+    "|vertr(ä|Ä|ae)gt|vertragt|vertrage |vertragen |vertrag kein"
 )
 HEALTH_NOTE_RE = re.compile(HEALTH_NOTE, re.IGNORECASE)
 
@@ -1398,6 +1403,11 @@ def removal_with(wish: Wish) -> str | None:
     or the one kept next to an allergy, to repeat it to the guest ("Nummer 13
     Pho Bo, ohne Zwiebeln")."""
     if wish.kind == "note":
+        return wish.text
+    if wish.kind == "option" and wish.option and names_a_removal(wish.option):
+        # The register's "Ohne Fleisch" is a removal to the kitchen as well;
+        # next to an allergy it stays in the note (shortcut: its deduction is
+        # not taken there; take it when the allergy path keeps options).
         return wish.text
     if wish.kind != "allergy" or wish.note:
         return wish.note
@@ -1923,7 +1933,7 @@ def _theirs_behind_a_denial(text: str, groups: list[OptionGroup]) -> Wish | None
     # ("..., Nüsse und Milch", "..., und mein Mann gegen Nüsse"): then
     # nothing is read, and the caller is asked (Codex PR #735).
     later = [_classify(_unglued(clause), groups) for clause in clauses[n + 1 :]]
-    if any(wish.kind != "note" for wish in later) or any(
+    if any(not _is_removal(wish) for wish in later) or any(
         mentions_allergy(clause) or _MAY_GO_ON & set(_words(clause))
         for clause in clauses[n + 1 :]
     ):
@@ -1949,13 +1959,106 @@ def _plain_removals(head: str, groups: list[OptionGroup]) -> bool:
         words = [w for w in _words(clause) if w not in _FILLERS]
         if not words:
             continue
-        if words[0] not in _REMOVE or _classify(_clean(clause), groups).kind != "note":
+        if words[0] not in _REMOVE or not _is_removal(
+            _classify(_clean(clause), groups)
+        ):
             return False
     return not speaks_of_health(head)
 
 
+def names_a_removal(option: str) -> bool:
+    """Does the option's name begin with a removal word, as the register's
+    deductions do ("Ohne Fleisch" -1,00 EUR)? It is read back without "mit"."""
+    words = _words(option)
+    return bool(words) and words[0] in _REMOVE
+
+
+def _removal_option(text: str, groups: list[OptionGroup]) -> Wish | None:
+    """The wish that names an option called with a removal word ("ohne
+    Fleisch" for the register's "Ohne Fleisch"), or None. A plain removal
+    next to it stays its note (G0 code review #1130 finding 12). Anything
+    else is read as before, the removal a note at the full price: next to
+    an addition or another wish, and for a name in two groups (docs/24)."""
+    tokens, folded = _tokens(text)
+    said = [
+        (token, word) for token, word in zip(tokens, folded, strict=True) if word != ","
+    ]
+    found: list[tuple[int, int, OptionGroup, OptionOut]] = []
+    for group in groups:
+        for option in group.options:
+            name = _words(option.name)
+            # One word ("Keine", "Ohne") would match every removal said.
+            if len(name) < 2 or name[0] not in _REMOVE:
+                continue
+            n = len(name)
+            # Any removal word in front: "kein Fleisch" is "Ohne Fleisch".
+            found += [
+                (n, i, group, option)
+                for i in range(len(said) - n + 1)
+                if said[i][1] in _REMOVE
+                and [word for _, word in said[i + 1 : i + n]] == name[1:]
+            ]
+    if not found:
+        return None
+    # The longest name said wins ("Ohne Fleisch und Fisch" over "Ohne Fleisch").
+    n, i, group, option = max(found, key=lambda match: match[0])
+    if sum(1 for match in found if match[:2] == (n, i)) > 1:
+        return None
+    start, end = said[i][0].start(), said[i + n - 1][0].end()
+    rest = [
+        part
+        for part in (text[:start], text[end:])
+        if any(w not in _FILL and w not in _THANKS for w in _words(part))
+    ]
+    note = None
+    if rest:
+        left = _classify(_clean(_trimmed(rest[0])), groups) if len(rest) == 1 else None
+        if left is None or left.kind != "note":
+            return None
+        note = left.text
+    return Wish(
+        text=text,
+        kind="option",
+        group=group.group,
+        option=option.name,
+        price_delta_cents=option.price_delta_cents,
+        reason=option.reason,
+        note=note,
+    )
+
+
+# Thanks said with a wish ("ohne Fleisch, danke") wish nothing.
+_THANKS = frozenset({"danke", "dankeschoen", "vielen", "dank"})
+
+
+def _trimmed(part: str) -> str:
+    """`part` without joining words and commas at either end ("und ohne
+    Zwiebeln" and "ohne Zwiebeln und" -> "ohne Zwiebeln")."""
+    tokens, folded = _tokens(part)
+    kept = [
+        k
+        for k, word in enumerate(folded)
+        if word != "," and word not in _LEAD_FILLER and word not in _THANKS
+    ]
+    if not kept:
+        return ""
+    return part[tokens[kept[0]].start() : tokens[kept[-1]].end()]
+
+
+def _is_removal(wish: Wish) -> bool:
+    """A plain removal: a note, or the register's "Ohne Fleisch" chosen."""
+    return wish.kind == "note" or (
+        wish.kind == "option"
+        and wish.option is not None
+        and names_a_removal(wish.option)
+    )
+
+
 def _classify(text: str, groups: list[OptionGroup]) -> Wish:
     """A wish without an allergy in it, `text` already cleaned."""
+    removal_option = _removal_option(text, groups)
+    if removal_option is not None:
+        return removal_option
     words = _words(text)
     lead = next((w for w in words if w not in _LEAD_FILLER), None)
     if lead in _REMOVE:
@@ -1978,7 +2081,7 @@ def _classify(text: str, groups: list[OptionGroup]) -> Wish:
         # (Codex PR #139). Nur eine sichere Option nimmt den Hinweis mit.
         wish = _classify(_clean(addition), groups)
         behind = _classify(_clean(removal), groups)
-        if behind.kind != "note":
+        if not _is_removal(behind):
             # A second addition behind the removal ("mit Nudeln, ohne
             # Zwiebeln, mit Tofu") is never kept in the note, where its price
             # would be lost (#671). Options on both sides of a removal are
@@ -2050,6 +2153,16 @@ def _classify(text: str, groups: list[OptionGroup]) -> Wish:
                 groups=[group.group for group, _, _ in found],
             )
         chosen.append(found[0])
+    if any(
+        group.required
+        and group.group != SIZE_GROUP
+        and _adds_a_portion(head, _spots(option.name, group.group, head))
+        for group, option, _ in chosen
+    ):
+        # A required group only swaps one choice for another: "mit extra
+        # Huhn" is no extra portion (G0 code review #1130 finding 13). For a
+        # size "extra groß" is the size.
+        return Wish(text=text, kind="unknown")
     said = set().union(*(used for _, _, used in chosen))
     if len({group.group for group, _, _ in chosen}) < len(chosen) or sum(
         len(used) for _, _, used in chosen
@@ -2329,6 +2442,16 @@ def _names(option: str, group: str, said: list[str]) -> set[str]:
         return set(words)
     compound = words[0] + "".join(_words(group)) if len(words) == 1 else None
     return {compound} if compound in said else set()
+
+
+def _adds_a_portion(said: list[str], spots: set[int]) -> bool:
+    """Is the option at `spots` wished on top: "extra Huhn", "noch Huhn
+    dazu"? An "extra" inside the option's own name is part of `spots`."""
+    if not spots:
+        return False
+    at = min(spots)
+    before = said[at - 1] if at > 0 else None
+    return before == "extra" or (before == "noch" and "dazu" in said[at:])
 
 
 def _spots(option: str, group: str, said: list[str]) -> set[int]:

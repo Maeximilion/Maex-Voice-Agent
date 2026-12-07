@@ -98,3 +98,32 @@ def test_the_api_description_is_served_in_development_only(path):
     with ENV=test, so the routes must be gone here as they are in production."""
     assert settings.env != "dev"
     assert client.get(path).status_code == 404
+
+
+def test_health_is_down_without_its_database():
+    """The uptime check and the container's healthcheck read /health, and only
+    it would see a dead customer database: a constant "ok" alarmed nobody
+    (#1130 finding 19, docs/02 section 5)."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from api.main import health_db
+
+    dead = create_engine(
+        "postgresql+psycopg://maex:maex@127.0.0.1:9/maex",
+        connect_args={"connect_timeout": 1},
+    )
+
+    def no_database():
+        with Session(dead) as session:
+            yield session
+
+    app.dependency_overrides[health_db] = no_database
+    try:
+        r = client.get("/health")
+    finally:
+        app.dependency_overrides.pop(health_db)
+        dead.dispose()
+
+    assert r.status_code == 503
+    assert r.json()["status"] == "database_down"

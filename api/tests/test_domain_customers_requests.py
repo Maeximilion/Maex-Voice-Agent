@@ -190,14 +190,19 @@ def _customer(session, tenant_id, name="Müller", phone=PHONE) -> Customer:
     return customer
 
 
-def _address(session, tenant_id, customer) -> Address:
+def _address(
+    session, tenant_id, customer, street="Hauptstraße", is_default=True
+) -> Address:
+    """By default the address the team's mark of a delivery made the
+    customer's (`board.settle_default`)."""
     address = Address(
         tenant_id=tenant_id,
         customer_id=customer.id,
-        street="Hauptstraße",
+        street=street,
         house_number="12a",
         postal_code="76530",
         city="Ort",
+        is_default=is_default,
     )
     session.add(address)
     session.flush()
@@ -464,6 +469,57 @@ def test_a_customer_whose_orders_lost_their_name_is_still_reached(session, tenan
     assert person.customers == [customer]
     assert person.orders == []
     assert old.call_id not in {call.id for call in person.calls}
+
+
+def _delivery(session, tenant_id, customer, address, status, caller_id=PHONE) -> Order:
+    order = _order(
+        session,
+        tenant_id,
+        status=status,
+        customer=customer,
+        call=_call(session, tenant_id, caller_id=caller_id),
+    )
+    order.type = "delivery"
+    order.address_id = address.id
+    session.flush()
+    return order
+
+
+def test_an_address_only_a_draft_brought_verifies_nobody(session, tenant_id):
+    """#1130 finding 16: a caller who presents Müller's number orders a
+    delivery to an address of their choice and hangs up before the yes. The
+    draft hangs that address on Müller's customer row; it must not open it."""
+    customer = _customer(session, tenant_id)
+    _address(session, tenant_id, customer)
+    planted = _address(
+        session, tenant_id, customer, street="Fremdgasse", is_default=False
+    )
+    _delivery(session, tenant_id, customer, planted, status="draft")
+    with pytest.raises(NotFound):
+        verify(session, tenant_id, replace(ADDRESS, street="Fremdgasse"), ZONE, NOW)
+    assert verify(session, tenant_id, ADDRESS, ZONE, NOW).customers == [customer]
+
+
+@pytest.mark.parametrize(
+    ("status", "caller_id", "verifies"),
+    [("confirmed", PHONE, True), ("confirmed", OTHER_PHONE, False)],
+    ids=["own-line", "named-number"],
+)
+def test_an_address_of_a_confirmed_own_line_delivery_verifies(
+    session, tenant_id, status, caller_id, verifies
+):
+    """Not yet the default (the team marks it delivered later), but the guest
+    said yes to it on their own line."""
+    customer = _customer(session, tenant_id)
+    _address(session, tenant_id, customer)
+    second = _address(session, tenant_id, customer, street="Nebenweg", is_default=False)
+    _delivery(session, tenant_id, customer, second, status, caller_id)
+    details = replace(ADDRESS, street="Nebenweg")
+    if verifies:
+        assert verify(session, tenant_id, details, ZONE, NOW).customers == [customer]
+    else:
+        with pytest.raises(NotFound):
+            verify(session, tenant_id, details, ZONE, NOW)
 
 
 def test_a_wrong_house_number_verifies_nobody(session, tenant_id):
@@ -1022,6 +1078,41 @@ def test_the_team_sees_that_a_number_only_call_was_recorded(session, tenant_id):
     asked = {row["id"]: row["recorded"] for row in copy["ask_the_guest"]["calls"]}
     assert asked == {recorded_call.id: True, plain_call.id: False}
     claimed = verify(session, tenant_id, MUELLER, ZONE, NOW, claimed=[recorded_call.id])
+    names = access_copy(session, tenant_id, claimed)["copy"]["recordings"]
+    assert [row["file_name"] for row in names] == [recorded.file_name]
+
+
+@pytest.mark.parametrize("caller_id", [OTHER_PHONE, None], ids=["other", "withheld"])
+def test_a_call_from_another_line_under_the_persons_name_waits_for_their_word(
+    session, tenant_id, caller_id
+):
+    """#1130 finding 15: someone books a table under Müller's name and number
+    from a line of their own and says yes to the recording. That caller ID,
+    consent and recording are not Müller's until Müller claims the call."""
+    _order(session, tenant_id)
+    other_call = _call(session, tenant_id, caller_id=caller_id)
+    table = _reservation(session, tenant_id, call=other_call, reserved_for=FUTURE)
+    session.add(
+        ConsentLog(
+            tenant_id=tenant_id,
+            call_id=other_call.id,
+            question="Darf ich?",
+            answer="yes",
+            answered_at=PAST,
+        )
+    )
+    recorded = _recording(session, tenant_id, other_call)
+
+    person = verify(session, tenant_id, MUELLER, ZONE, NOW)
+    copy = access_copy(session, tenant_id, person)
+
+    assert table in person.reservations
+    assert other_call.id not in {row["id"] for row in copy["copy"]["calls"]}
+    assert not copy["copy"]["consent_log"]
+    assert not copy["copy"]["recordings"]
+    asked = {row["id"]: row["recorded"] for row in copy["ask_the_guest"]["calls"]}
+    assert asked == {other_call.id: True}
+    claimed = verify(session, tenant_id, MUELLER, ZONE, NOW, claimed=[other_call.id])
     names = access_copy(session, tenant_id, claimed)["copy"]["recordings"]
     assert [row["file_name"] for row in names] == [recorded.file_name]
 

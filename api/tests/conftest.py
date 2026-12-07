@@ -41,6 +41,11 @@ def pytest_configure(config):
         "gui_login: the real sign-in of the operations view, not the signed-in "
         "device every other test acts as (#570)",
     )
+    config.addinivalue_line(
+        "markers",
+        "allergen_notes: runs with the production default `allergen_answers` "
+        "off (kitchen notes only); every other test keeps the allergen answers",
+    )
 
 
 def in_shard(nodeid: str, spec: str) -> bool:
@@ -88,6 +93,17 @@ def _gui_signed_in(request):
     yield
     app.dependency_overrides.pop(require_gui_session, None)
     app.dependency_overrides.pop(require_admin, None)
+
+
+@pytest.fixture(autouse=True)
+def _allergen_answers(request, monkeypatch):
+    """The allergen answers stay switched on in the tests written for them,
+    so they keep guarding the path a later switch brings back (Maxi,
+    01.12.2026); the marker `allergen_notes` runs the production default."""
+    from api.config import settings
+
+    on = request.node.get_closest_marker("allergen_notes") is None
+    monkeypatch.setattr(settings, "allergen_answers", on)
 
 
 @pytest.fixture(autouse=True)

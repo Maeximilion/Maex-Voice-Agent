@@ -241,7 +241,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -277,9 +277,15 @@ jobs:
           test ! -e api/ca-bundle.crt
           docker build --tag maex-api:ci ./api
       - name: API ohne Bind-Mount starten
+        # /health reads the database (#1130), so a Postgres runs next to it.
         run: |
-          docker run --detach --name maex-api-smoke \
+          docker network create maex-smoke
+          docker run --detach --name maex-db-smoke --network maex-smoke \
+            --env POSTGRES_USER=maex --env POSTGRES_PASSWORD=maex \
+            --env POSTGRES_DB=maex postgres:16.16-alpine
+          docker run --detach --name maex-api-smoke --network maex-smoke \
             --env ENV=test --env AGENT_API_TOKEN=ci-smoke-token \
+            --env DATABASE_URL=postgresql+psycopg://maex:maex@maex-db-smoke:5432/maex \
             maex-api:ci
       - name: Health und Token-Auth prüfen
         run: |
@@ -302,14 +308,15 @@ jobs:
               with response:
                   return response.status, json.load(response)
 
-          # Uvicorn braucht nach dem Containerstart kurz Zeit zum Importieren.
+          # Uvicorn needs a moment to import, Postgres a moment to start: until
+          # then /health does not answer or answers 503 database_down.
           deadline = time.monotonic() + 60
           while True:
               try:
                   status, body = request("/health")
                   assert status == 200 and body == {"status": "ok", "env": "test"}, body
                   break
-              except (URLError, TimeoutError):
+              except (URLError, TimeoutError, AssertionError):
                   if time.monotonic() >= deadline:
                       raise
                   time.sleep(1)
@@ -329,7 +336,9 @@ jobs:
         run: docker logs maex-api-smoke
       - name: Container entfernen
         if: always()
-        run: docker rm --force maex-api-smoke || true
+        run: |
+          docker rm --force maex-api-smoke maex-db-smoke || true
+          docker network rm maex-smoke || true
 
   # The image of `voice` with the speech engines (api/Dockerfile, target voice):
   # its pinned packages install, and an ear or mouth without its model files is

@@ -3,9 +3,12 @@
 import math
 from pathlib import Path
 
+import pytest
+
 from api.agent.dispatch import TOOLS
 from api.agent.llm import ORDER_FORMAT
 from api.agent.prompt import CORE_TOKEN_BUDGET, PROMPT_VERSION, build_system_prompt
+from api.config import settings
 
 SYSTEM_CURRENT = (
     (Path(__file__).resolve().parents[2] / "prompts" / f"system_{PROMPT_VERSION}.md")
@@ -44,11 +47,14 @@ def test_tool_reference_leaves_out_what_is_not_for_the_model():
     assert "AGENT_API_TOKEN" not in prompt
 
 
-def test_what_the_core_sends_stays_inside_its_budget():
+@pytest.mark.parametrize("answers", [True, False], ids=["answers", "notes"])
+def test_what_the_core_sends_stays_inside_its_budget(answers, monkeypatch):
     """Rule 6 measured on what a model really gets on every request: system
     prompt, tool reference and answer format. The 800 of docs/05 §5 is the
     budget of `system_vN.md` alone (test_prompts_v3.py). Measured with the
     longer of the two formats, the one a call about an order gets."""
+    # Both allergy lines: kitchen notes only is the production default.
+    monkeypatch.setattr(settings, "allergen_answers", answers)
     sent = f"{build_system_prompt(tools=True)}\n\n{ORDER_FORMAT}"
     tokens = math.ceil(len(sent) / 4)
 

@@ -157,6 +157,8 @@ Stages are the timeline, chats are work packages (section 10). Each stage delive
 
 Since 07.10.2026 (E1 flipped): "vendor selected for PoC" reads as the voice path chosen for the test phase (`docs/20_VOICE_LAYER.md`), and "telephony path feasible" is shown by measurement at the pilot's router (T-10.1 and T-10.2), not on paper (Maxi, 07.10.2026). State per criterion: `docs/01_STATUS.md`, section Gates in Detail.
 
+Since 30.11.2026 (D40): "telephony path feasible" is shown with one AI call at a time; several calls at once belong to the optional gate G6.
+
 ### Stage 1 – Reservation Through-cut
 **Goal:** The chain test number → AI → tool → DB → GUI runs once completely real. Reservation is the vehicle because it needs few data points and touches no money.
 - **C2** PoC on test number: latency, caller ID on redirect, touch tones, transfer, interruption
@@ -210,6 +212,13 @@ Since 07.10.2026 (E1 flipped): "vendor selected for PoC" reads as the voice path
 - AI picks up first, team stays reachable via extension
 - Before each change to prompt, menu logic, or model, eval suite runs as regression test
 - Monthly review: KPIs, costs, new error classes, vendor pricing
+
+### Optional Gate G6 – Several Calls and Access for Sales (D40, 30.11.2026)
+Last in line; G1 to G5 do not wait for it. Nothing in it is bought during the pilot.
+- Several AI calls at once (D16, up to three), shown on the wire
+- Access for further restaurants: a device in the restaurant (Raspberry Pi 5 or mini PC at its router), preferred by Maxi; a SIP trunk as the fallback (T-10.12)
+
+**Gate G6:** two and three calls at once on the wire, each one ends with the AI or the team (hard rule 5) · device and its upkeep costed per restaurant
 
 ---
 
@@ -266,7 +275,7 @@ Since 07.10.2026 (E1 flipped): "vendor selected for PoC" reads as the voice path
 - [ ] **Recording:** Consent from customer and team (§201 StGB); since the legal check of 20.10.2026 an explicit "ja" before the recording starts, a "nein" keeps the call going without it; the team's own calls in mode `shadow` need every team member's written consent (`docs/09_OPERATIONS_LEGAL.md` §1 L2, L11)
 - [ ] **GDPR:** Legal basis per use case (order · recording · analysis) · information requirement (brief announcement + privacy policy on example.com) · DPA with all processors · third-country transfer check · deletion concept · processing activity register · data protection impact assessment review
 - [ ] **Team:** inform, consent or agreement to recordings
-- [ ] **Allergens (LMIV):** Information from maintained DB values only, else team callback
+- [ ] **Allergens (LMIV):** Information from maintained DB values only, else team callback (with `ALLERGEN_ANSWERS=true`; default off since 01.12.2026: no allergen stated, kitchen note only, Maxi confirms before go-live)
 - [ ] **Register (TSE):** AI orders booked properly in register
 
 ---
@@ -280,7 +289,7 @@ Since 07.10.2026 (E1 flipped): "vendor selected for PoC" reads as the voice path
 | R3 | Internet, server or voice layer down during peak | Fallback to team (`docs/20_VOICE_LAYER.md` §5, measured in T-10.2), alarm, "AI pause" | 1 |
 | R4 | Recording or AI disclosure legally challenged | Legal check before G0, vetted announcement text | 0 |
 | R5 | Menu or prices differ from register | one master, reconciliation test, "dish sold out" | 2 |
-| R6 | Wrong allergen information | DB values only, else team callback | 2 |
+| R6 | Wrong allergen information | DB values only, else team callback (`ALLERGEN_ANSWERS=true`); default off: no allergen stated, kitchen note only (Maxi, 01.12.2026) | 2 |
 | R7 | Costs spiral (spam, loops, long calls) | Max duration, loop protection, cost alarm | 1 |
 | R8 | Caller ID lost on redirect | An IP telephone at the router and a SIP trunk receive it, a forward set in the router does not (research, tested in T-10.1); fallback: ask for number | 1 |
 | R9 | A change silently degrades quality | Regression evals, versioning | 2 |

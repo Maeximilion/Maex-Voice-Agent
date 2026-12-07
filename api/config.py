@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     # host of a setup link the stack makes (#571). Empty: the path alone.
     agent_domain: str = ""
     max_call_seconds: int = 420
+    # Off (Maxi, 01.12.2026): the agent never states allergens. An allergy or
+    # an ingredient question ends as the dish's kitchen note, nothing else. On
+    # brings back the answers from `item_allergens` with all their guards and
+    # the team callback for what no table answers (#798, L17).
+    allergen_answers: bool = False
     # Written into a new tenant by the seed (service_config.privacy_notice_address,
     # docs/09 L4). Empty: none, and the greeting leaves the sentence out.
     privacy_notice_address: str = ""
@@ -148,6 +153,9 @@ class Settings(BaseSettings):
     # for the engine's own (`telephony/adapters/`). Which one is Maxi's to
     # hear (D4).
     voice_mouth_voice: str = ""
+    # The first name the agent gives in the greeting, fitting the mouth's
+    # voice; empty for none. The AI notice is said either way (docs/09 L1).
+    agent_name: str = "Tom"
     # The recording of calls (docs/09 §1 L2, T-11.3). Off: no question is asked
     # and nothing is recorded. On only after the team's written consents (L11).
     recording_enabled: bool = False

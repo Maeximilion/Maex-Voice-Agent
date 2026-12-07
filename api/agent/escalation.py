@@ -285,7 +285,10 @@ def bare_denial(text: str, *, asked: bool) -> bool:
         return False
     if mentions_allergy(text):
         return denies_allergy(text) or only_denies(text)
-    return asked and set(words) <= _BARE_NO
+    # "Gegen." alone, also behind a "no", is the ear cut of "Gegen
+    # Erdnüsse." (#1130, finding 4).
+    cut = set(words) - {"nein", "nee", "ne"} == {"gegen"}
+    return asked and set(words) <= _BARE_NO and not cut
 
 
 def _not_denied(text: str) -> list[str]:
@@ -335,6 +338,20 @@ def names_an_incident(text: str) -> bool:
     return _TEAM_ONLY.search(text.lower()) is not None
 
 
+# A guest who fell ill, in everyday words, inside a complaint (#1130, finding
+# 3): no remedy of the catalogue, the team. Only here, not in
+# `names_an_incident`: a symptom named next to a trace question ("sonst kriege
+# ich Bauchschmerzen") stays the kitchen note's (Maxi, 01.12.2026).
+# "schlecht" only with "mir" or "uns" ("Die Suppe war schlecht" is the
+# complaint itself), "übergeben" only reflexive ("das Geld übergeben").
+# shortcut: a closed word list, add the word when the call log shows it.
+_FELL_ILL = re.compile(
+    r"schmerz|bauchweh|\berbr(?:e|a)ch|schlecht geworden"
+    r"|\b(?:mir|uns)\b[^.!?]{0,40}\bschlecht"
+    r"|\b(?:mich|sich|uns)\b[^.!?]{0,40}(?:ü|ue)bergeben"
+)
+
+
 def only_a_complaint(text: str) -> bool:
     """Is the complaint all this sentence holds? Not with another trigger, a
     question, an allergy, allergen or additive, a health incident, a legal
@@ -354,6 +371,7 @@ def only_a_complaint(text: str) -> bool:
         or asks_beyond_the_allergens(text)
         or names_an_additive(text)
         or names_an_incident(text)
+        or _FELL_ILL.search(lowered)
         or _WANTS_ANYTHING.search(_WANTS_TO_COMPLAIN.sub(" ", lowered))
     )
 

@@ -4,6 +4,10 @@ Format per Keep a Changelog. Versions follow gates, see docs/15_README_STRATEGY.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-30
+
+Gate G0 passed: budget, legal questions, telephony path with one AI call at a time, own voice layer, stage order (D40, `docs/01_STATUS.md`). Several calls at once and the access for sales move to the optional gate G6.
+
 ### Added
 - Consent to the recording of a call (T-11.3, legal check L2), off behind `RECORDING_ENABLED`: the first sentence names the AI and asks, in mode `shadow` before the team rings; only an explicit "ja" records, "Aufnahme stoppen" or the team's key `*7` stops and deletes, the recording of an AI call ends at the handover, and the daily job deletes after 30 days. A failing question costs a recording, never the call.
 - The AI telephone (T-1.11): the media adapter of the own voice layer (`MediaLine` in `api/telephony/adapters/asterisk.py`), the service `voice` (`api/telephony/app.py`, `router.py`) and the Compose services `voice` and `asterisk` behind the profile `voice`, with the Asterisk configuration in `deploy/asterisk/conf/`. A sentence counts as heard only when Asterisk reports its mark played, and the line never queues more audio than Asterisk keeps (recorded: what goes beyond is dropped and the mark behind it still reported). Only an explicit "hangup" from `voice` ends a call; `voice` down, crashed, frozen at the start or in the middle of a call, or silent, a database outage and every transfer ring the team (Asterisk 22.11.0 or later: 22.10.1 waits for ever on a frozen `voice`); a call from the AI telephone's own number is refused, and `voice` does not start with the team on that number. Outage drills on the workbench: `python3 -m scripts.voice_drill`, 15 of 15 points on 14.10.2026, the caller's number in no container's output (docs/20 §10, §11). Production still publishes nothing beside Caddy: the media range comes with the trunk and its public media address. New settings in `.env.example`.

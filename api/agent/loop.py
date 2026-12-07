@@ -242,6 +242,9 @@ SAY_ORDER_DROPPED = (
 # The same for a table read back and not yet confirmed (own review of PR #369).
 SAY_TABLE_NOT_BOOKED = "Ihre Reservierung ist damit noch nicht bestätigt."
 SUMMARY_OPEN_TABLE = "Offene Reservierung, nicht bestätigt:"
+# The card when the order's yes leaves a heard table open (G0 review #1130,
+# finding 8): the order is booked, the team books the table. Draft wording.
+SUMMARY_TABLE_LEFT = "Bestellung aufgegeben, der Tisch dazu ist noch nicht gebucht."
 # An open order that was a delivery, with the address the guest gave in the
 # call: the team does not ask for it again when it calls back (docs/24).
 SUMMARY_DELIVERY = "Lieferung an"
@@ -435,13 +438,14 @@ class ConversationLoop:
         # What the call was about before this sentence: a delivery the guest
         # complains about is no wish the call still has to serve.
         wish = state.intent
+        # The table read back, before a new number or allergy takes its draft
+        # back: a handover in this very turn still names it (Codex PR #369,
+        # G0 review #1130 finding 9).
+        open_table = self._open_table(state)
         if note_guest_details(state, user_text):
             # The core wrote the number itself, so a model has nothing to
             # report as understood (Codex PR #244, P2).
             self._ladder.record_success("phone")
-        # The table read back, before a new allergy takes its draft back: a
-        # handover in this very turn still names it (Codex PR #369).
-        open_table = self._open_table(state)
         kept = _note_allergy_said(state, user_text)
         if kept:
             # The draft read out before may not carry what the guest just
@@ -747,7 +751,24 @@ class ConversationLoop:
             if turn.tool_call is None:
                 say = turn.say
                 assert say is not None  # LLMTurn garantiert genau eins von beidem
-                claim = guards.allergen_claim(state, say)
+                claim = None
+                if settings.allergen_answers:
+                    claim = guards.allergen_claim(state, say)
+                else:
+                    # Kitchen notes only (Maxi, 01.12.2026): a sentence that
+                    # states allergens ("erdnussfrei", "Da ist keine Erdnuss
+                    # drin") is not said and nobody calls back; the guest
+                    # hears that the kitchen is told, the rest stays.
+                    say, dropped = guards.without_allergen_sentences(aturn, state, say)
+                    if dropped is not None:
+                        log_refused(
+                            self._session,
+                            state.call_id,
+                            state.tenant_id,
+                            SAY,
+                            dropped,
+                            seconds_left=self._left_in_turn(turn_started),
+                        )
                 if claim is not None:
                     # L17: the model answered what no database value answers
                     # ("Das ist sicher", "glutenfrei", "keine Spuren"), or
@@ -769,182 +790,187 @@ class ConversationLoop:
                         if claim is guards.ADDITIVE_CLAIM
                         else SUMMARY_ALLERGENS,
                     )
-                # Where its allergen words come from decides what the guest
-                # hears (#798, rule 1); the lists above went first.
-                open_turn = guards.is_open(aturn, state)
                 # The guest hears the core's line for a held denial (#1022).
                 core_said = False
-                changed = guards.order_changed(aturn, state)
-                # Row 1: the table sentence of every dish looked up, in an
-                # open turn that changed no order.
-                table = open_turn and bool(aturn.looked_up) and not changed
-                # After a refused allergen word in a call about an allergy,
-                # the retry may say only core sentences: "Ja, die 13 ist für
-                # Sie kein Problem" is the same claim without its noun (deep
-                # review of #860, P1).
-                in_allergy_call = guards.sticky(state)
-                # Where the guest named an allergy, a sentence about a dish of
-                # the call is held to core sentences too (`about_a_dish`):
-                # "Bei Ihrer Allergie ist die 13 kein Problem" names no
-                # allergen (#928, Maxi: option B). Not after a table sentence
-                # alone, where the hint and its noted sentence would claim an
-                # allergy (sweep of the deep review of #928). An open turn is
-                # strict already and keeps its own ending: a price is no
-                # answer to an allergen question.
-                about_a_dish = (
-                    guards.allergy_named(state)
-                    and not open_turn
-                    and guards.about_a_dish(aturn, state, say, changed=changed)
-                )
-                # A retry after a refusal only for naming a dish is judged like
-                # a first answer: held again when it names a dish or speaks of
-                # the allergy, else `unlicensed` checks it (#928, Maxi: R1).
-                strict = (
-                    open_turn
-                    or about_a_dish
-                    or (
-                        allergen_back
-                        and in_allergy_call
-                        and (
-                            not dish_only
-                            or guards.speaks_of_the_allergy(aturn, state, say)
+                # Which allergen words the guest may hear, only where the agent states
+                # allergens at all (`settings.allergen_answers`).
+                if settings.allergen_answers:
+                    # Where its allergen words come from decides what the guest
+                    # hears (#798, rule 1); the lists above went first.
+                    open_turn = guards.is_open(aturn, state)
+                    changed = guards.order_changed(aturn, state)
+                    # Row 1: the table sentence of every dish looked up, in an
+                    # open turn that changed no order.
+                    table = open_turn and bool(aturn.looked_up) and not changed
+                    # After a refused allergen word in a call about an allergy,
+                    # the retry may say only core sentences: "Ja, die 13 ist für
+                    # Sie kein Problem" is the same claim without its noun (deep
+                    # review of #860, P1).
+                    in_allergy_call = guards.sticky(state)
+                    # Where the guest named an allergy, a sentence about a dish of
+                    # the call is held to core sentences too (`about_a_dish`):
+                    # "Bei Ihrer Allergie ist die 13 kein Problem" names no
+                    # allergen (#928, Maxi: option B). Not after a table sentence
+                    # alone, where the hint and its noted sentence would claim an
+                    # allergy (sweep of the deep review of #928). An open turn is
+                    # strict already and keeps its own ending: a price is no
+                    # answer to an allergen question.
+                    about_a_dish = (
+                        guards.allergy_named(state)
+                        and not open_turn
+                        and guards.about_a_dish(aturn, state, say, changed=changed)
+                    )
+                    # A retry after a refusal only for naming a dish is judged like
+                    # a first answer: held again when it names a dish or speaks of
+                    # the allergy, else `unlicensed` checks it (#928, Maxi: R1).
+                    strict = (
+                        open_turn
+                        or about_a_dish
+                        or (
+                            allergen_back
+                            and in_allergy_call
+                            and (
+                                not dish_only
+                                or guards.speaks_of_the_allergy(aturn, state, say)
+                            )
                         )
                     )
-                )
-                if (
-                    not table
-                    and not allergen_says
-                    and (
-                        not guards.core_only(aturn, state, say)
-                        if strict
-                        else bool(guards.unlicensed(aturn, state, say))
-                    )
-                ):
-                    refused = (
-                        guards.ALLERGY_TURN
-                        if open_turn
-                        else guards.ALLERGY_DISH
-                        if about_a_dish
-                        else guards.ALLERGY_CALL
-                        if in_allergy_call
-                        else guards.UNLICENSED_ALLERGEN
-                    )
-                    log_refused(
-                        self._session,
-                        state.call_id,
-                        state.tenant_id,
-                        SAY,
-                        refused,
-                        seconds_left=self._left_in_turn(turn_started),
-                    )
-                    prices = (
-                        guards.price_says(aturn, state, say)
-                        if about_a_dish and guards.states_a_price(aturn, state, say)
-                        else []
-                    )
-                    # The model never speaks a denial (#1022, Maxi 27.11.2026):
-                    # with the order changed in this turn the core says the
-                    # changed lines with their notes, with no retry. Not in an
-                    # open turn, whose retry asks for the kitchen's note, nor
-                    # for a held retry without a denial: after "Kann ich die 13
-                    # essen? Dann nehme ich sie." the line reads as a yes
-                    # (docs/24, deep review of #997).
-                    denied = guards.denials(aturn, state, say)
-                    wishes = (
-                        guards.wish_says(aturn, state, denied)
-                        if changed and not open_turn and denied
-                        else []
-                    )
-                    if prices:
-                        # A price the model stated for a dish this turn's
-                        # search found: the core says it, from the database
-                        # (#928, Maxi: B2). A retry could say only a core
-                        # sentence, none better than this one.
-                        say = " ".join(prices)
-                    elif wishes and guards.wish_names_an_additive(aturn, state):
+                    if (
+                        not table
+                        and not allergen_says
+                        and (
+                            not guards.core_only(aturn, state, say)
+                            if strict
+                            else bool(guards.unlicensed(aturn, state, say))
+                        )
+                    ):
+                        refused = (
+                            guards.ALLERGY_TURN
+                            if open_turn
+                            else guards.ALLERGY_DISH
+                            if about_a_dish
+                            else guards.ALLERGY_CALL
+                            if in_allergy_call
+                            else guards.UNLICENSED_ALLERGEN
+                        )
                         log_refused(
                             self._session,
                             state.call_id,
                             state.tenant_id,
                             SAY,
-                            guards.ADDITIVE_CLAIM,
+                            refused,
                             seconds_left=self._left_in_turn(turn_started),
                         )
-                        return self._allergens_to_team(
-                            state,
-                            lead=SAY_ALLERGENS_BEYOND,
-                            table=open_table,
-                            card=SUMMARY_ADDITIVES,
+                        prices = (
+                            guards.price_says(aturn, state, say)
+                            if about_a_dish and guards.states_a_price(aturn, state, say)
+                            else []
                         )
-                    elif wishes:
-                        say = " ".join(wishes)
-                        core_said = True
-                    elif not allergen_back:
-                        # Rows 3 and 6: back to the model once.
-                        allergen_back = True
-                        dish_back = refused is guards.ALLERGY_DISH
-                        # Refused only for the dish it names: no allergen word,
-                        # licensed or not (Maxi: R1; deep review of #997).
-                        dish_only = (
-                            dish_back
-                            and not guards.unlicensed(aturn, state, say)
-                            and not guards.own_allergens(aturn, state, say)
+                        # The model never speaks a denial (#1022, Maxi 27.11.2026):
+                        # with the order changed in this turn the core says the
+                        # changed lines with their notes, with no retry. Not in an
+                        # open turn, whose retry asks for the kitchen's note, nor
+                        # for a held retry without a denial: after "Kann ich die 13
+                        # essen? Dann nehme ich sie." the line reads as a yes
+                        # (docs/24, deep review of #997).
+                        denied = guards.denials(aturn, state, say)
+                        wishes = (
+                            guards.wish_says(aturn, state, denied)
+                            if changed and not open_turn and denied
+                            else []
                         )
-                        called.append(SAY)
-                        pending_input = _tool_result_as_input(SAY, refused, zone)
-                        continue
-                    # Rows 4 and 6, a second time: the table where a dish was
-                    # looked up, the team for a question left open before
-                    # (rule 5), else the offer.
-                    elif aturn.looked_up and not changed:
-                        table = True
-                    elif aturn.pending:
-                        return self._allergens_to_team(
-                            state, lead=SAY_ALLERGENS_BEYOND, table=open_table
+                        if prices:
+                            # A price the model stated for a dish this turn's
+                            # search found: the core says it, from the database
+                            # (#928, Maxi: B2). A retry could say only a core
+                            # sentence, none better than this one.
+                            say = " ".join(prices)
+                        elif wishes and guards.wish_names_an_additive(aturn, state):
+                            log_refused(
+                                self._session,
+                                state.call_id,
+                                state.tenant_id,
+                                SAY,
+                                guards.ADDITIVE_CLAIM,
+                                seconds_left=self._left_in_turn(turn_started),
+                            )
+                            return self._allergens_to_team(
+                                state,
+                                lead=SAY_ALLERGENS_BEYOND,
+                                table=open_table,
+                                card=SUMMARY_ADDITIVES,
+                            )
+                        elif wishes:
+                            say = " ".join(wishes)
+                            core_said = True
+                        elif not allergen_back:
+                            # Rows 3 and 6: back to the model once.
+                            allergen_back = True
+                            dish_back = refused is guards.ALLERGY_DISH
+                            # Refused only for the dish it names: no allergen word,
+                            # licensed or not (Maxi: R1; deep review of #997).
+                            dish_only = (
+                                dish_back
+                                and not guards.unlicensed(aturn, state, say)
+                                and not guards.own_allergens(aturn, state, say)
+                            )
+                            called.append(SAY)
+                            pending_input = _tool_result_as_input(SAY, refused, zone)
+                            continue
+                        # Rows 4 and 6, a second time: the table where a dish was
+                        # looked up, the team for a question left open before
+                        # (rule 5), else the offer.
+                        elif aturn.looked_up and not changed:
+                            table = True
+                        elif aturn.pending:
+                            return self._allergens_to_team(
+                                state, lead=SAY_ALLERGENS_BEYOND, table=open_table
+                            )
+                        elif dish_back and aturn.answers:
+                            # After a sentence about a dish, the tools' own
+                            # sentences of this turn: a sold-out dish, the
+                            # candidates of an unclear search (deep review of #928).
+                            say = " ".join(dict.fromkeys(aturn.answers))
+                        else:
+                            say = guards.SAY_ALLERGENS_OFFER
+                            # The offer asks for a dish: the next one named is its
+                            # answer, as after an open turn (rule 5 counts it;
+                            # sweep of the deep review of #928).
+                            state.allergen_question_open = True
+                    if table:
+                        sentences = guards.table_says(aturn)
+                        if sentences is None:
+                            unknown = guards.unknown_dish(aturn)
+                            assert unknown is not None  # `table_says`: one has no value
+                            return self._allergens_to_team(
+                                state, _dish(unknown), table=open_table
+                            )
+                        say = " ".join(sentences)
+                    elif allergen_says:
+                        # A flagged lookup (R8): the model relays nothing. A
+                        # dropped allergen ("Die 23 enthält Gluten", soy missing)
+                        # or an added one passed every guard. shortcut: its other
+                        # words are dropped too; the guest asks on, the next turn
+                        # answers.
+                        say = " ".join(allergen_says)
+                    elif open_turn:
+                        # Rows 2 and 4: what the guest said may stay untaken.
+                        if guards.left_twice(aturn, state, say):
+                            # The second turn in a row that leaves the question
+                            # open goes to the team (rule 5).
+                            return self._allergens_to_team(
+                                state, lead=SAY_ALLERGENS_BEYOND, table=open_table
+                            )
+                        left = guards.leaves_a_question(aturn, state)
+                        # Only the offer makes the next named dish its answer: a
+                        # turn that ended in the noted sentence leaves the next
+                        # dish step to the model (deep review of #860, P2).
+                        state.allergen_question_open = (
+                            left and guards.SAY_ALLERGENS_OFFER in say
                         )
-                    elif dish_back and aturn.answers:
-                        # After a sentence about a dish, the tools' own
-                        # sentences of this turn: a sold-out dish, the
-                        # candidates of an unclear search (deep review of #928).
-                        say = " ".join(dict.fromkeys(aturn.answers))
-                    else:
-                        say = guards.SAY_ALLERGENS_OFFER
-                        # The offer asks for a dish: the next one named is its
-                        # answer, as after an open turn (rule 5 counts it;
-                        # sweep of the deep review of #928).
-                        state.allergen_question_open = True
-                if table:
-                    sentences = guards.table_says(aturn)
-                    if sentences is None:
-                        unknown = guards.unknown_dish(aturn)
-                        assert unknown is not None  # `table_says`: one has no value
-                        return self._allergens_to_team(
-                            state, _dish(unknown), table=open_table
+                        state.allergen_question_codes = guards.codes_left(
+                            aturn, state, say
                         )
-                    say = " ".join(sentences)
-                elif allergen_says:
-                    # A flagged lookup (R8): the model relays nothing. A
-                    # dropped allergen ("Die 23 enthält Gluten", soy missing)
-                    # or an added one passed every guard. shortcut: its other
-                    # words are dropped too; the guest asks on, the next turn
-                    # answers.
-                    say = " ".join(allergen_says)
-                elif open_turn:
-                    # Rows 2 and 4: what the guest said may stay untaken.
-                    if guards.left_twice(aturn, state, say):
-                        # The second turn in a row that leaves the question
-                        # open goes to the team (rule 5).
-                        return self._allergens_to_team(
-                            state, lead=SAY_ALLERGENS_BEYOND, table=open_table
-                        )
-                    left = guards.leaves_a_question(aturn, state)
-                    # Only the offer makes the next named dish its answer: a
-                    # turn that ended in the noted sentence leaves the next
-                    # dish step to the model (deep review of #860, P2).
-                    state.allergen_question_open = (
-                        left and guards.SAY_ALLERGENS_OFFER in say
-                    )
-                    state.allergen_question_codes = guards.codes_left(aturn, state, say)
                 # The core's own line is no booking claim, whatever its note
                 # says (deep review of #1065).
                 refused = None if core_said else guards.false_booking(state, say)
@@ -1016,7 +1042,11 @@ class ConversationLoop:
                     table=open_table,
                 )
                 return handover
-            if refused is None and guards.notes_an_additive(turn.tool_call):
+            if (
+                refused is None
+                and settings.allergen_answers
+                and guards.notes_an_additive(turn.tool_call)
+            ):
                 # Read back, the note would promise what no table holds: the
                 # draft goes to the team as an additive question (#649).
                 log_refused(
@@ -1084,7 +1114,8 @@ class ConversationLoop:
                     # the guest has waited long enough, as after a late answer.
                     return self._too_slow(state, user_text, open_table)
             if (
-                turn.tool_call.name == "search_menu"
+                settings.allergen_answers
+                and turn.tool_call.name == "search_menu"
                 and _found_nothing(result)
                 and escalation.asks_about_allergies(user_text)
             ):
@@ -1146,6 +1177,7 @@ class ConversationLoop:
                     detail=user_text,
                     summary=lead or _DEFAULT_HANDOFF_SUMMARY,
                     ask_number=True,
+                    table=open_table,
                 )
                 handover.say = [s for s in (lead, *handover.say) if s]
                 if not handover.ended:
@@ -1185,6 +1217,22 @@ class ConversationLoop:
                 if late is not None:
                     late.say = [state.booking_say, *late.say]
                     return late
+                if state.order_id is not None and self._left_table(state):
+                    # The order is booked, the heard table it took the place
+                    # of is not: the guest hears so and the team books it,
+                    # the card names it (G0 review #1130, finding 8). The
+                    # call was understood: no "Nicht verstanden" (#977).
+                    handover = self._handoff(
+                        state,
+                        SAY_TO_THE_TEAM,
+                        "out_of_scope",
+                        summary=SUMMARY_TABLE_LEFT,
+                        ask_number=True,
+                    )
+                    handover.say = [state.booking_say, *handover.say]
+                    if not handover.ended:
+                        guards.note_said(state, " ".join(handover.say))
+                    return handover
                 # A table booked while an order stands unplaced: the line
                 # hangs up after this sentence, so it says so, as the team
                 # path does (`_table_to_team`; Codex PR #347).
@@ -1685,6 +1733,12 @@ class ConversationLoop:
             card = SUMMARY_ADDITIVES
         else:
             return None
+        if not settings.allergen_answers and not escalation.names_an_incident(
+            user_text
+        ):
+            # Kitchen notes only: the model puts the question on the dish's
+            # note, nobody calls back (Maxi, 01.12.2026).
+            return None
         lead: str | None = SAY_ALLERGENS_BEYOND
         reason = "out_of_scope"
         if escalation.names_an_incident(user_text):
@@ -1772,11 +1826,36 @@ class ConversationLoop:
         return None
 
     def _open_table(self, state: ConversationState) -> str | None:
+        """The table read back and not yet confirmed, else the heard one the
+        state no longer shows (`_left_table`)."""
+        return self._read_back_table(state) or self._left_table(state)
+
+    def _read_back_table(self, state: ConversationState) -> str | None:
         """The table read back and not yet confirmed, as the team reads it on
         a card: party size, time in the restaurant's clock, the name."""
         if state.stage != "readback_pending" or state.reservation_id is None:
             return None
-        reservation = self._session.get(Reservation, state.reservation_id)
+        return self._table_text(
+            state, self._session.get(Reservation, state.reservation_id)
+        )
+
+    def _left_table(self, state: ConversationState) -> str | None:
+        """The table the guest heard read back and the state no longer shows
+        (`state.table_heard`), while it is a draft: an order, a new number or
+        an allergy took its place, and the guest may believe it booked."""
+        if state.table_heard is None or (
+            state.stage == "readback_pending"
+            and state.reservation_id == state.table_heard
+        ):
+            return None
+        reservation = self._session.get(Reservation, state.table_heard)
+        if reservation is None or reservation.status != "draft":
+            return None
+        return self._table_text(state, reservation)
+
+    def _table_text(
+        self, state: ConversationState, reservation: Reservation | None
+    ) -> str | None:
         if reservation is None:
             return None
         when = reservation.reserved_for.astimezone(self._local_now(state).tzinfo)
@@ -1964,14 +2043,18 @@ class ConversationLoop:
         if open_named:
             where = self._delivery_address(state)
             return _marked(state, _judged_again(state, head + said, where)), []
-        table = self._open_table(state) or table
-        if table:
+        # The table read back, else the one the handover passes, and a heard
+        # table the state no longer shows next to it (G0 review #1130).
+        table = self._read_back_table(state) or table
+        left = self._left_table(state)
+        for each in dict.fromkeys(t for t in (table, left) if t):
             label = (
                 SUMMARY_REFUSED_TABLE
-                if isinstance(table, RefusedTable)
+                if isinstance(each, RefusedTable)
                 else SUMMARY_OPEN_TABLE
             )
-            head += f" {label} {table}."
+            head += f" {label} {each}."
+        table = table or left
         # The guest spoke of an allergy in the call: the team asks about the
         # kitchen note when it calls back, also where a note may carry it
         # already (ledger #764 review), and the card never names it (L13).

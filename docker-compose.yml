@@ -36,6 +36,8 @@ x-settings: &settings
   # setup link the operator makes in the dashboard (#571).
   AGENT_DOMAIN:
   MAX_CALL_SECONDS:
+  # Allergen answers from the database, off by default: kitchen notes only.
+  ALLERGEN_ANSWERS:
   PRIVACY_NOTICE_ADDRESS:
   N8N_WEBHOOK_URL:
   N8N_BASIC_AUTH_USER:
@@ -62,6 +64,7 @@ x-settings: &settings
   VOICE_EAR_DEVICE:
   VOICE_EAR_MEASURE:
   VOICE_MOUTH_VOICE:
+  AGENT_NAME:
   RECORDING_ENABLED:
   RECORDING_MIN_FREE_MB:
   MENU_FUZZY_THRESHOLD_HIGH:
@@ -374,7 +377,7 @@ services:
     # api/tests/test_image_pins.py wants the pin in a "Checked" line of n8n/README.md.
     # 2.41.4 or newer is required: GHSA-3qcw-p65v-c7vq (unauthenticated, unbounded growth of
     # the database through the authorize endpoint) affects every older release.
-    image: n8nio/n8n:2.49.7
+    image: n8nio/n8n:3.4.5
     restart: unless-stopped
     # Third-party code behind the proxy: never on `backend` with the database.
     networks: [edge]
@@ -396,7 +399,7 @@ services:
       N8N_LISTEN_ADDRESS: 0.0.0.0
       # An execution holds the event it carried, which can name a guest:
       # kept 168 hours, n8n's own default would be 336 (T-11.7,
-      # docs/03 "Löschkonzept"; names checked in n8n 2.45.6 and 2.49.7).
+      # docs/03 "Löschkonzept"; names checked in n8n 2.45.6, 2.49.7 and 3.4.5).
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "168"
     volumes:
@@ -414,7 +417,7 @@ services:
     # Push server for team notifications (D13, n8n/README.md): the n8n workflow
     # publishes, the team's devices subscribe. Nothing is forwarded to an
     # upstream relay, the messages stay on this server.
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.3
     restart: unless-stopped
     networks: [edge]
     # The server refuses to start with an empty user list, and with access
@@ -468,17 +471,18 @@ services:
   # the volume owned by root, and a server that ran as root before #888 S10
   # left its cache and user database owned by root. A no-op once that is right.
   push-chown:
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.3
     entrypoint: ["chown", "-Rh", "10003:10003", "/var/lib/ntfy"]
     volumes:
       - pushdata:/var/lib/ntfy
     restart: "no"
     network_mode: none
     <<: *hardened
-    # CHOWN for the owner, DAC_READ_SEARCH to pass through directories that
+    # CHOWN for the owner, DAC_OVERRIDE to pass through directories that
     # are 0700 and already its user's on every later run. -h changes a link,
-    # never what it points to.
-    cap_add: [CHOWN, DAC_READ_SEARCH]
+    # never what it points to. Not DAC_READ_SEARCH: with it Docker's seccomp
+    # profile allows open_by_handle_at, a way out to host files (#1158 E5).
+    cap_add: [CHOWN, DAC_OVERRIDE]
     read_only: true
 
 # Who stands where (docs/13 §3, api/tests/test_compose_networks.py). All are
