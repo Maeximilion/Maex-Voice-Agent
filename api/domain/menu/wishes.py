@@ -45,7 +45,7 @@ _REMOVE = frozenset({"ohne", "kein", "keine", "keinen", "keinem"})
 _ADD = frozenset({"mit", "extra"})
 _INSTEAD = frozenset({"statt", "anstatt"})
 # After a removal, what follows these is wished instead: "ohne Huhn, dafür Tofu".
-_SWAP = frozenset({"dafuer", "sondern", "lieber", "stattdessen"})
+_SWAP = frozenset({"dafuer", "sondern", "lieber", "stattdessen", "anstattdessen"})
 _LEAD_FILLER = frozenset({"bitte", "aber", "und", "dann", "dafuer"})
 # Verbindet Teile eines Wunsches, ohne selbst etwas zu wuenschen.
 _GLUE = frozenset({"gern", "gerne", "dazu", "noch", "als", "die", "der", "das", "den"})

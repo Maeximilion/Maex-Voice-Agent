@@ -356,6 +356,22 @@ zerlegt, der Wunsch gehört dann zu seinem Teil (`positions[].wish`). Der Satz
 zur Allergie ist ein Entwurf und wird vor dem Echtbetrieb mit dem Rechts-Check
 abgestimmt (docs/09); der Wortlaut des Küchenhinweises steht fest (E14).
 
+**A dish behind a wish (#1110).** A wish runs to the end of the sentence, so
+a dish said behind it would end in the kitchen note. The search asks
+(`ambiguous`, say „Gehört „…“ zu Ihrem Wunsch bei …, oder möchten Sie das
+zusätzlich bestellen?") when the wish holds a card number („die 13, kein
+Koriander und die S12") or a piece behind „und", a comma, a full stop, „oder",
+„plus", „dazu" or a dash starts the way a name or alias of the card starts
+(„die 13, keine Zwiebeln und Ente"). An ingredient that only stands inside a
+name („Zwiebeln" in „Rind mit Zwiebeln") stays in the wish, also where the
+sentence would otherwise be cut into positions („die 13 ohne Koriander und
+Zwiebeln" is the 13 with that note, not the 13 and the 40). A dish named in
+full behind a removal stays a position of its own („die 23 ohne Karotten und
+Pho Bo"). A card number the name search would strip („die 13, aber mit
+Garnelen", „Frühlingsrollen, doch die 24") makes the search ask for the
+number instead of taking the dish named like the wish; a number followed by a
+dish name is its count („die 2 Frühlingsrollen").
+
 **Harte Regel:** Der Agent darf nur eine Position übernehmen, die eine `menu_item_id` aus diesem Tool trägt. Bei `ambiguous` wird nachgefragt, nicht gewählt.
 
 ---
