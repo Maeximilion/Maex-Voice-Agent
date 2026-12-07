@@ -5,7 +5,10 @@ caller is speaking nor where an utterance ends, and the call session needs
 both (`speech.Heard`). `SegmentingEar` adds them with a silence detector: it
 judges the caller's audio in windows of 32 ms, reports a partial with an empty
 text while there is speech, and hands the utterance to the engine once it is
-followed by `TURN_END_SECONDS` of silence. Engine and detector are passed in,
+followed by `TURN_END_SECONDS` of silence. The engine starts before that, once
+the silence covers the pad the engine hears after the speech: the audio is
+complete then, and the turn end only waits for the rest of the silence (#1104).
+Engine and detector are passed in,
 so the segmenting is tested without either, and another engine without an end
 of utterance of its own can use it as well.
 
@@ -132,6 +135,9 @@ class SegmentingEar:
         self._ended_at = 0.0
         self._quiet = 0
         self._partial = 0
+        # The key terms and the text of the engine's early request, None when
+        # speech came after it.
+        self._early: tuple[list[str], str] | None = None
 
     # -- speech.Ear -------------------------------------------------------------------
 
@@ -206,6 +212,8 @@ class SegmentingEar:
             self._quiet += 1
         if self._quiet >= _windows(TURN_END_SECONDS):
             self._finish()
+        elif self._quiet == _windows(PAD_SECONDS):
+            self._ask_early()
         elif not self._quiet and len(self._audio) - self._partial >= _windows(
             PARTIAL_SECONDS
         ):
@@ -218,11 +226,26 @@ class SegmentingEar:
         self._quiet = 0
         self._end = len(self._audio)
         self._ended_at = at
+        self._early = None
+
+    def _utterance(self) -> bytes:
+        assert self._audio is not None
+        return b"".join(self._audio[: self._end + _windows(PAD_SECONDS)])
+
+    def _ask_early(self) -> None:
+        """Asks the engine while the turn end still runs: the audio it hears
+        is complete once the silence covers the pad (#1104). Its time no longer
+        adds to the turn end's; speech before the turn end drops the text
+        (`_mark_speech`), at the cost of one request in vain."""
+        if self._spoken < _windows(MIN_SPEECH_SECONDS):
+            return
+        terms = self._terms
+        self._early = (terms, self._transcribe(self._utterance(), terms).strip())
 
     def _finish(self) -> None:
         assert self._audio is not None
-        pad = _windows(PAD_SECONDS)
-        audio = b"".join(self._audio[: self._end + pad])
+        audio = self._utterance()
+        early, self._early = self._early, None
         self._before.extend(self._audio[self._end :])
         # Windows of speech, not the span from the first to the last: two
         # clicks with a pause between are no speech (Codex PR #292).
@@ -234,7 +257,11 @@ class SegmentingEar:
             return
         # Measuring asks the engine below the floor too, to see what it would
         # have heard; the caller still gets no speech.
-        text = self._transcribe(audio, self._terms).strip()
+        terms = self._terms
+        if early is not None and early[0] == terms:
+            text = early[1]
+        else:
+            text = self._transcribe(audio, terms).strip()
         if self._measure:
             self._measure(Measure(self._spoken, floor, text))
         if not speech:

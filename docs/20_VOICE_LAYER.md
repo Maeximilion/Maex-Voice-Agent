@@ -574,7 +574,8 @@ terms through `Ear.expect`.** Started on the local pair of T-10.3 before that ta
   window, Piper 0.14 s to the first piece; a read-back of 12.5 s of audio takes 0.17 s to its
   first piece and 0.76 s whole, and the session plays a sentence only when it is whole (open point
   in `docs/01_STATUS.md`). After the caller stops speaking: 0.7 s of silence plus about 0.3 s of
-  the ear before the core has the turn. The engines are tested in the image of `deploy/speech/`
+  the ear before the core has the turn; since 07.12.2026 (#1104) the ear starts once the
+  silence covers its 0.29 s pad, so its time overlaps the rest of the 0.7 s. The engines are tested in the image of `deploy/speech/`
   (`api/tests/test_telephony_speech_engines.py`, skipped elsewhere), the segmenting and the
   mouth's conversion against stand-ins in CI.
 - **Not built here:** the settings (engine, model folder, device, voice file) and the image of the

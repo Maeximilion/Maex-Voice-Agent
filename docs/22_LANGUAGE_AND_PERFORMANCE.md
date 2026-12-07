@@ -124,7 +124,13 @@ A turn makes 1.9 to 2.0 model requests on average (one to four).
   0.77 s (the ear's 0.7 s of silence by design, plus its 32 ms windows), the ear 0.3
   to 0.5 s, the mouth and the line about 0.15 s: 1.41 to 1.50 s p50. The target
   leaves almost nothing for the model unless the turn end or the ear gets shorter
-  too (#1104). The ear's p95 grows with simultaneous calls while the wait for its lock stays
+  too (#1104). Since 07.12.2026 (#1104) the ear asks its engine once the silence
+  covers the 0.29 s pad the engine hears after the speech, not after the whole
+  0.7 s turn end, so the ear's time overlaps the rest of the silence; the turn
+  still ends after 0.7 s, and speech before it drops the early text. With a
+  stand-in engine of 0.53 s, the ear's final came 1.25 s after the end of speech
+  before and 0.83 s after; the run of `evals.latency` on the workbench is owed.
+  The ear's p95 grows with simultaneous calls while the wait for its lock stays
   at most 0.13 s: likely the graphics card shared with the model (15.7 of 16 GB
   used), not profiled on the card.
 - **Python is not the bottleneck.** The core's own work outside the model and the
