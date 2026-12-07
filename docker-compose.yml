@@ -376,7 +376,7 @@ services:
     # api/tests/test_image_pins.py wants the pin in a "Checked" line of n8n/README.md.
     # 2.41.4 or newer is required: GHSA-3qcw-p65v-c7vq (unauthenticated, unbounded growth of
     # the database through the authorize endpoint) affects every older release.
-    image: n8nio/n8n:2.49.7
+    image: n8nio/n8n:3.4.4
     restart: unless-stopped
     # Third-party code behind the proxy: never on `backend` with the database.
     networks: [edge]
