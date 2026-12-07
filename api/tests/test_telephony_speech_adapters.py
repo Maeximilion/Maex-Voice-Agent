@@ -126,7 +126,88 @@ def test_a_pause_shorter_than_the_turn_end_keeps_one_utterance():
         speech(10) + silence(pause) + speech(10) + silence(30),
     )
     assert len(finals(heard)) == 1
+    # The pause was asked early and dropped; the final holds both halves.
+    pad = windows(PAD_SECONDS)
+    assert [len(audio) for audio, _ in engine.given] == [
+        2 * WINDOW * (10 + pad),
+        2 * WINDOW * (10 + pause + 10 + pad),
+    ]
+
+
+# --- the engine starts during the turn end (#1104) -----------------------------------
+
+
+class Texts(Engine):
+    """Answers with the next of `texts`, one per request."""
+
+    def __init__(self, *texts: str) -> None:
+        super().__init__()
+        self.texts = list(texts)
+        self.asked = threading.Event()
+
+    def __call__(self, audio: bytes, terms: list[str]) -> str:
+        self.text = self.texts[len(self.given)]
+        try:
+            return super().__call__(audio, terms)
+        finally:
+            self.asked.set()
+
+
+def test_the_engine_is_asked_once_the_silence_covers_the_pad():
+    """The audio the engine hears ends with the pad of silence, so it is
+    complete then: the engine starts there, not after the whole turn end."""
+    engine = Engine()
+    pad = windows(PAD_SECONDS)
+    heard = hear(SegmentingEar(engine, probability), speech(10) + silence(pad))
+    assert finals(heard) == []
+    assert [len(audio) for audio, _ in engine.given] == [2 * WINDOW * (10 + pad)]
+    assert windows(PAD_SECONDS) < windows(TURN_END_SECONDS)
+
+
+def test_the_turn_end_hands_over_what_the_engine_heard_early():
+    engine = Engine("die 23")
+    heard = hear(SegmentingEar(engine, probability), speech(10) + silence(30))
     assert len(engine.given) == 1
+    assert [(h.text, h.ended_at) for h in finals(heard)] == [("die 23", at(10))]
+
+
+def test_speech_after_the_early_request_drops_its_text():
+    """The guest goes on after a short pause: what the engine made of the
+    first half is not the answer, the whole utterance is asked again."""
+    engine = Texts("die 23", "die 23 und die 41")
+    pad = windows(PAD_SECONDS)
+    heard = hear(
+        SegmentingEar(engine, probability),
+        speech(10) + silence(pad) + speech(10) + silence(30),
+    )
+    assert [h.text for h in finals(heard)] == ["die 23 und die 41"]
+    assert len(engine.given) == 2
+
+
+def test_new_key_terms_after_the_early_request_ask_again():
+    """The terms changed while the silence ran: the early text was heard
+    without them."""
+    engine = Texts("die Pho", "Pho Bo")
+    ear = SegmentingEar(engine, probability)
+    heard: list[Heard] = []
+    ear.open(heard.append)
+    ear.expect(["Pho Ga"])
+    first = speech(10) + silence(windows(PAD_SECONDS))
+    ear.feed(first, len(first) / 2 / SAMPLE_RATE)
+    # The new terms come surely after the early request.
+    assert engine.asked.wait(5)
+    ear.expect(["Pho Bo"])
+    ear.feed(silence(30), 5.0)
+    end_of_audio(ear)
+    assert [terms for _, terms in engine.given] == [["Pho Ga"], ["Pho Bo"]]
+    assert [h.text for h in finals(heard)] == ["Pho Bo"]
+
+
+def test_an_engine_that_fails_early_fails_the_next_feed():
+    ear = SegmentingEar(Engine(fails=True), probability)
+    hear(ear, speech(10) + silence(windows(PAD_SECONDS)))
+    with pytest.raises(RuntimeError, match="speech-to-text failed"):
+        ear.feed(silence(1), 2.0)
 
 
 def test_a_pause_of_the_turn_end_ends_the_utterance():
