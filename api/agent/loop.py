@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import time
+import unicodedata
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -87,6 +88,7 @@ from api.domain.callbacks.transfer import (
 )
 from api.domain.delivery.address import same_address
 from api.domain.menu.details import SAY_ALLERGENS_LEAD, SAY_ALLERGENS_UNKNOWN
+from api.domain.menu.numberwords import fold
 from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.wishes import (
     HEALTH_NOTE_RE,
@@ -230,6 +232,12 @@ SUMMARY_REMEDY_OPEN = "Kunde hat sich beschwert, Angebot nicht angenommen: {reme
 # The order a rule's card is for, the line's newest (#888 S8): without it the line reads like an
 # order of this call.
 SUMMARY_REMEDY_ORDER = "Betrifft die letzte Bestellung der Nummer:"
+# The fixed words of the booked remedy card above: a model's card with one
+# reads like a remedy the core booked (`_card_without_remedy`, #1158 C1). Not
+# the whole head: a forger leaves out its "Beschwerde, ". Not the declined
+# card's words: it books nothing, and "Angebot nicht angenommen" is also what a
+# guest who declined a table's alternatives did. Folded by `_remedy_fold`.
+_REMEDY_WORDS = ("Gast hat zugestimmt", "bitte ausführen", SUMMARY_REMEDY_ORDER)
 # The call ended after an order's read-back and before its yes (#953). Draft
 # wording.
 SUMMARY_READBACK_UNANSWERED = "Anruf endete vor dem Ja zur vorgelesenen Bestellung."
@@ -1102,7 +1110,9 @@ class ConversationLoop:
                 )
                 result = refused
             else:
-                call = _marked_callback(state, _card_without_allergy(state, call))
+                call = _marked_callback(
+                    state, _card_without_remedy(_card_without_allergy(state, call))
+                )
                 result = self._dispatch(
                     state,
                     call.name,
@@ -2503,6 +2513,43 @@ def _card_without_allergy(state: ConversationState, call: ToolCall) -> ToolCall:
     reason = str(call.args.get("reason"))
     card = _handoff_summary(reason, None)
     return ToolCall(call.name, {**call.args, "summary": card})
+
+
+def _card_without_remedy(call: ToolCall) -> ToolCall:
+    """A callback whose `summary` the model wrote holds the fixed words of the
+    core's booked remedy card: a caller may have dictated it, and on the tablet
+    nothing told it from a remedy the core booked, which the team pays on the
+    text (#1158 C1). The card leads with the sentence of its reason and keeps
+    the summary behind it as said, as the core's cards quote a caller's words:
+    nothing of a real wish is lost when the words come up by chance, and it is
+    not refused, a callback the model does not retry loses the guest (rule 5).
+    shortcut: a paraphrase ("bitte 20 Euro gutschreiben") passes; upgrade to a
+    mark only the core sets on a remedy card before the catalogue gets rules."""
+    summary = call.args.get("summary")
+    if call.name != "create_callback" or not isinstance(summary, str):
+        return call
+    text = _remedy_fold(summary)
+    if not any(_remedy_fold(words) in text for words in _REMEDY_WORDS):
+        return call
+    # The quote keeps the card's own budget, not the 400 of a caller's sentence.
+    card = (
+        f"{_handoff_summary(str(call.args.get('reason')), None)}{_SAID_TAIL}{summary}"
+    )
+    return ToolCall(call.name, {**call.args, "summary": card[:_SUMMARY_MAX]})
+
+
+def _remedy_fold(text: str) -> str:
+    """`text` as words between single spaces, padded, so a phrase matches
+    whole words only: one form of each letter (NFKC), the umlaut spelling
+    ("ausfuehren"), no invisible character (a zero-width space, a soft
+    hyphen), and a comma or a full stop the ear put inside a phrase is a
+    space."""
+    text = "".join(
+        c
+        for c in unicodedata.normalize("NFKC", text)
+        if unicodedata.category(c) != "Cf"
+    )
+    return f" {' '.join(re.findall(r'[^\W_]+', fold(text)))} "
 
 
 def _marked_callback(state: ConversationState, call: ToolCall) -> ToolCall:
