@@ -478,12 +478,17 @@ EUR; isolation and the unchanged code decide it.
   `OPERATOR_METRICS_DIR` names the folder with the recorded eval and measurement results
   (`docs/metrics/` of a checkout) that the dev tools show; the image holds none, so the
   operator stack mounts it read-only, and without it the page says that the files are missing.
+  `OPERATOR_INTAKE_DIR` is the folder of menu uploads (#572), `/intakes` in the operator stack:
+  its volume `intakes`, shared with the service `sanitiser` and nothing else.
   **The operator stack (#571, plan number 11, 17.11.2026):** `deploy/docker-compose.operator.yml`,
   Compose project `maex-ops`, run from a checkout of its own in `<root>/ops`: the dashboard
   (the API's image, `uvicorn api.dashboard.app:app` on port 8002, `ENV=prod`, not root, read-only,
   no capability, `api/`, `db/` and `docs/metrics/` mounted read-only) and a `postgres:16.16-alpine`
   of its own, and its own push server `push` (`binwiederhier/ntfy`, the image and closed start
-  of a customer's, #827 F3). Both networks are internal and nothing publishes a port: `backend`
+  of a customer's, #827 F3), and the sanitiser of menu uploads `sanitiser` (#572, docs/23 §9: its own
+  image from `deploy/sanitiser`, `network_mode: none`, read-only, user 10001, no capability, 1280 MB,
+  16 pids, only the volume `intakes`, which `intakes-chown` gives to user 10001 at each start; it
+  re-encodes each upload in a child process with its own limits). Both networks are internal and nothing publishes a port: `backend`
   holds the database and the dashboard, `edge` the dashboard, the push server and, once its site
   is installed, the shared Caddy. Its `.env` (mode 600, `.env.example` names each line): `POSTGRES_USER`,
   `POSTGRES_PASSWORD`, `POSTGRES_DB` (for example `maex_operator`), `DATABASE_URL` (the

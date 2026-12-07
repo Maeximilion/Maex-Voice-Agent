@@ -887,19 +887,31 @@ exploit, which sanitising in a sealed container addresses.
   they use; that is outside the system).
 - **Accepted:** JPEG, PNG and PDF, recognised by their first bytes, not by name or declared type.
   At most 20 MB per file, 40 files and 60 pages per customer intake. Everything else is refused with
-  the reason.
+  the reason. Each file is one raw POST of `api/gui/ts/intake.ts`, streamed to the volume
+  under the cap, so no multipart parser and no copy in memory; Caddy allows 20 MiB on that one
+  path and keeps 256 KB everywhere else (`deploy/caddy/ops.caddy`).
 - **Storage:** a private volume of the operator stack, one folder per intake, never under a path any
   web server serves, file names replaced by random ids.
-- **Sanitising:** in a throwaway container per intake with no network, a read-only root, a non-root
-  user, every capability dropped, limits of memory, CPU and time. It re-encodes each image (EXIF and
-  other metadata dropped, a cap on pixels against decompression bombs) and rasterises each PDF page
-  to an image; no PDF script, form or embedded file is ever run or kept. Only these copies go on to
-  the extraction model and the review screen. The libraries for this (Pillow, a PDF rasteriser) go
-  into that container's image only, not into `api`.
+- **Sanitising (built 07.12.2026, #572 PR 1):** one long-lived service `sanitiser` of the operator
+  stack, not a throwaway container per intake (Maxi, 22.11.2026, decision 1 on #572: starting
+  containers needs the Docker socket, which would make a flaw of the dashboard root on the host; no
+  Docker socket anywhere). Compose seals it: no network at all (`network_mode: none`), a read-only
+  root, a non-root user, every capability dropped, limits of memory, CPU and pids. It hands each
+  file to a fresh child process with its own limits of address space, CPU time and written bytes and
+  a wall-clock timeout, so a crashed or exploited parser ends with that child; the service itself
+  imports no parser. It re-encodes each image to PNG from its pixels alone (EXIF, ICC, text chunks
+  and every other piece of metadata dropped, at most 50 million pixels, more is refused as a
+  decompression bomb) and rasterises each PDF page at 200 dpi under the same pixel cap; the PDF's
+  forms are never initialised, so no script runs, and no form, attachment or link is kept. It also
+  counts the 60 pages of an intake. Only these copies go on to the extraction model and the review
+  screen. The libraries (Pillow, pypdfium2) are in `deploy/sanitiser/requirements.txt` with
+  hashes, in that image only, not in `api`. Code and folder protocol: `deploy/sanitiser/sanitiser.py`
+  and `api/dashboard/intakes.py`.
 - **Never served raw:** the review screen shows the sanitised images from the dashboard with
   `Content-Disposition: inline`, the right image type and `nosniff`.
-- **Deletion:** originals and copies are deleted when the import of that intake succeeds, and after
-  14 days when an intake is abandoned. Where the extraction model sends data out of the server is a
+- **Deletion:** originals and copies are deleted when the import of that intake succeeds (with the
+  import, #572 PR 3), when the operator removes the intake, and 14 days after its last upload or
+  look (the dashboard's pruner, hourly, which also removes a folder no live intake owns). Where the extraction model sends data out of the server is a
   decision of its own in #572 (cost and data leaving, Maxi).
 
 ## 10. New libraries this design needs
@@ -907,7 +919,7 @@ exploit, which sanitising in a sealed container addresses.
 | Library | For | Where |
 |---|---|---|
 | `webauthn` (py_webauthn) and what it pulls in (`cbor2`, `cryptography`, `pyOpenSSL`, `pyasn1`) | passkeys, operator dashboard | in the shared lock file since 16.11.2026, because the dashboard runs from the API's image; imported by `api/dashboard/` only |
-| Pillow, a PDF rasteriser | sanitising uploads | the sanitiser image only |
+| Pillow, pypdfium2 (the PDF renderer inside its wheel) | sanitising uploads | the sanitiser image only, `deploy/sanitiser/requirements.txt` (since 07.12.2026, #572) |
 
 Each goes into `requirements.in` with hashes (`make lock`) in the PR that first uses it. TOTP, scrypt
 and tokens use the standard library.

@@ -1,0 +1,76 @@
+{# One menu intake of a customer (#572 PR 1, docs/23 §9): the upload form, each
+   file's state as the sanitiser reported it, and the sanitised pages. Never an
+   original: the images are the dashboard's PNG copies. intake.js sends each
+   chosen file on its own; without it the form only says that it needs it. #}
+{% extends "base.html" %}
+{% block title %}Menu intake {{ key }}{% endblock %}
+{% block scripts %}<script type="module" src="/static/intake.js"></script>{% endblock %}
+
+{% block main %}
+<section class="ops-seite" aria-labelledby="intake-title">
+  <p><a href="/customers/{{ key }}">Back to {{ key }}</a></p>
+  <h1 id="intake-title">Menu intake<span class="muted ops-key">{{ key }} · opened {{ intake.created_at | shown }} by {{ intake.created_by }}</span></h1>
+
+  <div class="card ops-teil">
+    <h2>Add files</h2>
+    <p class="muted" id="intake-rules">JPEG, PNG or PDF, recognised by their content. At most {{ max_mb }} MB per file, {{ max_files }} files and {{ max_pages }} pages per intake. The files are stored on the operator server only and deleted {{ kept_days }} days after the last upload or look at this page, or when you remove the intake.</p>
+    {% if files | length >= max_files %}
+    <p class="banner warn">This intake has its {{ max_files }} files. Remove it and open a new one to start over.</p>
+    {% else %}
+    <form class="ops-zeile" method="post" action="/customers/{{ key }}/intakes/{{ intake.id }}/files" data-intake-upload data-max-bytes="{{ max_mb * 1048576 }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <label for="intake-files">Files</label>
+      <input id="intake-files" name="files" type="file" multiple required accept="image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf" aria-describedby="intake-rules">
+      <button type="submit" class="primary">Upload</button>
+    </form>
+    {% endif %}
+    <p id="intake-status" role="status" aria-live="polite"></p>
+    <ul id="intake-refusals" class="ops-abgelehnt" role="alert"></ul>
+  </div>
+
+  <div class="card ops-teil">
+    <h2>Files</h2>
+    {% if not files %}
+    <p>No file yet.</p>
+    {% else %}
+    <p>{{ files | length }} of {{ max_files }} files, {{ pages }} of {{ max_pages }} pages.{% if waiting %} <a href="/customers/{{ key }}/intakes/{{ intake.id }}">Refresh</a> to see the files still being prepared.{% endif %}</p>
+    <table class="tbl ops-liste">
+      <thead>
+        <tr><th scope="col">File</th><th scope="col">Type</th><th scope="col">Size</th><th scope="col">Added</th><th scope="col">State</th></tr>
+      </thead>
+      <tbody>
+        {% for f in files %}
+        <tr>
+          <td data-label="File">{{ loop.index }}</td>
+          <td data-label="Type">{{ f.kind | upper }}</td>
+          <td data-label="Size">{% if f.size_bytes < 1048576 %}{{ (f.size_bytes / 1024) | round(0) | int }} KB{% else %}{{ (f.size_bytes / 1048576) | round(1) }} MB{% endif %}</td>
+          <td data-label="Added">{{ f.added_at | shown }}</td>
+          <td data-label="State">{% if f.pages %}<span class="badge ok">ready</span> {{ f.pages }} page{{ "s" if f.pages != 1 }}{% elif f.refused %}<span class="badge danger">refused</span> {{ f.refused }}{% else %}<span class="badge warn">being prepared</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </div>
+
+  {% if pages %}
+  <div class="card ops-teil">
+    <h2>Pages</h2>
+    <ul class="ops-seiten">
+      {% for f in files %}{% if f.pages %}{% set file_number = loop.index %}{% for n in range(1, f.pages + 1) %}
+      <li><a href="/customers/{{ key }}/intakes/{{ intake.id }}/pages/{{ f.id }}/{{ n }}"><img src="/customers/{{ key }}/intakes/{{ intake.id }}/pages/{{ f.id }}/{{ n }}" alt="File {{ file_number }}, page {{ n }}" loading="lazy" width="160" height="226"><span>File {{ file_number }}, page {{ n }}</span></a></li>
+      {% endfor %}{% endif %}{% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div class="card ops-teil">
+    <h2>Remove this intake</h2>
+    <p class="muted">Deletes every uploaded file and page of it now.</p>
+    <form class="ops-zeile" method="post" action="/customers/{{ key }}/intakes/{{ intake.id }}/delete" data-frage="Remove this intake and delete its files now?" data-frage-ja="Remove" data-frage-nein="Keep">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">Remove the intake</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

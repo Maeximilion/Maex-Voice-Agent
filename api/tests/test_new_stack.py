@@ -623,7 +623,14 @@ def test_the_operator_stack_publishes_nothing_and_has_no_way_out():
     layout = _load(REPO_ROOT / "deploy" / "docker-compose.operator.yml")
     services = _services(layout)
     assert layout["name"] == new_stack.OPERATOR_PROJECT
-    assert set(services) == {"db", "dashboard", "push", "push-chown"}
+    assert set(services) == {
+        "db",
+        "dashboard",
+        "push",
+        "push-chown",
+        "sanitiser",
+        "intakes-chown",
+    }
     assert all("ports" not in s and "expose" not in s for s in services.values())
     assert layout["networks"] == {
         "backend": {"internal": True},
@@ -635,7 +642,10 @@ def test_the_operator_stack_publishes_nothing_and_has_no_way_out():
     assert dashboard["environment"]["ENV"] == "prod"
     assert dashboard["user"] != "root" and dashboard["read_only"] is True
     assert dashboard["cap_drop"] == ["ALL"] and "cap_add" not in dashboard
-    assert all(str(v).endswith(":ro") for v in dashboard["volumes"])
+    # Read-only but for the menu uploads it writes (#572, docs/23 §9).
+    assert [v for v in dashboard["volumes"] if not str(v).endswith(":ro")] == [
+        "intakes:/intakes"
+    ]
     # Uvicorn trusts no forwarded header; the dashboard reads it behind the secret.
     assert "--no-proxy-headers" in dashboard["command"]
     assert dashboard["command"][dashboard["command"].index("--port") + 1] == "8002"
@@ -658,6 +668,16 @@ def test_the_operator_stack_publishes_nothing_and_has_no_way_out():
     assert environment["OPERATOR_DATABASE_URL"].startswith("${DATABASE_URL:?")
     assert not {"OWNER_DATABASE_URL", "POSTGRES_PASSWORD"} & set(environment)
     assert "env_file" not in dashboard
+    # #572 decision 1: the sanitiser has no network at all, a read-only root,
+    # no capability and its own limits, and sees only the intake volume.
+    sanitiser = services["sanitiser"]
+    assert sanitiser["network_mode"] == "none" and "networks" not in sanitiser
+    assert sanitiser["read_only"] is True and sanitiser["cap_drop"] == ["ALL"]
+    assert "cap_add" not in sanitiser and sanitiser["user"] == dashboard["user"]
+    assert sanitiser["security_opt"] == ["no-new-privileges:true"]
+    assert sanitiser["volumes"] == ["intakes:/intakes"]
+    assert sanitiser["pids_limit"] == 16 and sanitiser["cpus"] == 1.0
+    assert services["intakes-chown"]["network_mode"] == "none"
 
 
 def test_provisioning_registers_the_customer_with_the_operator(tmp_path, monkeypatch):

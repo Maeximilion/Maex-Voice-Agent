@@ -1,0 +1,5 @@
+# The sanitiser image only (docs/23 §10), never api/: decoded and rendered in a
+# child process of deploy/sanitiser/sanitiser.py. Locked with hashes:
+#   make lock-sanitiser
+pillow==13.0.*
+pypdfium2==5.15.*

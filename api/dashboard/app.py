@@ -44,6 +44,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import (
+    FileResponse,
     HTMLResponse,
     JSONResponse,
     PlainTextResponse,
@@ -65,9 +66,10 @@ from api.core.logging import (
 )
 from api.core.origin import same_origin
 from api.core.tokens import LOCAL_ENVS
-from api.dashboard import access, customers, passkeys, push, results, totp
+from api.dashboard import access, customers, intakes, passkeys, push, results, totp
 from api.dashboard.config import settings
 from api.dashboard.db import engine, get_db
+from api.dashboard.models import MenuIntake
 
 configure_logging(settings.log_level)
 logger = get_logger("api.dashboard.app")
@@ -232,7 +234,9 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     # and the TOTP secrets, so a flaw here must not get a superuser.
     refuse_a_superuser_role(settings.env, engine, "OPERATOR_DATABASE_URL")
     sender = push.start()
+    pruner = intakes.start()
     yield
+    pruner.set()
     if sender is not None:
         sender.set()
 
@@ -983,8 +987,127 @@ def customer_page(
         # This page's own sentences only: a link must not make it say that a
         # factor changed.
         "note": NOTES[note] if note in CUSTOMER_NOTES else None,
+        "intakes": intakes.live(db, stack.key),
+        "kept_days": intakes.KEEP.days,
     }
     return _page(request, "customer.html", context)
+
+
+# --- menu intake (#572 PR 1, docs/23 §9) --------------------------------------
+
+
+def _intake(db: Session, key: str, intake_id: str) -> MenuIntake:
+    found = intakes.find(db, key, intake_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such intake")
+    return found
+
+
+@app.post("/customers/{key}/intakes", response_class=HTMLResponse)
+async def intake_open(
+    request: Request,
+    key: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    _checked(request, await _form(request))
+    stack = _stack(db, key)
+    intake = intakes.create(db, stack.key, operator.name, now())
+    return RedirectResponse(
+        f"/customers/{stack.key}/intakes/{intake.id}", status_code=303
+    )
+
+
+@app.get("/customers/{key}/intakes/{intake_id}", response_class=HTMLResponse)
+def intake_page(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    intake = _intake(db, key, intake_id)
+    intakes.touch(db, intake, now())
+    found = intakes.files(db, intake)
+    context = {
+        "operator": operator,
+        "key": key,
+        "intake": intake,
+        "files": found,
+        "pages": sum(f.pages or 0 for f in found),
+        "waiting": any(f.pages is None and f.refused is None for f in found),
+        "max_files": intakes.MAX_FILES,
+        "max_pages": intakes.MAX_PAGES,
+        "max_mb": intakes.MAX_BYTES // (1024 * 1024),
+        "kept_days": intakes.KEEP.days,
+    }
+    return _page(request, "intake.html", context)
+
+
+@app.post("/customers/{key}/intakes/{intake_id}/files")
+async def intake_upload(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """One file as the raw request body (`api/gui/ts/intake.ts`), streamed to
+    the volume with its cap: no multipart parser and no copy in memory or /tmp.
+    The CSRF token travels as a header, as the operations view sends it."""
+    _checked(request, {"csrf_token": request.headers.get("x-csrf-token", "")})
+    intake = _intake(db, key, intake_id)
+    declared = request.headers.get("content-length", "")
+    try:
+        if declared.isdigit() and int(declared) > intakes.MAX_BYTES:
+            raise intakes.Refused(
+                f"larger than {intakes.MAX_BYTES // (1024 * 1024)} MB", 413
+            )
+        file_id, part, found, size = await intakes.receive(request.stream(), intake)
+        intakes.admit(db, intake, file_id, part, found, size, operator.name, now())
+    except intakes.Refused as refused:
+        return JSONResponse(
+            {"refused": str(refused)}, status_code=refused.status, headers=NO_STORE
+        )
+    return JSONResponse({"file": str(file_id)}, status_code=201, headers=NO_STORE)
+
+
+@app.get("/customers/{key}/intakes/{intake_id}/pages/{file_id}/{number}")
+def intake_page_image(
+    key: str,
+    intake_id: str,
+    file_id: str,
+    number: int,
+    _: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """A sanitised page, shown inline as exactly a PNG; no route reads `in/`."""
+    path = intakes.page(db, _intake(db, key, intake_id), file_id, number)
+    if path is None:
+        raise HTTPException(status_code=404, detail="No such page")
+    return FileResponse(
+        path,
+        media_type="image/png",
+        headers={
+            **NO_STORE,
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.post("/customers/{key}/intakes/{intake_id}/delete", response_class=HTMLResponse)
+async def intake_remove(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    _checked(request, await _form(request))
+    intake = _intake(db, key, intake_id)
+    intakes.remove(db, intake, operator.name, now(), "removed by the operator")
+    return RedirectResponse(f"/customers/{key}", status_code=303)
 
 
 @app.post("/customers/{key}/calls", response_class=HTMLResponse)

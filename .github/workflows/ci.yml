@@ -117,8 +117,8 @@ jobs:
         run: python scripts/readme_assets.py render --check
       # The compiled lock file: exact versions, every download checked against its hash.
       - run: pip install --require-hashes -r api/requirements.txt
-      - run: ruff check api scripts evals printbridge sim db
-      - run: ruff format --check api scripts evals printbridge sim db
+      - run: ruff check api scripts evals printbridge sim db deploy/sanitiser
+      - run: ruff format --check api scripts evals printbridge sim db deploy/sanitiser
       # Types, non-strict. Paths and settings: pyproject.toml, [tool.mypy].
       - run: mypy
       # Latency budget < 300 ms (CLAUDE.md §7), serially on a quiet runner and against
@@ -137,6 +137,16 @@ jobs:
           pip install --require-hashes --no-deps -r "$RUNNER_TEMP/numpy.txt"
           pytest -q -rs api/tests/test_telephony_speech_bench.py api/tests/test_scripts_ear_floor.py api/tests/test_scripts_watermark_line.py | tee "$RUNNER_TEMP/bench.txt"
           ! grep -q skipped "$RUNNER_TEMP/bench.txt"
+      # The sanitiser of menu uploads (#572): Pillow and pypdfium2 belong to its
+      # image only (docs/23 §10), installed here after the full run with that
+      # image's own hashes. Its tests and the dashboard's end-to-end test with
+      # it; a skip fails the step.
+      - name: Upload sanitiser tests
+        shell: bash
+        run: |
+          pip install --require-hashes --no-deps -r deploy/sanitiser/requirements.txt
+          pytest -q -rs api/tests/test_menu_sanitiser.py api/tests/test_dashboard_intakes.py -k sanitiser | tee "$RUNNER_TEMP/sanitiser.txt"
+          ! grep -q skipped "$RUNNER_TEMP/sanitiser.txt"
 
   # The suite without the latency tests, split over parallel jobs by a hash of the
   # test id (`PYTEST_SHARD`, api/tests/conftest.py); one more shard is one more

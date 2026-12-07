@@ -39,6 +39,9 @@ class DashboardSettings(BaseSettings):
     # (`docs/metrics/` of a checkout, docs/08 §4); only read. The image holds
     # none: the operator stack's Compose file mounts it (#571).
     operator_metrics_dir: str = "docs/metrics"
+    # The private volume of menu uploads (#572, docs/23 §9), shared with the
+    # sanitiser service and served by no web server; one folder per intake.
+    operator_intake_dir: str = "intakes"
 
     @property
     def relying_party_id(self) -> str:
