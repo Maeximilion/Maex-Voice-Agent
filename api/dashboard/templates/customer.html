@@ -84,6 +84,20 @@
   {% endif %}
 
   <div class="card ops-teil">
+    <h2>Menu intake</h2>
+    <p class="muted">Pictures or PDFs of the customer's menu, kept on the operator server for at most {{ kept_days }} days without a touch. No guest data.</p>
+    {% if intakes %}
+    <ul>
+      {% for intake, count in intakes %}<li><a href="/customers/{{ key }}/intakes/{{ intake.id }}">Intake of {{ intake.created_at | shown }}</a> by {{ intake.created_by }}, {{ count }} file{{ "s" if count != 1 }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    <form class="ops-zeile" method="post" action="/customers/{{ key }}/intakes">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit">Open a new intake</button>
+    </form>
+  </div>
+
+  <div class="card ops-teil">
     <h2>Calls of one business day</h2>
     <p class="muted">Guest data. Each request is recorded with your account and the reason, here and in the customer's own audit log. No phone number is shown: callers are counted per day, so repeated calls of one guest still show.</p>
     {% if not days %}

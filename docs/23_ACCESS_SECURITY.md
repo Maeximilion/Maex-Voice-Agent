@@ -76,7 +76,7 @@ medium is accepted with the named limit, low is noise.
 |---|---|---|---|---|
 | T1 | Stolen operator login | phished or reused password, stolen laptop session | individual account, passkey plus TOTP second factor (D33), short sessions, step-up for dangerous actions, rate limit, new-device alert, a push to `ops` once an hour per account when a right password meets a wrong second factor (§5, #888 A2) | medium: a stolen unlocked laptop with a live session works until the idle limit |
 | T2 | One customer reads another's data | a session or token of A used against B; a misrouted Caddy site; a missing tenant filter | stack per customer (D32); every token is per stack and never shared; session bound to the stack's tenant and checked on every route; provisioning tests that each site reaches its own stack (§6, §8) | low |
-| T3 | Upload abuse | a crafted image or PDF exploits the parser, a decompression bomb, a script served back to a browser | type by content, size and page limits, parsing only in a throwaway container without network, re-encoded copies only, never served, deleted after import (§9, D33) | low |
+| T3 | Upload abuse | a crafted image or PDF exploits the parser, a decompression bomb, a script served back to a browser | type by content, size and page limits, parsing only in a child process of the sealed `sanitiser` service (no network, no Docker socket) that has locked itself out of every file system with Landlock before it reads the file, re-encoded PNG copies only, originals never served, deleted on removal or 14 days after the last touch (§9, D33) | low |
 | T4 | Token leak | `.env` copied off the host, a token in a log, a screenshot, a lost register PC | per-stack tokens from provisioning, files mode 600, never printed or logged, rotation runbook per token (§7) | medium: a leaked token works until rotated; there is no automatic detection |
 | T5 | Brute force | password guessing on a customer login or on the dashboard | per-account and per-address counters in the database, growing delay instead of a hard lock, generic error texts (§5, §6) | low |
 | T6 | Supply chain | a poisoned package or image | hash-pinned requirements, pinned images, Dependabot, CodeQL (unchanged); new libraries only where named here (§10) | medium, as today |
@@ -887,19 +887,40 @@ exploit, which sanitising in a sealed container addresses.
   they use; that is outside the system).
 - **Accepted:** JPEG, PNG and PDF, recognised by their first bytes, not by name or declared type.
   At most 20 MB per file, 40 files and 60 pages per customer intake. Everything else is refused with
-  the reason.
+  the reason. Each file is one raw POST of `api/gui/ts/intake.ts`, streamed to the volume
+  under the cap, so no multipart parser and no copy in memory; Caddy allows 20 MiB on that one
+  path and keeps 256 KB everywhere else (`deploy/caddy/ops.caddy`).
 - **Storage:** a private volume of the operator stack, one folder per intake, never under a path any
   web server serves, file names replaced by random ids.
-- **Sanitising:** in a throwaway container per intake with no network, a read-only root, a non-root
-  user, every capability dropped, limits of memory, CPU and time. It re-encodes each image (EXIF and
-  other metadata dropped, a cap on pixels against decompression bombs) and rasterises each PDF page
-  to an image; no PDF script, form or embedded file is ever run or kept. Only these copies go on to
-  the extraction model and the review screen. The libraries for this (Pillow, a PDF rasteriser) go
-  into that container's image only, not into `api`.
+- **Sanitising (built 07.12.2026, #572 PR 1):** one long-lived service `sanitiser` of the operator
+  stack, not a throwaway container per intake (Maxi, 22.11.2026, decision 1 on #572: starting
+  containers needs the Docker socket, which would make a flaw of the dashboard root on the host; no
+  Docker socket anywhere). Compose seals it: no network at all (`network_mode: none`), a read-only
+  root, a non-root user, every capability dropped, limits of memory, CPU and pids. It hands each
+  file to a fresh child process with its own limits of address space and CPU time and a wall-clock
+  timeout, so a crashed or exploited parser ends with that child; the service itself imports no
+  parser. **The child has no file system (review of 07.12.2026):** it loads Pillow and pypdfium2,
+  sets `no_new_privs` and restricts itself with Landlock to no file system right at all (every
+  right the kernel's ABI knows, no rule added), and only then reads the file's bytes from stdin,
+  an open descriptor of the original. It writes the result and each page as framed PNG bytes to
+  stdout; the parent checks the frames (the page count within the intake's budget, a PNG
+  signature, at most 64 MiB a page and 256 MiB a file) and writes every file on the volume itself.
+  A parser taken over therefore reaches no other customer's intake and plants nothing on the
+  volume. Where the kernel has no Landlock the child refuses the file with that reason instead of
+  parsing it unconfined; Docker's default seccomp profile allows the calls (ABI 3 measured on
+  kernel 6.6, and `scripts/sanitiser_image_check.sh` runs the sealed image in CI). It re-encodes each image to PNG from its pixels alone (EXIF, ICC, text chunks
+  and every other piece of metadata dropped, at most 50 million pixels, more is refused as a
+  decompression bomb) and rasterises each PDF page at 200 dpi under the same pixel cap; the PDF's
+  forms are never initialised, so no script runs, and no form, attachment or link is kept. It also
+  counts the 60 pages of an intake. Only these copies go on to the extraction model and the review
+  screen. The libraries (Pillow, pypdfium2) are in `deploy/sanitiser/requirements.txt` with
+  hashes, in that image only, not in `api`. Code and folder protocol: `deploy/sanitiser/sanitiser.py`
+  and `api/dashboard/intakes.py`.
 - **Never served raw:** the review screen shows the sanitised images from the dashboard with
   `Content-Disposition: inline`, the right image type and `nosniff`.
-- **Deletion:** originals and copies are deleted when the import of that intake succeeds, and after
-  14 days when an intake is abandoned. Where the extraction model sends data out of the server is a
+- **Deletion:** originals and copies are deleted when the operator removes the intake, and 14 days after its last upload or
+  look (the dashboard's pruner, hourly, which also removes a folder named like an intake that no
+  live intake owns); with the import (#572 PR 3) also when the import of that intake succeeds. Where the extraction model sends data out of the server is a
   decision of its own in #572 (cost and data leaving, Maxi).
 
 ## 10. New libraries this design needs
@@ -907,7 +928,7 @@ exploit, which sanitising in a sealed container addresses.
 | Library | For | Where |
 |---|---|---|
 | `webauthn` (py_webauthn) and what it pulls in (`cbor2`, `cryptography`, `pyOpenSSL`, `pyasn1`) | passkeys, operator dashboard | in the shared lock file since 16.11.2026, because the dashboard runs from the API's image; imported by `api/dashboard/` only |
-| Pillow, a PDF rasteriser | sanitising uploads | the sanitiser image only |
+| Pillow, pypdfium2 (the PDF renderer inside its wheel) | sanitising uploads | the sanitiser image only, `deploy/sanitiser/requirements.txt` (since 07.12.2026, #572) |
 
 Each goes into `requirements.in` with hashes (`make lock`) in the PR that first uses it. TOTP, scrypt
 and tokens use the standard library.

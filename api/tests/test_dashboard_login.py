@@ -462,9 +462,11 @@ def test_outside_dev_and_test_only_the_proxy_gets_in(
 
 
 # The push server of the operator stack and its user's token (#827 F3).
+# The push server and the intake volume, which production needs as well.
 PUSH = {
     "operator_push_url": "http://maex-ops-push-1/",
     "operator_push_token": "tk_" + "a" * 29,
+    "operator_intake_dir": "/intakes",
 }
 
 
@@ -536,6 +538,22 @@ def test_production_settings_need_the_push_server_and_its_token():
     DashboardSettings(env="test")
 
 
+def test_production_settings_need_an_absolute_intake_folder():
+    """Relative or empty, the intake volume would be wherever the dashboard
+    starts, and the pruner would sweep that folder (#572)."""
+    ready = {
+        "env": "prod",
+        "operator_proxy_secret": "x" * 40,
+        "operator_origin": ORIGIN,
+        **PUSH,
+    }
+    for wrong in ("", "intakes", "./intakes", " /intakes"):
+        with pytest.raises(ValueError, match="OPERATOR_INTAKE_DIR"):
+            DashboardSettings(**{**ready, "operator_intake_dir": wrong})
+    assert DashboardSettings(**ready).operator_intake_dir == "/intakes"
+    assert DashboardSettings(env="dev").operator_intake_dir == "intakes"
+
+
 def test_the_dashboard_never_builds_the_customer_settings():
     """The operator stack has no AGENT_API_TOKEN; importing api.config there
     would stop the start (docs/23 §5)."""
@@ -547,6 +565,7 @@ def test_the_dashboard_never_builds_the_customer_settings():
         "OPERATOR_ORIGIN": ORIGIN,
         "OPERATOR_PUSH_URL": PUSH["operator_push_url"],
         "OPERATOR_PUSH_TOKEN": PUSH["operator_push_token"],
+        "OPERATOR_INTAKE_DIR": PUSH["operator_intake_dir"],
     }
     probe = (
         "import sys, api.dashboard.app, api.dashboard.cli;"
