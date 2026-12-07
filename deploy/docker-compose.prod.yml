@@ -160,10 +160,11 @@ services:
     network_mode: none
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
-    # CHOWN for the owner, DAC_READ_SEARCH to pass through directories that
+    # CHOWN for the owner, DAC_OVERRIDE to pass through directories that
     # are 0700 and already its user's on every later run. -h changes a link,
-    # never what it points to.
-    cap_add: [CHOWN, DAC_READ_SEARCH]
+    # never what it points to. Not DAC_READ_SEARCH: with it Docker's seccomp
+    # profile allows open_by_handle_at, a way out to host files (#1158 E5).
+    cap_add: [CHOWN, DAC_OVERRIDE]
     read_only: true
 
   push-chown:
