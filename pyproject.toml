@@ -4,7 +4,8 @@
 # ("pip in /", correlator dependabot-pip). That job also scans api/requirements*.txt
 # and only refreshes when this file changes, so its snapshot can lag behind a pin:
 # on 2026-10-27 it still listed filelock 4.1.2 and kept six Dependabot alerts open
-# although main pinned 4.2.1. If alerts stay open after a fixing bump, touch this file.
+# although main pinned 4.2.1; again on 2026-12-07 with 30 alerts open after the 4.3.0 pin.
+# If alerts stay open after a fixing bump, touch this file.
 
 [tool.ruff]
 # Single source of truth for lint and format. Without it the rule set depends on
