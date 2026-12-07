@@ -1216,6 +1216,56 @@ def test_the_voice_chart_shows_the_latest_row_of_each_quantity() -> None:
     assert "2.4 %" in chart and "7.0 %" in chart and "2.0 %" not in chart
 
 
+def latency_facts(rows: list[ra.LatencyRow]) -> ra.Facts:
+    return ra.Facts("0.1.0", "Stage 1", [], [], None, 0, [], [], rows)
+
+
+def test_the_latency_history_is_read_with_its_target(tmp_path: Path) -> None:
+    path = tmp_path / "latency.csv"
+    path.write_text(
+        "date,commit,calls,quantity,p50,p95,target_p50,target_p95,note\n"
+        "2026-12-07,855516ed,1,Whole turn,4.35,6.43,1.5,2.5,second\n"
+        "2026-11-28,ee21403d,1,Without the model,1.48,1.65,,,first\n",
+        encoding="utf-8",
+    )
+    rows = ra.read_latency_history(path)
+    assert [r.date for r in rows] == [date(2026, 11, 28), date(2026, 12, 7)]
+    assert (rows[0].target_p50, rows[1].target_p50, rows[1].p95) == (None, 1.5, 6.43)
+    assert ra.read_latency_history(tmp_path / "missing.csv") == []
+
+
+def test_the_latency_chart_writes_every_run_and_the_target() -> None:
+    def row(
+        day: date, quantity: str, p50: float, p95: float, calls: int = 1
+    ) -> ra.LatencyRow:
+        target = 1.5 if quantity == "Whole turn" else None
+        return ra.LatencyRow(day, "abc", calls, quantity, p50, p95, target)
+
+    first, second = date(2026, 11, 28), date(2026, 12, 7)
+    chart = ra.asset_latency_trend(
+        latency_facts(
+            [
+                row(first, "Whole turn", 5.22, 7.8),
+                row(second, "Whole turn", 4.35, 6.43),
+                # Only the first run measured this one: its second row stays empty.
+                row(first, "Without the model", 1.48, 1.65),
+                # Two calls at once are not on the chart.
+                row(second, "Whole turn", 9.99, 11.0, calls=2),
+            ]
+        )
+    )
+    xml.dom.minidom.parseString(chart)
+    assert "p50 5.22 · p95 7.80" in chart and "p50 4.35 · p95 6.43" in chart
+    assert "p50 1.48 · p95 1.65" in chart and "9.99" not in chart
+    assert "target p50 1.5 s" in chart and "07 Dec 2026" in chart
+
+
+def test_the_latency_chart_without_a_run_says_so() -> None:
+    chart = ra.asset_latency_trend(latency_facts([]))
+    xml.dom.minidom.parseString(chart)
+    assert "No latency run recorded yet." in chart
+
+
 # --- README text from data (T-0.10) ---------------------------------------------
 
 

@@ -149,6 +149,22 @@ How the images stay current: a full eval run on a real model records itself (`ma
 
 </details>
 
+<details>
+<summary>Latency: what one turn costs, and how it got shorter</summary>
+
+<p align="center">
+  <img src=".github/assets/latency-trend.svg" width="100%" alt="Voice-to-voice latency at one call, one row per run: the whole turn from the end of the caller's speech to the first audible answer, the same without the model, and the model per request, each as the median with the 95th percentile and the target. Numbers in docs/metrics/latency_history.csv.">
+</p>
+
+How the voice path is being made faster, in the order it happened. The numbers are in the image, every run with its date and commit in [`docs/metrics/latency_history.csv`](docs/metrics/latency_history.csv), the stages and limits in [`docs/22_LANGUAGE_AND_PERFORMANCE.md`](docs/22_LANGUAGE_AND_PERFORMANCE.md).
+
+- **Model choice by measurement (29.10. and 23.11.2026, `docs/18_MODEL_SELECTION.md`).** Every candidate model runs the same eval suites on the workbench; correctness decides first, the time per model turn second.
+- **Measure the whole path, stage by stage (28.11.2026, #550).** A harness (`python -m evals.latency`) sends synthetic callers through the product's own path: the ear, the core with the model and the tools, the mouth and the modelled line, on real time and with several calls at once. It stamps every stage on the critical path, so the stages add up to the turn and nothing is counted twice. It showed that the model takes most of a turn while Python and the database take milliseconds: no rewrite in another language (#551 stays blocked), the work goes where the time is.
+- **Overlap instead of waiting (07.12.2026, #1104).** The ear used to wait for the whole silence that ends a turn before it started to transcribe. Now it starts as soon as the silence covers the audio its engine needs and transcribes while the rest of the silence runs; the turn ends at the same moment as before, so no caller is cut off sooner. The path without the model got shorter at every load, as the second run shows.
+- **Still open, and named.** The target is missed while the model takes most of a turn. The next levers: a faster model on the server of G1 (#920), the ear on a graphics card of its own, and a model that is awake when the first call after a quiet spell arrives (#1105).
+
+</details>
+
 <p align="center"><img src=".github/assets/divider.svg" width="100%" alt=""></p>
 
 ## Quick start
