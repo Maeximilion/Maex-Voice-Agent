@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.11
+> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.12
 
 ---
 
@@ -178,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.12 · 07.12.2026:** push server 2.38.3 in both compose files, checked in a throwaway stack (#1141 part 1; the n8n 3.4.1 major stays open there)
 - **v3.1.11 · 07.12.2026:** pyproject.toml comment touched so GitHub's pip graph job refreshes and closes the 30 stale filelock alerts (main pins 4.3.0)
 - **v3.1.10 · 06.12.2026:** setup-node 7.2.0 and action-semantic-pull-request 6.1.4 pins (#1147)
 - **v3.1.9 · 06.12.2026:** httpx 0.29, pydantic-settings 2.16.4, uvicorn 0.55 and nvidia-cudnn 9.29 pins (#1149)
