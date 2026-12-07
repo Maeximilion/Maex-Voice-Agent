@@ -39,6 +39,9 @@ class DashboardSettings(BaseSettings):
     # (`docs/metrics/` of a checkout, docs/08 §4); only read. The image holds
     # none: the operator stack's Compose file mounts it (#571).
     operator_metrics_dir: str = "docs/metrics"
+    # The private volume of menu uploads (#572, docs/23 §9), shared with the
+    # sanitiser service and served by no web server; one folder per intake.
+    operator_intake_dir: str = "intakes"
 
     @property
     def relying_party_id(self) -> str:
@@ -90,6 +93,17 @@ class DashboardSettings(BaseSettings):
                 "OPERATOR_PUSH_URL or OPERATOR_PUSH_TOKEN is missing, or the token "
                 f"is shorter than {TOKEN_MIN_LENGTH} characters: the token of the "
                 "push server's user `dashboard` (docs/13 §8)"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _the_intake_folder_is_absolute(self) -> Self:
+        # Relative, it would land wherever the process starts, and an empty
+        # one is the working directory itself, which the pruner sweeps.
+        if self.env not in LOCAL_ENVS and not self.operator_intake_dir.startswith("/"):
+            raise ValueError(
+                "OPERATOR_INTAKE_DIR must be an absolute path outside dev and "
+                "test: the intake volume, /intakes in the operator stack"
             )
         return self
 

@@ -23,8 +23,15 @@
     }
 
     # Forms and a passkey's answer are a few kilobytes (the dashboard parses at
-    # most 32,768 characters of one).
-    request_body {
+    # most 32,768 characters of one). The one exception is a menu file of an
+    # intake (#572, docs/23 §9): up to 20 MiB, which the dashboard caps again
+    # while it streams the file to its volume. The two matchers exclude each other.
+    @menu_file path_regexp ^/customers/[a-z0-9-]+/intakes/[0-9a-f-]{36}/files$
+    request_body @menu_file {
+        max_size 20MiB
+    }
+    @not_menu_file not path_regexp ^/customers/[a-z0-9-]+/intakes/[0-9a-f-]{36}/files$
+    request_body @not_menu_file {
         max_size 256KB
     }
 

@@ -1,5 +1,6 @@
 # The operator stack (#571, docs/23 §3 and §5): the dashboard, its own small
-# database and its own push server (#827 F3), nothing else. Its own checkout <root>/ops with its own .env
+# database, its own push server (#827 F3) and the sanitiser of menu uploads
+# (#572), nothing else. Its own checkout <root>/ops with its own .env
 # (docs/13 §8), started from there:
 #   docker compose up -d --build
 # with COMPOSE_FILE=deploy/docker-compose.operator.yml:networks.json in that
@@ -82,6 +83,7 @@ services:
       OPERATOR_PUSH_URL: ${OPERATOR_PUSH_URL:-http://maex-ops-push-1/}
       OPERATOR_PUSH_TOKEN:
       OPERATOR_METRICS_DIR: /app/docs/metrics
+      OPERATOR_INTAKE_DIR: /intakes
     # Not root, read-only, no capability, as the customer stacks' api
     # (deploy/docker-compose.prod.yml).
     user: "10001:10001"
@@ -100,9 +102,62 @@ services:
       - ../db:/app/db:ro
       # The eval and measurement records the dev tools show, only read.
       - ../docs/metrics:/app/docs/metrics:ro
+      # Menu uploads (#572, docs/23 §9): the originals it writes, the
+      # sanitiser's pages it serves. Never under a path a web server serves.
+      - intakes:/intakes
     depends_on:
       db:
         condition: service_healthy
+      intakes-chown:
+        condition: service_completed_successfully
+
+  # The sanitiser of menu uploads (#572, docs/23 §9, decision 1 of 22.11.2026):
+  # one long-lived service, sealed here, that hands each file to a fresh child
+  # process with its own memory and CPU limits, which locks itself out of every
+  # file system with Landlock before it parses (deploy/sanitiser). No network
+  # at all, so an exploited parser has no way out; the service shares only the
+  # intake volume with the dashboard. No Docker socket anywhere.
+  sanitiser:
+    build: sanitiser
+    restart: always
+    logging:
+      driver: journald
+    network_mode: none
+    # The dashboard's user: the dashboard writes `in/`, this service `out/`.
+    user: "10001:10001"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: [/tmp]
+    # One child at a time with at most 1 GiB of address space.
+    mem_limit: 1280m
+    cpus: 1.0
+    pids_limit: 16
+    environment:
+      INTAKE_ROOT: /intakes
+    volumes:
+      - intakes:/intakes
+    depends_on:
+      intakes-chown:
+        condition: service_completed_successfully
+
+  # Gives the intake volume to the dashboard's user before either starts:
+  # Docker creates it owned by root. As push-chown below, but the top folder
+  # only: everything below it is made by that user already, and a walk over
+  # the uploads as root would gain nothing.
+  intakes-chown:
+    image: python:3.12-slim
+    logging:
+      driver: journald
+    entrypoint: ["chown", "10001:10001", "/intakes"]
+    volumes:
+      - intakes:/intakes
+    restart: "no"
+    network_mode: none
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN]
+    read_only: true
 
   push:
     # The operator's push server (#827 F3, docs/23 §5): the dashboard publishes
@@ -192,3 +247,6 @@ networks:
 volumes:
   operator_pgdata:
   operator_pushdata:
+  # Menu uploads; emptied by the dashboard when the operator removes an
+  # intake or 14 days after its last upload or look.
+  intakes:
