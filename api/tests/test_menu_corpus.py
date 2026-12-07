@@ -433,9 +433,38 @@ for _said in (
         row("N", "e722-article-number-times-article-number", _said, numbers=_nums)
     )
 
+# Read right or asked since #1110 (a card number the name search would strip
+# asks, a dish behind a wish asks): these rows hold now and move to CLEAN.
+GREEN_SINCE_1110 = frozenset(
+    {
+        "die 47 mit 2x Tofu",
+        "die 47 mit zweimal Tofu",
+        "die 47 mit 2 Stück Tofu",
+        "Pho Bo äh die 23",
+        "Pho Bo. Die 23.",
+        "Pho Bo? Die 23",
+        "Pho Bo dazu die 23",
+        "die 23 ohne Zwiebeln, nee, Pho Bo",
+        "die 23 ohne Zwiebeln, äh, Pho Bo",
+        "S12 ohne Wasabi, äh, Pho Bo",
+        "die 23 statt Pho Bo",
+        "die 23 oder Pho Bo",
+        "die 23 oder Ente",
+        "die 23 plus Pho Bo",
+        "S40 zwei Portionen",
+        "die S40 zwei Portionen",
+        "S40 zwei mal",
+        "S20 2x",
+    }
+)
+_fixed = [r for r in RED if r[2] in GREEN_SINCE_1110]
+assert len({r[2] for r in _fixed}) == len(GREEN_SINCE_1110)
+RED = [r for r in RED if r[2] not in GREEN_SINCE_1110]
+
 # --- clean rows: what the review checked and found holding -----------------------
 
 CLEAN: list[tuple] = []
+CLEAN.extend(_fixed)
 
 # PR #720
 for _said in (
@@ -674,11 +703,9 @@ for (_dish, _nums), _res, (_sec, _more, _opt, _all) in itertools.product(
 # gate PR (step 2) shrinks. Read off a run on main (value: the properties broken).
 GENERATED_RED: dict[str, str] = {
     "die 23 blorfzt und die 24": "N,P",
-    "die 23 blorfzt und Pho Bo": "N",
     "S12 blorfzt und die 24": "N,P",
     "Pho Bo blorfzt und die 24": "N,P",
     "die 47 blorfzt und die 24": "N,P",
-    "die 47 blorfzt und Pho Bo": "N",
 }
 
 
