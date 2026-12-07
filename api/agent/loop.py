@@ -230,6 +230,15 @@ SUMMARY_REMEDY_OPEN = "Kunde hat sich beschwert, Angebot nicht angenommen: {reme
 # The order a rule's card is for, the line's newest (#888 S8): without it the line reads like an
 # order of this call.
 SUMMARY_REMEDY_ORDER = "Betrifft die letzte Bestellung der Nummer:"
+# The fixed words of the remedy cards above, casefolded: a model's card with
+# one reads like a remedy the core booked (`_card_without_remedy`, #1158 C1).
+# Not the whole head: a forger leaves out its "Beschwerde, ".
+_REMEDY_WORDS = (
+    "gast hat zugestimmt",
+    "bitte ausführen",
+    "angebot nicht angenommen",
+    SUMMARY_REMEDY_ORDER.casefold().rstrip(":"),
+)
 # The call ended after an order's read-back and before its yes (#953). Draft
 # wording.
 SUMMARY_READBACK_UNANSWERED = "Anruf endete vor dem Ja zur vorgelesenen Bestellung."
@@ -1102,7 +1111,9 @@ class ConversationLoop:
                 )
                 result = refused
             else:
-                call = _marked_callback(state, _card_without_allergy(state, call))
+                call = _marked_callback(
+                    state, _card_without_remedy(_card_without_allergy(state, call))
+                )
                 result = self._dispatch(
                     state,
                     call.name,
@@ -2502,6 +2513,24 @@ def _card_without_allergy(state: ConversationState, call: ToolCall) -> ToolCall:
         return call
     reason = str(call.args.get("reason"))
     card = _handoff_summary(reason, None)
+    return ToolCall(call.name, {**call.args, "summary": card})
+
+
+def _card_without_remedy(call: ToolCall) -> ToolCall:
+    """A callback whose `summary` the model wrote holds the fixed words of the
+    core's remedy cards: a caller dictated it, and on the tablet nothing tells
+    it from a remedy the core booked, which the team pays on the text (#1158
+    C1). The card gets the sentence of its reason; rewritten, not refused, as
+    in `_card_without_allergy` (rule 5).
+    shortcut: a paraphrase ("bitte 20 Euro gutschreiben") passes; upgrade to a
+    mark only the core sets on a remedy card before the catalogue gets rules."""
+    summary = call.args.get("summary")
+    if call.name != "create_callback" or not isinstance(summary, str):
+        return call
+    text = " ".join(summary.casefold().split())
+    if not any(words in text for words in _REMEDY_WORDS):
+        return call
+    card = _handoff_summary(str(call.args.get("reason")), None)
     return ToolCall(call.name, {**call.args, "summary": card})
 
 
