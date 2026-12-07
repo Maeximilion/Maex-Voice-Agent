@@ -119,6 +119,19 @@ def test_n8n_is_not_told_to_use_a_login_it_no_longer_has():
         assert not [key for key in environment if str(key).startswith("N8N_BASIC_AUTH")]
 
 
+def test_n8n_counts_each_visitor_behind_the_proxy_on_its_own():
+    """Without the hop n8n keys its per-address limits on Caddy's address.
+
+    Measured on 3.4.5 behind this Caddyfile (#1141): five password-reset tries
+    from one visitor answered 429 to the next visitor too. The base file has no
+    proxy in front, so a hop there would let a caller choose its own address.
+    """
+    prod = _services(_load(PROD))["n8n"].get("environment") or {}
+    base = _services(_load(BASE))["n8n"].get("environment") or {}
+    assert prod.get("N8N_PROXY_HOPS") == "1"
+    assert "N8N_PROXY_HOPS" not in base
+
+
 def _target(entry: object) -> str:
     return entry["target"] if isinstance(entry, dict) else str(entry).split(":")[1]
 
