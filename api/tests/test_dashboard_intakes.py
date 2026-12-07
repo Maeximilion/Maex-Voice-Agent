@@ -545,6 +545,8 @@ def test_a_file_whose_row_does_not_commit_is_deleted(
         part.write_bytes(JPEG)
 
         def broken(*_args, **_kwargs):
+            # The sanitiser took the renamed file before the commit failed.
+            _sanitised(volume, str(intake_id), str(file_id), 2)
             raise RuntimeError("the audit table is gone")
 
         monkeypatch.setattr(intakes, "audit", broken)
@@ -552,6 +554,7 @@ def test_a_file_whose_row_does_not_commit_is_deleted(
             intakes.admit(db, intake, file_id, part, "jpeg", 70, "maxi", clock.at)
         assert db.scalars(select(MenuIntakeFile)).all() == []
     assert _in(volume, str(intake_id)) == []
+    assert list((volume / str(intake_id) / "out").iterdir()) == []
 
 
 def test_the_pruner_keeps_an_intake_touched_after_it_looked(

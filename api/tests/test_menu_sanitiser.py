@@ -462,6 +462,10 @@ def test_one_file_that_fails_the_parent_does_not_stop_the_round(
 def test_the_page_count_ignores_results_that_are_links_fifos_or_odd(tmp_path):
     out = tmp_path / "out"
     out.mkdir()
+    # Each result has its original, so only its own oddity can skip it.
+    (tmp_path / "in").mkdir()
+    for stem in "abcde":
+        (tmp_path / "in" / stem).write_bytes(b"%PDF-")
     (out / "a.json").write_text('{"pages": 5}')
     (out / "b.json").write_text('{"pages": true}')
     (out / "c.json").write_text('{"pages": 9}' + " " * sanitiser.RESULT_BYTES)
@@ -471,3 +475,14 @@ def test_the_page_count_ignores_results_that_are_links_fifos_or_odd(tmp_path):
     os.mkfifo(out / "e.json")
 
     assert sanitiser._pages_used(out, "none") == 5
+
+
+def test_pages_of_a_rolled_back_upload_do_not_count(tmp_path):
+    """The dashboard removes an original whose row never committed; the pages
+    the service already made for it must not use up the intake's budget."""
+    intake = _intake(tmp_path)
+    gone = _put(intake, plain_pdf(50))
+    assert sanitiser.handle(gone) == {"pages": 50}
+    gone.unlink()
+
+    assert sanitiser.handle(_put(intake, plain_pdf(20))) == {"pages": 20}

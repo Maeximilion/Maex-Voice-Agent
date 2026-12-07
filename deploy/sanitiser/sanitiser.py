@@ -271,9 +271,12 @@ def _open(path: Path) -> IO[bytes]:
 
 
 def _pages_used(out: Path, but: str) -> int:
+    """Pages of the intake's other files. A result whose original is gone
+    does not count: the dashboard rolled that upload back (its commit failed
+    after this service had already taken the file), so no row shows it."""
     used = 0
     for result in out.glob("*.json"):
-        if result.stem == but:
+        if result.stem == but or not (out.parent / "in" / result.stem).exists():
             continue
         try:
             with _open(result) as handle:

@@ -259,6 +259,9 @@ def admit(
         db.rollback()
         part.unlink(missing_ok=True)
         final.unlink(missing_ok=True)
+        # The sanitiser may have taken it already: its pages go too.
+        for made in (folder(intake) / "out").glob(f"{file_id}*"):
+            made.unlink(missing_ok=True)
         raise
 
 
