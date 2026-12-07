@@ -13,15 +13,17 @@ even with `net.ipv4.ip_unprivileged_port_start` raised to 1024; without the
 capability it fails there with "permission denied". `chown -R` with only
 `CHOWN` passes through a tree of 0700 directories and 0600 keys owned by root,
 but fails on the next `up`, when those directories are the user's already
-("Permission denied" on `/data/caddy/certificates`): `DAC_READ_SEARCH` lets
-it pass through them again.
+("Permission denied" on `/data/caddy/certificates`). Measured with Docker
+29.10.1 on 07.12.2026 (#1158 E5): `DAC_OVERRIDE` lets it pass through them
+again, and through a tree still owned by root; `DAC_READ_SEARCH` did too but
+unlocks `open_by_handle_at`.
 
 Nothing is started here; the files are read as test_compose_ports.py does.
 """
 
 import pytest
 
-from api.tests.test_compose_ports import BASE, REPO_ROOT, _load, _services
+from api.tests.test_compose_ports import BASE, PROD, REPO_ROOT, _load, _services
 from api.tests.test_deploy_exposure import _merged
 
 SHARED_CADDY = REPO_ROOT / "deploy" / "caddy" / "docker-compose.yml"
@@ -80,11 +82,25 @@ def test_its_volumes_go_to_that_user_before_it_starts(where, services, name, uid
     }
 
 
+@pytest.mark.parametrize(
+    "path",
+    [BASE, PROD, SHARED_CADDY, OPERATOR],
+    ids=lambda p: str(p.relative_to(REPO_ROOT)),
+)
+def test_no_service_can_open_host_files_by_handle(path):
+    """`DAC_READ_SEARCH` is the one capability for which Docker's default seccomp
+    profile allows `open_by_handle_at`, which reaches host files outside every
+    mount (the 2014 "shocker" escape; #1158 E5). A root helper with it in a
+    poisoned image could read every stack's `.env` and backup passphrase."""
+    for name, service in _services(_load(path)).items():
+        assert "DAC_READ_SEARCH" not in service.get("cap_add", []), f"{path}: {name}"
+
+
 @pytest.mark.parametrize(("where", "services", "name", "uid"), PLACES, ids=IDS)
 def test_the_chown_runs_once_with_two_capabilities(where, services, name, uid):
     chown = services(f"{name}-chown")
     assert chown["cap_drop"] == ["ALL"]
-    assert chown["cap_add"] == ["CHOWN", "DAC_READ_SEARCH"]
+    assert chown["cap_add"] == ["CHOWN", "DAC_OVERRIDE"]
     assert chown["security_opt"] == ["no-new-privileges:true"]
     assert chown["read_only"] is True
     assert chown["network_mode"] == "none"
