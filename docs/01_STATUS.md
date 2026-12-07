@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.15
+> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.16
 
 ---
 
@@ -178,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.16 · 07.12.2026:** scripts/volume_backup.sh finds a service's volume from the Compose configuration, also with no container, and stops when the lookup fails; workbench n8n upgraded to 3.4.5 after an encrypted copy of its volume (#1141)
 - **v3.1.15 · 07.12.2026:** n8n 3.4.5 (major upgrade from 2.49.7), qualified in throwaway stacks with upgrade, fresh install and the way back (#1141); upgrade steps in n8n/README.md
 - **v3.1.14 · 07.12.2026:** push server 2.38.3 in both compose files, checked in a throwaway stack (#1141 part 1; the n8n 3.4.1 major stays open there)
 - **v3.1.13 · 07.12.2026:** caveman load at session start restored (reverts #1151); the measurement week 01.-07.12. stays, evaluated 08.12.2026

@@ -25,9 +25,17 @@ volume_of() { # volume_of <service> <explicit name or empty>
         echo "$2"
         return
     fi
-    local found
-    found="$(docker compose volumes --format '{{.Name}}' "$1" 2>/dev/null)" ||
-        die 2 "docker compose cannot list the volumes of service $1 here"
+    # From the project's configuration, not from its containers: before a restore
+    # the service's container is removed, and `docker compose volumes` lists nothing.
+    local config found
+    config="$(docker compose config --format json 2>/dev/null)" ||
+        die 2 "docker compose finds no project here: run it in the stack's folder or name the volume with --volume"
+    found="$(python3 -c '
+import json, sys
+config, service = json.load(sys.stdin), sys.argv[1]
+keys = [v["source"] for v in config.get("services", {}).get(service, {}).get("volumes", []) if v.get("type") == "volume"]
+print("\n".join(config.get("volumes", {}).get(k, {}).get("name", k) for k in keys))
+' "$1" <<<"$config")" || die 2 "cannot read the volumes of service $1 from the Compose configuration"
     [ -n "$found" ] || die 2 "service $1 has no named volume in this Compose project"
     [ "$(wc -l <<<"$found")" = 1 ] || die 2 "service $1 has several volumes, name one with --volume"
     echo "$found"
@@ -102,11 +110,14 @@ done
 case "$command" in
     save)
         [ ${#args[@]} = 1 ] || die 2 "$usage"
-        save "$(volume_of "${args[0]}" "$explicit")"
+        # A die inside $(...) ends only that subshell: hand its status on.
+        volume="$(volume_of "${args[0]}" "$explicit")" || exit $?
+        save "$volume"
         ;;
     restore)
         [ ${#args[@]} = 2 ] || die 2 "$usage"
-        restore "${args[0]}" "$(volume_of "${args[1]}" "$explicit")"
+        volume="$(volume_of "${args[1]}" "$explicit")" || exit $?
+        restore "${args[0]}" "$volume"
         ;;
     *) die 2 "$usage" ;;
 esac
