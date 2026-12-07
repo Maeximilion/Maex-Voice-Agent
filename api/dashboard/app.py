@@ -1069,7 +1069,7 @@ async def intake_upload(
         intakes.admit(db, intake, file_id, part, found, size, operator.name, now())
     except intakes.Refused as refused:
         return JSONResponse(
-            {"refused": str(refused)}, status_code=refused.status, headers=NO_STORE
+            {"refused": refused.reason}, status_code=refused.status, headers=NO_STORE
         )
     return JSONResponse({"file": str(file_id)}, status_code=201, headers=NO_STORE)
 
@@ -1110,7 +1110,8 @@ def intake_remove(
     _checked(request, form)
     intake = _intake(db, key, intake_id)
     intakes.remove(db, intake, operator.name, now(), "removed by the operator")
-    return RedirectResponse(f"/customers/{key}", status_code=303)
+    # The stored key, not the path's: the same text, known to the database.
+    return RedirectResponse(f"/customers/{intake.customer_key}", status_code=303)
 
 
 @app.post("/customers/{key}/calls", response_class=HTMLResponse)

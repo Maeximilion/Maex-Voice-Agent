@@ -60,6 +60,8 @@ class Refused(Exception):
 
     def __init__(self, reason: str, status: int) -> None:
         super().__init__(reason)
+        # The words the operator reads, a fixed sentence of this module.
+        self.reason = reason
         self.status = status
 
 
@@ -300,18 +302,22 @@ def page(db: Session, intake: MenuIntake, file_id: str, number: int) -> bytes | 
     row = db.get(MenuIntakeFile, found)
     if row is None or row.intake_id != intake.id:
         return None
-    pages, _ = _result(intake, found)
+    pages, _ = _result(intake, row.id)
     if pages is None or number > pages:
         return None
-    name = f"{found}-{number}.png"
-    path = folder(intake) / "out" / name
+    # Built from the database's ids and a bounded page number only.
+    name = f"{row.id}-{int(number)}.png"
+    out = os.path.normpath(os.path.join(root().resolve(), str(intake.id), "out"))
+    path = os.path.normpath(os.path.join(out, name))
+    if not path.startswith(out + os.sep):
+        return None
     # The sanitiser shares the volume: a link planted anywhere below the root
     # (after an exploit of it) must not hand out another file. The page is
     # read from the one descriptor opened without following a link.
     try:
-        if path.resolve() != root().resolve() / str(intake.id) / "out" / name:
+        if os.path.realpath(path) != path:
             return None
-        return _read(path, PAGE_BYTES)
+        return _read(Path(path), PAGE_BYTES)
     except (OSError, RuntimeError, RecursionError):
         return None
 
