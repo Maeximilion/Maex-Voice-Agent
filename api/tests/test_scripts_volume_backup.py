@@ -79,13 +79,14 @@ def env(tmp_path):
     }
 
 
-def _run(env, *args):
+def _run(env, *args, cwd=None):
     return subprocess.run(
         ["bash", str(SCRIPT), *args],
         capture_output=True,
         text=True,
         env=env,
         timeout=300,
+        cwd=cwd,
     )
 
 
@@ -206,3 +207,27 @@ def test_a_copy_is_only_written_with_a_passphrase(env, volume):
 
     assert done.returncode == 2
     assert "BACKUP_PASSPHRASE_FILE is not set" in done.stderr
+
+
+def test_the_volume_is_found_by_service_without_a_container(env, volume, tmp_path):
+    """Before a restore the service's container is removed; the name comes from the
+    project's configuration."""
+    project = tmp_path / "stack"
+    project.mkdir()
+    (project / "docker-compose.yml").write_text(
+        f"services:\n  n8n:\n    image: {IMAGE}\n    volumes: [data:/d]\n"
+        f"volumes:\n  data:\n    name: {volume}\n"
+    )
+
+    done = _run(env, "save", "n8n", cwd=project)
+
+    assert done.returncode == 0, done.stderr
+    assert f"saved {volume} " in done.stdout
+
+
+def test_outside_a_compose_project_the_lookup_stops_the_run(env, tmp_path):
+    done = _run(env, "save", "n8n", cwd=tmp_path)
+
+    assert done.returncode == 2
+    assert "finds no project here" in done.stderr
+    assert "does not exist" not in done.stderr
