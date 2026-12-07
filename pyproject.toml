@@ -47,7 +47,7 @@ extend-immutable-calls = [
 # Tightened step by step (T-0.12, docs/22 "Type checking and browser interfaces").
 # Plain `mypy` checks these paths, in CI and in `make lint`.
 python_version = "3.12"
-files = ["api", "sim", "scripts", "evals", "printbridge", "db"]
+files = ["api", "sim", "scripts", "evals", "printbridge", "db", "deploy/sanitiser"]
 # No package build and not every folder has an __init__.py: module names come from
 # the repository root, as they do at runtime.
 explicit_package_bases = true
@@ -78,6 +78,12 @@ module = [
     "perth.*",
     "wavmark",
     "wavmark.*",
+    # The parsers of the upload sanitiser (#572), in its own image only
+    # (deploy/sanitiser/requirements.txt), never in api/requirements.txt.
+    "PIL",
+    "PIL.*",
+    "pypdfium2",
+    "pypdfium2.*",
 ]
 ignore_missing_imports = true
 
@@ -106,6 +112,7 @@ module = [
     "api.telephony.*",
     "api.tools.*",
     "db.*",
+    "deploy.sanitiser.*",
     "evals.*",
     "printbridge.*",
     "scripts.*",

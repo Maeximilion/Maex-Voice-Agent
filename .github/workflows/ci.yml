@@ -140,7 +140,8 @@ jobs:
       # The sanitiser of menu uploads (#572): Pillow and pypdfium2 belong to its
       # image only (docs/23 §10), installed here after the full run with that
       # image's own hashes. Its tests and the dashboard's end-to-end test with
-      # it; a skip fails the step.
+      # it; a skip fails the step. Its child needs Landlock in the runner's
+      # kernel (Ubuntu enables it), or every file is refused and the step fails.
       - name: Upload sanitiser tests
         shell: bash
         run: |
@@ -341,6 +342,14 @@ jobs:
           assert body["data"]["pong"] is True, body
           print("Docker smoke: health, missing/wrong token, authenticated ping passed")
           PY
+      # The sanitiser of menu uploads (#572, docs/23 §9): its image, sealed as
+      # Compose seals the service, turns a JPEG and a PDF into pages. Its child
+      # refuses every file where Landlock is missing, so this also shows that
+      # Landlock works under Docker's default seccomp profile on the runner.
+      - name: Sanitiser image sealed sanitises a JPEG and a PDF
+        run: |
+          docker build --tag maex-sanitiser:ci deploy/sanitiser
+          sh scripts/sanitiser_image_check.sh maex-sanitiser:ci
       - name: Container-Logs bei Fehler anzeigen
         if: failure()
         run: docker logs maex-api-smoke

@@ -116,3 +116,25 @@ def test_caddy_keeps_only_the_port_capability(services):
     assert caddy["cap_drop"] == ["ALL"]
     assert caddy["cap_add"] == ["NET_BIND_SERVICE"]
     assert caddy["security_opt"] == ["no-new-privileges:true"]
+
+
+def test_the_intake_volume_goes_to_the_dashboards_user_top_folder_only():
+    """#572: Docker makes the intake volume root's; the dashboard and the
+    sanitiser (uid 10001) make everything below it. The chown takes the top
+    folder only, without walking the customers' uploads as root, and needs no
+    capability but CHOWN for it (measured 07.12.2026, Docker 29)."""
+    services = _file(OPERATOR)
+    chown = services("intakes-chown")
+    assert chown["entrypoint"] == ["chown", "10001:10001", "/intakes"]
+    assert chown["volumes"] == ["intakes:/intakes"]
+    assert chown["cap_drop"] == ["ALL"] and chown["cap_add"] == ["CHOWN"]
+    assert chown["security_opt"] == ["no-new-privileges:true"]
+    assert chown["read_only"] is True and chown["network_mode"] == "none"
+    assert chown["restart"] == "no" and "user" not in chown
+    for name in ("dashboard", "sanitiser"):
+        service = services(name)
+        assert service["user"] == "10001:10001"
+        assert "intakes:/intakes" in service["volumes"]
+        assert service["depends_on"]["intakes-chown"] == {
+            "condition": "service_completed_successfully"
+        }
