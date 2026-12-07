@@ -416,7 +416,7 @@ services:
     # Push server for team notifications (D13, n8n/README.md): the n8n workflow
     # publishes, the team's devices subscribe. Nothing is forwarded to an
     # upstream relay, the messages stay on this server.
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.3
     restart: unless-stopped
     networks: [edge]
     # The server refuses to start with an empty user list, and with access
@@ -470,7 +470,7 @@ services:
   # the volume owned by root, and a server that ran as root before #888 S10
   # left its cache and user database owned by root. A no-op once that is right.
   push-chown:
-    image: binwiederhier/ntfy:v2.38.1
+    image: binwiederhier/ntfy:v2.38.3
     entrypoint: ["chown", "-Rh", "10003:10003", "/var/lib/ntfy"]
     volumes:
       - pushdata:/var/lib/ntfy
