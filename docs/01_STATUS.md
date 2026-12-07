@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.17
+> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.18
 
 ---
 
@@ -147,6 +147,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 07.12.2026 | **Scoped security audit for T-9.2 (docs/09 §5), and #1107 closed.** The 136 exposed files changed since `3fb8cbc1`, read on `ad34f2c6` by six read-only area reviewers on Opus 5.5 at `xhigh` with a skeptic per P2: no P1, 2 P2 (C1 a dictated card that reads like a booked remedy; E5 the chown helpers of #950 carry `DAC_READ_SEARCH`), 14 P3, every #888 fix holds; findings in #1158, log row in docs/09 §5, which moves the baseline. T-9.2's read of the real server (#840) stays for its go-live step. #1107 closed as not planned (Maxi, 07.12.2026: a note on the dish is enough, no allergy check on the note); its docs/24 row moved to `docs/HISTORY.md` and the parked branch `fix/allergy-note-ingredient` was deleted. |
 | 07.12.2026 | **STATUS upkeep 07.12.2026 (#562).** STATUS stood at 59 KB, no row was done or decided and older than a month, so only the changelog lines of 26.11. to 30.11. (42 lines, v2.69.97 to v2.71.0) moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 26.11. to 30.11.2026, 07.12.2026)"; `v3.0.0` stays as the stage marker. STATUS is now 46 KB. |
 | 06.12.2026 | **G0 code review #1130, block "Stacks" (findings 20 to 22), the last open block.** Each with a red test first: `scripts/new_stack.py` gives every stack a backup passphrase of its own (`<stack>/backup.passphrase`, mode 600, its path named, never printed, set as `BACKUP_PASSPHRASE_FILE`; a rerun adds it to an older stack and keeps a file already there), so the nightly backup no longer exits 2; `scripts/restore.sh --replace` compares the tenants of the dump with those of the database it replaces and refuses another stack's dump or a database without a `tenants` table, while an empty one still takes it; every command of `new_stack.py` runs without the caller's `COMPOSE_*` variables, so an exported project name cannot reach another customer's stack. docs/13 §4 and §7. |
 | 05.12.2026 | **G0 code review #1130, block "Live calls and operations" (findings 18, 19, 23 to 25).** Each with a red test first: a call's step ends its read transaction, so the connection goes back to the pool between two events and a database restart while the guest speaks no longer sends the call to the team (`CallHandler._release`); `/health` runs `select 1` and answers 503 `database_down` without a database, so the uptime check alarms (docs/02 §5, docs/04); a mistyped `VOICE_URL` or an odd answer of `voice` is a "Voice layer not answering" alarm instead of a lost monitor pass; the close behind a line that reported itself broken ends the session as failed, not as a caller who hung up, and only the first report of a close counts (#652 guard). Its local `/code-review max`: the CI smoke runs a Postgres next to the image, `/health` reads through a bounded pool of its own, the self-test names a database behind a 503 as the database, the voice probe takes only a finite age, a call that outlived a blip reads the team number again, and a call log is closed although the database dropped the connection while the last sentence played; two trade-offs in docs/24. Findings 20 to 22 (stack scripts) are block 6. |
@@ -179,6 +180,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.18 · 07.12.2026:** scoped security audit for T-9.2 on ad34f2c6: no P1, 2 P2, 14 P3 in #1158, baseline moved; #1107 closed as not planned (a note on the dish is enough)
 - **v3.1.17 · 07.12.2026:** STATUS upkeep 07.12.2026: changelog lines of 26.11. to 30.11. moved to HISTORY
 - **v3.1.16 · 07.12.2026:** scripts/volume_backup.sh finds a service's volume from the Compose configuration, also with no container, and stops when the lookup fails; workbench n8n upgraded to 3.4.5 after an encrypted copy of its volume (#1141)
 - **v3.1.15 · 07.12.2026:** n8n 3.4.5 (major upgrade from 2.49.7), qualified in throwaway stacks with upgrade, fresh install and the way back (#1141); upgrade steps in n8n/README.md
