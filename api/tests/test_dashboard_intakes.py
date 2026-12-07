@@ -434,3 +434,29 @@ def test_a_file_received_while_the_intake_was_removed_is_dropped(
     assert refused.value.status == 409
     assert not part.exists() and not intake_folder.exists()
     assert removals == ["maxi"]
+
+
+def test_a_link_in_the_sanitisers_folder_is_never_followed(operator, volume, tmp_path):
+    """A sanitiser child taken over through a parser bug could plant links on
+    the shared volume; the dashboard serves nothing they point at."""
+    secret = tmp_path.parent / "dashboard-secret.txt"
+    secret.write_text("not for the browser")
+    intake = _open(operator)
+    file_id = _upload(operator, intake, PDF).json()["file"]
+    _sanitised(volume, intake, file_id, 2)
+    out = volume / intake / "out"
+    (out / f"{file_id}-1.png").unlink()
+    (out / f"{file_id}-1.png").symlink_to(secret)
+    pages = f"/customers/alpha/intakes/{intake}/pages/{file_id}"
+
+    assert operator.get(f"{pages}/1").status_code == 404
+    # The whole folder swapped for a link to somewhere else.
+    out.rename(volume / intake / "moved")
+    out.symlink_to(volume / intake / "moved")
+    assert operator.get(f"{pages}/2").status_code == 404
+    # And the intake's folder itself swapped for a link.
+    (volume / intake).rename(volume / "elsewhere")
+    (volume / intake).symlink_to(volume / "elsewhere")
+    (volume / "elsewhere" / "out").unlink()
+    (volume / "elsewhere" / "moved").rename(volume / "elsewhere" / "out")
+    assert operator.get(f"{pages}/2").status_code == 404

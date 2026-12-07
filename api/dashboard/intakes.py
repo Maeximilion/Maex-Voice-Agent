@@ -251,7 +251,12 @@ def page(db: Session, intake: MenuIntake, file_id: str, number: int) -> Path | N
     pages, _ = _result(intake, found)
     if pages is None or number > pages:
         return None
-    path = folder(intake) / "out" / f"{found}-{number}.png"
+    name = f"{found}-{number}.png"
+    path = folder(intake) / "out" / name
+    # The sanitiser shares the volume: a link it planted anywhere below the
+    # root (after an exploit of a parser) must not hand out another file.
+    if path.resolve() != root().resolve() / str(intake.id) / "out" / name:
+        return None
     return path if path.is_file() else None
 
 
