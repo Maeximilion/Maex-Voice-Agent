@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 06.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.10
+> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.11
 
 ---
 
@@ -178,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.11 · 07.12.2026:** pyproject.toml comment touched so GitHub's pip graph job refreshes and closes the 30 stale filelock alerts (main pins 4.3.0)
 - **v3.1.10 · 06.12.2026:** setup-node 7.2.0 and action-semantic-pull-request 6.1.4 pins (#1147)
 - **v3.1.9 · 06.12.2026:** httpx 0.29, pydantic-settings 2.16.4, uvicorn 0.55 and nvidia-cudnn 9.29 pins (#1149)
 - **v3.1.8 · 06.12.2026:** packaging 26.4 in the print bridge build requirements (#1138)
