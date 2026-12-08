@@ -17,7 +17,7 @@ from api.tests import test_dashboard_customers as base
 from api.tests.test_dashboard_customer_detail import STALE, _stack, _world
 from api.tests.test_dashboard_customers import _config, _factory, _hull, _signed_in
 from api.tests.test_dashboard_intakes import _csrf, _open, _sanitised, _upload
-from api.tests.test_dashboard_menu_import import _answer, _hidden, _importer
+from api.tests.test_dashboard_menu_import import _answer, _hidden, _importer, _report
 
 operator_url = base.operator_url
 sessions = base.sessions
@@ -538,6 +538,94 @@ def test_a_row_the_review_refuses_blocks_the_import(
 
     refused = _post(client, intake, draft, "import", "/import", **fields)
 
+    assert 'value="import"' not in checked.text
     assert refused.status_code == 409
     assert "Fix the problems marked on the rows first" in refused.text
     assert [s["body"]["dry_run"] for s in stack] == [True]
+
+
+def test_aliases_without_a_dish_number_are_left_out_and_counted():
+    told: list[str] = []
+    draft = review.loaded(
+        {
+            review.MENU_FILE: "number;name;category;price_eur\n;Pho Bo;Suppen;9,50\n;Ente;Haupt;15,50\n12;Reis;Beilagen;2,00\n",
+            review.ALIASES_FILE: "number;alias\n;Pho mit Rind\n;die knusprige Ente\n99;Nudeln\n12;Reis natur\n",
+        },
+        pages=0,
+        told=told,
+    )
+
+    assert [i.aliases for i in draft.items] == ["", "", "Reis natur"]
+    assert told == ["3 aliases named no dish by its number and were left out."]
+
+
+def test_a_number_of_thousands_of_digits_is_ignored_not_a_crash():
+    huge = "9" * 5000
+
+    draft = review.from_form(
+        {"items": huge, "options": "1", "option-0-number": "12"}, pages=2
+    )
+
+    assert draft.items == [] and len(draft.options) == 1
+    assert review.ordinal(huge, 2) == review.NO_PAGE
+    assert review.ordinal("2", 2) == 2 and review.ordinal("3", 2) == review.NO_PAGE
+
+
+def test_an_empty_review_is_neither_checked_nor_imported(
+    client, factors, clock, sessions, stack, volume
+):
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+
+    for action in ("check", "import"):
+        answer = _post(client, intake, review.Draft(), action, "/import")
+        assert answer.status_code == 409
+        assert "The review has no dishes" in answer.text
+
+    assert stack == []
+    assert _stored(sessions, intake).deleted_at is None
+
+
+def test_a_set_is_loaded_only_once_every_file_is_sanitised(
+    client, factors, clock, sessions, stack, volume
+):
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    assert _upload(client, intake, PNG).status_code == 201
+
+    answer = client.post(
+        f"/customers/alpha/intakes/{intake}/review",
+        data={
+            "csrf_token": _csrf(client),
+            "action": "load",
+            "menu_items.csv": EXTRACTED,
+        },
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert "still being sanitised" in answer.text
+    assert review.from_json(_stored(sessions, intake).draft).items == []
+
+
+def test_a_warning_of_the_stack_is_listed_once_among_the_findings(
+    client, factors, clock, sessions, monkeypatch, volume
+):
+    _world(sessions, monkeypatch, alpha=_stack("alpha"))
+    said = "Gericht ohne Alias: 12"
+    checked = _hull(
+        _answer(warnings=[said], report=_report(dry_run=True, warnings=[said]))
+    )
+    monkeypatch.setattr(
+        customers,
+        "_import_client",
+        _factory(_importer([], lambda _: httpx.Response(200, json=checked))),
+    )
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    draft = review.loaded({review.MENU_FILE: EXTRACTED}, pages=2)
+
+    answer = _post(client, intake, draft, "check", "/import")
+
+    assert answer.status_code == 200, answer.text
+    # Once in the stack's report, once among the review's findings.
+    assert answer.text.count(said) == 2

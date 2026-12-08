@@ -202,3 +202,53 @@ def test_the_score_counts_found_missed_invented_and_clean_rows():
     assert found["wrong_price"] == ["13"]
     assert (found["no_edit"], found["no_edit_share"]) == (1, 0.333)
     assert found["marked_unreadable"] == 1
+
+
+def test_a_line_break_or_no_break_space_in_a_field_becomes_one_space():
+    assert menu_extract._text("Pho\nBo\u00a0mit\tRind\x07") == "Pho Bo mit Rind"
+
+
+def test_every_page_is_judged_before_the_first_request(tmp_path):
+    pdf = tmp_path / "menu.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    seen: list[dict] = []
+
+    with pytest.raises(menu_extract.Refused, match="not a PNG or JPEG"):
+        menu_extract.extract(
+            [*_pages(tmp_path, 2), pdf],
+            tmp_path / "out",
+            base_url="http://model/v1",
+            model="m",
+            client=_model(["{}", "{}"], seen),
+        )
+    assert seen == []
+
+
+def test_a_server_answer_that_is_no_json_is_a_refusal(tmp_path):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html>Bad gateway</html>")
+
+    with pytest.raises(menu_extract.Refused, match="server did not answer with JSON"):
+        menu_extract.extract(
+            _pages(tmp_path, 1),
+            tmp_path / "out",
+            base_url="http://model/v1",
+            model="m",
+            client=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+        )
+
+
+def test_the_score_matches_as_the_search_does_and_counts_rows_to_delete():
+    truth = (
+        "number;name;category;price_eur\nS3;Maguro;Nigiri;5,5\n7;Pho Bo;Suppen;9,50\n"
+    )
+    got = (
+        "number;name;category;price_eur\n"
+        "S03;Maguro;Nigiri;5,50\n;SUPPEN;;\n7;Pho Bo;Suppen;9,50\n7;Pho Bo;Suppen;9,50\n"
+    )
+
+    found = score.score(got, truth)
+
+    assert (found["found"], found["invented"], found["wrong_price"]) == (2, [], [])
+    assert (found["without_number"], found["repeated_number"]) == (1, 1)
+    assert found["no_edit_share"] == 1.0

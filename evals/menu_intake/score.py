@@ -6,11 +6,13 @@ Both are docs/14 `menu_items.csv` files. The true one for the pilot is its
 register export through the converter (T-4.11) or the menu in its database;
 real menus stay outside the repo (like `imports/`), and so do their results.
 
-Rows are matched by card number in the form the search compares ("07" is
-"7", case ignored). Prints one JSON object: rows found, missed and invented,
+Rows are matched by card number in the form the search compares
+(`canonical_card`: "07" is "7", "S03" is "s3"); prices are compared as amounts
+("9,50" is "9,5"). Prints one JSON object: rows found, missed and invented,
 exact matches of name (spacing and case ignored) and price, the share of true
-rows that need no edit (number, name and price right) and the rows marked
-unreadable. The bar proposed on #572 to use a model at all: no invented row
+rows that need no edit (number, name and price right), the rows marked
+unreadable, and the extracted rows the review must still delete: those without
+a number and repeats of a number already seen. The bar proposed on #572 to use a model at all: no invented row
 that survives the review unnoticed, 80 percent of rows without an edit, and a
 review clearly faster than typing; Maxi decides with these numbers.
 """
@@ -23,36 +25,49 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-
-def _key(number: str) -> str:
-    text = number.strip().lower()
-    stripped = text.lstrip("0")
-    return stripped if stripped and stripped[0].isdigit() else text
+from api.domain.menu.importer import parse_eur
+from api.domain.menu.numberwords import canonical_card
 
 
 def _name(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
-def _rows(text: str) -> dict[str, dict[str, str]]:
+def _rows(text: str) -> tuple[dict[str, dict[str, str]], int, int]:
+    """Rows by card number, and how many had no number or repeated one."""
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=";")
     rows: dict[str, dict[str, str]] = {}
+    blank = repeated = 0
     for raw in reader:
         row = {k: (v or "").strip() for k, v in raw.items() if k is not None}
-        if row.get("number"):
-            rows.setdefault(_key(row["number"]), row)
-    return rows
+        if not row.get("number"):
+            blank += 1
+        elif canonical_card(row["number"]) in rows:
+            repeated += 1
+        else:
+            rows[canonical_card(row["number"])] = row
+    return rows, blank, repeated
+
+
+def _amount(row: dict[str, str]) -> int | None:
+    return parse_eur(row.get("price_eur", ""))
 
 
 def score(extracted: str, truth: str) -> dict[str, Any]:
-    got, want = _rows(extracted), _rows(truth)
+    (got, blank, repeated), (want, _, _) = _rows(extracted), _rows(truth)
     found = sorted(set(got) & set(want))
     names = [k for k in found if _name(got[k]["name"]) == _name(want[k]["name"])]
-    prices = [k for k in found if got[k].get("price_eur") == want[k].get("price_eur")]
+    prices = [
+        k
+        for k in found
+        if _amount(got[k]) is not None and _amount(got[k]) == _amount(want[k])
+    ]
     clean = sorted(set(names) & set(prices))
     return {
         "true_rows": len(want),
         "extracted_rows": len(got),
+        "without_number": blank,
+        "repeated_number": repeated,
         "found": len(found),
         "missed": sorted(set(want) - set(got)),
         "invented": sorted(set(got) - set(want)),

@@ -1132,6 +1132,8 @@ def intake_remove(
 # --- menu review (#572 PR 3) ------------------------------------------------
 REVIEW_UNCONFIRMED = "Confirm every price against its page first: {n} still open."
 REVIEW_PROBLEMS = "Fix the problems marked on the rows first, then check again."
+REVIEW_EMPTY = "The review has no dishes: add or load rows first."
+REVIEW_WAITING = "A file of this intake is still being sanitised: load the set once every page is there, or the rows sit beside the wrong pages."
 
 
 def _review_context(
@@ -1220,10 +1222,9 @@ def review_save(
     draft = review.from_form(form, len(pages))
     action = form.get("action", "save")
     said = None
-    if action.startswith("add:") and action[4:].isdecimal():
-        page = int(action[4:])
+    if action.startswith("add:"):
         if len(draft.items) < review.MAX_ITEMS:
-            draft.items.append(review.Item(page=page if page <= len(pages) else 0))
+            draft.items.append(review.Item(page=review.ordinal(action[4:], len(pages))))
     elif action == "add_option":
         if len(draft.options) < review.MAX_OPTIONS:
             draft.options.append(review.Option())
@@ -1231,17 +1232,27 @@ def review_save(
         # The load form carries no rows: a refused set keeps the saved ones.
         draft = review.from_json(intake.draft)
         sent, _ = _menu_set(form)
+        told: list[str] = []
         if review.MENU_FILE not in sent:
             said = ("danger", MENU_EMPTY)
+        elif any(
+            f.pages is None and f.refused is None for f in intakes.files(db, intake)
+        ):
+            said = ("danger", REVIEW_WAITING)
         else:
             try:
-                draft = review.loaded(sent, len(pages))
+                draft = review.loaded(sent, len(pages), told)
             except ValueError as refused:
                 said = ("danger", str(refused))
             else:
                 said = (
-                    "ok",
-                    f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
+                    "warn" if told else "ok",
+                    " ".join(
+                        [
+                            f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
+                            *told,
+                        ]
+                    ),
                 )
     elif action == "spread":
         added = review.spread(
@@ -1292,6 +1303,10 @@ def review_import(
             REVIEW_UNCONFIRMED.format(n=context["unconfirmed"]),
         )
         return _page(request, "review.html", context, 409)
+    if not draft.items:
+        # An empty import changes nothing but would delete the uploaded pages.
+        context["said"] = ("danger", REVIEW_EMPTY)
+        return _page(request, "review.html", context, 409)
     if form.get("action") == "import" and context["warned"].errors:
         # The review's own checks (a price or surcharge not in the docs/14
         # form) block too: the importer would read an empty surcharge as 0.
@@ -1300,7 +1315,8 @@ def review_import(
     status = _import_set(db, operator, stack, form, context)
     found = context["found"]
     if found is not None:
-        told = [*found.warnings, *(found.report.warnings if found.report else [])]
+        # The stack sends its warnings twice, once in the report.
+        told = found.report.warnings if found.report else found.warnings
         context["warned"] = review.check(draft, found.errors, told)
     if found is not None and found.report and not found.report.dry_run:
         intakes.remove(db, intake, operator.name, now(), "imported")
