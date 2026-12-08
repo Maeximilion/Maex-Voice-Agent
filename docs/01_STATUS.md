@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 07.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.25
+> Status: 08.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.26
 
 ---
 
@@ -182,6 +182,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.26 · 08.12.2026:** Split routing break-even trial in /task step 3a until 22.12.2026, review in #1171
 - **v3.1.25 · 07.12.2026:** #572 PR 1: menu uploads on the operator dashboard, sanitised in a Landlock-confined service
 - **v3.1.24 · 07.12.2026:** README: a folded block on voice latency run by run (`latency-trend.svg` from `docs/metrics/latency_history.csv`)
 - **v3.1.23 · 07.12.2026:** #1104: workbench run of `evals.latency` after #1161, the path without the model 1.48 to 1.00 s p50
