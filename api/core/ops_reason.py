@@ -53,6 +53,7 @@ REASONS = {
     "guest_complaint": "A guest complained about a call",
     "alarm": "An alarm or a failed call",
     "data_request": "A data subject request",
+    "menu_change": "The restaurant's menu is set up or changed",
 }
 # A ticket or issue number: nothing a name fits into.
 REFERENCE = re.compile(r"#[1-9][0-9]{0,8}")

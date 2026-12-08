@@ -584,6 +584,8 @@ def apply(
     allow_large_deactivation: bool = False,
     dry_run: bool = False,
     now: datetime | None = None,
+    actor: str = ACTOR_IMPORT,
+    reason: str | None = None,
 ) -> Report:
     """Bring the database in line with the plan. With dry_run everything is sent
     to the database and rolled back at the end.
@@ -596,6 +598,9 @@ def apply(
     Errors by phase: whatever is raised before the commit means nothing was
     stored. The commit itself raises CommitOutcomeUnknownError, or
     CommitInterruptedError on Ctrl-C.
+
+    actor and reason go into the audit row: the operator's account and the
+    reason they gave when the import comes over the ops API (#572 PR 2).
     """
     if not plan.ok:
         raise ValueError("Plan mit Fehlern wird nicht eingespielt")
@@ -731,7 +736,7 @@ def apply(
         session.add(
             AuditLog(
                 tenant_id=tenant_id,
-                actor=ACTOR_IMPORT,
+                actor=actor,
                 action=ACTION_IMPORTED,
                 entity="menu",
                 payload={
@@ -748,7 +753,8 @@ def apply(
                     "price_changes_applied": apply_price_changes,
                     "items_deactivated": report.items_deactivated,
                     "allergens_changed": report.allergens_changed,
-                },
+                }
+                | ({"reason": reason} if reason else {}),
             )
         )
     # Every row goes to the database here, in a dry run too. The script's
