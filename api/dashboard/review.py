@@ -40,7 +40,7 @@ MAX_OPTIONS = 2000
 # The page ordinal of a row: 0 is "no page" (typed, or a CSV without pages).
 NO_PAGE = 0
 
-ITEM_HEADER = ("number", "name", "category", "price_eur", "description")
+ITEM_HEADER = ("number", "name", "category", "price_eur", "description", "active")
 OPTION_HEADER = (
     "number",
     "group_name",
@@ -65,6 +65,8 @@ class Item:
     price_ok: bool = False
     # The extraction could not read the row for sure (its readability flag).
     unreadable: bool = False
+    # Orderable; a loaded register set's "nein" is kept, never switched back on.
+    active: bool = True
 
 
 @dataclass
@@ -99,7 +101,7 @@ def _of[T: (Item, Option)](kind: type[T], raw: Any) -> T:
         value = found.get(f.name)
         default = getattr(made, f.name)
         if isinstance(default, bool):
-            setattr(made, f.name, value is True)
+            setattr(made, f.name, value if isinstance(value, bool) else default)
         elif isinstance(default, int):
             ok = isinstance(value, int) and not isinstance(value, bool) and value >= 0
             setattr(made, f.name, value if ok else NO_PAGE)
@@ -145,6 +147,7 @@ def from_form(form: dict[str, str], pages: int) -> Draft:
                 aliases=form.get(at + "aliases", "").strip(),
                 price_ok=form.get(at + "price_ok") == "on",
                 unreadable=form.get(at + "unreadable") == "on",
+                active=form.get(at + "inactive") != "on",
             )
         )
     for i in range(_count(form, "options", MAX_OPTIONS)):
@@ -203,6 +206,8 @@ def loaded(files: dict[str, str], pages: int) -> Draft:
                 price=row.get("price_eur", ""),
                 description=row.get("description", ""),
                 unreadable=_yes(row.get("unreadable", "")),
+                active=row.get("active", "").strip().lower()
+                not in ("nein", "no", "false", "0"),
             )
         )
     aliases: dict[str, list[str]] = {}
@@ -283,7 +288,14 @@ def files(draft: Draft) -> dict[str, str]:
         MENU_FILE: _csv(
             ITEM_HEADER,
             [
-                (i.number, i.name, i.category, i.price, i.description)
+                (
+                    i.number,
+                    i.name,
+                    i.category,
+                    i.price,
+                    i.description,
+                    _flag(i.active),
+                )
                 for i in draft.items
             ],
         )
@@ -416,9 +428,12 @@ def check(
         groups.setdefault(
             (canonical_card(option.number), option.group.casefold()), []
         ).append(index)
-        if option.delta and not _EUR.fullmatch(option.delta.removeprefix("-")):
+        if not _EUR.fullmatch(option.delta.removeprefix("-")):
             found.errors += 1
-            mine.append(f'The surcharge "{option.delta}" is not in the form 2,00.')
+            mine.append(
+                f'The surcharge "{option.delta}" is not in the form 2,00 '
+                "(0,00 when there is none)."
+            )
         odd = _odd(option.group + " " + option.option)
         if odd:
             mine.append(f"Odd characters: {odd}.")

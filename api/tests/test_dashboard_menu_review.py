@@ -181,6 +181,7 @@ def _fields(draft: review.Draft) -> dict[str, str]:
             at + "aliases": item.aliases,
         }
         form |= {at + "price_ok": "on"} if item.price_ok else {}
+        form |= {} if item.active else {at + "inactive": "on"}
     for i, option in enumerate(draft.options):
         at = f"option-{i}-"
         form |= {
@@ -464,3 +465,30 @@ def test_a_refused_load_keeps_the_saved_rows(
     assert 'role="alert"' in answer.text
     assert len(review.from_json(_stored(sessions, intake).draft).items) == 3
     assert 'id="review-size"' in answer.text
+
+
+def test_a_dish_the_register_marks_inactive_stays_inactive():
+    draft = review.loaded(
+        {
+            review.MENU_FILE: "number;name;category;price_eur;active\n7;Pho;Suppen;9,50;nein\n8;Bun;Suppen;9,50;\n"
+        },
+        pages=0,
+    )
+    form = _fields(draft) | {"item-0-inactive": "on"}
+
+    plan = importer.parse(review.files(review.from_form(form, pages=0)))
+
+    assert [i.active for i in draft.items] == [False, True]
+    assert (plan.items["7"].active, plan.items["8"].active) == (False, True)
+
+
+def test_an_option_without_a_surcharge_is_refused_not_zero():
+    draft = review.Draft(
+        [review.Item(number="7", name="Pho", category="S", price="9,50")],
+        [review.Option("7", "Extra", "Ei", "")],
+    )
+
+    found = review.check(draft)
+
+    assert found.errors == 1
+    assert "0,00 when there is none" in found.options[0][0]

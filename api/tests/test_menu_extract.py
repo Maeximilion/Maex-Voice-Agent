@@ -30,6 +30,7 @@ PAGE = {
             "allergen_codes": "A,C",
             "options": [
                 {"group": "Extra", "option": "Ei", "price_delta": "etwa 1"},
+                {"group": "Extra", "option": "Tofu"},
                 {
                     "group": "Größe",
                     "option": "groß",
@@ -129,9 +130,12 @@ def test_pages_become_the_csv_set_the_review_loads(tmp_path):
     ]
     assert [(o.group, o.delta) for o in draft.options] == [
         ("Extra", "etwa 1"),
+        ("Extra", ""),
         ("Größe", "2,00"),
     ]
-    assert any("etwa 1" in line for line in review.check(draft).options[0])
+    found = review.check(draft).options
+    assert any("etwa 1" in line for line in found[0])
+    assert any("0,00 when there is none" in line for line in found[1])
 
 
 @pytest.mark.parametrize(

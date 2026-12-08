@@ -162,10 +162,11 @@ class Collected:
                             number,
                             _text(option.get("group")),
                             _text(option.get("option")),
-                            # Unreadable stays as printed: the review flags it,
-                            # an empty one would be imported as no surcharge.
-                            price(option.get("price_delta") or "0")
-                            or _text(str(option.get("price_delta"))),
+                            # Unreadable stays as printed and a missing one
+                            # empty: the review refuses both until the operator
+                            # types it; never an assumed 0,00.
+                            price(option.get("price_delta"))
+                            or _text(option.get("price_delta")),
                             "ja" if option.get("default") is True else "nein",
                             "ja" if option.get("required") is True else "nein",
                         )

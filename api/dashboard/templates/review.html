@@ -92,7 +92,7 @@
           {% if group.rows %}
           <div class="review-scroll">
           <table class="tbl review-tabelle">
-            <thead><tr><th scope="col">Number</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Price (EUR)</th><th scope="col">Description</th><th scope="col">Aliases (comma separated)</th><th scope="col">Price checked</th><th scope="col">Remove</th></tr></thead>
+            <thead><tr><th scope="col">Number</th><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Price (EUR)</th><th scope="col">Description</th><th scope="col">Aliases (comma separated)</th><th scope="col">Orderable</th><th scope="col">Price checked</th><th scope="col">Remove</th></tr></thead>
             <tbody>
               {% for index, item in group.rows %}
               {% set at = "item-" ~ index %}
@@ -104,10 +104,11 @@
                 <td><input name="{{ at }}-price" value="{{ item.price }}" size="7" inputmode="decimal" class="review-preis" aria-label="Price, dish row {{ index + 1 }}"></td>
                 <td><input name="{{ at }}-description" value="{{ item.description }}" aria-label="Description, dish row {{ index + 1 }}"></td>
                 <td><input name="{{ at }}-aliases" value="{{ item.aliases }}" aria-label="Aliases, dish row {{ index + 1 }}"></td>
+                <td><label class="review-haken"><input type="checkbox" name="{{ at }}-inactive"{% if not item.active %} checked{% endif %}> not orderable</label></td>
                 <td><label class="review-haken"><input type="checkbox" name="{{ at }}-price_ok" data-price-box{% if item.price_ok %} checked{% endif %}> checked</label></td>
                 <td><label class="review-haken"><input type="checkbox" name="{{ at }}-drop"> remove</label></td>
               </tr>
-              {% if lines %}<tr><td colspan="8">{{ warnings(lines, at) }}</td></tr>{% endif %}
+              {% if lines %}<tr><td colspan="9">{{ warnings(lines, at) }}</td></tr>{% endif %}
               {% endfor %}
             </tbody>
           </table>
