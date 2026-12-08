@@ -287,7 +287,11 @@ def _percent(value: int | None) -> str:
 
 
 def _euro(cents: int | None) -> str:
-    return DASH if cents is None else f"{cents // 100}.{cents % 100:02d} EUR"
+    if cents is None:
+        return DASH
+    # Integer arithmetic on the amount, the sign apart: -50 is -0.50, not -1.50.
+    sign, cents = ("-" if cents < 0 else ""), abs(cents)
+    return f"{sign}{cents // 100}.{cents % 100:02d} EUR"
 
 
 def _duration(seconds: int | None) -> str:
@@ -1465,16 +1469,22 @@ MENU_CHANGED = "The files or switches changed since the check. Check them again.
 MENU_EMPTY = "Nothing was sent: menu_items.csv is required."
 
 
-def _menu_token(key: str) -> str:
-    return f"menu:{key}"
+def _menu_token(key: str, fingerprint: str) -> str:
+    """The page's token holds for the set its check covered, nothing else."""
+    return f"menu:{key}:{fingerprint}"
 
 
 def _menu_set(form: dict[str, str]) -> tuple[dict[str, str], dict[str, bool]]:
     """The files the form holds (an empty field is a file not given) and the
     two switches, as the stack takes them."""
     files = {
-        # A byte order mark of a spreadsheet export is no part of the header.
-        name: form[name].removeprefix("\ufeff")
+        # A byte order mark of a spreadsheet export is no part of the header,
+        # and a browser sends a text field's line breaks as CRLF: the script
+        # reads them as LF, so a quoted multi-line cell is stored the same.
+        name: form[name]
+        .removeprefix("\ufeff")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
         for name in customers.MENU_FILES
         if form.get(name, "").strip()
     }
@@ -1498,7 +1508,7 @@ def _menu_context(
     return {
         "operator": operator,
         "key": key,
-        "reasons": ops_reason.REASONS,
+        "reasons": ops_reason.MENU_REASONS,
         "category": form.get("reason", ""),
         "reference": form.get("reference", ""),
         "files": files,
@@ -1535,8 +1545,9 @@ def menu_import(
     Both are in the operator's audit before the stack is asked, with what came
     of it in a second row; the stack writes its own `menu.imported` row with
     the account and reason. The import is taken once (the page's token, as the
-    manage page) and only for the set its check covered (`checked`): a set
-    edited after the check is checked again, never imported unseen."""
+    manage page) and only for the set its check covered: the token is bound to
+    the set's fingerprint (`checked`), so a set edited after the check is
+    checked again, never imported unseen."""
     _checked(request, form)
     stack = _stack(db, key)
     context = _menu_context(operator, stack.key, form)
@@ -1544,7 +1555,9 @@ def menu_import(
     action = form.get("action", "")
     if action not in ("check", "import"):
         raise HTTPException(status_code=404, detail="No such step")
-    reason = ops_reason.reason(context["category"], context["reference"])
+    reason = ops_reason.reason(
+        context["category"], context["reference"], ops_reason.MENU_REASONS
+    )
     if reason is None:
         context["said"] = ("danger", "Choose a reason and give a ticket number.")
         return _page(request, "menu.html", context, 400)
@@ -1552,8 +1565,9 @@ def menu_import(
         context["said"] = ("danger", MENU_EMPTY)
         return _page(request, "menu.html", context, 400)
     dry_run = action == "check"
+    fingerprint = _fingerprint(files, switches)
     if not dry_run:
-        if form.get("checked", "") != _fingerprint(files, switches):
+        if form.get("checked", "") != fingerprint:
             context["said"] = ("danger", MENU_CHANGED)
             return _page(request, "menu.html", context, 409)
         try:
@@ -1563,7 +1577,10 @@ def menu_import(
         holder = passkeys.for_session(operator.session_id)
         if (
             not sent
-            or passkeys.take(db, holder, _menu_token(stack.key), now(), sent) is None
+            or passkeys.take(
+                db, holder, _menu_token(stack.key, fingerprint), now(), sent
+            )
+            is None
         ):
             context["said"] = ("danger", SENT_BEFORE)
             return _page(request, "menu.html", context, 409)
@@ -1588,21 +1605,22 @@ def menu_import(
             said += " It is unknown whether the import was stored: run a check with the same files."
         context["said"] = ("danger", said)
     else:
-        outcome = "done" if found.report else "not_done"
+        outcome = "done" if found.report else "unclear" if found.unclear else "not_done"
         context["found"] = found
         if found.report and dry_run:
-            context["checked"] = _fingerprint(files, switches)
+            context["checked"] = fingerprint
             context["once"] = passkeys.issue(
                 db,
                 passkeys.for_session(operator.session_id),
-                _menu_token(stack.key),
+                _menu_token(stack.key, fingerprint),
                 now(),
             ).hex()
+    problem = found if isinstance(found, str) else found.problem
     access.audit(
         db,
         operator.name,
         f"customer.menu_import_{outcome}",
-        detail | ({"problem": found} if isinstance(found, str) else {}),
+        detail | ({"problem": problem} if problem else {}),
         target=stack.key,
     )
     db.commit()

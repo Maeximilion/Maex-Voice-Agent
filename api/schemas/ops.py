@@ -60,8 +60,9 @@ class TeamPhone(_Change):
     number: str = Field(max_length=40)
 
 
-# A menu of a few hundred dishes is about 50 KB; four files of this size stay
-# well inside what the dashboard's proxy lets through (#572 PR 2).
+# A menu of a few hundred dishes is about 50 KB. The dashboard's proxy takes
+# 256 KB per request, form-encoded, so its page holds the tighter limit
+# (`api/gui/ts/menu-import.ts`); this one bounds what the stack reads (#572 PR 2).
 MAX_CSV_CHARS = 500_000
 CsvText = Annotated[str, Field(max_length=MAX_CSV_CHARS)]
 

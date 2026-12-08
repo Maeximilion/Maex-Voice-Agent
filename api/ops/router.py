@@ -33,7 +33,7 @@ from sqlalchemy.orm import Session
 
 from api.core import envelope
 from api.core import time as clock
-from api.core.auth import require_ops_reason, require_ops_token
+from api.core.auth import require_menu_reason, require_ops_reason, require_ops_token
 from api.core.errors import Conflict, NotFound
 from api.core.ops_reason import NO_RESTAURANT, OpsReader
 from api.db import get_db
@@ -294,13 +294,14 @@ OUTCOME_UNKNOWN = (
 @router.post("/menu/import")
 def menu_import(
     body: MenuImport,
-    by: OpsReader = Depends(require_ops_reason),
+    by: OpsReader = Depends(require_menu_reason),
     tenant: Tenant = Depends(_customer),
     session: Session = Depends(get_db),
 ) -> JSONResponse:
     """The importer as `scripts/import_menu.py` runs it, under the operator's
     account and reason. The audit row is the importer's own `menu.imported`,
-    written only when the import changed something."""
+    written only when the import changed something. `unclear` marks the one
+    problem after which the import may still have been stored."""
     plan = importer.parse({str(name): text for name, text in body.files.items()})
     report: importer.Report | None = None
     problem: str | None = None
@@ -314,7 +315,7 @@ def menu_import(
                 deactivate_missing=body.deactivate_missing,
                 dry_run=body.dry_run,
                 actor=by.actor,
-                reason=f"{by.reason} {by.reference}",
+                reason={"reason": by.reason, "reference": by.reference},
             )
         except importer.MassDeactivationError:
             problem = TOO_MANY_GONE
@@ -333,6 +334,7 @@ def menu_import(
                 "errors": plan.errors,
                 "warnings": plan.warnings,
                 "problem": problem,
+                "unclear": problem == OUTCOME_UNKNOWN,
                 "report": asdict(report) | {"changed": report.changed}
                 if report
                 else None,

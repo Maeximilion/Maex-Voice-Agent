@@ -5,6 +5,7 @@ and a reason, and is in the operator's audit before the stack is asked.
 Against a scratch operator database and a mock transport."""
 
 import json
+import time
 from typing import Any
 
 import httpx
@@ -64,6 +65,7 @@ def _answer(key: str = "alpha", **over: Any) -> dict:
         "errors": [],
         "warnings": [],
         "problem": None,
+        "unclear": False,
         "report": None,
     } | over
 
@@ -324,5 +326,151 @@ def test_import_menu_asks_nothing_without_account_reason_or_a_set(files, actor, 
         )
 
 
-def test_menu_change_is_a_listed_reason():
-    assert "menu_change" in ops_reason.REASONS
+def test_menu_change_is_listed_for_the_menu_only():
+    assert "menu_change" in ops_reason.MENU_REASONS
+    assert "menu_change" not in ops_reason.REASONS
+    assert ops_reason.REASONS.items() <= ops_reason.MENU_REASONS.items()
+
+
+def test_an_unknown_commit_outcome_is_unclear_not_nothing_stored(
+    client, factors, clock, sessions, monkeypatch, stack
+):
+    _signed_in(client, factors, clock)
+    checked = _post(client).text
+    fields = {"checked": _hidden(checked, "checked"), "once": _hidden(checked, "once")}
+    unknown = _answer(problem="The commit did not finish.", unclear=True)
+    monkeypatch.setattr(
+        customers,
+        "_import_client",
+        _factory(_importer([], lambda r: httpx.Response(200, json=_hull(unknown)))),
+    )
+
+    answer = _post(client, "import", **fields)
+
+    assert "Unknown whether it was stored" in answer.text
+    assert "Nothing was stored" not in answer.text
+    action, detail = _rows(sessions)[-1]
+    assert action == "customer.menu_import_unclear"
+    assert detail["problem"] == "The commit did not finish."
+
+
+def test_a_long_warning_line_is_still_read(
+    client, factors, clock, sessions, monkeypatch
+):
+    """The importer names every dish without an alias in one warning: 300 dishes
+    pass 1,000 characters."""
+    _world(sessions, monkeypatch, alpha=_stack("alpha"))
+    line = "Gericht ohne Alias: " + ", ".join(str(n) for n in range(1, 301))
+    report = _report(warnings=[line])
+    long = _importer(
+        [],
+        lambda r: httpx.Response(
+            200, json=_hull(_answer(warnings=[line], report=report))
+        ),
+    )
+    monkeypatch.setattr(customers, "_import_client", _factory(long))
+    _signed_in(client, factors, clock)
+
+    answer = _post(client)
+
+    assert len(line) > 1000
+    assert 'value="import"' in answer.text
+    assert "300" in answer.text
+
+
+def test_the_token_of_one_check_imports_no_other_set(
+    client, factors, clock, sessions, stack
+):
+    _signed_in(client, factors, clock)
+    checked = _post(client).text
+    other = MENU + "99;Nie geprueft;X;1,00;;\n"
+    files = {"menu_items.csv": other, "item_aliases.csv": ALIASES}
+    switches = {"apply_price_changes": False, "deactivate_missing": False}
+
+    answer = _post(
+        client,
+        "import",
+        **{"menu_items.csv": other},
+        checked=web._fingerprint(files, switches),
+        once=_hidden(checked, "once"),
+    )
+
+    assert answer.status_code == 409
+    assert [s["body"]["dry_run"] for s in stack] == [True]
+
+
+def test_line_breaks_are_sent_as_the_script_reads_them(
+    client, factors, clock, sessions, stack
+):
+    _signed_in(client, factors, clock)
+    crlf = MENU.replace("\n", "\r\n").replace(
+        ";;\r\n", ';"Zeile eins\r\nZeile zwei";\r\n'
+    )
+
+    _post(client, **{"menu_items.csv": crlf})
+
+    sent = stack[0]["body"]["files"]["menu_items.csv"]
+    assert "\r" not in sent
+    assert '"Zeile eins\nZeile zwei"' in sent
+
+
+def test_a_failing_import_ask_is_unclear_not_a_server_error(
+    client, factors, clock, sessions, monkeypatch, stack
+):
+    _signed_in(client, factors, clock)
+    checked = _post(client).text
+    fields = {"checked": _hidden(checked, "checked"), "once": _hidden(checked, "once")}
+    monkeypatch.setattr(
+        customers, "_import_client", _factory(_raising(RuntimeError("odd")))
+    )
+
+    answer = _post(client, "import", **fields)
+
+    assert answer.status_code == 200
+    assert _rows(sessions)[-1][0] == "customer.menu_import_unclear"
+
+
+def test_a_stack_slower_than_the_deadline_is_left(monkeypatch):
+    def slow(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.5)
+        return httpx.Response(200, json=_hull(_answer(report=_report())))
+
+    monkeypatch.setattr(customers, "IMPORT_DEADLINE_SECONDS", 0.05)
+    started = time.monotonic()
+
+    found = customers.import_menu(
+        _customer("alpha"),
+        {"menu_items.csv": MENU},
+        dry_run=True,
+        apply_price_changes=False,
+        deactivate_missing=False,
+        actor="maxi",
+        reason="menu_change #572",
+        client=_factory(slow),
+    )
+
+    assert found == customers.TOO_SLOW
+    assert time.monotonic() - started < 0.4
+
+
+def test_the_register_hint_and_prices_in_whole_cents(
+    client, factors, clock, sessions, monkeypatch
+):
+    _world(sessions, monkeypatch, alpha=_stack("alpha"))
+    report = _report(
+        suggest_deactivate=True,
+        price_changes=[["47", 1550, 1600]],
+        option_price_changes=[["47", "Fleisch", "Ente", -50, 250]],
+    )
+    hinted = _importer(
+        [], lambda r: httpx.Response(200, json=_hull(_answer(report=report)))
+    )
+    monkeypatch.setattr(customers, "_import_client", _factory(hinted))
+    _signed_in(client, factors, clock)
+
+    answer = _post(client)
+
+    assert "Deactivate dishes not in the file" in answer.text
+    assert "15.50 EUR" in answer.text and "16.00 EUR" in answer.text
+    assert "-0.50 EUR" in answer.text and "2.50 EUR" in answer.text
+    assert web._euro(-150) == "-1.50 EUR" and web._euro(5) == "0.05 EUR"

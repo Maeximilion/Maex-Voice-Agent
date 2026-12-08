@@ -5,8 +5,11 @@ twice changes nothing, a price change needs its switch, and the audit row
 names the operator and the reason."""
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
+from api.core.auth import require_menu_reason, require_ops_reason
+from api.core.errors import InvalidInput
+from api.domain.menu import importer
 from api.domain.menu.importer import (
     ACTION_IMPORTED,
     ALIASES_FILE,
@@ -74,7 +77,9 @@ def test_import_creates_the_dishes_and_names_the_operator(http, session, tenant)
     assert items(session, tenant)["47"].price_cents == 1550
     (row,) = imported(session, tenant)
     assert row.actor == "operator:maxi"
-    assert row.payload is not None and row.payload["reason"] == "menu_change #572"
+    assert row.payload is not None
+    # The keys every ops audit row uses (domain/operator.py), not one string.
+    assert (row.payload["reason"], row.payload["reference"]) == ("menu_change", "#572")
 
 
 def test_a_dry_run_writes_nothing(http, session, tenant):
@@ -181,3 +186,63 @@ def test_a_set_outside_the_shape_is_refused(http, session, tenant, files):
     assert answer.json()["ok"] is False
     assert answer.json()["error"]["code"] == "invalid_input"
     assert "47" not in items(session, tenant)
+
+
+def test_an_unknown_commit_outcome_is_marked_unclear(
+    http, session, tenant, monkeypatch
+):
+    def lost(*args, **kwargs):
+        raise importer.CommitOutcomeUnknownError("connection lost")
+
+    monkeypatch.setattr(importer, "apply", lost)
+
+    data = http.post(PATH, json=body(), headers=ASK).json()["data"]
+
+    assert data["report"] is None and data["unclear"] is True
+    assert "unknown" in data["problem"]
+
+
+def test_a_refused_import_is_not_unclear(http, session, tenant):
+    data = http.post(
+        PATH, json=body(files={MENU_FILE: "number;name\n"}), headers=ASK
+    ).json()["data"]
+
+    assert data["errors"] and data["unclear"] is False
+
+
+def test_a_menu_change_justifies_no_other_ops_step():
+    """Guest data reads keep their four categories (docs/23 §8)."""
+    with pytest.raises(InvalidInput):
+        require_ops_reason("menu_change #572", "maxi")
+    assert require_ops_reason("alarm #572", "maxi").reason == "alarm"
+    assert require_menu_reason("menu_change #572", "maxi").reason == "menu_change"
+    assert require_menu_reason("restaurant_report #9", "maxi").reference == "#9"
+
+
+def test_a_character_that_could_not_be_read_stops_the_file():
+    """A Windows-1252 file read as UTF-8 carries U+FFFD where its umlauts were."""
+    broken = MENU.replace("Ente", "Geb\ufffdck", 1)
+
+    plan = importer.parse({MENU_FILE: broken})
+
+    assert not plan.ok
+    assert any("UTF-8" in e for e in plan.errors)
+
+
+def test_the_import_lets_order_lines_reference_the_dishes(session, tenant):
+    """FOR NO KEY UPDATE: an order line's FOR KEY SHARE on its dish is not
+    held up while a check runs in service hours (#572 PR 2)."""
+    statements: list[str] = []
+    engine = session.get_bind()
+
+    def seen(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", seen)
+    try:
+        importer.apply(session, tenant.id, importer.parse(SET), dry_run=True)
+    finally:
+        event.remove(engine, "before_cursor_execute", seen)
+
+    locks = [s for s in statements if "FOR " in s and "menu_items" in s]
+    assert locks and all("FOR NO KEY UPDATE" in s for s in locks)

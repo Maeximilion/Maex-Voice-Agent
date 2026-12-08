@@ -75,8 +75,10 @@ MENU_FILES = (
     "item_allergens.csv",
     "item_aliases.csv",
 )
-# An import writes a whole menu: it may take longer than a status read.
+# An import writes a whole menu: it may take longer than a status read, but
+# not longer than this in all, so a trickling stack holds no worker for long.
 IMPORT_TIMEOUT_SECONDS = 30.0
+IMPORT_DEADLINE_SECONDS = 60.0
 MAX_IMPORT_ANSWER_BYTES = 512 * 1024
 MAX_REPORT_LINES = 2000
 # `/customers/rows` is the list's refresh, so no customer's page can be there.
@@ -358,7 +360,9 @@ class _Error(_Answer):
     message: str = ""
 
 
-Line = Annotated[str, Field(max_length=1000)]
+# One line of the importer: a warning names every dish without an alias in one
+# sentence, so a few hundred dishes make it long. The answer's byte cap holds.
+Line = Annotated[str, Field(max_length=20_000)]
 Cents = Annotated[int, Field(ge=-(10**9), le=10**9)]
 Lines = Annotated[list[Line], Field(max_length=MAX_REPORT_LINES)]
 Numbers = Annotated[list[Short], Field(max_length=MAX_REPORT_LINES)]
@@ -399,6 +403,8 @@ class StackImport(_Named):
     errors: Lines
     warnings: Lines
     problem: Line | None
+    # The commit's outcome is unknown: the import may have been stored.
+    unclear: bool
     report: _MenuReport | None
 
 
@@ -663,6 +669,7 @@ def _notes(status: StackStatus) -> list[str]:
 def _at_once[Found](
     asks: list[tuple[str, Callable[[httpx.Client], Found]]],
     client: Callable[[], httpx.Client] | None = None,
+    deadline_seconds: float = DEADLINE_SECONDS,
 ) -> list[Found | str]:
     """Every question (a customer's key and what to ask) at once: each one's
     answer, or the sentence why there is none. All of them together have
@@ -677,7 +684,7 @@ def _at_once[Found](
     found: list[Found | str] = []
     try:
         asked = [pool.submit(ask, http) for _, ask in asks]
-        deadline = time.monotonic() + DEADLINE_SECONDS
+        deadline = time.monotonic() + deadline_seconds
         for (key, _), answer in zip(asks, asked, strict=True):
             try:
                 found.append(answer.result(max(0.0, deadline - time.monotonic())))
@@ -970,12 +977,15 @@ def import_menu(
     The stack runs the importer's own checks and writes its `menu.imported`
     row with the operator's account and the reason. `actor` is the session's
     account, never something a form sent."""
-    if not ops_reason.ACTOR.fullmatch(actor) or ops_reason.parse(reason) is None:
+    if (
+        not ops_reason.ACTOR.fullmatch(actor)
+        or ops_reason.parse(reason, ops_reason.MENU_REASONS) is None
+    ):
         raise ValueError("no account or no reason: nothing is asked")
     if set(files) - set(MENU_FILES) or MENU_FILES[0] not in files:
         raise ValueError("not a CSV set of docs/14")
-    http = (client or _import_client)()
-    try:
+
+    def ask(http: httpx.Client) -> StackImport | str:
         return _fetch(
             http,
             customer,
@@ -994,5 +1004,9 @@ def import_menu(
                 "deactivate_missing": deactivate_missing,
             },
         )
-    finally:
-        http.close()
+
+    return _at_once(
+        [(customer.key, ask)],
+        client or _import_client,
+        deadline_seconds=IMPORT_DEADLINE_SECONDS,
+    )[0]

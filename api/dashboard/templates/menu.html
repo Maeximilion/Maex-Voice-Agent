@@ -15,7 +15,7 @@
 <section class="ops-seite" aria-labelledby="menu-title">
   <p><a href="/customers/{{ key }}">Back to {{ key }}</a></p>
   <h1 id="menu-title">Menu import<span class="muted ops-key">{{ key }}</span></h1>
-  <p class="muted">A CSV set as docs/14 describes it. Check it first: the check runs every step on the customer's stack and stores nothing. Each check and import is recorded with your account {{ operator.name }} and the reason, here and in the customer's own audit log.</p>
+  <p class="muted">A CSV set as docs/14 describes it, saved as UTF-8. Check it first: the check runs every step on the customer's stack and stores nothing. Each check and import is recorded here with your account {{ operator.name }} and the reason; an import that changes the menu is also in the customer's own audit log, with both. A check locks the menu for a moment: outside service hours is best.</p>
 
   {% if said %}
   <div class="banner {{ said[0] }}" role="alert" tabindex="-1"><p>{{ said[1] }}</p></div>
@@ -23,7 +23,7 @@
 
   {% if found and (found.errors or found.problem) %}
   <div class="banner danger" role="alert" tabindex="-1" aria-labelledby="menu-errors-title">
-    <h2 id="menu-errors-title">Nothing was stored</h2>
+    <h2 id="menu-errors-title">{% if found.unclear %}Unknown whether it was stored{% else %}Nothing was stored{% endif %}</h2>
     {% if found.problem %}<p>{{ found.problem }}</p>{% endif %}
     {% if found.errors %}<ul>{% for line in found.errors %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
   </div>
@@ -40,14 +40,15 @@
       {% if report.items_deactivated %}<li>Not in the file, {% if report.dry_run %}would be deactivated{% else %}deactivated{% endif %}: {{ report.items_deactivated | join(", ") }}</li>{% endif %}
       {% set kept = report.items_not_in_file | reject("in", report.items_deactivated) | list %}
       {% if kept %}<li>In the menu but not in the file, unchanged: {{ kept | join(", ") }}</li>{% endif %}
+      {% if report.suggest_deactivate %}<li>The file comes from the register: dishes it no longer has stay orderable unless "Deactivate dishes not in the file" is ticked.</li>{% endif %}
     </ul>
     {% if report.price_changes or report.option_price_changes %}
     <h3>Price changes{% if report.price_changes_applied %}{% if report.dry_run %} (would be applied){% else %} (applied){% endif %}{% else %} (not applied: tick "Apply price changes" and check again){% endif %}</h3>
     <table class="ops-tabelle">
       <thead><tr><th scope="col">Number</th><th scope="col">Option</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
       <tbody>
-        {% for number, before, after in report.price_changes %}<tr><td>{{ number }}</td><td></td><td>{{ "%.2f" | format(before / 100) }} EUR</td><td>{{ "%.2f" | format(after / 100) }} EUR</td></tr>{% endfor %}
-        {% for number, group, option, before, after in report.option_price_changes %}<tr><td>{{ number }}</td><td>{{ group }} / {{ option }}</td><td>{{ "%.2f" | format(before / 100) }} EUR</td><td>{{ "%.2f" | format(after / 100) }} EUR</td></tr>{% endfor %}
+        {% for number, before, after in report.price_changes %}<tr><td>{{ number }}</td><td></td><td>{{ before | euro }}</td><td>{{ after | euro }}</td></tr>{% endfor %}
+        {% for number, group, option, before, after in report.option_price_changes %}<tr><td>{{ number }}</td><td>{{ group }} / {{ option }}</td><td>{{ before | euro }}</td><td>{{ after | euro }}</td></tr>{% endfor %}
       </tbody>
     </table>
     {% endif %}
@@ -56,7 +57,7 @@
   </div>
   {% endif %}
 
-  <form class="card ops-teil" method="post" action="/customers/{{ key }}/menu">
+  <form class="card ops-teil" method="post" action="/customers/{{ key }}/menu" data-menu-import>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="back" value="/customers/{{ key }}/menu">
     <input type="hidden" name="checked" value="{{ checked }}">
@@ -91,7 +92,8 @@
       <button type="submit" name="action" value="check"{% if not once %} class="primary"{% endif %}>Check (stores nothing)</button>
       {% if once %}<button type="submit" name="action" value="import" class="primary">Import this checked set</button>{% endif %}
     </div>
-    {% if once %}<p class="muted">The import takes exactly the files and switches of this check. Changed anything? Check again first.</p>{% endif %}
+    <p id="menu-size" class="muted" role="status" aria-live="polite">All four files together may hold about 160,000 characters; a larger set goes through scripts/import_menu.py.</p>
+    {% if once %}<p class="muted">The import takes exactly the files and switches of this check. Changed anything? Check again first. Import within a few minutes of your second factor: after that the dashboard asks for it again, and the set must be checked again.</p>{% endif %}
   </form>
 </section>
 {% endblock %}

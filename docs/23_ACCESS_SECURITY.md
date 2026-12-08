@@ -814,9 +814,11 @@ guest's data.
   stack's audit log.
   Built (#572 PR 2, 08.12.2026; docs/04 §Ops API "Menu import"): `POST /v1/ops/menu/import`
   takes a CSV set as text and runs the importer's own checks, with the reason category
-  `menu_change`. The dashboard page sends a dry run first and imports only the set that check
-  covered, once (fingerprint and page token); prices change only with their switch, and dropping
-  more than half of the menu stays refused over this API.
+  `menu_change`, which only this route takes (`MENU_REASONS`: a guest data read cannot be justified
+  with it). The dashboard page sends a dry run first and imports only the set that check covered,
+  once (a page token bound to the set's fingerprint; the menu itself is read again at the import);
+  prices change only with their switch, and dropping more than half of the menu stays refused over
+  this API.
 - The actor header is trusted only because only the dashboard holds `OPS_TOKEN`; the dashboard sets
   it from the session, never from user input.
 - **A stack's answer is input from outside** (built with the customer list, 16.11.2026,
