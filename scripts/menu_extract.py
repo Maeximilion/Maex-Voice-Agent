@@ -45,7 +45,7 @@ KINDS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 # The form the importer reads (docs/14 "6,90"); "9.50" is the same price
 # written with a dot, nothing else is turned into one.
 _EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
-_DOT = re.compile(r"^(\d+)\.(\d{2})$")
+_DOT = re.compile(r"^(\d+)\.(\d{1,2})$")
 TIMEOUT = 300.0
 MAX_TEXT = 200
 
@@ -64,7 +64,9 @@ def kind(data: bytes) -> str:
 def price(raw: Any) -> str | None:
     """The price in the docs/14 form, or None where it is not one."""
     text = (
-        str(raw).replace("€", "").replace("EUR", "").strip() if raw is not None else ""
+        str(raw).replace("€", "").replace("EUR", "").strip().removeprefix("+")
+        if raw is not None
+        else ""
     )
     dotted = _DOT.fullmatch(text)
     if dotted:
@@ -160,7 +162,10 @@ class Collected:
                             number,
                             _text(option.get("group")),
                             _text(option.get("option")),
-                            price(option.get("price_delta") or "0") or "",
+                            # Unreadable stays as printed: the review flags it,
+                            # an empty one would be imported as no surcharge.
+                            price(option.get("price_delta") or "0")
+                            or _text(str(option.get("price_delta"))),
                             "ja" if option.get("default") is True else "nein",
                             "ja" if option.get("required") is True else "nein",
                         )

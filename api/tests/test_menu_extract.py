@@ -29,6 +29,7 @@ PAGE = {
             "allergens": ["A", "C"],
             "allergen_codes": "A,C",
             "options": [
+                {"group": "Extra", "option": "Ei", "price_delta": "etwa 1"},
                 {
                     "group": "Größe",
                     "option": "groß",
@@ -126,7 +127,11 @@ def test_pages_become_the_csv_set_the_review_loads(tmp_path):
         ("12", 1, False, False),
         ("13", 1, True, False),
     ]
-    assert draft.options[0].group == "Größe" and draft.options[0].delta == "2,00"
+    assert [(o.group, o.delta) for o in draft.options] == [
+        ("Extra", "etwa 1"),
+        ("Größe", "2,00"),
+    ]
+    assert any("etwa 1" in line for line in review.check(draft).options[0])
 
 
 @pytest.mark.parametrize(
@@ -136,8 +141,10 @@ def test_pages_become_the_csv_set_the_review_loads(tmp_path):
         ("9.50", "9,50"),
         ("12 €", "12"),
         ("1.250,00", None),
-        ("9.5", None),
-        (9.5, None),
+        ("+2.0", "2,0"),
+        ("ca. 9", None),
+        ("9.5", "9,5"),
+        (9.5, "9,5"),
         (None, None),
     ],
 )

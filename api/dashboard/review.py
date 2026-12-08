@@ -120,7 +120,7 @@ def from_json(raw: dict[str, Any] | None) -> Draft:
 
 def _count(form: dict[str, str], name: str, cap: int) -> int:
     value = form.get(name, "")
-    return min(int(value), cap) if value.isdigit() else 0
+    return min(int(value), cap) if value.isdecimal() else 0
 
 
 def from_form(form: dict[str, str], pages: int) -> Draft:
@@ -134,7 +134,7 @@ def from_form(form: dict[str, str], pages: int) -> Draft:
         page = form.get(at + "page", "")
         draft.items.append(
             Item(
-                page=int(page) if page.isdigit() and int(page) <= pages else NO_PAGE,
+                page=int(page) if page.isdecimal() and int(page) <= pages else NO_PAGE,
                 number=form.get(at + "number", "").strip(),
                 name=form.get(at + "name", "").strip(),
                 category=form.get(at + "category", "").strip(),
@@ -186,7 +186,7 @@ def loaded(files: dict[str, str], pages: int) -> Draft:
         page = row.get("page", "")
         draft.items.append(
             Item(
-                page=int(page) if page.isdigit() and int(page) <= pages else NO_PAGE,
+                page=int(page) if page.isdecimal() and int(page) <= pages else NO_PAGE,
                 number=row.get("number", ""),
                 name=row.get("name", ""),
                 category=row.get("category", ""),

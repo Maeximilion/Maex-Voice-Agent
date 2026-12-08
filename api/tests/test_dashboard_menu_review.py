@@ -406,3 +406,21 @@ def test_the_stacks_findings_of_a_check_are_shown_on_their_row(
     assert '<a href="#item-1">Dish row 2</a>: menu_items.csv Zeile 3' in checked.text
     assert 'id="item-1-warn"' in checked.text
     assert 'value="import"' not in checked.text
+
+
+def test_a_page_or_count_in_odd_digits_is_ignored_not_a_crash():
+    draft = review.from_form(
+        {
+            "items": "\u00b2",
+            "options": "1",
+            "option-0-number": "12",
+            "item-0-page": "\u00b2",
+        },
+        pages=2,
+    )
+
+    assert draft.items == [] and [o.number for o in draft.options] == ["12"]
+    assert (
+        review.from_form({"items": "1", "item-0-page": "\u00b2"}, pages=2).items[0].page
+        == 0
+    )

@@ -1076,7 +1076,7 @@ async def intake_upload(
     db.close()
     declared = request.headers.get("content-length", "")
     try:
-        if declared.isdigit() and int(declared) > intakes.MAX_BYTES:
+        if declared.isdecimal() and int(declared) > intakes.MAX_BYTES:
             raise intakes.Refused(
                 f"larger than {intakes.MAX_BYTES // (1024 * 1024)} MB", 413
             )
@@ -1219,7 +1219,7 @@ def review_save(
     draft = review.from_form(form, len(pages))
     action = form.get("action", "save")
     said = None
-    if action.startswith("add:") and action[4:].isdigit():
+    if action.startswith("add:") and action[4:].isdecimal():
         page = int(action[4:])
         if len(draft.items) < review.MAX_ITEMS:
             draft.items.append(review.Item(page=page if page <= len(pages) else 0))
