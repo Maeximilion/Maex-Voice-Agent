@@ -79,8 +79,8 @@ class Core:
     def on_talked_over(self, session_id: str, text: str) -> None:
         self.calls.append(("talked_over", text))
 
-    def on_unheard(self, session_id: str, unheard: str) -> None:
-        self.calls.append(("unheard", unheard))
+    def on_unheard(self, session_id: str, unheard: str, *, by_key=False) -> None:
+        self.calls.append(("unheard_by_key" if by_key else "unheard", unheard))
 
     def on_call_ended(
         self, session_id: str, speech=None, *, caller_hung_up=False, line_failed=False
@@ -654,7 +654,8 @@ def test_a_key_or_a_finished_word_reports_the_cut_too(call):
     call.played()
     call.said("Was gibt es", after=1.0)
     call.key("2")
-    assert call.core.calls[-1] == ("unheard", "Wir haben viele Gerichte.")
+    # A key reports it as typed (#1121).
+    assert call.core.calls[-1] == ("unheard_by_key", "Wir haben viele Gerichte.")
     call.wait(GAP + 0.1)
     call.played()
     call.said("Was gibt es", after=1.0)
@@ -916,7 +917,7 @@ def test_a_key_pressed_before_the_answer_does_not_stop_it(call):
     call.wait(GAP + 0.1)
     # Typed before the answer began to play: the core learns that before the
     # keys, as for speech (deep review of the #888 round 3 `last_say` PR).
-    assert call.core.calls[-2:] == [("unheard", "Nummer 23."), ("dtmf", "4")]
+    assert call.core.calls[-2:] == [("unheard_by_key", "Nummer 23."), ("dtmf", "4")]
 
 
 def _answer_after_a_slow_turn(call, *sentences: str, keys: str = "") -> float:
@@ -945,7 +946,7 @@ def test_keys_typed_before_the_answer_and_handed_over_after_it_played_count_unhe
     assert "flush" not in call.line.kinds() and call.core.count("dtmf") == 0
     call.played(after=1.0)
     call.wait(GAP)
-    assert call.core.calls[-2:] == [("unheard", "Nummer 23."), ("dtmf", "4")]
+    assert call.core.calls[-2:] == [("unheard_by_key", "Nummer 23."), ("dtmf", "4")]
 
 
 def test_keys_typed_after_the_answer_was_played_are_no_cut(call):

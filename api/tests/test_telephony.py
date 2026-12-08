@@ -759,7 +759,7 @@ def test_fake_stops_feeding_turns_once_the_line_is_gone():
         def on_talked_over(self, session_id, text):
             pass
 
-        def on_unheard(self, session_id, unheard):
+        def on_unheard(self, session_id, unheard, *, by_key=False):
             pass
 
         def on_voice_failure(self, session_id):
@@ -3265,6 +3265,25 @@ def test_a_question_talked_over_is_no_sentence_the_guest_answers(session, tenant
     handler.on_user_turn("s-1", "Ja")
     assert state.stage == "readback_pending" and state.readback_heard
     assert port.says("s-1")[-1] == state.readback
+
+
+def test_keys_typed_into_the_read_back_leave_it_heard(session, tenant):
+    """#1121: keys typed before the read-back began to play report it unheard
+    by key: the read-back still counts. Words said there take it back
+    (rule 3). Neither says anything to the guest."""
+    port = FakeTelephony()
+    handler = _order_read_back(session, tenant, port)
+    state = handler._live["s-1"].state
+    readback = state.readback
+    assert readback and state.readback_heard
+    said = len(port.says("s-1"))
+
+    handler.on_unheard("s-1", readback, by_key=True)
+
+    assert state.readback_heard
+    handler.on_unheard("s-1", readback)
+    assert not state.readback_heard
+    assert len(port.says("s-1")) == said
 
 
 def test_a_cut_on_an_unknown_call_goes_to_the_team(session, tenant):

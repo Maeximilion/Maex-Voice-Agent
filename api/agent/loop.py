@@ -605,6 +605,10 @@ class ConversationLoop:
             state, user_text, kept=kept, pending=pending, asked_before=asked_before
         )
         pending_input = user_text
+        # A draft's read-back delivered in this turn answered the guest's
+        # question: next to it a real model said that question again instead
+        # of the read-back (#1114), so later hops show it no more.
+        read_back_given = False
         # Ein Feld zählt höchstens einmal je Kundenzug: ohne das könnte ein Modell,
         # das denselben Fehlversuch über mehrere Tool-Hops hinweg noch einmal
         # meldet (erst beim Tool-Aufruf, dann noch einmal in der Antwort), die
@@ -653,6 +657,7 @@ class ConversationLoop:
                         state,
                         None if pending_input is user_text else user_text,
                         called,
+                        answered=not read_back_given,
                     ),
                     pending_input,
                     # Only what is left: a call that hangs is cut off
@@ -1285,6 +1290,9 @@ class ConversationLoop:
                 and told not in allergen_says
             ):
                 allergen_says.append(told)
+            read_back_given = read_back_given or bool(
+                result.ok and result.data.get("readback")
+            )
             pending_input = _tool_result_as_input(turn.tool_call.name, result, zone)
 
         return self._outage(state, SAY_STUCK, user_text, open_table)
@@ -1598,6 +1606,8 @@ class ConversationLoop:
         state: ConversationState,
         guest_said: str | None = None,
         called: list[str] | None = None,
+        *,
+        answered: bool = True,
     ) -> dict[str, Any]:
         data = state.to_prompt_json()
         if guest_said:
@@ -1611,9 +1621,10 @@ class ConversationLoop:
             # delivered (13.10.2026). What the guest did not hear
             # (`guards.note_unheard`) stays off hops: one more sentence next
             # to a tool result, not measured on a real model yet.
-            answered = data.pop("last_say", None)
-            if answered:
-                data["answered_say"] = answered
+            # Not next to a read-back of this turn either (#1114).
+            answered_say = data.pop("last_say", None)
+            if answered_say and answered:
+                data["answered_say"] = answered_say
             data.pop("unheard_say", None)
         if called:
             # Also within the turn only. A model sees one tool result at a
