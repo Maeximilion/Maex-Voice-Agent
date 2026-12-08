@@ -854,6 +854,6 @@ fingerprint of files and switches and the page's one-time token, which is bound 
 fingerprint, and is refused when either changed. The import reads the menu again: with
 `deactivate_missing` a dish added between check and import is deactivated though the check did
 not list it. A text field's CRLF line breaks are sent as LF, as the script reads them. The import
-is asked within 60 seconds in all (`IMPORT_DEADLINE_SECONDS`); a missed deadline or a failed ask
+is asked within 25 seconds in all (`IMPORT_DEADLINE_SECONDS`, below the proxy's 30 s `response_header_timeout`, so the page always comes back); a missed deadline or a failed ask
 is `_unclear`. Both requests are in the operator's audit (`customer.menu_import_asked`, then
 `_done`, `_not_done` or `_unclear`).

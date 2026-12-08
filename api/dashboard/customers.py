@@ -75,10 +75,12 @@ MENU_FILES = (
     "item_allergens.csv",
     "item_aliases.csv",
 )
-# An import writes a whole menu: it may take longer than a status read, but
-# not longer than this in all, so a trickling stack holds no worker for long.
-IMPORT_TIMEOUT_SECONDS = 30.0
-IMPORT_DEADLINE_SECONDS = 60.0
+# An import writes a whole menu: it may take longer than a status read (about
+# 2 s for 400 dishes), but it must end before the proxy in front of the
+# dashboard gives up on the page (`response_header_timeout` in
+# deploy/caddy/ops.caddy), or the operator never sees what came of it.
+IMPORT_TIMEOUT_SECONDS = 20.0
+IMPORT_DEADLINE_SECONDS = 25.0
 MAX_IMPORT_ANSWER_BYTES = 512 * 1024
 MAX_REPORT_LINES = 2000
 # `/customers/rows` is the list's refresh, so no customer's page can be there.

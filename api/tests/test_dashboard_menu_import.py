@@ -5,7 +5,9 @@ and a reason, and is in the operator's audit before the stack is asked.
 Against a scratch operator database and a mock transport."""
 
 import json
+import re
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -32,6 +34,7 @@ clock = base.clock
 client = base.client
 factors = base.factors
 
+ROOT = Path(__file__).resolve().parents[2]
 MENU = "number;name;category;price_eur;description;active\n47;Ente knusprig;Hauptgerichte;15,50;;\n"
 ALIASES = "number;alias\n47;die knusprige Ente\n"
 
@@ -474,3 +477,14 @@ def test_the_register_hint_and_prices_in_whole_cents(
     assert "15.50 EUR" in answer.text and "16.00 EUR" in answer.text
     assert "-0.50 EUR" in answer.text and "2.50 EUR" in answer.text
     assert web._euro(-150) == "-1.50 EUR" and web._euro(5) == "0.05 EUR"
+
+
+def test_the_import_ends_before_the_proxy_gives_up_on_the_page():
+    """Caddy drops a dashboard page without headers after its timeout: the
+    import's deadline, with time to draw the page, stays below it."""
+    caddy = (ROOT / "deploy" / "caddy" / "ops.caddy").read_text()
+    found = re.search(r"response_header_timeout (\d+)s", caddy)
+
+    assert found is not None
+    assert int(found.group(1)) >= customers.IMPORT_DEADLINE_SECONDS + 3
+    assert customers.IMPORT_TIMEOUT_SECONDS <= customers.IMPORT_DEADLINE_SECONDS
