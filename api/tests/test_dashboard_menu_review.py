@@ -14,7 +14,7 @@ from api.dashboard import customers, review
 from api.dashboard.models import MenuIntake
 from api.domain.menu import importer
 from api.tests import test_dashboard_customers as base
-from api.tests.test_dashboard_customer_detail import _stack, _world
+from api.tests.test_dashboard_customer_detail import STALE, _stack, _world
 from api.tests.test_dashboard_customers import _config, _factory, _hull, _signed_in
 from api.tests.test_dashboard_intakes import _csrf, _open, _sanitised, _upload
 from api.tests.test_dashboard_menu_import import _answer, _hidden, _importer
@@ -492,3 +492,52 @@ def test_an_option_without_a_surcharge_is_refused_not_zero():
 
     assert found.errors == 1
     assert "0,00 when there is none" in found.options[0][0]
+
+
+def test_a_stale_factor_keeps_the_edits_and_goes_to_the_step_up(
+    client, factors, clock, sessions, stack, volume
+):
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    clock.at += STALE
+    draft = review.loaded({review.MENU_FILE: EXTRACTED}, pages=2)
+    draft.items[0].name = "Pho Bo Spezial"
+
+    answer = _post(
+        client,
+        intake,
+        draft,
+        "check",
+        "/import",
+        back=f"/customers/alpha/intakes/{intake}/review",
+    )
+
+    assert answer.status_code == 303
+    assert answer.headers["location"].startswith("/step-up?next=")
+    assert (
+        review.from_json(_stored(sessions, intake).draft).items[0].name
+        == "Pho Bo Spezial"
+    )
+    assert stack == []
+
+
+def test_a_row_the_review_refuses_blocks_the_import(
+    client, factors, clock, sessions, stack, volume
+):
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    draft = _confirmed(review.loaded({review.MENU_FILE: EXTRACTED}, pages=2))
+    # An option row without a surcharge: the importer would store it as 0,00.
+    # The mock stack passes the check, so only the review's own rule stops it.
+    draft.options.append(review.Option("12", "Extra", "Ei", "", price_ok=True))
+    checked = _post(client, intake, draft, "check", "/import")
+    fields = {
+        "checked": _hidden(checked.text, "checked"),
+        "once": _hidden(checked.text, "once"),
+    }
+
+    refused = _post(client, intake, draft, "import", "/import", **fields)
+
+    assert refused.status_code == 409
+    assert "Fix the problems marked on the rows first" in refused.text
+    assert [s["body"]["dry_run"] for s in stack] == [True]

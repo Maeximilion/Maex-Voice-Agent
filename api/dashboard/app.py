@@ -1131,6 +1131,7 @@ def intake_remove(
 
 # --- menu review (#572 PR 3) ------------------------------------------------
 REVIEW_UNCONFIRMED = "Confirm every price against its page first: {n} still open."
+REVIEW_PROBLEMS = "Fix the problems marked on the rows first, then check again."
 
 
 def _review_context(
@@ -1267,25 +1268,34 @@ def review_import(
     key: str,
     intake_id: str,
     form: dict[str, str] = Depends(_form),
-    operator: access.Operator = Depends(require_step_up),
+    operator: access.Operator = Depends(require_operator),
     db: Session = Depends(get_db),
 ) -> Response:
     """Check (dry run) or import the reviewed rows through the menu import of
     PR 2: the same reason, fingerprint and one-time token. Every price must be
     confirmed before the import; a successful import deletes the intake's
-    files and rows at once."""
+    files and rows at once. The rows are saved before the step-up is asked
+    for, so a second factor that ran out loses no edit (the browser comes
+    back to the review); every other dangerous action keeps `require_step_up`."""
     _checked(request, form)
     intake = _intake(db, key, intake_id)
     stack = _stack(db, intake.customer_key)
     pages = _pages(db, intake)
     draft = review.from_form(form, len(pages))
     _store(db, intake, draft)
+    if not operator.fresh(now()):
+        raise _to_step_up(request, form)
     context = _review_context(operator, stack.key, intake, pages, draft, form)
     if form.get("action") == "import" and context["unconfirmed"]:
         context["said"] = (
             "danger",
             REVIEW_UNCONFIRMED.format(n=context["unconfirmed"]),
         )
+        return _page(request, "review.html", context, 409)
+    if form.get("action") == "import" and context["warned"].errors:
+        # The review's own checks (a price or surcharge not in the docs/14
+        # form) block too: the importer would read an empty surcharge as 0.
+        context["said"] = ("danger", REVIEW_PROBLEMS)
         return _page(request, "review.html", context, 409)
     status = _import_set(db, operator, stack, form, context)
     found = context["found"]
