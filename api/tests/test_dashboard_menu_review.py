@@ -424,3 +424,43 @@ def test_a_page_or_count_in_odd_digits_is_ignored_not_a_crash():
         review.from_form({"items": "1", "item-0-page": "\u00b2"}, pages=2).items[0].page
         == 0
     )
+
+
+def test_aliases_and_spread_match_numbers_the_way_the_search_does():
+    draft = review.loaded(
+        {
+            review.MENU_FILE: "number;name;category;price_eur\n7;Pho;Suppen;9,50\ns3;Reis;Beilagen;2,00\n",
+            review.ALIASES_FILE: "number;alias\n07;Pho Bo\nS03;Reis\n",
+        },
+        pages=0,
+    )
+
+    assert [i.aliases for i in draft.items] == ["Pho Bo", "Reis"]
+    assert review.spread(draft, "07, S03", "Extra", "Ei", "1,00") == 2
+
+
+def test_a_set_larger_than_the_review_is_refused_whole(monkeypatch):
+    monkeypatch.setattr(review, "MAX_ITEMS", 2)
+
+    with pytest.raises(ValueError, match="3 dishes"):
+        review.loaded({review.MENU_FILE: EXTRACTED}, pages=2)
+
+
+@pytest.mark.parametrize("sent", [{}, {"menu_items.csv": EXTRACTED * 2}])
+def test_a_refused_load_keeps_the_saved_rows(
+    client, factors, clock, sessions, stack, volume, monkeypatch, sent
+):
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    _post(client, intake, review.loaded({review.MENU_FILE: EXTRACTED}, pages=2), "save")
+    monkeypatch.setattr(review, "MAX_ITEMS", 4)
+
+    answer = client.post(
+        f"/customers/alpha/intakes/{intake}/review",
+        data={"csrf_token": _csrf(client), "action": "load", **sent},
+    )
+
+    assert answer.status_code == 200, answer.text
+    assert 'role="alert"' in answer.text
+    assert len(review.from_json(_stored(sessions, intake).draft).items) == 3
+    assert 'id="review-size"' in answer.text

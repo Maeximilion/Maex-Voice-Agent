@@ -1227,15 +1227,21 @@ def review_save(
         if len(draft.options) < review.MAX_OPTIONS:
             draft.options.append(review.Option())
     elif action == "load":
+        # The load form carries no rows: a refused set keeps the saved ones.
+        draft = review.from_json(intake.draft)
         sent, _ = _menu_set(form)
         if review.MENU_FILE not in sent:
             said = ("danger", MENU_EMPTY)
         else:
-            draft = review.loaded(sent, len(pages))
-            said = (
-                "ok",
-                f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
-            )
+            try:
+                draft = review.loaded(sent, len(pages))
+            except ValueError as refused:
+                said = ("danger", str(refused))
+            else:
+                said = (
+                    "ok",
+                    f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
+                )
     elif action == "spread":
         added = review.spread(
             draft,

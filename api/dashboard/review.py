@@ -30,6 +30,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from api.domain.menu.numberwords import canonical_card
+
 MENU_FILE = "menu_items.csv"
 OPTIONS_FILE = "item_options.csv"
 ALIASES_FILE = "item_aliases.csv"
@@ -180,9 +182,17 @@ def _yes(value: str) -> bool:
 def loaded(files: dict[str, str], pages: int) -> Draft:
     """A draft from a docs/14 CSV set, as `scripts/menu_extract.py` writes it
     (with its extra columns `page` and `unreadable`) or typed elsewhere. Every
-    price starts unconfirmed; an allergen file is never read."""
+    price starts unconfirmed; an allergen file is never read. A set larger
+    than the review holds is refused whole (ValueError), never cut."""
+    items = _rows(files.get(MENU_FILE))
+    options = _rows(files.get(OPTIONS_FILE))
+    if len(items) > MAX_ITEMS or len(options) > MAX_OPTIONS:
+        raise ValueError(
+            f"The set has {len(items)} dishes and {len(options)} options; the review "
+            f"holds at most {MAX_ITEMS} and {MAX_OPTIONS}. Import it with scripts/import_menu.py."
+        )
     draft = Draft()
-    for row in _rows(files.get(MENU_FILE))[:MAX_ITEMS]:
+    for row in items:
         page = row.get("page", "")
         draft.items.append(
             Item(
@@ -198,10 +208,12 @@ def loaded(files: dict[str, str], pages: int) -> Draft:
     aliases: dict[str, list[str]] = {}
     for row in _rows(files.get(ALIASES_FILE)):
         if row.get("alias"):
-            aliases.setdefault(row.get("number", "").lower(), []).append(row["alias"])
+            aliases.setdefault(canonical_card(row.get("number", "")), []).append(
+                row["alias"]
+            )
     for item in draft.items:
-        item.aliases = ", ".join(aliases.get(item.number.lower(), []))
-    for row in _rows(files.get(OPTIONS_FILE))[:MAX_OPTIONS]:
+        item.aliases = ", ".join(aliases.get(canonical_card(item.number), []))
+    for row in options:
         draft.options.append(
             Option(
                 number=row.get("number", ""),
@@ -227,15 +239,19 @@ def spread(draft: Draft, target: str, group: str, option: str, delta: str) -> in
     if by_category:
         chosen = by_category
     else:
-        numbers = {n.strip().lower() for n in wanted.split(",") if n.strip()}
-        chosen = [i for i in draft.items if i.number.lower() in numbers]
+        numbers = {canonical_card(n) for n in wanted.split(",") if n.strip()}
+        chosen = [i for i in draft.items if canonical_card(i.number) in numbers]
     have = {
-        (o.number.lower(), o.group.casefold(), o.option.casefold())
+        (canonical_card(o.number), o.group.casefold(), o.option.casefold())
         for o in draft.options
     }
     added = 0
     for item in chosen:
-        key = (item.number.lower(), group.strip().casefold(), option.strip().casefold())
+        key = (
+            canonical_card(item.number),
+            group.strip().casefold(),
+            option.strip().casefold(),
+        )
         if key in have or len(draft.options) >= MAX_OPTIONS:
             continue
         have.add(key)
@@ -397,9 +413,9 @@ def check(
     groups: dict[tuple[str, str], list[int]] = {}
     for index, option in enumerate(draft.options):
         mine = found.options.setdefault(index, [])
-        groups.setdefault((option.number.lower(), option.group.casefold()), []).append(
-            index
-        )
+        groups.setdefault(
+            (canonical_card(option.number), option.group.casefold()), []
+        ).append(index)
         if option.delta and not _EUR.fullmatch(option.delta.removeprefix("-")):
             found.errors += 1
             mine.append(f'The surcharge "{option.delta}" is not in the form 2,00.')

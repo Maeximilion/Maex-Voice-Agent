@@ -5,7 +5,8 @@
    Every price starts unconfirmed: the import button appears only after a clean
    check with every price confirmed, and the server refuses it otherwise.
    There is no allergen column (allergy is a dish note since 01.12.2026; the set
-   carries no item_allergens.csv). review.js only ticks a page's price boxes. #}
+   carries no item_allergens.csv). review.js ticks a page's price boxes and stops a
+   submission over the proxy's body limit. #}
 {% extends "base.html" %}
 {% block title %}Menu review {{ key }}{% endblock %}
 {% block scripts %}<script type="module" src="/static/review.js"></script>{% endblock %}
@@ -192,6 +193,7 @@
         <button type="submit" name="action" value="check" formaction="{{ base }}/review/import"{% if not once %} class="primary"{% endif %}>Check on the customer's stack (stores nothing)</button>
         {% if once and not unconfirmed %}<button type="submit" name="action" value="import" formaction="{{ base }}/review/import" class="primary">Import this checked menu</button>{% endif %}
       </div>
+      <p id="review-size" role="status" aria-live="polite"></p>
       {% if once and unconfirmed %}<p class="banner warn">The check is clean, but {{ unconfirmed }} price{{ "s" if unconfirmed != 1 }} still wait for your confirmation: tick them and check again.</p>{% endif %}
       {% if once and not unconfirmed %}<p class="muted">The import takes exactly the rows and switches of this check, once, and deletes the intake's files after it. Changed anything? Check again first.</p>{% endif %}
     </div>

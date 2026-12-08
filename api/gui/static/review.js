@@ -16,3 +16,20 @@ for (const button of document.querySelectorAll("button[data-confirm-page]")) {
         }
     });
 }
+// The proxy takes 256 KB per dashboard request (deploy/caddy/ops.caddy): a
+// larger review would be refused and the edits since the last save lost, so
+// it is stopped here with the reason (as menu-import.ts does).
+const REVIEW_MAX_BYTES = 250000;
+const reviewSize = document.getElementById("review-size");
+for (const form of document.querySelectorAll("form[data-review]")) {
+    form.addEventListener("submit", (event) => {
+        const sent = new URLSearchParams(new FormData(form)).toString();
+        if (sent.length > REVIEW_MAX_BYTES) {
+            event.preventDefault();
+            if (reviewSize) {
+                reviewSize.className = "banner warn";
+                reviewSize.textContent = `This review is too large for the dashboard (about ${Math.ceil(sent.length / 1000)} KB, ${REVIEW_MAX_BYTES / 1000} KB at most): nothing was sent and nothing is lost. Import a set this large with scripts/import_menu.py.`;
+            }
+        }
+    });
+}
