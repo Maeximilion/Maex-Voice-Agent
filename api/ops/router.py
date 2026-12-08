@@ -301,7 +301,7 @@ def menu_import(
     """The importer as `scripts/import_menu.py` runs it, under the operator's
     account and reason. The audit row is the importer's own `menu.imported`,
     written only when the import changed something."""
-    plan = importer.parse(body.files)
+    plan = importer.parse({str(name): text for name, text in body.files.items()})
     report: importer.Report | None = None
     problem: str | None = None
     if plan.ok:

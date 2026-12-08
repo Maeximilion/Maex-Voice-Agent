@@ -1,0 +1,97 @@
+{# Menu import of a customer (#572 PR 2): a ready CSV set of docs/14 (from the
+   register converter or typed by hand), checked by a dry run on the customer's
+   stack, then imported. Each file is a text field; menu-import.js reads a
+   chosen file into its field, pasting works without it. The page that shows
+   a clean check carries its fingerprint (`checked`) and the page's token
+   (`once`): the import is taken once and only for the set that was checked.
+   Prices change only with their switch, and the check lists every change
+   first. Everything the stack says is shown as text. #}
+{% extends "base.html" %}
+{% block title %}Menu import {{ key }}{% endblock %}
+{% block scripts %}<script type="module" src="/static/menu-import.js"></script>{% endblock %}
+
+{% block main %}
+{% set report = found.report if found else None %}
+<section class="ops-seite" aria-labelledby="menu-title">
+  <p><a href="/customers/{{ key }}">Back to {{ key }}</a></p>
+  <h1 id="menu-title">Menu import<span class="muted ops-key">{{ key }}</span></h1>
+  <p class="muted">A CSV set as docs/14 describes it. Check it first: the check runs every step on the customer's stack and stores nothing. Each check and import is recorded with your account {{ operator.name }} and the reason, here and in the customer's own audit log.</p>
+
+  {% if said %}
+  <div class="banner {{ said[0] }}" role="alert" tabindex="-1"><p>{{ said[1] }}</p></div>
+  {% endif %}
+
+  {% if found and (found.errors or found.problem) %}
+  <div class="banner danger" role="alert" tabindex="-1" aria-labelledby="menu-errors-title">
+    <h2 id="menu-errors-title">Nothing was stored</h2>
+    {% if found.problem %}<p>{{ found.problem }}</p>{% endif %}
+    {% if found.errors %}<ul>{% for line in found.errors %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% endif %}
+
+  {% if report %}
+  <div class="card ops-teil" role="status" aria-labelledby="menu-report-title">
+    <h2 id="menu-report-title">{% if report.dry_run %}Check: nothing stored yet{% else %}Imported{% endif %}</h2>
+    <ul>
+      <li>Dishes new: {{ report.items_new | length }}, changed: {{ report.items_updated | length }}</li>
+      <li>Options new: {{ report.options_added }}, changed: {{ report.options_changed }}, removed: {{ report.options_removed }}</li>
+      <li>Aliases new: {{ report.aliases_added }}, removed: {{ report.aliases_removed }}</li>
+      {% if report.allergens_changed %}<li>Allergens changed for: {{ report.allergens_changed | join(", ") }}</li>{% endif %}
+      {% if report.items_deactivated %}<li>Not in the file, {% if report.dry_run %}would be deactivated{% else %}deactivated{% endif %}: {{ report.items_deactivated | join(", ") }}</li>{% endif %}
+      {% set kept = report.items_not_in_file | reject("in", report.items_deactivated) | list %}
+      {% if kept %}<li>In the menu but not in the file, unchanged: {{ kept | join(", ") }}</li>{% endif %}
+    </ul>
+    {% if report.price_changes or report.option_price_changes %}
+    <h3>Price changes{% if report.price_changes_applied %}{% if report.dry_run %} (would be applied){% else %} (applied){% endif %}{% else %} (not applied: tick "Apply price changes" and check again){% endif %}</h3>
+    <table class="ops-tabelle">
+      <thead><tr><th scope="col">Number</th><th scope="col">Option</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+      <tbody>
+        {% for number, before, after in report.price_changes %}<tr><td>{{ number }}</td><td></td><td>{{ "%.2f" | format(before / 100) }} EUR</td><td>{{ "%.2f" | format(after / 100) }} EUR</td></tr>{% endfor %}
+        {% for number, group, option, before, after in report.option_price_changes %}<tr><td>{{ number }}</td><td>{{ group }} / {{ option }}</td><td>{{ "%.2f" | format(before / 100) }} EUR</td><td>{{ "%.2f" | format(after / 100) }} EUR</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% if report.warnings %}<h3>Warnings</h3><ul>{% for line in report.warnings %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
+    {% if not report.changed and not report.price_changes and not report.option_price_changes %}<p>No change: the menu is already in this state.</p>{% endif %}
+  </div>
+  {% endif %}
+
+  <form class="card ops-teil" method="post" action="/customers/{{ key }}/menu">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <input type="hidden" name="back" value="/customers/{{ key }}/menu">
+    <input type="hidden" name="checked" value="{{ checked }}">
+    <input type="hidden" name="once" value="{{ once }}">
+    <fieldset>
+      <legend>Reason</legend>
+      <label for="menu-reason">Reason</label>
+      <select id="menu-reason" name="reason" required>
+        <option value="">Choose a reason</option>
+        {% for code, words in reasons.items() %}<option value="{{ code }}"{% if code == category %} selected{% endif %}>{{ words }}</option>{% endfor %}
+      </select>
+      <label for="menu-reference">Ticket or issue number</label>
+      <input title="A ticket or issue number: digits, with or without a leading #, for example 572 or #572" id="menu-reference" name="reference" value="{{ reference }}" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
+    </fieldset>
+    {% for name in file_names %}
+    {% set field = "menu-file-" ~ loop.index %}
+    <fieldset>
+      <legend>{{ name }}{% if loop.first %} (required){% else %} (optional: empty leaves it as it is){% endif %}</legend>
+      <label for="{{ field }}-pick">Choose the file</label>
+      <input id="{{ field }}-pick" type="file" accept=".csv,text/csv,text/plain" data-fills="{{ field }}">
+      <label for="{{ field }}">or paste its text</label>
+      <textarea id="{{ field }}" name="{{ name }}" rows="6" spellcheck="false" aria-describedby="{{ field }}-status"{% if loop.first %} required{% endif %}>{{ files.get(name, "") }}</textarea>
+      <p id="{{ field }}-status" class="muted" role="status" aria-live="polite"></p>
+    </fieldset>
+    {% endfor %}
+    <fieldset>
+      <legend>Switches</legend>
+      <label><input type="checkbox" name="apply_price_changes"{% if switches.apply_price_changes %} checked{% endif %}> Apply price changes of dishes already on the menu</label>
+      <label><input type="checkbox" name="deactivate_missing"{% if switches.deactivate_missing %} checked{% endif %}> Deactivate dishes not in the file (register as the source; more than half of the menu is always refused)</label>
+    </fieldset>
+    <div class="ops-zeile">
+      <button type="submit" name="action" value="check"{% if not once %} class="primary"{% endif %}>Check (stores nothing)</button>
+      {% if once %}<button type="submit" name="action" value="import" class="primary">Import this checked set</button>{% endif %}
+    </div>
+    {% if once %}<p class="muted">The import takes exactly the files and switches of this check. Changed anything? Check again first.</p>{% endif %}
+  </form>
+</section>
+{% endblock %}

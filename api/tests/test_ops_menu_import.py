@@ -44,7 +44,9 @@ def items(session, tenant) -> dict[str, MenuItem]:
     session.expire_all()
     return {
         i.number: i
-        for i in session.scalars(select(MenuItem).where(MenuItem.tenant_id == tenant.id))
+        for i in session.scalars(
+            select(MenuItem).where(MenuItem.tenant_id == tenant.id)
+        )
     }
 
 
@@ -72,7 +74,7 @@ def test_import_creates_the_dishes_and_names_the_operator(http, session, tenant)
     assert items(session, tenant)["47"].price_cents == 1550
     (row,) = imported(session, tenant)
     assert row.actor == "operator:maxi"
-    assert row.payload["reason"] == "menu_change #572"
+    assert row.payload is not None and row.payload["reason"] == "menu_change #572"
 
 
 def test_a_dry_run_writes_nothing(http, session, tenant):

@@ -74,7 +74,10 @@ class MenuImport(_Step):
 
     files: dict[
         Literal[
-            "menu_items.csv", "item_options.csv", "item_allergens.csv", "item_aliases.csv"
+            "menu_items.csv",
+            "item_options.csv",
+            "item_allergens.csv",
+            "item_aliases.csv",
         ],
         CsvText,
     ]
