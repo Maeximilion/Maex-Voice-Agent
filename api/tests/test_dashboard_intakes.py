@@ -566,7 +566,7 @@ def test_the_pruner_keeps_an_intake_touched_after_it_looked(
         add_customer(db, "alpha", _url("alpha"), TOKEN_A)
         db.commit()
         old = intakes.create(db, "alpha", "maxi", clock.at - timedelta(days=15))
-    real = intakes._locked
+    real = intakes.lock_row
 
     def touched_first(db, intake_id):
         with sessions() as other:
@@ -574,7 +574,7 @@ def test_the_pruner_keeps_an_intake_touched_after_it_looked(
             intakes.touch(other, row, clock.at)
         return real(db, intake_id)
 
-    monkeypatch.setattr(intakes, "_locked", touched_first)
+    monkeypatch.setattr(intakes, "lock_row", touched_first)
     with sessions() as db:
         assert intakes.prune(db, clock.at) == 0
         assert db.get(MenuIntake, old.id).deleted_at is None

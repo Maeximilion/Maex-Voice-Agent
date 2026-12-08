@@ -67,6 +67,12 @@
   {% endif %}
 
   <div class="card ops-teil">
+    <h2>Review and import</h2>
+    <p class="muted">Type or load the menu's rows beside these pages, confirm every price, check them on the customer's stack and import. A successful import deletes this intake's files.</p>
+    <p><a href="/customers/{{ key }}/intakes/{{ intake.id }}/review">Open the review</a></p>
+  </div>
+
+  <div class="card ops-teil">
     <h2>Remove this intake</h2>
     <p class="muted">Deletes every uploaded file and page of it now.</p>
     <form class="ops-zeile" method="post" action="/customers/{{ key }}/intakes/{{ intake.id }}/delete" data-frage="Remove this intake and delete its files now?" data-frage-ja="Remove" data-frage-nein="Keep">

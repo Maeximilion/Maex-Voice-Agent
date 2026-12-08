@@ -67,7 +67,16 @@ from api.core.logging import (
 )
 from api.core.origin import same_origin
 from api.core.tokens import LOCAL_ENVS
-from api.dashboard import access, customers, intakes, passkeys, push, results, totp
+from api.dashboard import (
+    access,
+    customers,
+    intakes,
+    passkeys,
+    push,
+    results,
+    review,
+    totp,
+)
 from api.dashboard.config import settings
 from api.dashboard.db import engine, get_db
 from api.dashboard.models import MenuIntake
@@ -1120,6 +1129,169 @@ def intake_remove(
     return RedirectResponse(f"/customers/{intake.customer_key}", status_code=303)
 
 
+# --- menu review (#572 PR 3) ------------------------------------------------
+REVIEW_UNCONFIRMED = "Confirm every price against its page first: {n} still open."
+
+
+def _review_context(
+    operator: access.Operator,
+    key: str,
+    intake: MenuIntake,
+    pages: list[tuple[uuid.UUID, int]],
+    draft: review.Draft,
+    form: dict[str, str],
+) -> dict[str, Any]:
+    """The review page: each page with its rows, rows without a page last."""
+    context = _menu_context(operator, key, form)
+    context["files"] = review.files(draft)
+    found = review.check(draft)
+    rows: list[list[tuple[int, review.Item]]] = [[] for _ in range(len(pages) + 1)]
+    for index, item in enumerate(draft.items):
+        known = 0 < item.page <= len(pages)
+        rows[item.page - 1 if known else -1].append((index, item))
+    groups = [
+        {"ordinal": n, "file": f, "number": p, "rows": rows[n - 1]}
+        for n, (f, p) in enumerate(pages, start=1)
+    ] + [{"ordinal": review.NO_PAGE, "file": None, "number": 0, "rows": rows[-1]}]
+    return context | {
+        "intake": intake,
+        "groups": groups,
+        "draft": draft,
+        "warned": found,
+        "unconfirmed": review.unconfirmed(draft),
+        "imported": False,
+    }
+
+
+def _pages(db: Session, intake: MenuIntake) -> list[tuple[uuid.UUID, int]]:
+    """The intake's sanitised pages in the order the intake page shows them:
+    a row's page ordinal and the extraction's `page` column count this way."""
+    return [
+        (f.id, n)
+        for f in intakes.files(db, intake)
+        for n in range(1, (f.pages or 0) + 1)
+    ]
+
+
+def _store(db: Session, intake: MenuIntake, draft: review.Draft) -> None:
+    """The rows onto the intake under its row lock: a removal that committed
+    meanwhile (which clears the draft) is never undone by a late save."""
+    locked = intakes.lock_row(db, intake.id)
+    if locked is None or locked.deleted_at is not None:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="No such intake")
+    locked.draft = draft.as_json()
+    locked.touched_at = now()
+    db.commit()
+
+
+@app.get("/customers/{key}/intakes/{intake_id}/review", response_class=HTMLResponse)
+def review_page(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    intake = _intake(db, key, intake_id)
+    intakes.touch(db, intake, now())
+    pages = _pages(db, intake)
+    draft = review.from_json(intake.draft)
+    context = _review_context(operator, intake.customer_key, intake, pages, draft, {})
+    return _page(request, "review.html", context)
+
+
+@app.post("/customers/{key}/intakes/{intake_id}/review", response_class=HTMLResponse)
+def review_save(
+    request: Request,
+    key: str,
+    intake_id: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Save the rows, and with them one of: add a row to a page (`add:<n>`),
+    add an option row, load a CSV set (replaces the rows), or spread an option
+    over many dishes. Nothing reaches the customer's stack here."""
+    _checked(request, form)
+    intake = _intake(db, key, intake_id)
+    pages = _pages(db, intake)
+    draft = review.from_form(form, len(pages))
+    action = form.get("action", "save")
+    said = None
+    if action.startswith("add:") and action[4:].isdigit():
+        page = int(action[4:])
+        if len(draft.items) < review.MAX_ITEMS:
+            draft.items.append(review.Item(page=page if page <= len(pages) else 0))
+    elif action == "add_option":
+        if len(draft.options) < review.MAX_OPTIONS:
+            draft.options.append(review.Option())
+    elif action == "load":
+        sent, _ = _menu_set(form)
+        if review.MENU_FILE not in sent:
+            said = ("danger", MENU_EMPTY)
+        else:
+            draft = review.loaded(sent, len(pages))
+            said = (
+                "ok",
+                f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
+            )
+    elif action == "spread":
+        added = review.spread(
+            draft,
+            form.get("spread_target", ""),
+            form.get("spread_group", ""),
+            form.get("spread_option", ""),
+            form.get("spread_delta", ""),
+        )
+        said = ("ok" if added else "warn", f"{added} option rows added.")
+    elif action != "save":
+        raise HTTPException(status_code=404, detail="No such step")
+    _store(db, intake, draft)
+    context = _review_context(operator, intake.customer_key, intake, pages, draft, form)
+    context["said"] = said
+    return _page(request, "review.html", context)
+
+
+@app.post(
+    "/customers/{key}/intakes/{intake_id}/review/import", response_class=HTMLResponse
+)
+def review_import(
+    request: Request,
+    key: str,
+    intake_id: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_step_up),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Check (dry run) or import the reviewed rows through the menu import of
+    PR 2: the same reason, fingerprint and one-time token. Every price must be
+    confirmed before the import; a successful import deletes the intake's
+    files and rows at once."""
+    _checked(request, form)
+    intake = _intake(db, key, intake_id)
+    stack = _stack(db, intake.customer_key)
+    pages = _pages(db, intake)
+    draft = review.from_form(form, len(pages))
+    _store(db, intake, draft)
+    context = _review_context(operator, stack.key, intake, pages, draft, form)
+    if form.get("action") == "import" and context["unconfirmed"]:
+        context["said"] = (
+            "danger",
+            REVIEW_UNCONFIRMED.format(n=context["unconfirmed"]),
+        )
+        return _page(request, "review.html", context, 409)
+    status = _import_set(db, operator, stack, form, context)
+    found = context["found"]
+    if found is not None:
+        told = [*found.warnings, *(found.report.warnings if found.report else [])]
+        context["warned"] = review.check(draft, found.errors, told)
+    if found is not None and found.report and not found.report.dry_run:
+        intakes.remove(db, intake, operator.name, now(), "imported")
+        context["imported"] = True
+    return _page(request, "review.html", context, status)
+
+
 @app.post("/customers/{key}/calls", response_class=HTMLResponse)
 def customer_calls(
     request: Request,
@@ -1551,6 +1723,19 @@ def menu_import(
     _checked(request, form)
     stack = _stack(db, key)
     context = _menu_context(operator, stack.key, form)
+    status = _import_set(db, operator, stack, form, context)
+    return _page(request, "menu.html", context, status)
+
+
+def _import_set(
+    db: Session,
+    operator: access.Operator,
+    stack: customers.Stack,
+    form: dict[str, str],
+    context: dict[str, Any],
+) -> int:
+    """The check or import of the set in `context` (the menu page's and the
+    intake review's), its outcome written into `context`; the page's status."""
     files, switches = context["files"], context["switches"]
     action = form.get("action", "")
     if action not in ("check", "import"):
@@ -1560,16 +1745,16 @@ def menu_import(
     )
     if reason is None:
         context["said"] = ("danger", "Choose a reason and give a ticket number.")
-        return _page(request, "menu.html", context, 400)
+        return 400
     if customers.MENU_FILES[0] not in files:
         context["said"] = ("danger", MENU_EMPTY)
-        return _page(request, "menu.html", context, 400)
+        return 400
     dry_run = action == "check"
     fingerprint = _fingerprint(files, switches)
     if not dry_run:
         if form.get("checked", "") != fingerprint:
             context["said"] = ("danger", MENU_CHANGED)
-            return _page(request, "menu.html", context, 409)
+            return 409
         try:
             sent = bytes.fromhex(form.get("once", ""))
         except ValueError:
@@ -1583,7 +1768,7 @@ def menu_import(
             is None
         ):
             context["said"] = ("danger", SENT_BEFORE)
-            return _page(request, "menu.html", context, 409)
+            return 409
     detail = {
         "reason": context["category"],
         "reference": reason.partition(" ")[2],
@@ -1624,4 +1809,4 @@ def menu_import(
         target=stack.key,
     )
     db.commit()
-    return _page(request, "menu.html", context)
+    return 200
