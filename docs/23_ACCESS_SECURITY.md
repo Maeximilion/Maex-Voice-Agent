@@ -812,6 +812,11 @@ guest's data.
   no link is in an audit row, a log line or an address; the request log holds the path only.
   An operator account cannot be named `cli`: `operator:cli` is the command line's actor in a
   stack's audit log.
+  Built (#572 PR 2, 08.12.2026; docs/04 §Ops API "Menu import"): `POST /v1/ops/menu/import`
+  takes a CSV set as text and runs the importer's own checks, with the reason category
+  `menu_change`. The dashboard page sends a dry run first and imports only the set that check
+  covered, once (fingerprint and page token); prices change only with their switch, and dropping
+  more than half of the menu stays refused over this API.
 - The actor header is trusted only because only the dashboard holds `OPS_TOKEN`; the dashboard sets
   it from the session, never from user input.
 - **A stack's answer is input from outside** (built with the customer list, 16.11.2026,

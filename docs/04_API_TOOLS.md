@@ -724,7 +724,7 @@ as every other request (the token is checked before the body's error is, also fo
 
 - Guest data, so two more headers are required (docs/23 §8, `core/ops_reason.py`):
   `X-Ops-Reason: <category> #<number>`, the category one of `restaurant_report`, `guest_complaint`,
-  `alarm`, `data_request` and the number a ticket or issue number of one to nine digits, never free
+  `alarm`, `data_request`, `menu_change` (#572) and the number a ticket or issue number of one to nine digits, never free
   text; and `X-Ops-Actor: <operator account>`. A missing or malformed header: 400 `invalid_input`,
   nothing read, nothing written.
 - Before a row is read the stack writes and commits `audit_log`: actor `operator:<account>`, action
@@ -823,3 +823,29 @@ wrong customer changes nobody's restaurant. A missing reason or account is 400 `
   missing field never signs out every device. A PIN is taken as any short text and refused by the
   domain, so no validation message is built around one.
 - Not measured: none of these is on a call's path.
+
+### Menu import (#572 PR 2)
+
+`POST /v1/ops/menu/import` takes a ready CSV set of docs/14 and replaces `scripts/import_menu.py`
+on a customer's server. Headers as for the access steps: `OPS_TOKEN`, `X-Ops-Customer`,
+`X-Ops-Reason` (usually `menu_change #<ticket>`) and `X-Ops-Actor`.
+
+| Field | Meaning |
+|---|---|
+| `files` | `{"menu_items.csv": "<text>", ...}`: `menu_items.csv` required, `item_options.csv`, `item_allergens.csv` and `item_aliases.csv` optional (a missing file leaves that part as it is); at most 500,000 characters each (`schemas/ops.py` `MAX_CSV_CHARS`); any other name is `invalid_input` |
+| `dry_run` | default `true`: every row goes to the database and is rolled back |
+| `apply_price_changes` | default `false`: changed prices of dishes already on the menu are listed, not applied (T-4.9) |
+| `deactivate_missing` | default `false`: dishes not in the file become inactive (register as the source); more than half of the active menu is always refused, there is no switch for it here |
+
+The answer is `{"tenant", "errors", "warnings", "problem", "report"}`: `errors` are the files'
+own faults from `importer.parse` (nothing is sent to the database), `problem` one sentence why
+nothing was stored (more than half of the menu, the same number twice, a row the database
+refused, or a commit whose outcome is unknown), and `report` the importer's `Report` with
+`changed`. The stack's audit row is the importer's own `menu.imported`, written only when the
+import changed something, with `actor` `operator:<account>` and the reason in its payload.
+
+The dashboard's menu page (`/customers/<key>/menu`, behind the step-up) sends a check (a dry
+run) first; the import button appears only on the page of a clean check, carries that check's
+fingerprint of files and switches and the page's one-time token, and is refused when either
+changed. Both requests are in the operator's audit (`customer.menu_import_asked`, then `_done`,
+`_not_done` or `_unclear`).

@@ -1,6 +1,7 @@
 # 14 – Menü-Importformat
 
 > Die Karte wird im Chat aus PDF oder Fotos in diese CSV-Dateien gebracht. Claude Code importiert sie mit `scripts/import_menu.py`. Das Format ist der Vertrag zwischen beiden Seiten.
+> Since #572 PR 2 (08.12.2026) the operator dashboard imports the same set into a customer's stack (menu page of the customer, dry run first, docs/04 §Ops API "Menu import"); the script stays for the workbench.
 > Ablage: `imports/` (im `.gitignore`). UTF-8, Semikolon als Trenner, Dezimalkomma bei Preisen.
 > Zweite Quelle seit 26.09.2026: die Artikeldateien der Kasse (`.dbf`), Zuordnung im letzten Abschnitt. Ein Umwandler (T-4.11) macht daraus diese CSV-Dateien, der Import bleibt einer.
 
