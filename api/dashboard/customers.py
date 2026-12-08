@@ -669,7 +669,7 @@ def _notes(status: StackStatus) -> list[str]:
 def _at_once[Found](
     asks: list[tuple[str, Callable[[httpx.Client], Found]]],
     client: Callable[[], httpx.Client] | None = None,
-    deadline_seconds: float = DEADLINE_SECONDS,
+    deadline_seconds: float | None = None,
 ) -> list[Found | str]:
     """Every question (a customer's key and what to ask) at once: each one's
     answer, or the sentence why there is none. All of them together have
@@ -684,7 +684,7 @@ def _at_once[Found](
     found: list[Found | str] = []
     try:
         asked = [pool.submit(ask, http) for _, ask in asks]
-        deadline = time.monotonic() + deadline_seconds
+        deadline = time.monotonic() + (deadline_seconds or DEADLINE_SECONDS)
         for (key, _), answer in zip(asks, asked, strict=True):
             try:
                 found.append(answer.result(max(0.0, deadline - time.monotonic())))
