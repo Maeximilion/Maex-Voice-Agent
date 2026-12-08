@@ -927,8 +927,9 @@ exploit, which sanitising in a sealed container addresses.
   `Content-Disposition: inline`, the right image type and `nosniff`.
 - **Deletion:** originals and copies are deleted when the operator removes the intake, and 14 days after its last upload or
   look (the dashboard's pruner, hourly, which also removes a folder named like an intake that no
-  live intake owns); with the import (#572 PR 3) also when the import of that intake succeeds. Where the extraction model sends data out of the server is a
-  decision of its own in #572 (cost and data leaving, Maxi).
+  live intake owns); a successful import of that intake deletes its files and its draft at once (#572 PR 3).
+- **Review draft (#572 PR 3):** the rows the operator is reviewing are saved as JSONB in `menu_intakes.draft` on the intake's own row (migration `op009_intake_draft`), cleared with the intake by removal, pruning or a successful import.
+- **Extraction model (decision 2, Maxi 08.12.2026, #572 PR 4):** workbench only, a local vision model; no hosted provider ever sees a page, and the operator server (no GPU) never talks to a model. Pages leave the server only as the sanitised PNGs the operator saves from the review for `scripts/menu_extract.py`; the extracted CSV files are pasted back into the review by hand.
 
 ## 10. New libraries this design needs
 

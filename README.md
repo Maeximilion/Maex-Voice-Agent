@@ -354,6 +354,7 @@ Workflow, branch names, commit format, and labels are in [CONTRIBUTING.md](CONTR
 - `make eval` measures the rule-based stand-in model (`sim/scripted_llm.py`); tokens and cost per case are empty there. `make eval MODEL=<name>` runs the same cases on a model of the server in `LLM_BASE_URL` (or a `claude-*` model with `ANTHROPIC_API_KEY`) and fills them, with the model turn time (p50 / p95). The cost per case stays empty when `MODEL` names another model than `LLM_MODEL`: the prices in `.env` are not its own. The first model to pass the cases suite is Claude Haiku 5.5 with effort `low` (72/107, no hard violation, 23.11.2026, `docs/18_MODEL_SELECTION.md` §8); none passes the targets yet, and the prompt work is open (issue #37).
 - Behind a TLS-terminating proxy, `pip install` in image build fails with `CERTIFICATE_VERIFY_FAILED`. Fix: place the proxy's CA cert as `api/ca-bundle.crt` (in `.gitignore`), the build auto-includes it.
 - The README images are SVG files with their own midnight background, so they look the same in GitHub's light and dark theme. The call flow reveals its rows one after another in browsers that run CSS animation; where motion is reduced, the whole picture shows at once. The social preview (`.github/assets/social-preview.png`) has to be uploaded by hand in the repository settings, the API cannot set it.
+- Menu extraction from a menu intake's pages runs only on the workbench GPU as a CLI step (`scripts/menu_extract.py`), never on the server; its accuracy numbers come with the PR.
 
 ## License and contact
 

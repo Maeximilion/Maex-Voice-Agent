@@ -100,7 +100,7 @@ def _id(text: str) -> uuid.UUID | None:
     return found if str(found) == text else None
 
 
-def _locked(db: Session, intake_id: uuid.UUID) -> MenuIntake | None:
+def lock_row(db: Session, intake_id: uuid.UUID) -> MenuIntake | None:
     """The intake's row under its lock, as the database has it now: without
     populate_existing the session's earlier copy would hide a `deleted_at`
     another request committed meanwhile."""
@@ -219,7 +219,7 @@ def admit(
     A file whose row does not commit is deleted again, original or part."""
     final = part.with_name(str(file_id))
     try:
-        locked = _locked(db, intake.id)
+        locked = lock_row(db, intake.id)
         if locked is None or locked.deleted_at is not None:
             raise Refused("this intake was removed", 409)
         count = db.scalar(
@@ -338,7 +338,7 @@ def remove(
     one that took it before has its file deleted here with the rest. A file
     still streaming leaves at most a folder `prune` removes as a stray. With
     `untouched_before` (the pruner) an intake touched since is kept."""
-    locked = _locked(db, intake.id)
+    locked = lock_row(db, intake.id)
     if (
         locked is None
         or locked.deleted_at is not None
@@ -347,6 +347,8 @@ def remove(
         db.rollback()
         return False
     locked.deleted_at = at
+    # The review's rows go with the files they were read from.
+    locked.draft = None
     audit(
         db,
         actor,
