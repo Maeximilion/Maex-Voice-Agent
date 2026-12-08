@@ -29,7 +29,9 @@ names it and nothing else. A change of the operator's own factors names
 account has a passkey (D37).
 """
 
+import hashlib
 import hmac
+import json
 import logging
 import re
 import secrets
@@ -285,7 +287,11 @@ def _percent(value: int | None) -> str:
 
 
 def _euro(cents: int | None) -> str:
-    return DASH if cents is None else f"{cents // 100}.{cents % 100:02d} EUR"
+    if cents is None:
+        return DASH
+    # Integer arithmetic on the amount, the sign apart: -50 is -0.50, not -1.50.
+    sign, cents = ("-" if cents < 0 else ""), abs(cents)
+    return f"{sign}{cents // 100}.{cents % 100:02d} EUR"
 
 
 def _duration(seconds: int | None) -> str:
@@ -1455,3 +1461,167 @@ def customer_manage(
             db, holder, _form_token(stack.key), now()
         ).hex()
     return _page(request, "manage.html", context)
+
+
+# The menu import (#572 PR 2): a ready CSV set of docs/14, checked by a dry run
+# on the customer's stack, then imported from the page that showed the check.
+MENU_CHANGED = "The files or switches changed since the check. Check them again."
+MENU_EMPTY = "Nothing was sent: menu_items.csv is required."
+
+
+def _menu_token(key: str, fingerprint: str) -> str:
+    """The page's token holds for the set its check covered, nothing else."""
+    return f"menu:{key}:{fingerprint}"
+
+
+def _menu_set(form: dict[str, str]) -> tuple[dict[str, str], dict[str, bool]]:
+    """The files the form holds (an empty field is a file not given) and the
+    two switches, as the stack takes them."""
+    files = {
+        # A byte order mark of a spreadsheet export is no part of the header,
+        # and a browser sends a text field's line breaks as CRLF: the script
+        # reads them as LF, so a quoted multi-line cell is stored the same.
+        name: form[name]
+        .removeprefix("\ufeff")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        for name in customers.MENU_FILES
+        if form.get(name, "").strip()
+    }
+    switches = {
+        "apply_price_changes": form.get("apply_price_changes") == "on",
+        "deactivate_missing": form.get("deactivate_missing") == "on",
+    }
+    return files, switches
+
+
+def _fingerprint(files: dict[str, str], switches: dict[str, bool]) -> str:
+    """What a check covered: the import is taken only for the same set."""
+    text = json.dumps([files, switches], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _menu_context(
+    operator: access.Operator, key: str, form: dict[str, str]
+) -> dict[str, Any]:
+    files, switches = _menu_set(form)
+    return {
+        "operator": operator,
+        "key": key,
+        "reasons": ops_reason.MENU_REASONS,
+        "category": form.get("reason", ""),
+        "reference": form.get("reference", ""),
+        "files": files,
+        "file_names": customers.MENU_FILES,
+        "switches": switches,
+        "found": None,
+        "said": None,
+        "once": "",
+        "checked": "",
+    }
+
+
+@app.get("/customers/{key}/menu", response_class=HTMLResponse)
+def menu_page(
+    request: Request,
+    key: str,
+    operator: access.Operator = Depends(require_step_up),
+    db: Session = Depends(get_db),
+) -> Response:
+    """The empty form: nothing is asked of the stack yet."""
+    stack = _stack(db, key)
+    return _page(request, "menu.html", _menu_context(operator, stack.key, {}))
+
+
+@app.post("/customers/{key}/menu", response_class=HTMLResponse)
+def menu_import(
+    request: Request,
+    key: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_step_up),
+    db: Session = Depends(get_db),
+) -> Response:
+    """A dry run (`check`) or the import (`import`) of the set the form holds.
+    Both are in the operator's audit before the stack is asked, with what came
+    of it in a second row; the stack writes its own `menu.imported` row with
+    the account and reason. The import is taken once (the page's token, as the
+    manage page) and only for the set its check covered: the token is bound to
+    the set's fingerprint (`checked`), so a set edited after the check is
+    checked again, never imported unseen."""
+    _checked(request, form)
+    stack = _stack(db, key)
+    context = _menu_context(operator, stack.key, form)
+    files, switches = context["files"], context["switches"]
+    action = form.get("action", "")
+    if action not in ("check", "import"):
+        raise HTTPException(status_code=404, detail="No such step")
+    reason = ops_reason.reason(
+        context["category"], context["reference"], ops_reason.MENU_REASONS
+    )
+    if reason is None:
+        context["said"] = ("danger", "Choose a reason and give a ticket number.")
+        return _page(request, "menu.html", context, 400)
+    if customers.MENU_FILES[0] not in files:
+        context["said"] = ("danger", MENU_EMPTY)
+        return _page(request, "menu.html", context, 400)
+    dry_run = action == "check"
+    fingerprint = _fingerprint(files, switches)
+    if not dry_run:
+        if form.get("checked", "") != fingerprint:
+            context["said"] = ("danger", MENU_CHANGED)
+            return _page(request, "menu.html", context, 409)
+        try:
+            sent = bytes.fromhex(form.get("once", ""))
+        except ValueError:
+            sent = b""
+        holder = passkeys.for_session(operator.session_id)
+        if (
+            not sent
+            or passkeys.take(
+                db, holder, _menu_token(stack.key, fingerprint), now(), sent
+            )
+            is None
+        ):
+            context["said"] = ("danger", SENT_BEFORE)
+            return _page(request, "menu.html", context, 409)
+    detail = {
+        "reason": context["category"],
+        "reference": reason.partition(" ")[2],
+        "dry_run": dry_run,
+        "files": sorted(files),
+    } | switches
+    access.audit(
+        db, operator.name, "customer.menu_import_asked", detail, target=stack.key
+    )
+    db.commit()
+    found = customers.import_menu(
+        stack, files, dry_run=dry_run, actor=operator.name, reason=reason, **switches
+    )
+    if isinstance(found, str):
+        unclear = not dry_run and found not in customers.NOTHING_DONE
+        outcome = "unclear" if unclear else "not_done"
+        said = f"{stack.key} {found}."
+        if unclear:
+            said += " It is unknown whether the import was stored: run a check with the same files."
+        context["said"] = ("danger", said)
+    else:
+        outcome = "done" if found.report else "unclear" if found.unclear else "not_done"
+        context["found"] = found
+        if found.report and dry_run:
+            context["checked"] = fingerprint
+            context["once"] = passkeys.issue(
+                db,
+                passkeys.for_session(operator.session_id),
+                _menu_token(stack.key, fingerprint),
+                now(),
+            ).hex()
+    problem = found if isinstance(found, str) else found.problem
+    access.audit(
+        db,
+        operator.name,
+        f"customer.menu_import_{outcome}",
+        detail | ({"problem": problem} if problem else {}),
+        target=stack.key,
+    )
+    db.commit()
+    return _page(request, "menu.html", context)

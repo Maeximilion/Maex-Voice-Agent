@@ -67,6 +67,22 @@ SETUP_LINK_PATH = "/v1/ops/access/setup-link"
 CALL_MODE_PATH = "/v1/ops/call-mode"
 TEAM_PHONE_PATH = "/v1/ops/team-phone"
 TEAM_PHONE_STANDARD_PATH = "/v1/ops/team-phone/standard"
+MENU_IMPORT_PATH = "/v1/ops/menu/import"
+# The CSV set of docs/14, under the names the stack takes (#572 PR 2).
+MENU_FILES = (
+    "menu_items.csv",
+    "item_options.csv",
+    "item_allergens.csv",
+    "item_aliases.csv",
+)
+# An import writes a whole menu: it may take longer than a status read (about
+# 2 s for 400 dishes), but it must end before the proxy in front of the
+# dashboard gives up on the page (`response_header_timeout` in
+# deploy/caddy/ops.caddy), or the operator never sees what came of it.
+IMPORT_TIMEOUT_SECONDS = 20.0
+IMPORT_DEADLINE_SECONDS = 25.0
+MAX_IMPORT_ANSWER_BYTES = 512 * 1024
+MAX_REPORT_LINES = 2000
 # `/customers/rows` is the list's refresh, so no customer's page can be there.
 RESERVED_KEYS = frozenset({"rows"})
 TIMEOUT_SECONDS = 3.0
@@ -346,6 +362,54 @@ class _Error(_Answer):
     message: str = ""
 
 
+# One line of the importer: a warning names every dish without an alias in one
+# sentence, so a few hundred dishes make it long. The answer's byte cap holds.
+Line = Annotated[str, Field(max_length=20_000)]
+Cents = Annotated[int, Field(ge=-(10**9), le=10**9)]
+Lines = Annotated[list[Line], Field(max_length=MAX_REPORT_LINES)]
+Numbers = Annotated[list[Short], Field(max_length=MAX_REPORT_LINES)]
+
+
+class _MenuReport(_Answer):
+    """The importer's report (`api/domain/menu/importer.py` `Report`)."""
+
+    dry_run: bool
+    changed: bool
+    items_new: Numbers
+    items_updated: Numbers
+    items_not_in_file: Numbers
+    items_deactivated: Numbers
+    price_changes: Annotated[
+        list[tuple[Short, Cents, Cents]], Field(max_length=MAX_REPORT_LINES)
+    ]
+    option_price_changes: Annotated[
+        list[tuple[Short, Short, Short, Cents, Cents]],
+        Field(max_length=MAX_REPORT_LINES),
+    ]
+    options_differ: Numbers
+    price_changes_applied: bool
+    suggest_deactivate: bool
+    options_added: Count
+    options_removed: Count
+    options_changed: Count
+    allergens_changed: Numbers
+    aliases_added: Count
+    aliases_removed: Count
+    warnings: Lines
+
+
+class StackImport(_Named):
+    """`POST /v1/ops/menu/import`: the files' errors, or the one sentence why
+    nothing was stored, or the report (#572 PR 2)."""
+
+    errors: Lines
+    warnings: Lines
+    problem: Line | None
+    # The commit's outcome is unknown: the import may have been stored.
+    unclear: bool
+    report: _MenuReport | None
+
+
 class _Envelope[Asked: _Named](_Answer):
     """The API's answer hull (`api/core/envelope.py`): data, or an error code."""
 
@@ -607,6 +671,7 @@ def _notes(status: StackStatus) -> list[str]:
 def _at_once[Found](
     asks: list[tuple[str, Callable[[httpx.Client], Found]]],
     client: Callable[[], httpx.Client] | None = None,
+    deadline_seconds: float | None = None,
 ) -> list[Found | str]:
     """Every question (a customer's key and what to ask) at once: each one's
     answer, or the sentence why there is none. All of them together have
@@ -621,7 +686,7 @@ def _at_once[Found](
     found: list[Found | str] = []
     try:
         asked = [pool.submit(ask, http) for _, ask in asks]
-        deadline = time.monotonic() + DEADLINE_SECONDS
+        deadline = time.monotonic() + (deadline_seconds or DEADLINE_SECONDS)
         for (key, _), answer in zip(asks, asked, strict=True):
             try:
                 found.append(answer.result(max(0.0, deadline - time.monotonic())))
@@ -891,3 +956,59 @@ def manage(
     if asked.path == SETUP_LINK_PATH and isinstance(found, StackAccess):
         return found if found.link else NO_LINK
     return found
+
+
+def _import_client() -> httpx.Client:
+    return httpx.Client(
+        timeout=IMPORT_TIMEOUT_SECONDS, follow_redirects=False, trust_env=False
+    )
+
+
+def import_menu(
+    customer: Stack,
+    files: dict[str, str],
+    *,
+    dry_run: bool,
+    apply_price_changes: bool,
+    deactivate_missing: bool,
+    actor: str,
+    reason: str,
+    client: Callable[[], httpx.Client] | None = None,
+) -> StackImport | str:
+    """A ready CSV set into the customer's menu, or its dry run (#572 PR 2).
+    The stack runs the importer's own checks and writes its `menu.imported`
+    row with the operator's account and the reason. `actor` is the session's
+    account, never something a form sent."""
+    if (
+        not ops_reason.ACTOR.fullmatch(actor)
+        or ops_reason.parse(reason, ops_reason.MENU_REASONS) is None
+    ):
+        raise ValueError("no account or no reason: nothing is asked")
+    if set(files) - set(MENU_FILES) or MENU_FILES[0] not in files:
+        raise ValueError("not a CSV set of docs/14")
+
+    def ask(http: httpx.Client) -> StackImport | str:
+        return _fetch(
+            http,
+            customer,
+            MENU_IMPORT_PATH,
+            _Envelope[StackImport],
+            headers=_named(
+                customer,
+                **{ops_reason.REASON_HEADER: reason, ops_reason.ACTOR_HEADER: actor},
+            ),
+            limit=MAX_IMPORT_ANSWER_BYTES,
+            method="POST",
+            sent={
+                "files": files,
+                "dry_run": dry_run,
+                "apply_price_changes": apply_price_changes,
+                "deactivate_missing": deactivate_missing,
+            },
+        )
+
+    return _at_once(
+        [(customer.key, ask)],
+        client or _import_client,
+        deadline_seconds=IMPORT_DEADLINE_SECONDS,
+    )[0]

@@ -28,11 +28,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from api.core import envelope
 from api.core import time as clock
-from api.core.auth import require_ops_reason, require_ops_token
+from api.core.auth import require_menu_reason, require_ops_reason, require_ops_token
 from api.core.errors import Conflict, NotFound
 from api.core.ops_reason import NO_RESTAURANT, OpsReader
 from api.db import get_db
@@ -40,9 +41,18 @@ from api.domain import operator
 from api.domain.access.sessions import stack_tenant_id
 from api.domain.calls.figures import Figures
 from api.domain.calls.log import call_for_support, calls_for_support
+from api.domain.menu import importer
 from api.domain.status import overview
 from api.models import Tenant
-from api.schemas.ops import CallMode, PinSet, PinShown, SetupLink, SignOut, TeamPhone
+from api.schemas.ops import (
+    CallMode,
+    MenuImport,
+    PinSet,
+    PinShown,
+    SetupLink,
+    SignOut,
+    TeamPhone,
+)
 
 router = APIRouter(prefix="/v1/ops", dependencies=[Depends(require_ops_token)])
 
@@ -270,3 +280,64 @@ def team_phone_standard(
         session, tenant, body.number, clock.utcnow(), by, seen=body.seen
     )
     return _access(session, tenant)
+
+
+# Why an import stored nothing, for a cause the files' checks do not name.
+TOO_MANY_GONE = "It would deactivate more than half of the active menu: nothing stored."
+DATABASE_REFUSED = "The database refused a row: nothing stored."
+OUTCOME_UNKNOWN = (
+    "The commit did not finish, so it is unknown whether the import was stored."
+    " Run a dry run with the same files: if it counts no change, it was."
+)
+
+
+@router.post("/menu/import")
+def menu_import(
+    body: MenuImport,
+    by: OpsReader = Depends(require_menu_reason),
+    tenant: Tenant = Depends(_customer),
+    session: Session = Depends(get_db),
+) -> JSONResponse:
+    """The importer as `scripts/import_menu.py` runs it, under the operator's
+    account and reason. The audit row is the importer's own `menu.imported`,
+    written only when the import changed something. `unclear` marks the one
+    problem after which the import may still have been stored."""
+    plan = importer.parse({str(name): text for name, text in body.files.items()})
+    report: importer.Report | None = None
+    problem: str | None = None
+    if plan.ok:
+        try:
+            report = importer.apply(
+                session,
+                tenant.id,
+                plan,
+                apply_price_changes=body.apply_price_changes,
+                deactivate_missing=body.deactivate_missing,
+                dry_run=body.dry_run,
+                actor=by.actor,
+                reason={"reason": by.reason, "reference": by.reference},
+            )
+        except importer.MassDeactivationError:
+            problem = TOO_MANY_GONE
+        except ValueError as exc:
+            # The menu holds the same number twice (23A and 23a): a person decides.
+            problem = str(exc)
+        except importer.CommitOutcomeUnknownError:
+            problem = OUTCOME_UNKNOWN
+        except DBAPIError:
+            session.rollback()
+            problem = DATABASE_REFUSED
+    return envelope.ok(
+        jsonable_encoder(
+            {
+                "tenant": _names(tenant),
+                "errors": plan.errors,
+                "warnings": plan.warnings,
+                "problem": problem,
+                "unclear": problem == OUTCOME_UNKNOWN,
+                "report": asdict(report) | {"changed": report.changed}
+                if report
+                else None,
+            }
+        )
+    )
