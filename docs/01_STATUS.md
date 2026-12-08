@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 08.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.29
+> Status: 08.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.30
 
 ---
 
@@ -181,6 +181,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.1.30 · 08.12.2026:** #1175 deep review follow-up: Enter saves the menu review, aliases without a number stay apart, an empty review never imports, the score compares amounts (#1174 truth: 78.9 percent without an edit)
 - **v3.1.29 · 08.12.2026:** Claude runs production migrations itself, backup first, old backups deleted (Maxi, 08.12.2026); no operator server exists yet, so op009 has nowhere to run
 - **v3.1.28 · 08.12.2026:** #572 PR 3+4+5: menu review, workbench extraction and its measurement
 - **v3.1.27 · 08.12.2026:** #572 PR 2: menu import over the ops API and the dashboard, checked by a dry run, deep review fixed

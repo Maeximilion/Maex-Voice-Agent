@@ -78,7 +78,9 @@ def _text(raw: Any) -> str:
     """A printed field as one line: strings only, no control characters."""
     if not isinstance(raw, str):
         return ""
-    return " ".join("".join(c for c in raw if c.isprintable()).split())[:MAX_TEXT]
+    # Whitespace first: a line break or no-break space is not printable and
+    # would glue two words together.
+    return "".join(c for c in " ".join(raw.split()) if c.isprintable())[:MAX_TEXT]
 
 
 def _answer(content: str) -> dict[str, Any]:
@@ -115,7 +117,10 @@ def ask(
     }
     response = client.post(f"{base_url.rstrip('/')}/chat/completions", json=sent)
     response.raise_for_status()
-    data = response.json()
+    try:
+        data = response.json()
+    except ValueError as bad:
+        raise Refused("the server did not answer with JSON") from bad
     try:
         content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as bad:
@@ -229,6 +234,10 @@ def extract(
     prompt = PROMPT.read_text(encoding="utf-8")
     collected = Collected()
     meta: dict[str, Any] = {"model": model, "prompt": PROMPT.name, "pages": []}
+    for path in pages:
+        # Every page is judged before the first request, not after minutes of GPU.
+        with path.open("rb") as head:
+            kind(head.read(16))
     with client() as http:
         for number, path in enumerate(pages, start=1):
             started = clock()

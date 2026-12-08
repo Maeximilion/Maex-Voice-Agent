@@ -122,9 +122,20 @@ def from_json(raw: dict[str, Any] | None) -> Draft:
     )
 
 
+def _number(value: str) -> int | None:
+    """A small count from a form or CSV field; None for anything else (int()
+    refuses strings over 4300 digits with a ValueError, a 500)."""
+    return int(value) if value.isdecimal() and len(value) <= 6 else None
+
+
 def _count(form: dict[str, str], name: str, cap: int) -> int:
-    value = form.get(name, "")
-    return min(int(value), cap) if value.isdecimal() else 0
+    return min(_number(form.get(name, "")) or 0, cap)
+
+
+def ordinal(value: str, pages: int) -> int:
+    """A page ordinal of the intake, or "no page" for anything else."""
+    found = _number(value)
+    return found if found is not None and found <= pages else NO_PAGE
 
 
 def from_form(form: dict[str, str], pages: int) -> Draft:
@@ -135,10 +146,9 @@ def from_form(form: dict[str, str], pages: int) -> Draft:
         at = f"item-{i}-"
         if form.get(at + "drop") == "on":
             continue
-        page = form.get(at + "page", "")
         draft.items.append(
             Item(
-                page=int(page) if page.isdecimal() and int(page) <= pages else NO_PAGE,
+                page=ordinal(form.get(at + "page", ""), pages),
                 number=form.get(at + "number", "").strip(),
                 name=form.get(at + "name", "").strip(),
                 category=form.get(at + "category", "").strip(),
@@ -182,11 +192,14 @@ def _yes(value: str) -> bool:
     return value.strip().lower() in ("ja", "yes", "true", "1", "x")
 
 
-def loaded(files: dict[str, str], pages: int) -> Draft:
+def loaded(files: dict[str, str], pages: int, told: list[str] | None = None) -> Draft:
     """A draft from a docs/14 CSV set, as `scripts/menu_extract.py` writes it
     (with its extra columns `page` and `unreadable`) or typed elsewhere. Every
     price starts unconfirmed; an allergen file is never read. A set larger
-    than the review holds is refused whole (ValueError), never cut."""
+    than the review holds is refused whole (ValueError), never cut. An alias
+    goes to the dish of its number; one without a number, or whose number no
+    dish has, is left out and counted into `told`: dishes without a printed
+    number would otherwise share each other's aliases."""
     items = _rows(files.get(MENU_FILE))
     options = _rows(files.get(OPTIONS_FILE))
     if len(items) > MAX_ITEMS or len(options) > MAX_OPTIONS:
@@ -196,10 +209,9 @@ def loaded(files: dict[str, str], pages: int) -> Draft:
         )
     draft = Draft()
     for row in items:
-        page = row.get("page", "")
         draft.items.append(
             Item(
-                page=int(page) if page.isdecimal() and int(page) <= pages else NO_PAGE,
+                page=ordinal(row.get("page", ""), pages),
                 number=row.get("number", ""),
                 name=row.get("name", ""),
                 category=row.get("category", ""),
@@ -213,11 +225,19 @@ def loaded(files: dict[str, str], pages: int) -> Draft:
     aliases: dict[str, list[str]] = {}
     for row in _rows(files.get(ALIASES_FILE)):
         if row.get("alias"):
-            aliases.setdefault(canonical_card(row.get("number", "")), []).append(
-                row["alias"]
-            )
+            number = row.get("number", "")
+            key = canonical_card(number) if number else ""
+            aliases.setdefault(key, []).append(row["alias"])
+    numbered = {canonical_card(i.number) for i in draft.items if i.number}
     for item in draft.items:
-        item.aliases = ", ".join(aliases.get(canonical_card(item.number), []))
+        if item.number:
+            item.aliases = ", ".join(aliases.get(canonical_card(item.number), []))
+    left = sum(len(v) for k, v in aliases.items() if k not in numbered)
+    if left and told is not None:
+        told.append(
+            f"{left} alias{'es' if left != 1 else ''} named no dish by its number "
+            "and {} left out.".format("were" if left != 1 else "was")
+        )
     for row in options:
         draft.options.append(
             Option(
