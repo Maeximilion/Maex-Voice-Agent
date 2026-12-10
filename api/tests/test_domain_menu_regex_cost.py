@@ -24,7 +24,7 @@ import time
 
 import pytest
 
-from api.domain.menu import split, wishes
+from api.domain.menu import search, split, wishes
 from api.domain.menu.numberwords import (
     fold,
     inside_split,
@@ -153,6 +153,10 @@ CASES = [
         split.cut_at_separators,
         "die 23" + ", mit x" * (LENGTH // 2),
     ),
+    # search.py, _WISH_PIECES behind a wish (#1110 deep review): a run of
+    # spaces with no separator took 11 s.
+    ("_WISH_PIECES, spaces", search._WISH_PIECES.split, "x" + " " * LENGTH + "y"),
+    ("_WISH_PIECES, tabs before und", search._WISH_PIECES.split, "x" + "\t" * LENGTH),
 ]
 
 

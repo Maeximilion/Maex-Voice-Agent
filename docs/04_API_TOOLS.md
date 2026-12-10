@@ -375,7 +375,19 @@ in full behind a removal stays a position of its own („die 23 ohne Karotten
 und Pho Bo"); the start of a name is asked about. A card number the name search would strip („die 13, aber mit
 Garnelen", „Frühlingsrollen, doch die 24") makes the search ask for the
 number instead of taking the dish named like the wish; a number followed by a
-dish name is its count („die 2 Frühlingsrollen").
+dish name is its count („die 2 Frühlingsrollen", also „die 2 Stück" or „die 2
+großen Frühlingsrollen", never across a pause, „und" or a wish word). Since
+the deep review of 08.12.2026: a dish named in full stays a dish of its own
+behind a wish, also with „mit" in its name („Rind mit Zwiebeln", „Chop Suey
+mit Huhn"), in another spelling („Wan Tan Suppe", „Miso Suppe", „Gebratenen
+Reis") or behind a lead word („und auch Frühlingsrollen"); a dish said with
+its own number („Pho Bo die 13") is that dish; a number not on the card says
+so; a code counts as a card number unless it is a word of a name
+(„Rumpsteak 200g") or a count („x2"); a wish that is the rest of the dish's
+own name („Schnitzel mit Pommes und Salat") hides no dish; only the piece
+with the hidden dish asks, the positions in front of it stay booked („Pho Bo
+und Pad Thai ohne Erdnüsse plus Gyoza"); and a closing word after a full stop
+(„Und danke.") orders nothing.
 
 **Harte Regel:** Der Agent darf nur eine Position übernehmen, die eine `menu_item_id` aus diesem Tool trägt. Bei `ambiguous` wird nachgefragt, nicht gewählt.
 
