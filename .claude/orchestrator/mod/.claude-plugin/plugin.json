@@ -1,0 +1,6 @@
+{
+  "name": "orchestrator",
+  "version": "0.1.0",
+  "description": "Local clock of the Orchestrator: reads plan usage each minute, runs scripts/orch/pace.py, shows a pane and wakes its own session with the ORCH-STATUS line. Pane structure and UX rules (state in words beside every colour, buttons named by their action) from ui-ux-pro-max; palette from the repository brand.",
+  "types": "./types/index.d.ts"
+}
