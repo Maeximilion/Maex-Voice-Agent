@@ -1155,9 +1155,6 @@ def test_an_allergy_before_an_aber_keeps_its_ingredient(
     [
         "Pho Bo, aber ohne Koriander",
         "zwei Pho Bo, aber einmal ohne Koriander",
-        # The number named instead of the dish is not dropped either.
-        "Ente knusprig oder die 13, aber ohne Reis",
-        "Frühlingsrollen, doch die 24, aber ohne Koriander",
     ],
 )
 def test_a_name_with_a_joined_wish_is_offered_not_taken(session, tenant_id, said):
@@ -1168,17 +1165,45 @@ def test_a_name_with_a_joined_wish_is_offered_not_taken(session, tenant_id, said
 @pytest.mark.parametrize(
     "said",
     [
+        "Ente knusprig oder die 13, aber ohne Reis",
+        "Frühlingsrollen, doch die 24, aber ohne Koriander",
+    ],
+)
+def test_the_number_named_instead_of_the_dish_is_asked_for(session, tenant_id, said):
+    """The name search strips the number, so the sentence asks for it instead
+    of offering the dishes of the name alone (#1110)."""
+    with pytest.raises(Ambiguous) as asked:
+        suche(session, tenant_id, said)
+    assert asked.value.say == search.SAY_WHICH_NUMBER
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
         "zwei mit Salami",
         "ich nehme zwei mit Garnelen",
         # A "bitte" hides no number from the search.
         "zwei bitte mit Garnelen",
-        "die 24 bitte mit 5 Garnelen",
-        "einmal die 24 bitte mit zwei Garnelen",
     ],
 )
 def test_a_count_with_a_wish_is_still_a_dish_by_name(session, tenant_id, said):
     """Without a word that hides the number nothing changes."""
     assert suche(session, tenant_id, said).match_type == "fuzzy_single"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "die 24 bitte mit 5 Garnelen",
+        "einmal die 24 bitte mit zwei Garnelen",
+        "die 13 bitte mit 5 Garnelen",
+    ],
+)
+def test_a_card_number_with_a_counted_wish_asks(session, tenant_id, said):
+    """The name search found the 24 by "Garnelen", for the 13 as well: the
+    number it strips is asked for instead (#1110)."""
+    with pytest.raises(Ambiguous):
+        suche(session, tenant_id, said)
 
 
 @pytest.mark.parametrize(
