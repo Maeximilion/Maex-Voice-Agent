@@ -69,15 +69,6 @@ def test_heavy_ok_s1_defers_a_deep_review_late_in_a_used_window():
     assert pace.heavy_ok(76, 106, other_opus=1, ship_working=False) is False
 
 
-def test_heavy_ok_ledger_batch_is_cheaper():
-    assert pace.heavy_ok(40, 45, 2, True) is False
-    assert pace.heavy_ok(40, 45, 2, True, cost=pace.LEDGER_BATCH_COST) is True
-
-
-def test_heavy_at_is_two_minutes_after_the_reset():
-    assert pace.heavy_at(NOW) == NOW + timedelta(minutes=2)
-
-
 # --- modes ---
 
 
@@ -134,8 +125,7 @@ def test_wall_and_hold():
 
 
 def test_week_free_subtracts_the_reserve():
-    assert pace.reserved_for(2) == 12
-    assert pace.week_free(34, 90, pace.reserved_for(2)) == 44
+    assert pace.week_free(34, 90, 2 * pace.TRIGGER_RESERVE) == 44
 
 
 def test_week_stop_sets_under_three_and_lifts_at_six():

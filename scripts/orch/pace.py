@@ -58,14 +58,13 @@ WEEK_STOP_OFF = 6.0  # the weekly stop lifts at this week_free
 TRIGGER_WEEK_BASE = 6.0  # trigger release: base + per Opus thread + buffer
 TRIGGER_WEEK_PER_OPUS = 3.0
 TRIGGER_WEEK_BUFFER = 3.0
-DEEP_REVIEW_COST = 40.0  # /code-review max, window points
-LEDGER_BATCH_COST = 30.0
+# /code-review max in window points; a cheaper heavy step fits whenever this one does.
+DEEP_REVIEW_COST = 40.0
 OPUS_BURN = 8.7  # window points per hour of one working Opus thread
 SHIP_BURN = 1.0
 ORCH_RATE = 1.5
 HEAVY_HORIZON_MIN = 45.0  # other burners are counted over at most this long
 HEAVY_BUFFER = 3.0
-HEAVY_DEFER = timedelta(minutes=2)  # a heavy step that does not fit waits past reset
 # Agents or subagents one session may run at once, by weekday (Monday 0).
 AGENT_CAPS: dict[int, int | None] = {0: 10, 1: 5, 2: 5, 3: 5, 4: 8, 5: 8, 6: None}
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -137,11 +136,6 @@ def wall(working_opus: int, working_sonnet: int) -> float:
     return WALL_BASE - WALL_PER_OPUS * working_opus - WALL_PER_SONNET * working_sonnet
 
 
-def reserved_for(open_trigger_items: int) -> float:
-    """Week points held for released trigger items whose deep review has not ended."""
-    return TRIGGER_RESERVE * open_trigger_items
-
-
 def week_free(week_pct: float, weekly_stop: float, reserved: float) -> float:
     return weekly_stop - week_pct - reserved
 
@@ -155,18 +149,13 @@ def heavy_ok(
     mtr: float,
     other_opus: int,
     ship_working: bool,
-    cost: float = DEEP_REVIEW_COST,
-    orch_rate: float = ORCH_RATE,
 ) -> bool:
-    """A heavy step fits before the reset; else defer it to heavy_at, never skip it."""
-    other_burn = OPUS_BURN * other_opus + (SHIP_BURN if ship_working else 0) + orch_rate
-    room = TARGET - used
-    return room >= cost + other_burn * min(HEAVY_HORIZON_MIN, mtr) / 60 + HEAVY_BUFFER
-
-
-def heavy_at(resets_at: datetime) -> datetime:
-    """When a deferred heavy step runs."""
-    return resets_at + HEAVY_DEFER
+    """A deep review fits before the reset; else the head defers it to just after the reset."""
+    other_burn = OPUS_BURN * other_opus + (SHIP_BURN if ship_working else 0) + ORCH_RATE
+    need = (
+        DEEP_REVIEW_COST + other_burn * min(HEAVY_HORIZON_MIN, mtr) / 60 + HEAVY_BUFFER
+    )
+    return TARGET - used >= need
 
 
 def hold_reason(
