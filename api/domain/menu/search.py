@@ -708,14 +708,6 @@ def _name_words(text: str) -> list[str]:
     return normalize_query(text).replace("-", " ").split()
 
 
-# What may stand in front of a dish without being part of its name ("und auch
-# eine Pad Thai", "noch zwei Frühlingsrollen").
-_DISH_LEADS = frozenset(
-    {"und", "oder", "sowie", "plus", "dazu", "noch", "dann", "auch"}
-    | {"ein", "eine", "einen", "einem", "einer", "einmal"}
-)
-
-
 def _said_dish_words(text: str) -> list[str]:
     """The words of a dish as said, without the joining words, articles and
     counts in front of it."""
@@ -869,6 +861,9 @@ _WISH_PIECES = re.compile(
 _SENTENCE_END = frozenset(".!?;")
 _PIECE_JOINERS = frozenset({"und", "oder", "sowie", "plus", "dazu", "noch", "dann"})
 _PIECE_ARTICLES = frozenset({"ein", "eine", "einen", "einem", "einer", "einmal"})
+# What may stand in front of a dish without being part of its name ("und auch
+# eine Pad Thai", "noch zwei Frühlingsrollen").
+_DISH_LEADS = _PIECE_JOINERS | _PIECE_ARTICLES | {"auch"}
 # A closing word after a full stop ("Und danke.") orders nothing.
 _CLOSING = frozenset(
     {"danke", "dankeschoen", "vielen", "dank", "bitte", "schoen", "das", "wars"}
