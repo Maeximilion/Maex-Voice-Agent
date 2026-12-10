@@ -59,7 +59,7 @@ export const GUARDED_TOOLS: ReadonlySet<string> = new Set([
 export const PERSON_ORIGINS: ReadonlySet<string> = new Set(['composer', 'bridge'])
 export const MODES: readonly OrchestratorMode[] = ['SUPER_SLOW', 'SLOW', 'NORMAL', 'TURBO']
 export const FORWARD =
-  'Forward this line to the coordinator as .claude/orchestrator/orchestration.md says, then end your turn.'
+  'Act on this line as .claude/commands/orchestrator.md sections 2 and 4 say, then end your turn.'
 
 // Maex Voice Agent brand (api/gui/static/app.css).
 const BG = '#0D0819'

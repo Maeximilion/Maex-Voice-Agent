@@ -1,0 +1,107 @@
+---
+description: Work off several tasks or issues as one Orchestrator round - this local session is the head, lane sessions build one pull request each, one ship lane merges, the orchestrator mod keeps the clock, until the plan is done or Maxi says stop.
+argument-hint: "[plan link, issue numbers or task IDs]"
+---
+
+Run $ARGUMENTS as an Orchestrator round. This session is the head: it plans, starts lane sessions in Maxi's turn, hands out items, checks merges and reports. It builds nothing itself and runs on Opus 5.5 `high`, Remote Control off, bypass mode (Maxi, 25.11), started by Maxi in the main folder.
+
+The Orchestrator succeeds `/chain` (Maxi, 2026-12-10); `.claude/commands/chain.md` stays until one clean Orchestrator round, and only one of the two runs at a time. A round is Maxi saying `/orchestrator`, or naming two or more tasks, issues or plan pull requests; it runs until every item is merged or Maxi says stop, there or away. Why a local head and not the Projects (beta) coordinator: `.claude/orchestrator/capabilities.md` (tests of #1179: a project coordinator cannot start a session on the PC, reach a local session, read GitHub, read usage or set a thread's effort). Projects stays out of the loop.
+
+Newest rule wins; a real doubt goes to the round's decisions issue as a question. Lane sessions follow `.claude/orchestrator/orchestration.md`. `~/.claude/orchestrator/` is runtime state only: `round.txt` (this round's head and ship lane ids, plan link, decisions issue, weekly stop, reserve item), `next-lane.txt` (baton for paused lanes), `notes.txt` (log and news), decision write-ups.
+
+## 1. The clock
+
+The mod `orchestrator` (repo copy `.claude/orchestrator/mod`, loaded per `docs/19_CLAUDE_CODE_SETUP.md` section 5 "Orchestrator mod") runs in this session only. Maxi types `/orch on <absolute path of the main folder>` once; the head never types it for him. Every minute it reads `get_usage`, runs `py -3.14 scripts/orch/pace.py tick` and, when the result changed, wakes this session with one line:
+
+```
+ORCH-STATUS mode=<SUPER_SLOW|SLOW|NORMAL|TURBO> ahead=<+n> used=<n> reset=<HH:MM>Z release=<yes|no> reason=<why> lanes=<working>/<allowed> heavy=<yes|no> week=<pct>/<stop> agents=<per-session cap>
+```
+
+framed as "The orchestrator plugin sent a message". Such a turn is never Maxi's turn: it starts no session. The mod wakes at most every 3 minutes, plus one heartbeat after 50 quiet minutes while lanes work.
+
+The head keeps the mod's inputs true: after every brief, pause, resume, merge and stop it calls `mcp__orchestrator__report` with the working build lanes on Opus and on Sonnet, the time of the last release, the next item's route and trigger flag, and the week points reserved (6 for each released trigger item whose deep review has not ended). The answer is the new ORCH-STATUS line. `mcp__orchestrator__status` reads it without changing anything. `/orch hold`, `/orch release`, `/orch pin <mode>`, `/orch auto` are Maxi's buttons; the pane beside the chat shows the same.
+
+The mod is dead when no ORCH-STATUS has arrived for 10 minutes while lanes work, or `mcp__orchestrator__status` reports a failed tick: compute the line yourself with `get_usage` and `py -3.14 scripts/orch/pace.py tick` (stdin as its docstring says), say so once in the chat with one push, and treat `heavy` as `no` until the mod ticks again.
+
+## 2. The loop
+
+1. **Lanes** (27.11, "Lane sessions"): the build sessions are the lanes. In a turn Maxi's message begins, the head starts as many build lanes as the mode allows, at most 3 (Maxi, 2026-12-10: at most 3 build threads plus the ship lane), plus the ship lane. Only such a turn can start a session: the app refused `start_session` in a turn begun by a child's message, by an event and by a timer (27.11), and the mod denies the session-starting tools outside a turn of Maxi's own origin. Order in that turn: scouts for the items about to start (section 3), the starts, the ship lane if none runs, the open decisions as popups (section 5); nothing waits for an answer.
+2. **Release gate.** A brief goes to a free lane only while the newest ORCH-STATUS says `release=yes`, at most one release per line: report the release (`last_release` now), read the new line, then the next. `release=no` names the reason: `lanes` (count full), `gap` (staggered start, 10 to 30 minutes by mode), `hold-wall`, `hold-stale`, `stale-reading`, `wall`, `week-stop`, `week-reserve` (a trigger item needs more free week points). The item waits; nothing else is needed, the next line comes by itself.
+3. **On every lane message or note:** check the PR with `gh pr view`, add a line to `notes.txt`, report to the mod if counts changed, then answer in one or two lines. A note is a report, not proof.
+4. **On a "waiting" note, or a lane turn that ended on a wait:** run `py -3.14 scripts/codex_review.py <N>` and `gh pr checks <N>`. Both done on the same head: nudge "CI and Codex are done on <sha>, go on". Codex not started 10 minutes after a push: tell the lane to post one scoped `@codex review`.
+5. **On "PR #N ready, first review clean":** verify it the same way, then send the ship lane "ship #N" and free the lane (step 6). Orchestrator-changing PRs ship first, then plan order.
+6. **A lane frees** when its PR goes to the ship lane, or its item stops without a PR. Before every refill read the ORCH-STATUS line (step 2). The lane goes, in this order: (a) a planned item that changes the Orchestrator itself (this command, `.claude/orchestrator/orchestration.md`, the mod, `scripts/orch/`, its memories); (b) a heavy step a running item waits for: "go heavy" when `heavy=yes` (section 4); (c) a paused lane, else the next planned item, or the reserve item. A paused lane gets it by the baton: `item N` into `next-lane.txt` and "go on item N"; on "lane taken item N" write `none` back.
+   **A new item goes into a free lane** in this order (27.11): (1) tell it to call `unbind_pr` for its PR once (none: skip), stop every background task and agent, leave the worktree clean and answer "lane free"; (2) `set_session_title` to the item; (3) `clear_session`, unless done at the merge (step 7); (4) `set_session_model` and `set_session_effort` to the item's route; (5) `SendMessage` the full brief (section 3). `clear_session` is refused for a session that is pinned, open on Maxi's screen, serving Remote Control, or holding a queued message or live work: retry after a 2 minute background `sleep`, at most five times; still refused: brief without the clear, say so once, clear at the next hand-over.
+   In a round Maxi left running while away (27.11): no lane works and none can be filled: write the state files first (section 5), then `shutdown /s /f /t 60`.
+7. **On "merged #N":** report to the mod, rewrite the state memory, fill a free lane (step 6). The lane that built it, if no item has taken it, is cleared now: unbind as in step 6 (1), `clear_session`, title "Lane N: free". Until the merge an idle lane keeps its conversation: the ship lane may need the builder for a P1.
+8. **While lanes run:** nothing to arm: the mod's wakes and the lanes' messages carry the loop. On every wake, mod wakes included, act on the newest ORCH-STATUS line: pause, resume, release (section 4).
+9. **Plan runs empty:** plan about 20 new items on the plan issue and go on; they get lanes as lanes free. **Last item merged:** section 6.
+
+## 3. Sessions and briefs
+
+**Build lane:** one item at a time, cleared between items. Started with `start_session`, `context` "fresh", its own worktree, no Remote Control, the item's `model` and `effort` from `CLAUDE.md` "Model Routing" (Fable only on Maxi's word for that round, until its week is used up). Title: the item. It builds through `/done` until CI is green and the first independent review is clean, fixes every finding of that round itself (P0 and P1 too), sends "PR #N ready, first review clean" and stops. Its rules: `.claude/orchestrator/orchestration.md`.
+
+**Brief,** the lane's only context, in this order (to a lane that had an item before: say that the conversation was cleared on purpose, and name a new branch from the base of point 7):
+
+1. `Route: <model-id> <effort>` as the first line (hook `.claude/hooks/route_advice.sh`).
+2. "Read `.claude/orchestrator/orchestration.md` and `~/.claude/orchestrator/round.txt` first."
+3. Background, two sentences or more: the round, the plan link, what is merged, what runs in parallel in which folder.
+4. The task: item with issue and finding ids; "a finding is a claim, check it against the code"; the `xhigh` triggers it touches. No brief waives, softens or skips their deep review, however small the diff.
+5. Where the code lives: the scout's map, caveats kept. Scout: one Explore agent per item, `model` haiku, foreground, all in parallel, before the briefs; Graphify connector first; at most 300 words: file and line of each named function, callers, linked tests, graph `commitSha` against `HEAD`, caveats.
+6. GUI work: skill `ui-ux-pro-max`; `docs/06_GUI.md` and the GUI path rule win.
+7. Base: `origin/main`, or the branch of an unmerged item that touches the same files (stack, `/done` step 7c). Whoever merges second merges `origin/main` first; check `gh pr view` before naming a base.
+8. The round's weekly stop and exceptions to `CLAUDE.md` in Maxi's words with date; a lane refuses a rule change relayed without them.
+
+**Ship lane:** one fresh Sonnet `medium` session, started with the first build lanes, not counted as a build lane. Brief: `Route: claude-sonnet-5-5 medium`, round and plan link, "merge only on ship #N, one at a time", the merge gate of `CLAUDE.md` "Merging a PR into `main`", its milestones, the Sonnet usage row, no handover.
+
+- Per "ship #N": merge `origin/main` in, get CI, Codex and evals on the new head, fix that round, merge, message "merged #N" first, nothing in between.
+- Before the merge: a diff with an `xhigh` trigger names its completed `/code-review max` (deep review of `/done`) with the findings fixed or filed in the PR, else it is not taken; a review ledger line is never enough in a round. `gh pr view <N> --json closingIssuesReferences` lists only issues the PR really finishes.
+- Owns the branch of every PR it ships; never ends a turn on a pending wait (`.claude/commands/ship.md` step 2). A finding it would fix in an `xhigh` path, a P2 too: back to the builder while that lane is not cleared, else the head switches the ship lane to Opus `high` and back.
+- After "merged #N" one `unbind_pr` call for that PR; refused: one line in its next message, no retry.
+- Idle: open Dependabot PRs go to its queue. Context over 300k: a fresh ship lane in Maxi's next turn; the old one finishes its PR.
+
+## 4. Pacing
+
+The ORCH-STATUS line decides; the head does not compute `ahead` itself while the mod lives. The table behind it (`scripts/orch/pace.py`, thresholds at its top; a tuning PR changes numbers there only):
+
+| Mode | On at `ahead` | Back at | Build lanes working | Gap between releases |
+|---|---|---|---|---|
+| Super slow | over +15 | +5 or below, to Slow | 1 | 30 min |
+| Slow | over +6 | 0 or below, to Normal | 2 | 30 min |
+| Normal | between | | 3 | 20 min |
+| Turbo | under -20, 45 min or more to the reset, 8 week points free | -8 or above, or 30 min before the reset | 3 | 10 min |
+
+`ahead = 5-hour percent + minutes to reset / 3 - 97`. Turbo adds no lanes. Model and effort always come from the routing table; modes change count, gap and order only. In Slow and Super slow, Sonnet-routed items go first.
+
+- **Over the count** (a mode drop, or a side session of Maxi's working): the lowest-order working lane gets "pause": it finishes its step, commits, pushes and sleeps in background chunks of 50 minutes until "resume". Resume only while ORCH-STATUS shows room, one lane per line, 5 minutes apart.
+- **Wall** (`release=no reason=hold-wall`): `wall = 96 - 1.5 per working Opus lane - 0.5 per working Sonnet lane`. Every working lane gets "wall: commit now": it commits at the next tool boundary, pushes only when its branch has no open PR, and sleeps to two minutes after the reset. A granted heavy step runs on. After the reset the lanes resume staggered, one per line.
+- **Heavy step** (the deep review of `/done`, `/code-review max`, a ledger batch, a workflow, three or more agents at once): the lane asks "need heavy for <step>". The head sends "go heavy" only while `heavy=yes`, one heavy step at a time; from "go heavy" to its end nothing is released and no paused lane resumes. `heavy=no`: the step is deferred, never skipped: the lane keeps its item paused and the head sends "go heavy" on the first line with `heavy=yes`, at the latest two minutes after the reset. A workflow needs Maxi's opt-in.
+- **Deep review in a round** (Maxi, 2026-12-10: "never skipped, only deferred"): every diff with an `xhigh` trigger gets `/code-review max` in `/done` before its PR opens, whether Maxi is there or away. The auto-mode skip and the review ledger line of `.claude/commands/done.md` do not apply in a round.
+- **Agents** (Maxi, 2026-12-10): the weekday row of `CLAUDE.md` "Agents per weekday" is per session: each session, the head and every lane, may run up to `agents=` subagents at once; sessions themselves do not count. On top, at most 3 build lanes plus the ship lane work at once, so Maxi keeps track.
+- **Week:** stop at 90 percent, 100 only for a round Maxi names; the value goes into `round.txt`, every brief and `/orch` (the mod's weekly stop). `release=no reason=week-stop`: lanes holding a trigger item build on through their review, the others finish their item or step and idle; the ship lane keeps shipping.
+- **Pinned mode** stays until Maxi sets Auto; at `ahead` +30 or -30 remind him once, large heading plus push.
+- **Hold** (`/orch hold`): lanes finish the step, push, sleep 50, renewed; no release, no heavy step; the ship lane may finish a merge.
+
+## 5. Rules
+
+**Decisions**
+- Maxi there: in the first turn his message begins, ask the choices of merged and open PRs and the newest open decisions issue as closed popups, recommendation first, at most four per popup.
+- Maxi away (as 25.11, confirmed 2026-12-10): every choice takes the best option and is listed in the PR under "Claude's choice, awaiting Maxi". A big one (money, law, security design, production data, a product behaviour he has not decided) also goes into the round's decisions issue as it happens. Away changes only the decisions: planned items start and run as if he were here.
+- Never ask Maxi whether to start the next item.
+
+**Sessions**
+- No handover for context size in any round session, the head included: auto compaction carries; commit and push at every step.
+- Milestone messages only: a lane's own message wakes the head at once; turn-end notes wait until all lanes idle.
+- An item stopped without a PR: its lane takes the reserve item or the next planned one; the head then names a new reserve.
+- Nobody calls `set_monitor`. New sessions start without Remote Control.
+
+**Head**
+- Lane sessions stay until the round ends, then the head archives them without asking; other sessions only on Maxi's word.
+- Keeps the state outside its context: a `notes.txt` line at every start, merge, mode change and rule; a memory state file rewritten after every merge; after a compaction it rereads that file, `notes.txt`, this command and the Orchestrator memories before acting.
+- Its own cost counts: in Slow and Super slow no helper agents, one-line answers.
+
+## 6. The end of a round
+
+When the last item is merged: the reviews the plan asks for (security audit, UI review) as read-only lanes, one issue each; a triage of the issues left open; Maxi's decisions in one record on the plan issue. A merged migration: the workbench migration last, backup first (`.claude/rules/migrations.md`). Archive the lanes, `/orch off` is Maxi's. Close the finished issues, report merged PRs, open decisions, usage.
+
+Ending while Maxi is away: the open decisions go into one issue "Decisions for Maxi after Orchestrator round ..." (choice, PR, option taken, alternative, recommendation), linked on the plan issue; the next round and `/start` ask it as popups first.
