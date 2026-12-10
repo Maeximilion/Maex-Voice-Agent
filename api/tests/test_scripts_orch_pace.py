@@ -255,6 +255,23 @@ def test_status_line():
     )
 
 
+def test_pin_mode_overrides_the_computed_mode():
+    # The pace alone says NORMAL (test_status_line); a pin to Super slow wins,
+    # and its one lane is full with two working threads.
+    out = pace.status(**pace.parse_tick({**_tick_input(), "pin_mode": "SUPER_SLOW"}))
+    assert out["mode"] == "SUPER_SLOW"
+    assert out["reason"] == "lanes 2/1"
+    assert out["line"].startswith("ORCH-STATUS mode=SUPER_SLOW ")
+
+
+def test_pin_mode_null_or_absent_keeps_the_pace():
+    assert pace.parse_tick({**_tick_input(), "pin_mode": None})["pin_mode"] is None
+    assert pace.parse_tick(_tick_input())["pin_mode"] is None
+    result = _run(json.dumps({**_tick_input(), "pin_mode": "TURBO"}), "tick")
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["mode"] == "TURBO"
+
+
 def test_cli_tick_prints_every_key():
     result = _run(json.dumps(_tick_input()), "tick")
     assert result.returncode == 0, result.stderr
@@ -286,6 +303,8 @@ def test_cli_tick_prints_every_key():
         json.dumps({**_tick_input(), "prev_mode": "FAST"}),
         json.dumps({**_tick_input(), "resets_at": "2026-12-10T14:22:00"}),
         json.dumps({**_tick_input(), "working_opus": True}),
+        json.dumps({**_tick_input(), "pin_mode": "FAST"}),
+        json.dumps({**_tick_input(), "pin_mode": ["SLOW"]}),
         json.dumps({k: v for k, v in _tick_input().items() if k != "used_5h"}),
     ],
 )

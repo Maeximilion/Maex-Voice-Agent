@@ -10,7 +10,8 @@ UTC datetimes, percents are floats from 0 to 100. Stdlib only.
 
 `tick` reads one JSON object on stdin (used_5h, resets_at, week_pct, weekly_stop,
 reserved, prev_mode, prev_week_stopped, last_release, reading_at, working_opus,
-working_sonnet, ship_working, next_item_route, next_item_trigger, now) and prints
+working_sonnet, ship_working, next_item_route, next_item_trigger, now, and the
+optional pin_mode: null or a mode name that replaces the computed mode) and prints
 one JSON object (mode, ahead, used, mtr, wall, hold, release, reason, heavy_ok,
 week_free, week_stopped, agents, line). `reserved` is in week points (6 per
 released trigger item whose deep review has not ended), `last_release` may be
@@ -242,13 +243,14 @@ def status(
     next_item_route: str,
     next_item_trigger: bool,
     now: datetime,
+    pin_mode: Mode | None = None,
 ) -> dict[str, Any]:
-    """One tick: every derived value plus the ORCH-STATUS line."""
+    """One tick: every derived value plus the ORCH-STATUS line; pin_mode wins over the pace."""
     used, mtr = window(used_5h, resets_at, now)
     ahd = ahead(used, mtr)
     free = week_free(week_pct, weekly_stop, reserved)
     stopped = week_stopped(prev_week_stopped, free)
-    mode = next_mode(prev_mode, ahd, mtr, free)
+    mode = pin_mode or next_mode(prev_mode, ahd, mtr, free)
     hold = hold_reason(used, working_opus, working_sonnet, _minutes(now - reading_at))
     release, reason = release_ok(
         mode=mode,
@@ -345,6 +347,11 @@ def parse_tick(data: object) -> dict[str, Any]:
         raise ValueError(f"prev_mode must be one of {', '.join(Mode.__members__)}")
     if not isinstance(data["next_item_route"], str):
         raise ValueError("next_item_route must be a string")
+    pin = data.get("pin_mode")
+    if pin is not None and (not isinstance(pin, str) or pin not in Mode.__members__):
+        raise ValueError(
+            f"pin_mode must be null or one of {', '.join(Mode.__members__)}"
+        )
     now = data.get("now")
     return {
         "used_5h": _number(data["used_5h"], "used_5h"),
@@ -364,6 +371,7 @@ def parse_tick(data: object) -> dict[str, Any]:
         "next_item_route": data["next_item_route"],
         "next_item_trigger": _flag(data["next_item_trigger"], "next_item_trigger"),
         "now": datetime.now(UTC) if now is None else _time(now, "now"),
+        "pin_mode": None if pin is None else Mode(pin),
     }
 
 
