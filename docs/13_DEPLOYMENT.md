@@ -480,6 +480,7 @@ EUR; isolation and the unchanged code decide it.
   operator stack mounts it read-only, and without it the page says that the files are missing.
   `OPERATOR_INTAKE_DIR` is the folder of menu uploads (#572), `/intakes` in the operator stack:
   its volume `intakes`, shared with the service `sanitiser` and nothing else.
+  The review of an intake needs migration `op009_intake_draft`: `bash scripts/migrate.sh --operator`, as for every dashboard migration. Extraction runs on the workbench only (#572 PR 4): save the sanitised pages from the review, start a llama-server with a vision model and its projector (`--mmproj`), run `python -m scripts.menu_extract page-01.png ... --out <folder>` (`MENU_VISION_BASE_URL`, `MENU_VISION_MODEL`, `MENU_VISION_API_KEY`), then paste the written CSV files into the review's "Load the extraction's rows" form.
   **The operator stack (#571, plan number 11, 17.11.2026):** `deploy/docker-compose.operator.yml`,
   Compose project `maex-ops`, run from a checkout of its own in `<root>/ops`: the dashboard
   (the API's image, `uvicorn api.dashboard.app:app` on port 8002, `ENV=prod`, not root, read-only,

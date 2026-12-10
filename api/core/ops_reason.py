@@ -10,6 +10,7 @@ is copied into two audit logs.
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 REASON_HEADER = "X-Ops-Reason"
@@ -54,24 +55,29 @@ REASONS = {
     "alarm": "An alarm or a failed call",
     "data_request": "A data subject request",
 }
+# The menu import takes these and one more (#572 PR 2). Kept apart, so a read
+# of guest data can never be justified with a menu change (docs/23 §8).
+MENU_REASONS = REASONS | {"menu_change": "The restaurant's menu is set up or changed"}
 # A ticket or issue number: nothing a name fits into.
 REFERENCE = re.compile(r"#[1-9][0-9]{0,8}")
 # The name of an operator account (`dashboard/access.py` NAME).
 ACTOR = re.compile(r"[a-z0-9._-]{2,40}")
 
 
-def reason(category: str, reference: str) -> str | None:
+def reason(
+    category: str, reference: str, listed: Mapping[str, str] = REASONS
+) -> str | None:
     """The header's value for what the operator chose and typed (`812` or
     `#812`), or None when it is no reason."""
     number = "#" + reference.strip().removeprefix("#")
-    if category not in REASONS or not REFERENCE.fullmatch(number):
+    if category not in listed or not REFERENCE.fullmatch(number):
         return None
     return f"{category} {number}"
 
 
-def parse(value: str) -> tuple[str, str] | None:
+def parse(value: str, listed: Mapping[str, str] = REASONS) -> tuple[str, str] | None:
     """Category and reference of a header's value, or None."""
     category, _, reference = value.partition(" ")
-    if category not in REASONS or not REFERENCE.fullmatch(reference):
+    if category not in listed or not REFERENCE.fullmatch(reference):
         return None
     return category, reference

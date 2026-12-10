@@ -1,6 +1,7 @@
 """Token-Prüfung als FastAPI-Dependency. Gilt für alle /v1/tools/*-Endpunkte."""
 
 import hmac
+from collections.abc import Mapping
 
 from fastapi import Header, HTTPException
 
@@ -61,6 +62,17 @@ def require_ops_token(authorization: str = Header(default="")) -> None:
         raise Unauthorized("unauthorized")
 
 
+def _ops_reader(value: str, actor: str, listed: Mapping[str, str]) -> OpsReader:
+    found = ops_reason.parse(value, listed)
+    if found is None or not ops_reason.ACTOR.fullmatch(actor):
+        raise InvalidInput(
+            "this needs X-Ops-Reason (a listed category and a ticket number) "
+            "and X-Ops-Actor",
+            status=400,
+        )
+    return OpsReader(f"operator:{actor}", *found)
+
+
 def require_ops_reason(
     x_ops_reason: str = Header(default=""), x_ops_actor: str = Header(default="")
 ) -> OpsReader:
@@ -68,14 +80,14 @@ def require_ops_reason(
     secret or changes the stack: a category of the fixed list with a ticket
     number, and the operator's account. The actor is believed because only the
     dashboard holds `OPS_TOKEN`, which the router has checked by now."""
-    found = ops_reason.parse(x_ops_reason)
-    if found is None or not ops_reason.ACTOR.fullmatch(x_ops_actor):
-        raise InvalidInput(
-            "this needs X-Ops-Reason (a listed category and a ticket number) "
-            "and X-Ops-Actor",
-            status=400,
-        )
-    return OpsReader(f"operator:{x_ops_actor}", *found)
+    return _ops_reader(x_ops_reason, x_ops_actor, ops_reason.REASONS)
+
+
+def require_menu_reason(
+    x_ops_reason: str = Header(default=""), x_ops_actor: str = Header(default="")
+) -> OpsReader:
+    """The same for the menu import, whose list adds `menu_change` (#572 PR 2)."""
+    return _ops_reader(x_ops_reason, x_ops_actor, ops_reason.MENU_REASONS)
 
 
 def require_gui_proxy(x_maex_proxy_secret: str = Header(default="")) -> None:

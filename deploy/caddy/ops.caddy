@@ -44,8 +44,9 @@
         header_up X-Maex-Proxy-Secret "{env.OPERATOR_PROXY_SECRET}"
         transport http {
             dial_timeout 5s
-            # The slowest page asks every customer's stack with a deadline of
-            # five seconds; a sign-in runs scrypt.
+            # The slowest page is the menu import, which gives the customer's
+            # stack 25 seconds (dashboard/customers.py IMPORT_DEADLINE_SECONDS,
+            # kept below this by a test); a sign-in runs scrypt.
             response_header_timeout 30s
         }
     }
