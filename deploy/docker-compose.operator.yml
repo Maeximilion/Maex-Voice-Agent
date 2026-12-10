@@ -146,7 +146,7 @@ services:
   # only: everything below it is made by that user already, and a walk over
   # the uploads as root would gain nothing.
   intakes-chown:
-    image: python:3.12-slim
+    image: python:3.13-slim
     logging:
       driver: journald
     entrypoint: ["chown", "10001:10001", "/intakes"]
