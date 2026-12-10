@@ -833,13 +833,17 @@ def _card_number_at(
             end = i + 1
         elif fold(word) in _CARD_NUMBER_LEADS and i + 1 < len(words):
             after = words[i + 1]
-            said = f"{word} {after}"
-            if (
-                after.isdigit()
-                or _CODE.fullmatch(after)
-                or sole_item_number(said, card)[0] is not None
-            ):
+            if after.isdigit() or _CODE.fullmatch(after):
                 end = i + 2
+            # The whole spoken number ("die drei und zwanzig"), not its first
+            # word (Codex, PR #1178).
+            for n in range(min(len(words), i + 6), i + 1, -1):
+                if fold(words[n - 1]) == "und":
+                    continue
+                ref, unclear = sole_item_number(" ".join(words[i:n]), card)
+                if ref is not None and not unclear:
+                    end = max(end or 0, n)
+                    break
         if end is not None and not _counts_a_dish(session, tenant_id, raw, words, end):
             return " ".join(words[i:end]), " ".join(words[:i] + words[end:])
     return None
@@ -933,7 +937,12 @@ def _part_of_a_wish(
     nor a whole dish (`_dishes_named_in_full`), on its own ("Rind mit
     Zwiebeln") or in front of its wish."""
     candidates = wish_candidates(piece)
-    if not candidates and not wish_candidates(before):
+    if not wish_candidates(before) and (
+        # "Pho Bo und Rind ohne Zwiebeln": a dish with a wish of its own
+        # behind one without (Codex, PR #1178); "die 13, gerne mit Garnelen"
+        # has no dish in front of its wish.
+        not candidates or _starts_like_a_dish(session, tenant_id, candidates[0][0])
+    ):
         return False
     head = candidates[0][0] if candidates else piece
     # Only a whole name stays a dish of its own ("die 23 ohne Karotten und Pho
@@ -1159,11 +1168,15 @@ def _search_with_wish(
     # A wish that is all of the dish's own name ("mit Pommes und Salat" of
     # "Schnitzel mit Pommes und Salat") hides none.
     tail = candidates[0][1][len(candidates[0][2]) :] if first else candidates[0][1]
-    hidden = (
-        None
-        if names_it(hit.name, tail)
-        else _dish_in_wish(session, tenant_id, tail, card)
-    )
+    # Segments that are the dish's own name ("mit Pommes und Salat" of
+    # "Schnitzel mit Pommes und Salat") hide none, also with a wish behind
+    # them (Codex, PR #1178).
+    own = first
+    while own < len(candidates) and names_it(hit.name, candidates[own][2]):
+        own += 1
+    if own > first:
+        tail = candidates[own][1] if own < len(candidates) else ""
+    hidden = _dish_in_wish(session, tenant_id, tail, card) if tail else None
     if hidden is not None:
         raise _DishInWish(
             "dish in a wish: " + hidden,

@@ -273,9 +273,9 @@ def test_the_start_of_a_dish_name_behind_a_removal_asks(menus, menu, said, hidde
     assert parts == [ASKS], parts
 
 
-@pytest.mark.parametrize(
-    "said",
-    [
+NOT_ON_THE_CARD = [
+    (menu, said)
+    for said in [
         # A piece with an article or a count that the card does not have
         # (Maxi, 08.12.2026, decision 2 on #1110).
         "die 13, ich habe eine Erdnussallergie, und eine Pad Thai",
@@ -285,12 +285,15 @@ def test_the_start_of_a_dish_name_behind_a_removal_asks(menus, menu, said, hidde
         # A new sentence behind the wish.
         "die 13 ohne Zwiebeln. Und Schnitzel",
         "die 13 mit Erdnusssauce. Und Schnitzel",
-    ],
-)
-@pytest.mark.parametrize("menu", BOTH)
+    ]
+    for menu in BOTH
+    # The eval menu has the Pad Thai: that sentence is covered above.
+    if not (menu == "eval" and "Pad Thai" in said)
+]
+
+
+@pytest.mark.parametrize(("menu", "said"), NOT_ON_THE_CARD)
 def test_a_piece_the_card_does_not_have_is_asked_about(menus, menu, said):
-    if menu == "eval" and "Pad Thai" in said:
-        pytest.skip("the eval menu has the Pad Thai: covered above")
     parts = reading(menus, menu, said)
     # Asked as the whole sentence, or as a position of its own that says the
     # card does not have it; never hidden in the note.
@@ -374,6 +377,7 @@ def test_a_whole_name_behind_a_removal_stays_a_position(menus):
         ),
         # 3. A dish said with its own number.
         ("eval", "Pho Bo die 13", [("13", None)]),
+        ("eval", "Frühlingsrollen die drei und zwanzig", [("23", None)]),
         ("eval", "Frühlingsrollen die 23 und Gyoza", [("23", None), ("22", None)]),
         # 4. A wish piece that only extends the dish before it keeps the
         # positions in front of it.
@@ -382,9 +386,21 @@ def test_a_whole_name_behind_a_removal_stays_a_position(menus):
             "Gyoza und Pho Bo ohne Koriander und Zwiebeln",
             [("22", None), ("13", "ohne Koriander und Zwiebeln")],
         ),
+        # A shortened second dish with a wish of its own, behind a dish
+        # without one (Codex, PR #1178).
+        (
+            "eval",
+            "Pho Bo und Rind ohne Zwiebeln",
+            [("13", None), ("40", "ohne Zwiebeln")],
+        ),
         # 5. "und Salat" inside the dish's own name.
         ("names", "Schnitzel mit Pommes und Salat", [("70", None)]),
         # 6. A word of a name that looks like a card code.
+        (
+            "names",
+            "Schnitzel mit Pommes und Salat ohne Zwiebeln",
+            [("70", "ohne Zwiebeln")],
+        ),
         ("names", "Rumpsteak 200g", [("72", None)]),
         ("names", "einmal Rumpsteak 200g ohne Pfeffer", [("72", "ohne Pfeffer")]),
         # 7. "die 2" in front of a dish is its count.

@@ -442,6 +442,7 @@ GREEN_SINCE_1110 = frozenset(
         "die 47 mit 2 Stück Tofu",
         "Pho Bo äh die 23",
         "Die 23. Pho Bo.",
+        "die 23 - Pho Bo",
         "Pho Bo. Die 23.",
         "Pho Bo? Die 23",
         "Pho Bo dazu die 23",
