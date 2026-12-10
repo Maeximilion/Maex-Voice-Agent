@@ -779,13 +779,16 @@ export const register: Register = on => {
       </Box>
     )
     // Lit buttons sit on the brand violet in light text; the rest in muted violet.
-    const button = (key: string, words: string, isLit: boolean, onPress: () => unknown) => (
+    // isNow marks the mode Auto runs at the moment (accent, not the violet of a choice).
+    const button = (key: string, words: string, isLit: boolean, onPress: () => unknown, isNow = false) => (
       <Box paddingX="xs" {...(isLit ? { backgroundColor: VIOLET } : {})}>
         <Button key={key} plain onPress={onPress}>
           {isLit ? (
             <Text backgroundColor={VIOLET} color={TEXT} weight="bold">
               {words}
             </Text>
+          ) : isNow ? (
+            <Text color={ACCENT} weight="bold">{`${words} · now`}</Text>
           ) : (
             <Text color={WARN}>{words}</Text>
           )}
@@ -815,7 +818,8 @@ export const register: Register = on => {
         <Box flexDirection="column" gap="xs" backgroundColor={SURFACE} paddingX="sm" paddingY="xs">
           {pace ? (
             <Box flexDirection="column" gap="xs">
-              {row('Release', `${pace.release ? 'yes' : 'no'} · ${pace.reason}${from}`, pace.release ? ACCENT : WARN)}
+              {row('Mode', `${MODE_WORDS[pace.mode]} · ${config.pin ? 'pinned' : 'chosen by Auto'}`)}
+              {row('Release',`${pace.release ? 'yes' : 'no'} · ${pace.reason}${from}`, pace.release ? ACCENT : WARN)}
               {row('Ahead', `${pace.ahead > 0 ? '+' : ''}${pace.ahead.toFixed(1)} points`)}
               {row(
                 '5-hour',
@@ -850,7 +854,15 @@ export const register: Register = on => {
             change(c => ({ ...c, hold: !c.hold })),
           )}
           {button('auto', 'Auto', config.pin === null, () => change(c => ({ ...c, pin: null })))}
-          {MODES.map(m => button(`mode-${m}`, MODE_WORDS[m], config.pin === m, () => change(c => ({ ...c, pin: m }))))}
+          {MODES.map(m =>
+            button(
+              `mode-${m}`,
+              MODE_WORDS[m],
+              config.pin === m,
+              () => change(c => ({ ...c, pin: m })),
+              config.pin === null && pace?.mode === m,
+            ),
+          )}
           {button('off', 'Off', false, off)}
         </Box>
         <Text color={MUTED} size="footnote">

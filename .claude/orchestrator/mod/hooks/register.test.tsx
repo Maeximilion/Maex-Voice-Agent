@@ -612,6 +612,10 @@ test('the pane shows the status in words and its buttons act, on every surface',
   for (const surface of ['terminal', 'desktop'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     expect((await ui.find({ type: 'Text', text: /Normal · Auto/ }))?.text).toBe('Normal · Auto')
+    // Auto names the mode it runs, in a row and on that mode's button.
+    expect(await ui.find({ type: 'Text', text: 'Normal · chosen by Auto' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: 'Normal · now' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /Slow · now/ })).toBe(undefined)
     expect(await ui.find({ type: 'Text', text: /yes · ok/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /24 % used · reset 16:10 Berlin/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /7 % used · stop at 90 %/ })).toBeDefined()
@@ -638,6 +642,8 @@ test('the pane shows the status in words and its buttons act, on every surface',
   expect(await ui.find({ type: 'Text', text: 'Release hold' })).toBeDefined()
   await ui.press({ key: 'mode-SLOW' })
   expect(stdinOf(w.runs[w.runs.length - 1]).pin_mode).toBe('SLOW')
+  // A pinned mode is lit as the choice; no button says "now".
+  expect(await ui.find({ type: 'Text', text: /· now/ })).toBe(undefined)
   await ui.press({ key: 'off' })
   expect(await ui.find({ type: 'Text', text: /Clock off in this session/ })).toBeDefined()
   await ui.unmount()
