@@ -52,6 +52,9 @@ ALLOWED_CLAUDE_FILES = (
     ".claude/hooks/merge_gate.sh",
     ".claude/settings.json",
     ".claude/chain/brief-common.md",
+    ".claude/orchestrator/orchestration.md",
+    ".claude/orchestrator/capabilities.md",
+    ".claude/rules/migrations.md",
 )
 # Felder, die Compose erst beim Start aus anderen Quellen zusammenfuehrt. Was sie
 # hereinholen, steht nicht im rohen YAML - der Waechter ist dort blind und sagt das,
