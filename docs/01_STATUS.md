@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 10.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.1.31
+> Status: 10.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.0
 
 ---
 
@@ -149,6 +149,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 10.12.2026 | **Orchestrator, the successor of `/chain`: local head, pacing core and mod.** `/orchestrator` (`.claude/commands/orchestrator.md`) runs a round from a local head session; lanes follow `.claude/orchestrator/orchestration.md`; the mod `orchestrator` (repo copy `.claude/orchestrator/mod`, 28 plugin tests) reads usage every minute, runs the pacing core `scripts/orch/pace.py` (40 tests) and wakes the head with an `ORCH-STATUS` line. Maxi's answers of 10.12.2026: at most 3 build lanes plus the ship lane, the weekday agent row is per session, the deep review is never skipped in a round (only deferred), choices while he is away as on 25.11. The Projects (beta) head was tested first (#1179): its coordinator starts and wakes cloud threads, but cannot start a session on the PC, read GitHub, read usage or set a thread's effort, so Maxi chose the local head (`.claude/orchestrator/capabilities.md`). `chain.md` stays until one clean round |
 | 10.12.2026 | **#1110 deep review findings fixed.** The `/code-review max` of 08.12.2026 found eight places where the branch `fix/1110-dish-behind-a-wish` read a sentence worse than `main`; each has a red-then-green test in `test_domain_menu_dish_behind_a_wish.py`: a dish named in full behind a wish stays a dish (also with „mit" in its name, another spelling or a lead word), a dish said with its own number is that dish, a number not on the card says so, a wish piece that only extends the dish before it joins that position while a hidden dish asks only for its own piece, a wish that is the rest of the dish's own name hides none, name words and counts are no card codes, „die 2 Stück Frühlingsrollen" is a count, and the wish split is linear (two cases in `test_domain_menu_regex_cost.py`). Full suite 13,706 passed; evals equal to `main` (cases 110/110, targets 1/27, numbers 249/249). |
 | 08.12.2026 | **#572 PR 3+4+5: menu review, workbench extraction and its measurement.** The intake's review (`/customers/<key>/intakes/<id>/review`) shows each sanitised page beside its rows (typed, or loaded from the extraction's CSV set), every cell editable, the stack's dry-run findings on the rows they name; every price starts unconfirmed and the import (PR 2 path, step-up, reason, one-time token) is refused until all are confirmed; a successful import deletes the intake's files and draft (migration op009). No allergen column: the set never carries `item_allergens.csv`. `scripts/menu_extract.py` reads page images with a local vision model on the workbench (decision 2) into that CSV set, allergen fields dropped; `evals/menu_intake/score.py` measures it. Pilot run (Qwen3.5-9B, 12 pages, 4 min 53 s, local): page 3 checked by hand 9 of 9 exact; the full numbers need a truth of the printed menu (the register prices are newer than the print). |
 | 08.12.2026 | **#572 PR 2: menu import over the ops API and the dashboard.** `POST /v1/ops/menu/import` runs the importer's own checks on a customer's stack with the operator's account and a reason; the dashboard's menu page (`/customers/<key>/menu`, behind the step-up) checks a CSV set by a dry run and imports only the checked set, once (page token bound to the set's fingerprint). Deep review (`/code-review max`, 14 findings) fixed in the PR: long warning lines read, an unknown commit outcome is `_unclear`, strict UTF-8, a 60 s deadline, `FOR NO KEY UPDATE` on the dishes, `menu_change` only for the menu import. Part of #572, PR 2 of 4. |
@@ -180,6 +181,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.0 · 10.12.2026:** Orchestrator: /orchestrator with a local head, lane rules, the orchestrator mod and its pacing core; Projects (beta) head tested and set aside (#1179)
 - **v3.1.31 · 10.12.2026:** #1110 deep review findings fixed on the branch
 - **v3.1.30 · 08.12.2026:** #1175 deep review follow-up: Enter saves the menu review, aliases without a number stay apart, an empty review never imports, the score compares amounts (#1174 truth: 78.9 percent without an edit)
 - **v3.1.29 · 08.12.2026:** Claude runs production migrations itself, backup first, old backups deleted (Maxi, 08.12.2026); no operator server exists yet, so op009 has nowhere to run

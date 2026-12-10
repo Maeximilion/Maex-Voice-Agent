@@ -875,6 +875,17 @@ The CLI also writes six companion skills (`banner-design`, `brand`, `design`, `d
 
 Update: run the CLI in an empty folder, copy only `.claude/skills/ui-ux-pro-max/` over the repository copy, run the check above, and bump the version here, all in one pull request. npm 2.15.0 (2026-08-13) is behind the upstream README, which already names flags such as `--dry-run` that this version refuses.
 
+### Orchestrator mod (Windows desktop app)
+
+The mod `orchestrator` is the clock of an Orchestrator round (`.claude/commands/orchestrator.md` section 1): it reads plan usage every minute, runs `scripts/orch/pace.py`, draws a pane and wakes the head session with the `ORCH-STATUS` line. Its source lives in the repository (`.claude/orchestrator/mod`), so Codex reviews it; it is never installed at user scope, and it loads only in the head session, for that session (Maxi, 2026-12-10). Load it before a round, in the head session, in this order:
+
+1. Claude loads the skill `plugin-authoring` in the head session. That starts the app's watch on the session's mods folder `C:\Users\Maxi\.claude\dev-mods\<session id>\`; the skill names the exact folder.
+2. Claude copies `.claude/orchestrator/mod` from the main folder at `origin/main` into `<that folder>\orchestrator\`. Never a copy from an unmerged branch for a round Maxi is away from.
+3. The app asks once "Turn on the mods Claude writes in this session?" in default or plan mode: Maxi answers `Turn them on`. In bypass mode it turns them on by itself. The mod loads when the turn ends.
+4. Maxi types `/orch on C:/Users/Maxi/Documents/GitHub/Maex-Voice-Agent` (absolute, forward slashes, no trailing slash). Only a command he types starts the clock; `/orch status` shows the line, `/orch off` stops it.
+
+Checks after a change to the mod (Git Bash, in the checkout; `claude.exe` of the desktop app, for example `C:/Users/Maxi/AppData/Roaming/Claude/claude-code/2.1.341/<hash>/claude.exe`): `claude.exe plugin validate .claude/orchestrator/mod` (the warnings for a missing author and icon are expected) and `claude.exe plugin test .claude/orchestrator/mod`; the pace core: `py -3.14 -m pytest -q -p no:cacheprovider --noconftest api/tests/test_scripts_orch_pace.py`. Live results of the mod and of the Projects (beta) tests: `.claude/orchestrator/capabilities.md`. A copy that is already loaded changes only after `/reload-plugins` or a new session.
+
 ### Ubuntu threads for projects and claude.ai
 
 A project in the desktop app (or claude.ai/code) can only start a session inside Ubuntu when a Remote Control server runs there. Console: Ubuntu terminal.
