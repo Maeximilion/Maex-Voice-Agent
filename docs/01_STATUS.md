@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 10.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.0
+> Status: 10.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.1
 
 ---
 
@@ -181,6 +181,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.1 · 10.12.2026:** Bump fastapi 0.165.2, sqlalchemy 2.1.10 and piper-tts 1.9.0 (Dependabot #1168)
 - **v3.2.0 · 10.12.2026:** Orchestrator: /orchestrator with a local head, lane rules, the orchestrator mod and its pacing core; Projects (beta) head tested and set aside (#1179)
 - **v3.1.31 · 10.12.2026:** #1110 deep review findings fixed on the branch
 - **v3.1.30 · 08.12.2026:** #1175 deep review follow-up: Enter saves the menu review, aliases without a number stay apart, an empty review never imports, the score compares amounts (#1174 truth: 78.9 percent without an edit)
