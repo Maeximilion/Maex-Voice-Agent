@@ -326,9 +326,10 @@ their `CodeQL` result is neutral with "configurations not found". Decided 19.10.
 - **Dependabot:** `pip` and `docker-compose` updates change version pins, `docker` updates
   a base image, `github-actions` updates a pinned action in a workflow. `dependency-review`
   only rejects new versions with known high or critical vulnerabilities; it does not
-  analyze a changed workflow. What covers the rest: the human review of every Dependabot
-  pull request, and CodeQL on `main` after the merge, which flags the changed workflow
-  there.
+  analyze a changed workflow. What covers the rest: the dependency qualification and the
+  review of every Dependabot pull request (`docs/21_REVIEW_AUTOMATION.md` "Dependency
+  qualification", enforced by the merge gate), and CodeQL on `main` after the merge, which
+  flags the changed workflow there.
 - **Postgres is one exact minor (#888 D3, 22.11.2026):** `postgres:16.16-alpine`, never the
   moving `16-alpine`, so a new minor arrives as a Dependabot pull request instead of with any
   `docker compose pull`. Dependabot bumps the compose files only (majors stay ignored); the CI

@@ -17,7 +17,9 @@
 #      changes are all generated (README.md, .github/assets/*.svg, png-sources.json),
 #   4. a review is clean: the Codex state comment names this head without open findings,
 #      or a comment by the owner or a collaborator opens with "Merge gate: <full head sha>"
-#      (relaying completed independent review and its review-loop triage decision).
+#      (relaying completed independent review and its review-loop triage decision),
+#   5. on a dependabot/* branch, scripts/dependency_check.sh passes: a current GO report of
+#      the dependency qualification (docs/21 "Dependency qualification").
 # settings.json sets onFailure "block", so a timeout or a crash of this script blocks too.
 # Not checkable here: that /ponytail-review ran, green evals, the xhigh rule. Those stay
 # with /done and CLAUDE.md.
@@ -124,6 +126,12 @@ clean=$(jq -rs --arg h "$head" '
     | length > 0)' <<<"$comments")
 [ "$clean" = true ] ||
   fail+="- no clean review on ${head:0:7}: wait for the required independent reviewer on this head, or relay a completed independent review and its review-loop triage decision in a comment that opens with \"Merge gate: $head\" (the full sha); self-review cannot replace it"$'\n'
+
+# 5. A Dependabot PR needs a current GO report of its dependency qualification (#1142).
+if [[ $branch == dependabot/* ]]; then
+  dep=$(bash "$(git rev-parse --show-toplevel 2>/dev/null || pwd)/scripts/dependency_check.sh" "$n" 2>&1 >/dev/null) ||
+    fail+="${dep:-- scripts/dependency_check.sh failed without a reason}"$'\n'
+fi
 
 [ -z "$fail" ] || block "$fail"
 exit 0
