@@ -12,7 +12,6 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from api.agent.consent import is_yes
 from api.agent.dispatch import ToolResult
 from api.agent.guest_details import (
     clean_name,
@@ -150,8 +149,10 @@ class ConversationState(BaseModel):
     said_words: dict[str, int] = Field(default_factory=dict)
     said_numbers: set[str] = Field(default_factory=set)
     # The numbers the guest said that may be a party size (`counts_said`):
-    # a party size a model writes is taken only when it stands in there, or
-    # was named by the agent and answered with a plain yes (#1183).
+    # a party size a model writes is taken only when it stands in there
+    # (#1183). A yes says no number: it may answer another question in the
+    # same sentence of the agent (Codex PR #1198, P1); the model asks for the
+    # number in the guest's own words, as for a name.
     # shortcut: any count of the call counts (a time, the size before a
     # correction); the read-back names the size, the guest's no is the net.
     said_counts: set[int] = Field(default_factory=set)
@@ -460,12 +461,6 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
             _number_set(state, number)
             state.slots["phone"] = number
     state.said_counts.update(counts_said(guest_text))
-    asked = counts_said(state.last_said or "")
-    if len(asked) == 1 and not state.unheard_say and is_yes(guest_text):
-        # A yes to the agent's own question that named one count ("Ich habe
-        # vier Personen verstanden, stimmt das?", docs/05 §2 rung 2) says it;
-        # a yes to "zu zweit oder zu viert?" says neither.
-        state.said_counts.update(asked)
     return bool(numbers)
 
 

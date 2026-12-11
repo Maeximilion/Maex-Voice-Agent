@@ -2738,46 +2738,27 @@ def test_digits_that_are_no_ascii_digits_crash_nothing():
     assert heard("Für 4² Personen ③").said_counts <= {4}
 
 
-def test_a_yes_to_the_agents_own_number_counts():
-    """Rung 2 of the understanding ladder (docs/05 §2): the agent names
-    what it understood, the guest's plain yes says that number."""
-    state = heard("Einen Tisch für morgen.")
-    state.last_said = "Ich habe vier Personen verstanden, stimmt das?"
-    note_guest_details(state, "Ja, genau.")
-
-    assert state.said_counts == {4}
-
-
 @pytest.mark.parametrize(
     "asked",
     [
+        "Ich habe vier Personen verstanden, stimmt das?",
         "Sind Sie zu zweit oder zu viert?",
-        "Für zwei Personen um 19 Uhr, möchten Sie drinnen sitzen?",
+        # Codex PR #1198, P1: the yes answers the high chair, not the two.
+        "Für zwei Personen. Brauchen Sie einen Hochstuhl?",
+        "Für zwei Personen, brauchen Sie einen Hochstuhl?",
     ],
 )
-def test_a_yes_to_a_sentence_with_several_counts_says_none(asked):
+def test_a_yes_never_says_a_number(asked):
+    """What the agent named is the model's, whatever the guest's yes
+    answered: the number counts only in the guest's own words."""
     state = heard("Einen Tisch für morgen.")
-    state.last_said = asked
-    note_guest_details(state, "Ja.")
+    state.last_say = state.last_said = asked
+    note_guest_details(state, "Ja, bitte.")
 
     assert state.said_counts == set()
-
-
-def test_a_yes_to_a_question_the_guest_talked_over_says_nothing():
-    state = heard("Einen Tisch für morgen.")
-    state.last_said = "Ich habe vier Personen verstanden, stimmt das?"
-    state.unheard_say = state.last_said
-    note_guest_details(state, "Ja.")
-
-    assert state.said_counts == set()
-
-
-def test_a_no_to_the_agents_own_number_counts_nothing():
-    state = heard("Einen Tisch für morgen.")
-    state.last_said = "Ich habe vier Personen verstanden, stimmt das?"
-    note_guest_details(state, "Nein.")
-
-    assert state.said_counts == set()
+    refused = refusal(state, begin_turn(state), "Ja, bitte.", table(2, "check_slot"))
+    assert refused is not None
+    assert refused.hint == HINT_PARTY_SIZE
 
 
 @pytest.mark.parametrize("size", [4, 4.0, "4", "04", " 4 "])
