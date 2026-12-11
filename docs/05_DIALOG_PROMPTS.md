@@ -611,7 +611,12 @@ transcript:
   result a real model said it again word for word instead of the read-back the tool had
   delivered. It stands there as `answered_say` (an agent sentence, like every `_say` key),
   so a "Für vier" the model did not write into `slots` before the tool call keeps its
-  question (Codex PR #291).
+  question (Codex PR #291). Once a draft's read-back has come back in the turn, the hops
+  after it carry no `answered_say` while that read-back stands: the draft answered that
+  question, and next to the read-back a real model said the question again word for word
+  (3 of 56 hops, #1114). A later tool of the turn that takes the draft back (`check_slot`,
+  `search_menu`) brings the question back; a replayed draft that was decided since never
+  hides it.
 - `unheard_say`: on the phone, what the guest had not heard to its end when they spoke: they
   talked over it, or spoke before it began to play (`guards.note_unheard`, docs/20 §4).
   `last_say` then keeps only the part heard, or is absent mid-call (with `greeted`, so no

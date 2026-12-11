@@ -260,7 +260,9 @@ def note_said(state: ConversationState, say: str) -> None:
     }
 
 
-def note_unheard(state: ConversationState, unheard: str) -> None:
+def note_unheard(
+    state: ConversationState, unheard: str, *, by_key: bool = False
+) -> None:
     """Call when the guest spoke before they heard the end of what was said:
     they talked over it, or spoke before it began to play
     (`telephony/session.py`). `unheard` is the sentences they had not heard to
@@ -274,7 +276,9 @@ def note_unheard(state: ConversationState, unheard: str) -> None:
     - `unheard_say` holds the rest for the model and for an answer to an
       allergy question, which is kept all the same, while a bare denial takes
       nothing back (`loop._note_allergy_said`, as in `heard_over`).
-    - A read-back not heard to its end is none (rule 3).
+    - A read-back not heard to its end is none (rule 3), but only for
+      spoken words: keys typed (`by_key`) leave `readback_heard` as it is
+      (Maxi on #1067 item 7, #1121).
     - `last_said` stays what was said, the sentence to say again
       (`loop._still_open`) and the core's own words in it.
 
@@ -289,10 +293,8 @@ def note_unheard(state: ConversationState, unheard: str) -> None:
     heard = said[: -len(unheard)].rstrip() if said.endswith(unheard) else ""
     state.last_say = last_words(heard) if heard else None
     state.unheard_say = last_words(unheard)
-    state.readback_heard = (
-        state.readback_heard
-        and state.readback is not None
-        and read_out(heard, state.readback)
+    state.readback_heard = state.readback_heard and (
+        by_key or (state.readback is not None and read_out(heard, state.readback))
     )
 
 

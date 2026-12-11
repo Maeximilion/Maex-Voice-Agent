@@ -454,7 +454,7 @@ class CallSession:
         if self._playing_since is not None and at >= self._playing_since:
             # A key that was pressed before the answer was on the line stops
             # nothing, like speech.
-            self._barge_in()
+            self._barge_in(by_key=True)
         if digit == END_KEY and not self._digits:
             # A hash alone hands nothing over and is no sign of the caller:
             # the silence counts on, as for noise (#675).
@@ -639,11 +639,11 @@ class CallSession:
             return None
         return self._playing_until + PLAYED_GRACE_SECONDS
 
-    def _barge_in(self) -> None:
+    def _barge_in(self, *, by_key: bool = False) -> None:
         """The caller talked over what may be interrupted: it is dropped."""
         unheard = self._not_heard(everything=False)
         self._stop_playback()
-        self._tell(unheard)
+        self._tell(unheard, by_key=by_key)
 
     def _not_heard(self, *, everything: bool) -> str:
         """The queued sentences the caller had not heard to their end: those
@@ -661,13 +661,14 @@ class CallSession:
             return self._not_heard(everything=at < self._playing_since)
         return " ".join(text for text, until in self._last_answer if at <= until)
 
-    def _tell(self, unheard: str) -> None:
+    def _tell(self, unheard: str, *, by_key: bool = False) -> None:
         """The core learns what the caller had not heard to its end when they
         spoke, before their words: they answer only what they heard (Codex PR
         #291). No turn: the core says nothing to it, and the silence and the
-        utterance the ear owes count on as they stood."""
+        utterance the ear owes count on as they stood. `by_key`: keys, which
+        never take a read-back back (#1121)."""
         if unheard:
-            self._events.on_unheard(self.session_id, unheard)
+            self._events.on_unheard(self.session_id, unheard, by_key=by_key)
 
     def _stop_playback(self) -> None:
         self._outstanding = []
@@ -781,7 +782,7 @@ class CallSession:
         if digits:
             # Typed before the caller heard the answer to its end, as for
             # speech: the gap may have let them hear it since.
-            self._tell(self._not_heard_at(self._keyed_at))
+            self._tell(self._not_heard_at(self._keyed_at), by_key=True)
             self._turn(lambda: self._events.on_dtmf(self.session_id, digits))
 
     def _wait_for_the_caller(self, at: float, due: float | None = None) -> None:
