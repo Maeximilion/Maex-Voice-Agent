@@ -12,6 +12,8 @@ from sqlalchemy.orm import Session
 from api.core.errors import (
     Closed,
     Conflict,
+    DishGone,
+    DishOffMenu,
     InvalidInput,
     NotFound,
     ServiceUnavailable,
@@ -257,8 +259,11 @@ def test_going_back_to_an_earlier_draft_checks_it_again(session, tenant_id, call
     )
     session.commit()
 
-    with pytest.raises(Conflict):
+    with pytest.raises(DishGone) as err:
         draft_order(session, two, now=NOW + timedelta(minutes=2))
+
+    # The refusal names the dish, so the conversation core drops it (#1184).
+    assert err.value.menu_item_id == item(session, tenant_id, "23")
 
 
 def test_going_back_is_a_new_draft_and_its_retry_replays_it(
@@ -515,15 +520,32 @@ def test_ausverkauft(session, tenant_id, call_id):
 
 def test_inaktives_gericht(session, tenant_id, call_id):
     items = [{"menu_item_id": item(session, tenant_id, "50"), "quantity": 1}]
-    with pytest.raises(NotFound):
+    with pytest.raises(NotFound) as err:
         draft_order(session, request(session, tenant_id, call_id, items), now=NOW)
+
+    # Still `not_found` for every client; it names the dish, so the
+    # conversation core drops it from its order (#1184 deep review).
+    assert isinstance(err.value, DishOffMenu)
+    assert err.value.menu_item_id == item(session, tenant_id, "50")
+
+
+def test_an_unknown_id_names_no_dish(session, tenant_id, call_id):
+    """An id that is no dish of the restaurant is no dish taken off the menu."""
+    items = [{"menu_item_id": str(uuid.uuid4()), "quantity": 1}]
+    with pytest.raises(NotFound) as err:
+        draft_order(session, request(session, tenant_id, call_id, items), now=NOW)
+
+    assert not isinstance(err.value, DishOffMenu)
 
 
 def test_gericht_eines_anderen_mandanten(session, tenant_id, call_id):
     other = _tenant(session, "Anderer Betrieb")
     items = [{"menu_item_id": item(session, other, "23"), "quantity": 1}]
-    with pytest.raises(NotFound):
+    with pytest.raises(NotFound) as err:
         draft_order(session, request(session, tenant_id, call_id, items), now=NOW)
+
+    # Another restaurant's dish is none of this menu, active or not.
+    assert not isinstance(err.value, DishOffMenu)
 
 
 def test_pflichtgruppe_fehlt_wird_erfragt_nicht_geraten(session, tenant_id, call_id):

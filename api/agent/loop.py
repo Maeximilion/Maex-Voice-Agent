@@ -1034,6 +1034,7 @@ class ConversationLoop:
                         state,
                         say,
                         asked_tools=any(name != SAY for name in called),
+                        answers_gone_dish=start.gone_dish_asked,
                     )
                 )
                 if closing is not None:

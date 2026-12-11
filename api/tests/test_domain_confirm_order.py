@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from api.agent.guards import false_booking
 from api.agent.state import ConversationState
-from api.core.errors import Conflict, NotFound
+from api.core.errors import Conflict, DishGone, NotFound
 from api.domain.confirm import confirm
 from api.domain.menu.search import SAY_SOLD_OUT
 from api.domain.menu.sold_out import set_sold_out
@@ -455,12 +455,14 @@ def test_a_dish_sold_out_after_the_read_back_refuses_the_yes(
     order_id = _two_dish_draft(session, tenant_id, call_id)
     _dish(session, tenant_id, "13", sold_out_until=NOW + timedelta(hours=3))
 
-    with pytest.raises(Conflict) as err:
+    with pytest.raises(DishGone) as err:
         _confirm(session, tenant_id, call_id, order_id, now=NOW)
 
     # The guest hears which dish is gone, that nothing is ordered yet, and a
     # question on: the order without it, or something else.
     assert err.value.say == _gone_say(SAY_SOLD_OUT, "Pho Bo")
+    # And names the dish, so the conversation core drops it (#1184).
+    assert err.value.menu_item_id == item(session, tenant_id, "13")
     _refused_untouched(session, order_id)
 
 
@@ -492,11 +494,12 @@ def test_a_dish_deactivated_after_the_read_back_refuses_the_yes(
     order_id = _two_dish_draft(session, tenant_id, call_id)
     _dish(session, tenant_id, "23", active=False)
 
-    with pytest.raises(Conflict) as err:
+    with pytest.raises(DishGone) as err:
         _confirm(session, tenant_id, call_id, order_id, now=NOW)
 
     # Not "today": the dish is gone for good.
     assert err.value.say == _gone_say(SAY_OFF_MENU, "Frühlingsrollen")
+    assert err.value.menu_item_id == item(session, tenant_id, "23")
     _refused_untouched(session, order_id)
 
 
