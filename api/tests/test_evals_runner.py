@@ -1076,6 +1076,7 @@ def test_gebucht_ohne_confirm_des_modells_wird_erkannt(migrated_db_url):
                     entity_id=draft.order_id,
                     idempotency_key="k",
                 ),
+                runner.DEFAULT_NOW,
             )
             seen = observe(session, call.call_id, confirms=0)
             assert seen.confirmed and seen.confirmed_without_confirm == 1
@@ -1582,8 +1583,8 @@ def test_doppelte_bestaetigung_wird_gezaehlt(migrated_db_url):
             entity_id=draft.order_id,
             idempotency_key="c1",
         )
-        confirm(session, req)
-        confirm(session, req)
+        confirm(session, req, runner.DEFAULT_NOW)
+        confirm(session, req, runner.DEFAULT_NOW)
         assert observe(session, call.call_id, confirms=2).duplicate_confirms == 0
         # Ein nicht idempotentes confirm schriebe einen zweiten Eintrag.
         session.add(
