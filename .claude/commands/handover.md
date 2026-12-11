@@ -6,16 +6,16 @@ Measure first: `python3 scripts/session_usage.py context` prints the current con
 
 Only when unfinished work continues in a new session:
 
-- **Model switch:** the `/ship` hand-off to Sonnet, a P1 that goes back to Opus, a Fable session whose PR opened (`/ship` "Cache-friendly hand-off", `CLAUDE.md` "Fable 5.2").
+- **Model switch:** the `/ship` hand-off to Sonnet, a P1 that goes back to Opus, a Fable session whose PR opened (`/ship` "Cache-friendly hand-off", `docs/19_CLAUDE_CODE_SETUP.md` section 6 "Fable 5.2").
 - **Context:** at 300k tokens or more before the next large step (a new build step, a new task; not a push, a short fix or a wait), and at 450k or more at the next clean point whatever comes next. A session never runs into compression.
 - **Break with work left:** "PC shuts down at <time>" (park everything 15 minutes before), a pause over 45 minutes (ask how long), the idle check-in firing, 90 percent of the 5-hour window (name the reset time).
 - **A task cut in parts** on purpose.
 
-In a chain neither context limit applies (`.claude/commands/chain.md` section 4, Maxi 2026-11-24: "Don't stop the chain any more").
+In a chain or an Orchestrator round neither context limit applies (`.claude/commands/chain.md` section 4, Maxi 2026-11-24: "Don't stop the chain any more"; `.claude/commands/orchestrator.md` section 5).
 
 Not due: after a merged PR with nothing of the session left open (write the next start only, below); mid-task under 300k; a break with nothing left open (push, say so in one line).
 
-Why these numbers (Maxi, 2026-11-12, from the references of #562): every call rereads the whole context at 1/40 of the price of writing it (Opus 5.5 cache read 0.20, 1-hour write 8 USD/M; the ratio is the same on Sonnet). A fresh session stands at 41k to 111k at its first reply (median about 70k; 105k to 111k on Fable 5.2, whose skill and tool listings are larger) and at 100k to 160k once `/task` has read the spec and code; a task ended at 180k to 445k after 200 to 360 calls. After a merge, everything above the fresh start (about 70k) is dead weight on every call of the next task: at 150k that is about 3.2 USD over 200 calls on Opus against about 0.6 USD for writing a fresh start, below 120k the saving is under 1.5 USD and not worth a restart. Mid-task the fresh session must read the task again (about 130k, about 1 USD): at 300k with 100 more calls the switch saves about 2.4 USD, at 250k only about 1.4 USD, and every handover risks losing what lived only in the chat. 450k is the hard stop whatever comes next. `/done` records each task's context in `docs/metrics/context_history.csv` (`scripts/session_usage.py record`) and posts it as a context reference to #562; the series of 25 was evaluated on 2026-11-16 (PR linked from #562) and left both numbers as they are: of 21 tasks started fresh, 15 ended under 300k, a new task at 300k with the median growth of 125k lands near 425k, and one task alone (616k on Fable) crossed 450k with no clean point. A new series is due only when a threshold, the start load or the model routing changes.
+The thresholds come from the context series of #562 (evaluated 2026-11-16; the reasoning is archived in `docs/HISTORY.md`); recheck them only when the start load, a threshold or the model routing changes.
 
 ## Before the block
 
