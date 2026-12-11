@@ -24,11 +24,13 @@ from api.agent.guards import (
     HINT_CART_OPTION,
     HINT_CART_SOLD_OUT,
     HINT_DRAFT_DIFFERS,
+    HINT_NOTE_OPTION,
     SAY_ALLERGY_NOTED,
     begin_turn,
     note_said,
     refusal,
     take_cart,
+    with_the_guests_words,
 )
 from api.agent.llm import (
     ORDER_FORMAT,
@@ -491,6 +493,264 @@ def test_option_on_a_dish_without_options_is_refused():
 
     assert refused is not None
     assert refused.hint == HINT_CART_OPTION
+
+
+# The extras of #1120 (c): Spiegelei +1.50 and extra Gemüse +2.00 on the 13.
+EXTRAS = {
+    "group": "Extras",
+    "required": False,
+    "options": [
+        {"name": "Spiegelei", "price_delta_cents": 150, "default": False},
+        {"name": "extra Gemüse", "price_delta_cents": 200, "default": False},
+    ],
+}
+HEAT = {
+    "group": "Schärfe",
+    "required": False,
+    "options": [{"name": "scharf", "price_delta_cents": 0, "default": False}],
+}
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        # The notes of the report on #1110 after "Nein danke.".
+        "Spiegelei und Gemüse nicht vergessen",
+        "kein Problem, mit Spiegelei und extra Gemüse",
+        "WICHTIG !!! mit Spiegelei und extra Gemüse",
+        "ohne Koriander, dafür mit Spiegelei",
+        "SPIEGELEI dazu",
+        # Deep review of #1120: an earlier removal or allergy shields nothing
+        # that is added later, across a comma, a line break or a "statt".
+        "ohne Koriander, extra Spiegelei",
+        "kein Problem, Spiegelei und Gemüse nicht vergessen",
+        "WICHTIG !!! Allergie: Erdnuss, Spiegelei drauf",
+        "Ohne Koriander\nSpiegelei",
+        "ohne Koriander … Spiegelei",
+        "statt Reis bitte Spiegelei",
+        "keine Zwiebeln und ein Spiegelei drauf",
+        "ohne Zwiebeln Spiegelei bitte",
+        "ohne Zwiebeln und extra Gemüse",
+        "Gemüse nicht vergessen",
+        # The gap sweep of the same review.
+        "Ich habe eine Erdnussallergie und hätte gern ein Spiegelei",
+        "Erdnussallergie und möchte Spiegelei",
+        "Spiegelei darf nicht fehlen",
+        "Ohne Koriander, gut durch, Spiegelei",
+        "Spiegelei und keine Zwiebeln",
+        "Spiegelei und nicht zu scharf",
+    ],
+)
+def test_note_that_orders_an_option_of_the_dish_is_refused(note):
+    """#1120 (c): a note that orders what the card sells as an option reaches
+    the kitchen without its price; the total the core reads back lacks the
+    surcharge (CLAUDE.md §2 rule 1). The option goes into `options`."""
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+
+    refused = take_cart(state, [line(PHO, note=note)])
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
+    assert state.cart == []
+
+
+@pytest.mark.parametrize(
+    ("item_id", "groups", "options", "note"),
+    [
+        # A removal names the option to leave it off.
+        (PHO, [EXTRAS], [], "ohne Spiegelei und Gemüse"),
+        (PHO, [EXTRAS], [], "bitte kein Spiegelei"),
+        # The guest's allergy names what the 47 sells as a sauce.
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Erdnuss"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Erdnuss, Huhn"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Erdnussallergie, Erdnuss"),
+        # Chosen with its price already: the note adds nothing to pay.
+        (
+            PHO,
+            [EXTRAS],
+            [{"group": "Extras", "name": "Spiegelei"}],
+            "Spiegelei bitte weich",
+        ),
+        # A word inside another is no option: "Erdnusssoße" is not "Erdnuss".
+        (ENTE, [FLEISCH, SAUCE], [], "Erdnusssoße extra scharf"),
+        (PHO, [EXTRAS], [], "nicht zu scharf"),
+        # An option without a price costs nothing on a note.
+        (PHO, [EXTRAS, HEAT], [], "bitte richtig scharf"),
+        # Deep review of #1120: the guest's own words about their health,
+        # the health word behind the name too.
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Erdnuss vertrage ich nicht"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Erdnuss-Allergie"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Huhn, aber auch Erdnuss"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! nichts mit Erdnuss"),
+        # What the dish holds anyway, named without an add word.
+        (PHO, [EXTRAS], [], "Gemüse bitte knackig"),
+        (PHO, [EXTRAS], [], "Gemüse separat"),
+        # The gap sweep: a removal right in front beats an add word behind,
+        # "weder ... noch" is a removal, and so is one said behind the name.
+        (PHO, [EXTRAS], [], "bitte kein Spiegelei dazu"),
+        (PHO, [EXTRAS], [], "ohne Spiegelei obendrauf"),
+        (PHO, [EXTRAS], [], "weder Koriander noch Spiegelei"),
+        (PHO, [EXTRAS], [], "Spiegelei bitte weglassen"),
+        (ENTE, [FLEISCH, SAUCE], [], "Erdnuss bitte nicht drauf"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Huhn, Sesam, Erdnuss"),
+    ],
+    # The dish ids are random per process: ids by the note keep xdist's
+    # workers on one collection.
+    ids=lambda value: value if isinstance(value, str) and " " in value else "",
+)
+def test_note_that_orders_no_option_is_taken(item_id, groups, options, note):
+    """Not refused for ordering an option. The note check of the allergens
+    (`_claims_in`) may still want the guest's own words for an allergen the
+    model wrote, which this state has none of."""
+    state = new_state()
+    searched(state, item_id, option_groups=groups)
+    fields = {"note": note, **({"options": options} if options else {})}
+
+    refused = take_cart(state, [line(item_id, **fields)])
+
+    assert refused is None or refused.hint != HINT_NOTE_OPTION
+
+
+# The register's deduction, and the same name in a free and a priced group.
+TRIMS = {
+    "group": "Extras",
+    "required": False,
+    "options": [
+        {"name": "Spiegelei", "price_delta_cents": 150, "default": False},
+        {"name": "Ohne Fleisch", "price_delta_cents": -100, "default": False},
+        {"name": "Spiegelei m. Speck", "price_delta_cents": 250, "default": False},
+    ],
+}
+SIDE = {
+    "group": "Beilage",
+    "required": False,
+    "options": [{"name": "Reis", "price_delta_cents": 0, "default": False}],
+}
+MORE = {
+    "group": "Mehr",
+    "required": False,
+    "options": [{"name": "Reis", "price_delta_cents": 200, "default": False}],
+}
+
+
+@pytest.mark.parametrize(
+    ("options", "note", "taken"),
+    [
+        # A removal stays a note at the full price (docs/24): the search's own
+        # wish for "mit Spiegelei ohne Fleisch".
+        ([{"group": "Extras", "name": "Spiegelei"}], "ohne Fleisch", True),
+        # The free side is chosen; the priced extra of the same name is not.
+        ([{"group": "Beilage", "name": "Reis"}], "Reis bitte separat", True),
+        ([{"group": "Beilage", "name": "Reis"}], "doppelt Reis bitte", False),
+        ([{"group": "Beilage", "name": "Reis"}], "extra Reis", False),
+        # A mark inside an option's name ends no clause.
+        ([], "mit Spiegelei m. Speck", False),
+    ],
+    ids=["removal", "side", "double side", "extra side", "dot in a name"],
+)
+def test_note_against_deductions_groups_and_marks(options, note, taken):
+    """Deep review of #1120: options are told apart by group, a deduction is
+    no priced option a note could order."""
+    state = new_state()
+    searched(state, PHO, option_groups=[TRIMS, SIDE, MORE])
+    fields = {"note": note, **({"options": options} if options else {})}
+
+    assert (take_cart(state, [line(PHO, **fields)]) is None) is taken
+
+
+def test_the_guests_words_that_order_an_option_go_to_the_team():
+    """Deep review of #1120: the core writes the guest's health sentence onto
+    the order; when that sentence orders a priced option the draft lacks, the
+    team takes the call (`with_the_guests_words` None) instead of the kitchen
+    making it for free."""
+    state = new_state(
+        allergy_said=["Die 13 mit Spiegelei bitte, ich habe eine Erdnussallergie."]
+    )
+    searched(state, PHO, option_groups=[EXTRAS])
+    call = ToolCall(name="draft_order", args={"type": "pickup", "items": [line(PHO)]})
+
+    assert with_the_guests_words(state, call) is None
+
+    egg = [{"group": "Extras", "name": "Spiegelei"}]
+    chosen = ToolCall(
+        name="draft_order",
+        args={"type": "pickup", "items": [line(PHO, options=egg)]},
+    )
+    noted = with_the_guests_words(state, chosen)
+    assert noted is not None
+    assert "Erdnussallergie" in noted.args["note"]
+
+
+def test_draft_whose_order_note_orders_an_option_is_refused():
+    """The note on the whole order reaches the kitchen the same way."""
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    call = ToolCall(
+        name="draft_order",
+        args={
+            "type": "pickup",
+            "items": [line(PHO)],
+            "note": "Spiegelei auf die Suppe",
+        },
+    )
+
+    refused = refusal(state, begin_turn(state), "Nein danke.", call)
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
+
+
+def test_order_note_orders_an_option_another_line_has_chosen():
+    """The 12 has its Spiegelei with the surcharge; "auch auf die 13" orders a
+    second one for free."""
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    searched(state, SUPPE, option_groups=[EXTRAS])
+    egg = [{"group": "Extras", "name": "Spiegelei"}]
+    call = ToolCall(
+        name="draft_order",
+        args={
+            "type": "pickup",
+            "items": [line(SUPPE, options=egg), line(PHO)],
+            "note": "Spiegelei auch auf die 13",
+        },
+    )
+
+    refused = refusal(state, begin_turn(state), "Nein danke.", call)
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
+
+
+def test_order_note_names_an_option_every_line_has_chosen():
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    egg = [{"group": "Extras", "name": "Spiegelei"}]
+    call = ToolCall(
+        name="draft_order",
+        args={
+            "type": "pickup",
+            "items": [line(PHO, options=egg)],
+            "note": "Spiegelei bitte separat",
+        },
+    )
+
+    assert refusal(state, begin_turn(state), "Ja.", call) is None
+
+
+def test_draft_whose_line_note_orders_an_option_is_refused():
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    call = ToolCall(
+        name="draft_order",
+        args={"type": "pickup", "items": [line(PHO, note="mit Spiegelei")]},
+    )
+
+    refused = refusal(state, begin_turn(state), "Nein danke.", call)
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
 
 
 @pytest.mark.parametrize("cart", [False, 0, 7, "zwei"])

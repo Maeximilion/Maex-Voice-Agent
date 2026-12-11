@@ -33,6 +33,7 @@ from api.agent.consent import (
     consent_answer,
     is_yes,
     only_stops_recording,
+    read_back_parts,
     recording_answer,
     stops_recording,
 )
@@ -2407,12 +2408,14 @@ def _asked_about_an_allergy(state: ConversationState, *, unheard: bool = False) 
     if guards.SAY_ASK_ALLERGY in say:
         # The fixed question of an allergy turn (#798).
         return True
-    if state.readback and say.lstrip("…") in state.readback:
+    if state.readback and any(
+        say.lstrip("…") in part for part in read_back_parts(state.readback)
+    ):
         return False
     # Read without the read-back and the noted sentence beside it: "Ihren
     # Hinweis gebe ich an die Küche weiter. <read-back> Passt das so?" asks
     # about the order (deep review of #860, P1).
-    for core in (state.readback, guards.SAY_ALLERGY_NOTED):
+    for core in (*read_back_parts(state.readback), guards.SAY_ALLERGY_NOTED):
         if core:
             say = say.replace(core, " ")
     lowered = say.lower()

@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from api.agent.consent import answers_the_read_back, is_yes
+from api.agent.consent import answers_the_read_back, is_yes, read_back_parts
 from api.agent.dispatch import ToolResult
 from api.agent.guards import (
     ADDITIVE_CLAIM,
@@ -45,9 +45,10 @@ from api.agent.guards import (
     take_cart,
     unexplained_codes,
     unlicensed,
+    without_allergen_sentences,
 )
 from api.agent.llm import ToolCall
-from api.agent.loop import _note_allergy_said
+from api.agent.loop import _asked_about_an_allergy, _note_allergy_said
 from api.agent.state import (
     ConversationState,
     apply_state_patch,
@@ -1804,9 +1805,15 @@ def test_a_note_naming_an_allergen_nobody_said_goes_back(note):
 def test_a_note_moved_to_another_dish_is_checked_again():
     """Codex review of #860 (P1): the 47's option "Erdnuss" licenses the note
     on the 47; copied onto the 13 it is a new note there. An affirmative note:
-    a denial the option never licenses (#1022)."""
+    a denial the option never licenses (#1022). The 47 chooses its option: a
+    note alone must not order it (#1120 (c))."""
     note = "Bitte extra Erdnuss"
-    ente = {"menu_item_id": ENTE, "quantity": 1, "note": note}
+    ente = {
+        "menu_item_id": ENTE,
+        "quantity": 1,
+        "options": [{"group": "Extra", "name": "Erdnuss"}],
+        "note": note,
+    }
     _, state = allergen_turn("Die 47 bitte.", search(ENTE), cart=[ente])
     _, state = allergen_turn("Und die 13.", search(PHO), state=state)
     moved = [ente, {"menu_item_id": PHO, "quantity": 1, "note": note}]
@@ -2164,12 +2171,14 @@ def test_the_noted_sentence_before_a_read_back_asks_nothing():
     assert state.allergy_said == []
 
 
-# --- #678: an order's read-back closes with the expected time -----------------
+# --- #678: an order's read-back states the expected time ---------------------
+# Since #1120 (d) (Maxi, 2026-12-11) it asks for the confirmation after it.
 
-TIMED = (
+STATED = (
     "Zweimal Nummer 23 Frühlingsrollen. Macht 13 Euro 80, auf den Namen Müller. "
     "Es dauert so ungefähr 30 Minuten."
 )
+TIMED = f"{STATED} Passt das so?"
 
 
 @pytest.mark.parametrize(
@@ -2177,16 +2186,18 @@ TIMED = (
     [
         (TIMED, True),
         (f"Ich wiederhole: {TIMED}", True),
-        # The model may still ask for the yes in one of the fixed forms.
-        (f"{TIMED} Passt das so?", True),
+        # Maxi's other way to ask (#1120 (d)): "hat alles gestimmt?".
+        (f"{STATED} Hat alles gestimmt?", True),
+        # Without the question the guest's word answers nothing asked.
+        (STATED, False),
         # Another question after the time: the answer would be to that one.
-        (f"{TIMED} Möchten Sie noch etwas trinken?", False),
+        (f"{STATED} Möchten Sie noch etwas trinken?", False),
         # Without the time the guest has not heard what "okay" answers.
-        (TIMED.removesuffix(" Es dauert so ungefähr 30 Minuten."), False),
+        (TIMED.replace(" Es dauert so ungefähr 30 Minuten.", ""), False),
         (TIMED.replace("30", "20"), False),
     ],
 )
-def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
+def test_a_timed_read_back_is_heard_with_its_question(said, heard):
     state, _ = drafted()
     state.readback = TIMED
 
@@ -2205,6 +2216,12 @@ def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
         ("In Ordnung", True),
         ("Super, danke schön", True),
         ("Ja, passt", True),
+        # Maxi's short confirmations (#1120 (d)).
+        ("Ja", True),
+        ("Passt", True),
+        ("Jup", True),
+        ("Jup, passt", True),
+        ("Jep", True),
         # Closing replies: nothing was asked, the guest says goodbye (review
         # of #678). Refused, the guest hangs up on a draft nobody sees.
         ("Alles klar, danke, tschüss", True),
@@ -2267,6 +2284,15 @@ def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
 )
 def test_what_answers_the_stated_time(text, taken):
     assert answers_the_read_back(text, TIMED) is taken
+    # A draft read back before #1120 (d) closed with the time alone.
+    assert answers_the_read_back(text, STATED) is taken
+
+
+def test_jup_is_a_yes_to_any_read_back():
+    """Maxi, #1120 (d): "ja", "passt" or "jup" confirm."""
+    assert answers_the_read_back("Jup", READBACK)
+    assert answers_the_read_back("Jup, passt so", READBACK)
+    assert not answers_the_read_back("Jup, und noch eine Cola", READBACK)
 
 
 def test_an_acknowledgement_answers_no_question():
@@ -2276,8 +2302,71 @@ def test_an_acknowledgement_answers_no_question():
     assert answers_the_read_back("Okay", READBACK)
 
 
+def test_jup_and_hat_gestimmt_confirm():
+    """Maxi, #1120 (d), and the natural answer to "Hat alles gestimmt?"."""
+    assert is_yes("Jup")
+    assert is_yes("Ja, hat alles gestimmt")
+    assert is_yes("Jo, hat gestimmt")
+    assert not is_yes("Nein, hat nicht gestimmt")
+    assert not is_yes("Hat alles gestimmt?")
+    # Its mark lost, the word order still asks (Codex review of #1196, P1);
+    # "Hat (alles) gestimmt" alone is the question as much as the answer.
+    assert not is_yes("Hat das alles gestimmt")
+    assert not is_yes("Hat es gestimmt")
+    assert not is_yes("Hat alles gestimmt")
+    assert not is_yes("Hat gestimmt")
+
+
+@pytest.mark.parametrize(
+    "readback",
+    [
+        # A table's read-back ends with the guest's note (deep review of
+        # #1120): a time in it is no order's time.
+        "Ein Tisch für vier Personen morgen um sieben Uhr, auf den Namen Müller, "
+        "mit Ihrem Hinweis: Verspätung so ungefähr 15 Minuten. Passt das so?",
+        "Ein Tisch für vier Personen morgen um sieben Uhr, auf den Namen Müller, "
+        "mit Ihrem Hinweis: kommen später. Es dauert so ungefähr 15 Minuten. "
+        "Passt das so?",
+    ],
+)
+def test_an_acknowledgement_never_books_a_table(readback):
+    assert not answers_the_read_back("Alles klar", readback, table=True)
+    assert answers_the_read_back("Ja", readback, table=True)
+
+
+def test_a_read_back_closed_with_another_question_stays_the_cores():
+    """Deep review of #1120: the order's read-back now carries its question;
+    a model that closes it with "Hat alles gestimmt?" still said the core's
+    words, its note is no allergen sentence of the model's, and no question
+    about an allergy."""
+    readback = (
+        "Einmal Nummer 13 Pho Bo, Ihr Hinweis: WICHTIG !!! Allergie: Erdnuss. "
+        "Macht 11 Euro 90, zur Abholung, auf den Namen Müller. "
+        "Es dauert so ungefähr 30 Minuten. Passt das so?"
+    )
+    say = readback.removesuffix(" Passt das so?") + " Hat alles gestimmt?"
+    turn, state = allergen_turn("Die 13 bitte.", search(PHO))
+    state.readback = readback
+    state.last_say = say
+
+    assert read_back_parts(readback)[1] in say
+    assert without_allergen_sentences(turn, state, say) == (say, None)
+    assert not _asked_about_an_allergy(state)
+
+
+def test_a_note_that_sounds_like_a_time_is_no_stated_time():
+    note_time = (
+        "Ein Tisch für vier, auf den Namen Müller, mit Ihrem Hinweis: Verspätung "
+        "so ungefähr 15 Minuten. Passt das so?"
+    )
+    assert not answers_the_read_back("Alles klar", note_time)
+
+
 def test_alles_klar_confirms_only_a_timed_read_back_heard_before_the_turn():
     state, draft_id = drafted()
+    # An order's read-back: a table's takes no acknowledgement.
+    state.reservation_id = None
+    state.order_id = uuid.UUID(draft_id)
     state.readback = TIMED
     note_said(state, TIMED)
     assert refusal(state, begin_turn(state), "Alles klar", confirm(draft_id)) is None

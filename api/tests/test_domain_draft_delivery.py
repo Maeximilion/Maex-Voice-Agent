@@ -197,10 +197,12 @@ def test_the_read_back_names_total_fee_address_and_time(session, tenant_id, call
 
     assert "Macht 16 Euro 30 inklusive 2 Euro 50 Liefergebühr" in draft.readback
     # The default wait of 60 is longer than the zone's time.
-    assert draft.readback.endswith("Das Ganze dauert so ungefähr 60 Minuten.")
+    assert draft.readback.endswith(
+        "Das Ganze dauert so ungefähr 60 Minuten. Passt das so?"
+    )
     assert "Lindenstraße 12, 12345 Musterdorf, 2. OG, Klingel Braun" in draft.readback
     assert draft.readback.endswith(
-        "auf den Namen Braun. Das Ganze dauert so ungefähr 60 Minuten."
+        "auf den Namen Braun. Das Ganze dauert so ungefähr 60 Minuten. Passt das so?"
     )
 
 
@@ -243,7 +245,9 @@ def test_the_time_is_the_longer_of_zone_and_current_wait(session, tenant_id, cal
     draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
 
     assert draft.ready_at == NOW + timedelta(minutes=80)
-    assert draft.readback.endswith("Das Ganze dauert so ungefähr 80 Minuten.")
+    assert draft.readback.endswith(
+        "Das Ganze dauert so ungefähr 80 Minuten. Passt das so?"
+    )
 
 
 def test_todays_delivery_wait_is_read_with_the_zone_time(session, tenant_id, call_id):
@@ -252,7 +256,9 @@ def test_todays_delivery_wait_is_read_with_the_zone_time(session, tenant_id, cal
 
     draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
 
-    assert draft.readback.endswith("Das Ganze dauert so ungefähr 80 Minuten.")
+    assert draft.readback.endswith(
+        "Das Ganze dauert so ungefähr 80 Minuten. Passt das so?"
+    )
 
 
 def test_a_switch_to_pickup_drops_fee_address_and_the_delivery_wait(
@@ -281,7 +287,7 @@ def test_a_switch_to_pickup_drops_fee_address_and_the_delivery_wait(
     assert draft.total_cents == draft.items_total_cents
     assert "Liefergebühr" not in draft.readback
     assert "Lindenstraße" not in draft.readback
-    assert draft.readback.endswith("Es dauert so ungefähr 20 Minuten.")
+    assert draft.readback.endswith("Es dauert so ungefähr 20 Minuten. Passt das so?")
     assert session.get(Order, first.order_id).status == "draft"
 
 
@@ -557,7 +563,7 @@ def test_a_stored_address_is_never_said(session, tenant_id, call_id):
     assert "an dieselbe Adresse wie beim letzten Mal" in draft.readback
     assert draft.readback.endswith(
         "Lieferung an dieselbe Adresse wie beim letzten Mal. "
-        "Das Ganze dauert so ungefähr 60 Minuten."
+        "Das Ganze dauert so ungefähr 60 Minuten. Passt das so?"
     )
     order = session.get(Order, draft.order_id)
     assert (order.customer_id, order.address_id) == (known.id, home.id)
@@ -573,7 +579,7 @@ def test_a_name_the_guest_said_is_read_with_a_stored_address(
     draft = draft_order(session, _stored(session, tenant_id, call_id, home.id), now=NOW)
 
     assert draft.readback.endswith(
-        "auf den Namen Müller. Das Ganze dauert so ungefähr 60 Minuten."
+        "auf den Namen Müller. Das Ganze dauert so ungefähr 60 Minuten. Passt das so?"
     )
     assert "Rheinstraße" not in draft.readback
 
