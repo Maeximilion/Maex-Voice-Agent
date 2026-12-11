@@ -80,6 +80,8 @@ from api.models import (
 from api.models.customers import REQUEST_CHANNELS, REQUEST_KINDS, REQUEST_OUTCOMES
 
 ACTOR_JOB = "job:data_requests"
+# The error of an event a ledger replay takes out of the queue (#1158 D1).
+ERASED_UNSENT = "payload removed by a data subject erasure, never sent"
 REFERENCE = re.compile(r"dsr_[0-9]{4}_[0-9]{3,}")
 # The verification details as the guest gave them: a few lines, never a file.
 NOTE_MAX = 2000
@@ -1308,10 +1310,27 @@ REPLAY: dict[tuple[str, str], Callable[[list[uuid.UUID]], Any]] = {
     (OutboxEvent.__tablename__, "deleted"): lambda ids: delete(OutboxEvent).where(
         OutboxEvent.id.in_(ids)
     ),
+    # A copy the dump held pending leaves the queue too, as in the deletion job:
+    # the dispatcher must never send a guest-less event (#1158 D1).
     (OutboxEvent.__tablename__, "thinned"): lambda ids: (
         update(OutboxEvent)
-        .where(OutboxEvent.id.in_(ids), OutboxEvent.payload != thin_payload())
-        .values(payload=thin_payload())
+        .where(
+            OutboxEvent.id.in_(ids),
+            or_(
+                OutboxEvent.payload != thin_payload(),
+                OutboxEvent.status == "pending",
+            ),
+        )
+        .values(
+            payload=thin_payload(),
+            status=case(
+                (OutboxEvent.status == "pending", "failed"), else_=OutboxEvent.status
+            ),
+            last_error=case(
+                (OutboxEvent.status == "pending", ERASED_UNSENT),
+                else_=OutboxEvent.last_error,
+            ),
+        )
     ),
     (Reservation.__tablename__, "deleted"): lambda ids: delete(Reservation).where(
         Reservation.id.in_(ids)
