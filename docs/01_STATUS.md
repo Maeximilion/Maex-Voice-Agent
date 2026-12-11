@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.10
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.11
 
 ---
 
@@ -179,7 +179,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.10 · 11.12.2026:** #1207: STATUS upkeep at 14 days, finished rows moved to HISTORY
+- **v3.3.11 · 11.12.2026:** #1207: STATUS upkeep at 14 days, finished rows moved to HISTORY
+- **v3.3.10 · 11.12.2026:** Dependency: types-pyyaml 6.0.12.20261206 (#1204)
 - **v3.3.9 · 11.12.2026:** #1186: confirm reads the hours of the order's service (closed special days included), the delivery zone and the chosen options again; a closed service, a zone gone or an option gone since the read-back refuses the yes with the draft's sentence
 - **v3.3.8 · 11.12.2026:** #1185: the scripted stand-in drops its read-back when the domain refuses a confirm for good, so a later yes no longer confirms the dropped order and ends with the team (simulator only; target set identical to main)
 - **v3.3.7 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
