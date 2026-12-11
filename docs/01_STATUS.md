@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.3
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.4
 
 ---
 
@@ -190,7 +190,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.3 · 11.12.2026:** Maintenance pass of #1205, part 2: finished handovers, logs and superseded design text moved to docs/HISTORY.md; five design screenshot folders, the tablet mockup, the label backfill plan and the superpowers plan removed (git history keeps them).
+- **v3.3.4 · 11.12.2026:** Maintenance pass of #1205, part 2: finished handovers, logs and superseded design text moved to docs/HISTORY.md; five design screenshot folders, the tablet mockup, the label backfill plan and the superpowers plan removed (git history keeps them).
 - **v3.3.2 · 11.12.2026:** #1142: Dependabot PRs get a risk-tiered dependency qualification report; the merge gate checks it is current and GO, majors of runtime images come as their own PRs
 - **v3.3.1 · 11.12.2026:** #1183: a table takes only a party size the guest said (a number standing alone as one word, zu zweit to zu zwoelf, eine Person or allein for one; a yes says no number); deep review fixed 10 findings, Codex 2 P1
 - **v3.3.0 · 11.12.2026:** Orchestrator: plan profiles; on Ultra the round paces by a daily budget of the weekly limit, with Ultra mode, lanes 4 and 5, burn log and usage gate feed (#1193)
