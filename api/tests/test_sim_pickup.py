@@ -327,8 +327,8 @@ def test_mehreres_hintereinander_wird_wiederholt_und_aufgenommen(
     )
 
     text = said(turns)
-    # Der Name, wie er auf der Karte steht, nicht wie der Gast ihn sagte, und
-    # bei Nummern mit dem Gericht (#1131).
+    # The name as the menu has it, not as the guest said it, and a number
+    # with its dish (#1131).
     assert (
         "die 23, Frühlingsrollen (4 Stück), die 24, Sommerrollen mit "
         "Garnelen und die 13, Pho Bo"

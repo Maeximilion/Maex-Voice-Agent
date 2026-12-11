@@ -336,9 +336,9 @@ def test_selbstkorrektur_wird_nicht_mit_der_karte_zerlegt(session, tenant_id, ca
 
 
 def test_nummern_werden_als_nummern_wiederholt(session, tenant_id, call_id):
-    """Der Gast nennt Nummern: der Agent wiederholt jede mit dem Gericht der
-    Karte, so faellt eine 14 statt einer 40 sofort auf (#1131). Der Satz
-    kommt aus dem Code, nicht vom Modell."""
+    """The guest names numbers: the agent repeats each with the dish of the
+    menu, so a 14 heard as 40 is caught at once (#1131). The sentence
+    comes from the code, not from the model."""
     result = run(
         session,
         tenant_id,

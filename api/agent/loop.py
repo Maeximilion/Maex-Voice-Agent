@@ -91,7 +91,12 @@ from api.domain.callbacks.transfer import (
 from api.domain.delivery.address import same_address
 from api.domain.menu.details import SAY_ALLERGENS_LEAD, SAY_ALLERGENS_UNKNOWN
 from api.domain.menu.items import card_format
-from api.domain.menu.numberwords import fold, sole_item_number
+from api.domain.menu.numberwords import (
+    CardFormat,
+    canonical_card,
+    fold,
+    sole_item_number,
+)
 from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.wishes import (
     HEALTH_NOTE_RE,
@@ -320,6 +325,9 @@ class TurnResult:
     # How many sentences at the head of `say` the line played already, during
     # the turn (`ConversationLoop` `speak`, #1131).
     spoken: int = 0
+    # The menu_item_id of the dish the echo named (`_early_echo`): the guest
+    # named it themselves, by its number.
+    echoed: str | None = None
 
 
 @dataclass(frozen=True)
@@ -367,6 +375,9 @@ class ConversationLoop:
         # The echo of this turn (`_early_echo`), and whether `speak` played it.
         self._echo: str | None = None
         self._spoken = False
+        self._echo_item: str | None = None
+        self._echo_allowed = False
+        self._menu_card: CardFormat | None = None
         self._llm = llm
         self._system_prompt = system_prompt
         self._max_call_seconds = (
@@ -390,14 +401,25 @@ class ConversationLoop:
         """One sentence of the guest. The echo of a card number leads what
         is said, as it was played (`_early_echo`); a model that says it
         again is heard once."""
-        self._echo, self._spoken = None, False
+        self._echo, self._spoken, self._echo_item = None, False, None
+        # No echo ahead of what must come first: the AI's greeting on the text
+        # phone and the truthful sentence to a guest who takes it for a person
+        # (docs/09 L1), nor in the answer to the recording question, whose
+        # file starts after the turn (`handler._follow_recording`).
+        self._echo_allowed = not (
+            not state.greeted
+            or state.recording == "asked"
+            or escalation.addresses_a_person(user_text)
+            or escalation.without_human_question(user_text) is not None
+        )
         result = self._run_turn(state, user_text)
         echo = self._echo
         if echo is None:
             return result
-        rest = (" ".join(line.replace(echo, " ").split()) for line in result.say)
+        rest = (_without_echo(line, echo) for line in result.say)
         result.say = [echo, *(line for line in rest if line)]
         result.spoken = 1 if self._spoken else 0
+        result.echoed = self._echo_item
         return result
 
     def _early_echo(
@@ -414,14 +436,16 @@ class ConversationLoop:
         was heard. Only for the first such search of the turn, where the
         guest's whole sentence is one card number (`sole_item_number`) and
         the search found exactly that dish with nothing else to say: anything
-        more in the sentence ("Kann ich die 13 essen?") the model answers,
-        and the echo alone would read as a yes (deep review of #928). Not in
-        a call about an allergy (`kept`, the guest's health), where the
-        allergen rules decide what is heard about a dish (#798)."""
+        more in the sentence ("Kann ich die 13 essen?"), a number asked back
+        ("Die 13?") or a table's call the model answers, and the echo alone
+        would read as a yes (deep review of #928). Not in a call about an
+        allergy (`kept`, the guest's health), where the allergen rules decide
+        what is heard about a dish (#798)."""
         data = result.data
         hits = data.get("results") or []
         if (
             self._echo is not None
+            or not self._echo_allowed
             or name != "search_menu"
             or not result.ok
             or not result.say
@@ -433,18 +457,27 @@ class ConversationLoop:
             or state.allergy_said
             or state.allergy_talk
             or guards.sticky(state)
+            or state.intent == "reservation"
+            or escalation.is_question(user_text)
+            or _ASKED_BACK.match(user_text) is not None
         ):
             return None
-        card = card_format(self._session, state.tenant_id)
-        ref, unclear = sole_item_number(user_text, card)
+        if self._menu_card is None:
+            # Once per call: the search read it in this hop already, and the
+            # guest waits.
+            self._menu_card = card_format(self._session, state.tenant_id)
+        ref, unclear = sole_item_number(user_text, self._menu_card)
+        # Compared as the search compares them: "07" is "7" (`canonical_card`).
+        found = canonical_card(str(hits[0].get("number") or ""))
         if (
             unclear
             or ref is None
             or not ref.valid
             or ref.heard
-            or hits[0].get("number") not in ref.cards
+            or found not in {canonical_card(c) for c in ref.cards}
         ):
             return None
+        self._echo_item = str(hits[0].get("menu_item_id"))
         return result.say
 
     def _run_turn(self, state: ConversationState, user_text: str) -> TurnResult:
@@ -1423,9 +1456,15 @@ class ConversationLoop:
             if echo is not None:
                 self._echo = echo
                 if self._speak is not None:
-                    # Played now, while the model works on the rest (#1131).
+                    # Made into audio and played now; the model works on the
+                    # rest while it plays (#1131). Making it is the voice's
+                    # time, not the core's: the turn's deadline counts on
+                    # without it, as for the answer made after the turn.
+                    began = self._clock()
                     self._speak(echo)
                     self._spoken = True
+                    if turn_started is not None:
+                        turn_started += self._clock() - began
             pending_input = _tool_result_as_input(
                 turn.tool_call.name, result, zone, said=echo
             )
@@ -2817,6 +2856,26 @@ def _remedy_card(card: str, offer: RemedyOffer) -> str:
     and the order the remedy is for (#888 S8)."""
     remedy = card.format(remedy=f"{offer.name}, {spoken_euro(offer.remedy_cents)}")
     return f"{remedy} {SUMMARY_REMEDY_ORDER} {offer.order}."
+
+
+# A number asked back with its mark lost on the way through the ear ("War das
+# die 13"): the verb first, as `escalation.is_question` reads "Ist das ...".
+# shortcut: a closed word list for the early echo only, add a word when the
+# call log shows one.
+_ASKED_BACK = re.compile(
+    r"\W*(?:war|wars|waren|meinten|meinst|meinen|sagten|sagtest|hatten|hatte)\b",
+    re.IGNORECASE,
+)
+
+
+def _without_echo(line: str, echo: str) -> str:
+    """`line` without a repeat of the echo, also one in quotes; empty when
+    nothing a voice can speak is left (marks alone)."""
+    if echo not in line:
+        return line
+    rest = re.sub(r"[„“”\"']\s*[„“”\"']", " ", line.replace(echo, " "))
+    rest = " ".join(rest.split())
+    return rest if any(c.isalnum() for c in rest) else ""
 
 
 def _tool_result_as_input(

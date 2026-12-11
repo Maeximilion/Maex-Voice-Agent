@@ -29,7 +29,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from api.agent.escalation import check
-from api.agent.llm import FakeLLM, LLMError, LLMTurn, Usage
+from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
     SAY_CALLBACK_NUMBER,
@@ -1274,6 +1274,63 @@ def test_a_failing_ear_or_mouth_ends_with_the_outage_sentence_and_the_team(
     assert port.says(sid)[-1] == SAY_OUTAGE
     assert port.transfers(sid) == [TEAM_PHONE]
     assert the_call(session, sid).outcome == "error"
+
+
+def _echo_turn(session, tenant, port, llm):
+    apply(session, tenant.id, menu_plan(), now=NOW)
+    handler = handler_for(session, tenant, port, llm_factory=lambda s: llm)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "die 13")
+    return handler
+
+
+def test_the_early_echo_leaves_the_guest_free_to_speak_on(session, tenant):
+    """Guests name the next number as soon as they hear the echo (#1131),
+    while the model still works: neither the echo nor a plain question behind
+    it may swallow those words as talked over. The guest named the dish
+    themselves, so the echo is no offer that must be heard to its end."""
+    port = FakeTelephony()
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"})),
+            LLMTurn(say="Noch etwas?"),
+        ]
+    )
+    _echo_turn(session, tenant, port, llm)
+
+    says = port.says("s-1")
+    assert "die 13" in says[-2] and says[-1] == "Noch etwas?"
+    # Played once, inside the turn, and not again with the answer.
+    assert sum("die 13" in said for said in says) == 1
+    assert port.interruptible("s-1")[-2:] == says[-2:]
+
+
+def test_a_mouth_that_fails_on_the_early_echo_ends_the_turn(session, tenant):
+    """The echo is spoken inside the turn. If the mouth fails on it, the call
+    goes to the team at once (`on_voice_failure`), and the turn asks the model
+    nothing more for a call that is over (deep review of #1131)."""
+
+    class FailingMouth(FakeTelephony):
+        handler: CallHandler | None = None
+
+        def speak_now(self, session_id: str) -> None:
+            said = self.says(session_id)
+            if said and "die 13" in said[-1] and self.handler is not None:
+                self.handler.on_voice_failure(session_id)
+
+    apply(session, tenant.id, menu_plan(), now=NOW)
+    port = FailingMouth()
+    llm = FakeLLM([LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"}))])
+    handler = handler_for(session, tenant, port, llm_factory=lambda s: llm)
+    port.handler = handler
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "die 13")
+
+    assert len(llm.calls) == 1
+    assert port.transfers("s-1") == [TEAM_PHONE]
+    assert port.says("s-1")[-1] == SAY_OUTAGE
 
 
 def test_a_bad_line_is_named_before_the_call_goes_to_the_team(session, tenant):

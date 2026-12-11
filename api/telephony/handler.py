@@ -181,6 +181,11 @@ LLMFactory = Callable[[Session], LLMClient]
 _DATABASE_DOWN = (OperationalError, InterfaceError, PoolTimeout)
 
 
+class _CallGone(Exception):
+    """The call went to the team in the middle of a turn: the voice failed on
+    a sentence the core spoke inside it (`_speak_now`)."""
+
+
 @dataclass
 class _LiveCall:
     session_id: str
@@ -651,10 +656,14 @@ class CallHandler:
         # hands the call over (agent/loop.py, ultrareview of PR #372).
         # The same for a remedy the core offers: a yes books it. And the way
         # to stop a recording that has just started (L2).
+        # Not the dish of the early echo (#1131): the guest named it by its
+        # number, and their next number follows the echo at once; protected,
+        # it would go as talked over.
+        named = (live.state.known_item_ids ^ known) - {result.echoed}
         counted_as_heard = (
             (before == "asked" and live.state.recording == "on")
             or live.state.asked_for_phone
-            or live.state.known_item_ids != known
+            or bool(named)
             or live.state.last_say == SAY_HUMAN_ANSWER
             or live.state.remedy_offer is not None
         )
@@ -675,11 +684,17 @@ class CallHandler:
 
     def _speak_now(self, live: _LiveCall, text: str) -> None:
         """A sentence the core says inside a turn, before its answer: played
-        at once, while the model works on (#1131). It names the dish the
-        guest's number found, so it is played to the end like every sentence
-        that counts as heard (`_turn`)."""
-        self._port.say(live.session_id, text)
+        at once, while the model works on (#1131). The echo of a number the
+        guest named, so it may be talked over: the next number comes right
+        behind it. If the voice failed on it, the call went to the team
+        already (`on_voice_failure`), and the turn ends here: nothing more is
+        asked or written for a call that is over."""
+        self._port.say(live.session_id, text, interruptible=True)
         self._port.speak_now(live.session_id)
+        with self._lock:
+            gone = self._live.get(live.session_id) is not live
+        if gone or live.finished:
+            raise _CallGone(live.session_id)
 
     def _silent(self, live: _LiveCall) -> None:
         """The caller says nothing: ask twice, then say goodbye and end the
@@ -762,6 +777,10 @@ class CallHandler:
     def _guarded(self, live: _LiveCall, step: Callable[[], None]) -> None:
         try:
             step()
+        except _CallGone:
+            # Handed to the team inside the step (`_speak_now`): its failure
+            # path did all there is to do.
+            return
         except Exception as exc:
             logger.exception(
                 "call failed, handing it to the team",
@@ -834,9 +853,12 @@ class CallHandler:
         try:
             try:
                 greeted = live is not None and live.state.greeted
-                sentence = SAY_BAD_LINE if bad_line else SAY_OUTAGE
-                if not greeted:
-                    sentence = f"{_SAY_AI_FIRST} {sentence}"
+                if bad_line:
+                    sentence = (
+                        SAY_BAD_LINE if greeted else f"{_SAY_AI_FIRST} {SAY_BAD_LINE}"
+                    )
+                else:
+                    sentence = SAY_OUTAGE if greeted else SAY_OUTAGE_FIRST
                 self._port.say(session_id, sentence)
             except Exception:
                 logger.exception("outage sentence could not be spoken")

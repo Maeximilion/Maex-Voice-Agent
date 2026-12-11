@@ -38,7 +38,10 @@ def tenant_id(session):
 
 @pytest.fixture
 def state(session, tenant_id):
-    return initial_state(_call(session, tenant_id), tenant_id, "+4972215551234")
+    """A call past its greeting, as on the phone line after `_open`."""
+    state = initial_state(_call(session, tenant_id), tenant_id, "+4972215551234")
+    state.greeted = True
+    return state
 
 
 def _echo(session, tenant_id, number: str, said: str) -> str:
@@ -125,6 +128,10 @@ def test_a_model_that_repeats_the_echo_is_heard_once(session, tenant_id, state):
     [
         # A question: the echo alone sounds like a yes (deep review of #928).
         "Kann ich die 13 essen?",
+        # A number asked back passes `sole_item_number` (deep review of #1131).
+        "Die 13?",
+        "Ist das die 13?",
+        "War das die 13",
         # More than the number: the model relays the search as before.
         "die 13 und die 47",
     ],
@@ -167,3 +174,94 @@ def test_the_echo_says_the_dish_with_its_number():
     echo = say_understood([("exact_number", hit, None)], "die 20")
     assert echo is not None and "die 20, pho ga" in echo.casefold()
     assert echo[0].isupper()
+
+
+def test_no_early_echo_before_the_greeting(session, tenant_id, state):
+    """On the text phone the model's first answer greets: the AI says who it
+    is before anything else (docs/09 L1, deep review of #1131)."""
+    state.greeted = False
+    spoken: list[str] = []
+    llm = _search_then("Guten Tag, hier ist der KI-Assistent. Gern.")
+    loop = ConversationLoop(session, llm, "system", now=NOW, speak=spoken.append)
+
+    result = loop.run_turn(state, "die 13")
+
+    assert spoken == []
+    assert result.say[0].startswith("Guten Tag")
+
+
+def test_no_early_echo_while_the_recording_question_is_answered(
+    session, tenant_id, state
+):
+    """The answer to the recording question starts the file after the turn
+    (`handler._follow_recording`); the echo would be missing from it, and a
+    guest who takes the agent for a person hears the truthful sentence
+    first (docs/09 L1)."""
+    state.recording = "asked"
+    spoken: list[str] = []
+    llm = _search_then("Gern.")
+    loop = ConversationLoop(session, llm, "system", now=NOW, speak=spoken.append)
+
+    loop.run_turn(state, "Ja junge Frau. Die 13.")
+
+    assert spoken == []
+
+
+def test_a_number_stored_with_a_leading_zero_is_echoed(session, tenant_id, state):
+    """The search compares card numbers in their canonical form ("07" is
+    "7"), and so does the echo."""
+    item = session.scalars(
+        select(MenuItem).where(MenuItem.tenant_id == tenant_id, MenuItem.number == "13")
+    ).one()
+    item.number = "013"
+    session.flush()
+    spoken: list[str] = []
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"})),
+            LLMTurn(say="Noch etwas?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, speak=spoken.append)
+
+    loop.run_turn(state, "die 13")
+
+    assert len(spoken) == 1 and item.name in spoken[0]
+
+
+def test_a_quoted_repeat_of_the_echo_leaves_nothing_to_say(session, tenant_id, state):
+    """What is left of the model's line once the echo is taken out may be
+    marks alone, which no voice can speak."""
+    echo = _echo(session, tenant_id, "13", "die 13")
+    loop = ConversationLoop(
+        session, _search_then(f"„{echo}“ Noch etwas?"), "system", now=NOW
+    )
+
+    result = loop.run_turn(state, "die 13")
+
+    assert result.say == [echo, "Noch etwas?"]
+
+
+def test_making_the_echo_does_not_use_up_the_turn(session, tenant_id, state):
+    """The voice makes the echo inside the turn; that is no time of the core,
+    as for the answer made after the turn. A slow voice would otherwise send
+    the guest to the team for a turn that fits its deadline."""
+    now = [0.0]
+    echo = _echo(session, tenant_id, "13", "die 13")
+
+    def slow_voice(text: str) -> None:
+        now[0] += 11.0
+
+    loop = ConversationLoop(
+        session,
+        _search_then("Noch etwas?"),
+        "system",
+        now=NOW,
+        clock=lambda: now[0],
+        turn_deadline_seconds=10,
+        speak=slow_voice,
+    )
+
+    result = loop.run_turn(state, "die 13")
+
+    assert result.say == [echo, "Noch etwas?"]
