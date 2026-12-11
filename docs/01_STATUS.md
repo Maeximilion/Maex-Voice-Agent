@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.2
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.10
 
 ---
 
@@ -151,6 +151,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 11.12.2026 | **Orchestrator: lanes 4 and 5 are archived when their fast mode ends (Maxi, 2026-12-11: "Archive them").** #1199 kept them cleared as idle reserve lanes. Now an extra lane finishes its item after "fast mode over", answers "lane free" and the head archives it; it opens again only in a turn Maxi's message begins (a round start in Turbo or Ultra, a pin, or his next message while Auto runs one), because the app and the mod allow a session start only there. Until then Auto runs a fast mode with the lanes it has. `.claude/commands/orchestrator.md` sections 2, 4 and 5, `.claude/orchestrator/orchestration.md` "Usage", and the lane sentence under "Agents per weekday" in `CLAUDE.md`. |
 | 11.12.2026 | **Orchestrator round 1 item 9: the core refuses a late read-back.** With a pickup's dishes and mandatory options in the cart, the guest's name and number known and no draft, a question the model asks instead of `draft_order` goes back to it once with a hint for the draft (`guards.late_read_back`, `HINT_LATE_READBACK`), keyed on the state, not on words. Tool turns, order changes, allergy turns, deliveries and closing stages are left alone (`api/tests/test_agent_late_readback.py`, docs/05 section 5). Built with fakes; the real-model measurement on Qwen4 (22 of 39 false handovers in the race of 10.12.2026) is still to run. |
 | 11.12.2026 | **Orchestrator: work order and fewer new issues (Maxi, 2026-12-11).** `.claude/commands/orchestrator.md` section 5 "Priorities": a round first adopts open PRs idle for 24 hours with no session on them, then Security and Quality alerts, then answered decisions, then issues by priority label and age; lanes fix findings in their PR and open a new issue only for Maxi's choice or a design of its own; the shift report counts issues closed against opened |
 | 11.12.2026 | **Orchestrator mod: fresh 5-hour window (Maxi, 2026-12-11: "Mod fix first").** `get_usage` leaves the 5-hour window out of its answer until the first request of a new window; the mod then failed every tick with 'usage lacks the 5-hour or the weekly all-models window' and sent no `ORCH-STATUS` line. A missing 5-hour window now counts as unused with its reset 300 minutes from now (the latest end it can have), the same input `scripts/orch/pace.py` already gets for an unused window without a reset; a missing weekly all-models window stays an error. 29 plugin tests |
@@ -189,6 +190,13 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.10 · 11.12.2026:** Dependency: types-pyyaml 6.0.12.20261206 (#1204)
+- **v3.3.9 · 11.12.2026:** #1186: confirm reads the hours of the order's service (closed special days included), the delivery zone and the chosen options again; a closed service, a zone gone or an option gone since the read-back refuses the yes with the draft's sentence
+- **v3.3.8 · 11.12.2026:** #1185: the scripted stand-in drops its read-back when the domain refuses a confirm for good, so a later yes no longer confirms the dropped order and ends with the team (simulator only; target set identical to main)
+- **v3.3.7 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
+- **v3.3.6 · 11.12.2026:** #1184: a dish the domain refuses as sold out or off the menu (at the yes or the draft) leaves the order the core keeps and counts as gone, so the same order sent again (as cart or as a draft) is refused by the core and the guest hears the refusal once; a dish taken off the menu before the draft is named too, and the answer to the gone-dish question may ask for a replacement before the late read-back guard; deep review fixed 5 findings
+- **v3.3.5 · 11.12.2026:** Slimmer session instructions: CLAUDE.md 29.8 to 25.8 KB, docs/12 keeps S7 and S10, cut text archived in docs/HISTORY.md (#1205 PR 1)
+- **v3.3.4 · 11.12.2026:** Maintenance pass of #1205, part 2: finished handovers, logs and superseded design text moved to docs/HISTORY.md; five design screenshot folders, the tablet mockup, the label backfill plan and the superpowers plan removed (git history keeps them).
 - **v3.3.2 · 11.12.2026:** #1142: Dependabot PRs get a risk-tiered dependency qualification report; the merge gate checks it is current and GO, majors of runtime images come as their own PRs
 - **v3.3.1 · 11.12.2026:** #1183: a table takes only a party size the guest said (a number standing alone as one word, zu zweit to zu zwoelf, eine Person or allein for one; a yes says no number); deep review fixed 10 findings, Codex 2 P1
 - **v3.3.0 · 11.12.2026:** Orchestrator: plan profiles; on Ultra the round paces by a daily budget of the weekly limit, with Ultra mode, lanes 4 and 5, burn log and usage gate feed (#1193)

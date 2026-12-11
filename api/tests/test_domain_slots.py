@@ -100,7 +100,8 @@ def test_volles_fenster_liefert_zwei_naechste_alternativen_desselben_services(
         berlin(DIENSTAG, 18, 0).astimezone(UTC),
     ]
     assert (
-        result.say == "Um halb acht ist leider voll. Halb sieben oder sechs Uhr ginge."
+        result.say
+        == "Um halb acht sind wir leider voll. Halb sieben oder sechs Uhr ginge."
     )
 
 

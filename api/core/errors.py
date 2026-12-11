@@ -4,13 +4,15 @@ Fachcode wirft diese Klassen, nie HTTPException. Der Agent liest jede Antwort vo
 deshalb tragen Fehler einen Code, eine Meldung fürs Log und optional einen Satz (say).
 """
 
+import uuid
+
 # How a tool's sentence announces the team. The conversation core carries out
 # the handover of a failed result that ends with it and does not ask the model
 # again (`agent/loop.py`, #655): build every such sentence from this one.
 SAY_TO_THE_TEAM = "Ich verbinde Sie mit dem Restaurant."
 # The sentence for every failure the guest cannot fix: the agent hands the call
 # to the team. Defined once here, so domain code needs no import of the HTTP hull.
-SAY_ON_FAILURE = f"Bei mir gibt es gerade eine technische Störung. {SAY_TO_THE_TEAM}"
+SAY_ON_FAILURE = f"Bei mir hakt es gerade technisch. {SAY_TO_THE_TEAM}"
 
 ERROR_CODES = (
     "invalid_input",
@@ -82,6 +84,28 @@ class TeamDecides(Conflict):
     (`service_config`, #252). No draft: the wish goes to the team as a
     callback. A conflict for every client; the conversation core tells it
     apart and creates that callback itself (`agent/loop.py`)."""
+
+
+class DishGone(Conflict):
+    """A dish of the order is sold out or off the menu now (#1184). A conflict
+    for every client; `menu_item_id` names the dish, so the conversation core
+    drops it from the order it keeps and does not send it again
+    (`agent/state.py`)."""
+
+    def __init__(self, message: str, say: str, menu_item_id: uuid.UUID):
+        super().__init__(message, say=say)
+        self.menu_item_id = menu_item_id
+
+
+class DishOffMenu(NotFound):
+    """A dish of the draft that this restaurant took off the menu (`active`
+    false) since the guest chose it (#1184 deep review). `not_found` for every
+    client, like an unknown dish; `menu_item_id` names it for the conversation
+    core, as `DishGone` does."""
+
+    def __init__(self, message: str, say: str, menu_item_id: uuid.UUID):
+        super().__init__(message, say=say)
+        self.menu_item_id = menu_item_id
 
 
 class ServiceUnavailable(AppError):

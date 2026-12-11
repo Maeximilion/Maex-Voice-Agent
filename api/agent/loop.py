@@ -90,7 +90,13 @@ from api.domain.callbacks.transfer import (
 )
 from api.domain.delivery.address import same_address
 from api.domain.menu.details import SAY_ALLERGENS_LEAD, SAY_ALLERGENS_UNKNOWN
-from api.domain.menu.numberwords import fold
+from api.domain.menu.items import card_format
+from api.domain.menu.numberwords import (
+    CardFormat,
+    canonical_card,
+    fold,
+    sole_item_number,
+)
 from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.wishes import (
     HEALTH_NOTE_RE,
@@ -112,8 +118,8 @@ logger = get_logger("api.agent.loop")
 # einem Satz für den Kunden kommt: lieber sauber abbrechen als den Anruf endlos
 # im Loop stehen zu lassen.
 MAX_TOOL_HOPS = 6
-SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran. Ich gebe an das Team weiter."
-SAY_STUCK = "Da komme ich gerade nicht weiter. Ich gebe an das Team weiter."
+SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran, ich gebe Sie ans Team weiter."
+SAY_STUCK = "Da komme ich gerade nicht weiter, ich gebe Sie ans Team weiter."
 SAY_ESCALATION = "Ich verbinde Sie sofort mit dem Team."
 # The answer to "Sind Sie ein Mensch?" (`escalation.without_human_question`),
 # truthful every time (docs/09 L1), and the offer of the team; a yes to the
@@ -121,7 +127,7 @@ SAY_ESCALATION = "Ich verbinde Sie sofort mit dem Team."
 SAY_NOT_A_PERSON = "Ich bin ein KI-Assistent, kein Mensch."
 SAY_TEAM_OFFER = "Möchten Sie lieber mit jemandem aus dem Team sprechen?"
 SAY_HUMAN_ANSWER = f"{SAY_NOT_A_PERSON} {SAY_TEAM_OFFER}"
-SAY_NOT_UNDERSTOOD = "Da komme ich gerade nicht weiter. Ich gebe an das Team weiter."
+SAY_NOT_UNDERSTOOD = "Da komme ich gerade nicht weiter, ich gebe Sie ans Team weiter."
 # The team is not reachable and no number is known, after an allergen
 # question beyond the database (L17): the core asks for one before it gives
 # up (Codex PR #369). Draft wording, checked with the texts of docs/05 §6.
@@ -138,7 +144,7 @@ CALLBACK_NUMBER_ASKS = 2
 # checked with the announcement texts of docs/05 §6.
 SAY_NOBODY_REACHABLE = (
     "Ich kann Ihnen gerade leider nicht weiterhelfen und erreiche im Restaurant "
-    "niemanden. Bitte rufen Sie später noch einmal an."
+    "niemanden. Rufen Sie gern später nochmal an."
 )
 
 # What the core took from the guest in a call. A guest turn that leaves all of
@@ -300,7 +306,7 @@ SAY_FOR_NAME = "Ihre Bestellung auf den Namen {name} ist"
 SAY_TABLE_BOOKED = "Ihre Reservierung ist bestätigt."
 # A confirmed call is closing (`outcome.CLOSING_STAGES`): the phone line hangs
 # up after this sentence and adds no second goodbye to it.
-SAY_BOOKED_GOODBYE = "Vielen Dank für Ihren Anruf und bis dann."
+SAY_BOOKED_GOODBYE = "Danke für Ihren Anruf, bis dann."
 # Deckelt die Rohtext-Beigabe zur Zusammenfassung (CreateCallbackRequest.summary
 # erlaubt bis zu 1000 Zeichen) - großzügig für eine gesprochene Äußerung, aber
 # eine harte Grenze statt eines ungeprüften Anhängens.
@@ -316,6 +322,12 @@ class TurnResult:
     state: ConversationState
     say: list[str] = field(default_factory=list)
     ended: bool = False
+    # How many sentences at the head of `say` the line played already, during
+    # the turn (`ConversationLoop` `speak`, #1131).
+    spoken: int = 0
+    # The menu_item_id of the dish the echo named (`_early_echo`): the guest
+    # named it themselves, by its number.
+    echoed: str | None = None
 
 
 @dataclass(frozen=True)
@@ -354,8 +366,18 @@ class ConversationLoop:
         turn_deadline_seconds: float | None = None,
         now: datetime | None = None,
         clock: Callable[[], float] = time.monotonic,  # austauschbar für Tests
+        speak: Callable[[str], None] | None = None,
     ):
+        """`speak` plays a sentence on the line at once, inside the turn: the
+        phone line hands it in, for the echo of a card number (#1131)."""
         self._session = session
+        self._speak = speak
+        # The echo of this turn (`_early_echo`), and whether `speak` played it.
+        self._echo: str | None = None
+        self._spoken = False
+        self._echo_item: str | None = None
+        self._echo_allowed = False
+        self._menu_card: CardFormat | None = None
         self._llm = llm
         self._system_prompt = system_prompt
         self._max_call_seconds = (
@@ -376,9 +398,91 @@ class ConversationLoop:
         self._zone: str | None = None
 
     def run_turn(self, state: ConversationState, user_text: str) -> TurnResult:
-        """One sentence of the guest. What belongs to the recording comes
-        first, before the model and whatever else the sentence asks: the
-        answer to the question of the phone line (L2), or its withdrawal."""
+        """One sentence of the guest. The echo of a card number leads what
+        is said, as it was played (`_early_echo`); a model that says it
+        again is heard once."""
+        self._echo, self._spoken, self._echo_item = None, False, None
+        # No echo ahead of what must come first: the AI's greeting on the text
+        # phone and the truthful sentence to a guest who takes it for a person
+        # (docs/09 L1), nor in the answer to the recording question, whose
+        # file starts after the turn (`handler._follow_recording`).
+        self._echo_allowed = not (
+            not state.greeted
+            or state.recording == "asked"
+            or escalation.addresses_a_person(user_text)
+            or escalation.without_human_question(user_text) is not None
+        )
+        result = self._run_turn(state, user_text)
+        echo = self._echo
+        if echo is None:
+            return result
+        rest = (_without_echo(line, echo) for line in result.say)
+        result.say = [echo, *(line for line in rest if line)]
+        result.spoken = 1 if self._spoken else 0
+        result.echoed = self._echo_item
+        return result
+
+    def _early_echo(
+        self,
+        state: ConversationState,
+        user_text: str,
+        name: str,
+        result: ToolResult,
+        *,
+        kept: bool,
+    ) -> str | None:
+        """The search's echo of a card number, said by the core itself (Maxi,
+        #1131): guests name the numbers one by one and wait for a sign each
+        was heard. Only for the first such search of the turn, where the
+        guest's whole sentence is one card number (`sole_item_number`) and
+        the search found exactly that dish with nothing else to say: anything
+        more in the sentence ("Kann ich die 13 essen?"), a number asked back
+        ("Die 13?") or a table's call the model answers, and the echo alone
+        would read as a yes (deep review of #928). Not in a call about an
+        allergy (`kept`, the guest's health), where the allergen rules decide
+        what is heard about a dish (#798)."""
+        data = result.data
+        hits = data.get("results") or []
+        if (
+            self._echo is not None
+            or not self._echo_allowed
+            or name != "search_menu"
+            or not result.ok
+            or not result.say
+            or data.get("match_type") != "exact_number"
+            or data.get("wish")
+            or len(hits) != 1
+            or hits[0].get("sold_out")
+            or kept
+            or state.allergy_said
+            or state.allergy_talk
+            or guards.sticky(state)
+            or state.intent == "reservation"
+            or escalation.is_question(user_text)
+        ):
+            return None
+        if self._menu_card is None:
+            # Once per call: the search read it in this hop already, and the
+            # guest waits.
+            self._menu_card = card_format(self._session, state.tenant_id)
+        ref, unclear = sole_item_number(user_text, self._menu_card)
+        # Compared as the search compares them: "07" is "7" (`canonical_card`).
+        found = canonical_card(str(hits[0].get("number") or ""))
+        if (
+            unclear
+            or ref is None
+            or not ref.valid
+            or ref.heard
+            or found not in {canonical_card(c) for c in ref.cards}
+        ):
+            return None
+        self._echo_item = str(hits[0].get("menu_item_id"))
+        return result.say
+
+    def _run_turn(self, state: ConversationState, user_text: str) -> TurnResult:
+        """What belongs to the recording comes first, before the model and
+        whatever else the sentence asks: the answer to the question of the
+        phone line (L2), or its withdrawal."""
         addressed = False
         if state.recording == "asked":
             # The address may sit in the answer clause that is cut off below.
@@ -1034,6 +1138,7 @@ class ConversationLoop:
                         state,
                         say,
                         asked_tools=any(name != SAY for name in called),
+                        answers_gone_dish=start.gone_dish_asked,
                     )
                 )
                 if closing is not None:
@@ -1345,7 +1450,24 @@ class ConversationLoop:
                 and result.data.get("readback") == state.readback
             ):
                 read_back_given = state.readback
-            pending_input = _tool_result_as_input(turn.tool_call.name, result, zone)
+            echo = self._early_echo(
+                state, user_text, turn.tool_call.name, result, kept=kept or pending
+            )
+            if echo is not None:
+                self._echo = echo
+                if self._speak is not None:
+                    # Made into audio and played now; the model works on the
+                    # rest while it plays (#1131). Making it is the voice's
+                    # time, not the core's: the turn's deadline counts on
+                    # without it, as for the answer made after the turn.
+                    began = self._clock()
+                    self._speak(echo)
+                    self._spoken = True
+                    if turn_started is not None:
+                        turn_started += self._clock() - began
+            pending_input = _tool_result_as_input(
+                turn.tool_call.name, result, zone, said=echo
+            )
 
         return self._outage(state, SAY_STUCK, user_text, open_table)
 
@@ -2736,9 +2858,23 @@ def _remedy_card(card: str, offer: RemedyOffer) -> str:
     return f"{remedy} {SUMMARY_REMEDY_ORDER} {offer.order}."
 
 
-def _tool_result_as_input(name: str, result: ToolResult, zone: tzinfo) -> str:
+def _without_echo(line: str, echo: str) -> str:
+    """`line` without a repeat of the echo, also one in quotes; empty when
+    nothing a voice can speak is left (marks alone)."""
+    if echo not in line:
+        return line
+    rest = re.sub(r"[„“”\"']\s*[„“”\"']", " ", line.replace(echo, " "))
+    rest = " ".join(rest.split())
+    return rest if any(c.isalnum() for c in rest) else ""
+
+
+def _tool_result_as_input(
+    name: str, result: ToolResult, zone: tzinfo, *, said: str | None = None
+) -> str:
     """Ergebnis dem Modell als nächster Zug zurückgeben, ohne echten Kundeninput.
-    Times in the restaurant's local time (`zone`), like `now` in the state."""
+    Times in the restaurant's local time (`zone`), like `now` in the state.
+    `said`: the tool's sentence, which the core says itself (`_early_echo`);
+    the model gets it as said, not to say."""
     if result.ok:
         data = result.data
         if name == "get_item_details":
@@ -2752,7 +2888,9 @@ def _tool_result_as_input(name: str, result: ToolResult, zone: tzinfo) -> str:
         # Why the core refused the call (guards.py): without it the model sees
         # only an error code and has nothing to act on.
         payload["hint"] = result.hint
-    if result.say:
+    if said:
+        payload["said"] = said
+    elif result.say:
         # Die vorgeschriebene Formulierung heikler Fälle (ausverkauft, außerhalb
         # der Zone, ...) kommt aus dem Code, nicht vom Modell (docs/05 §5) - ohne
         # sie hier weiterzugeben, müsste das Modell aus dem bloßen error_code

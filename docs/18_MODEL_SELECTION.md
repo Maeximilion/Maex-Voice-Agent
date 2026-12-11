@@ -206,27 +206,7 @@ against 13 %). It fits only while the Windows desktop holds less than about 2.5 
 
 ### Handover for a Claude Code session in Maxi's Ubuntu terminal
 
-Start `claude` in the repository folder in Ubuntu (WSL) and paste:
-
-```text
-Task: set up the local test model on this workbench (docs/18_MODEL_SELECTION.md §5).
-Read CLAUDE.md, then docs/18_MODEL_SELECTION.md §4-5. Work in this order and report
-the printed numbers after each step:
-1. git fetch origin && git checkout claude/llm-selection-agents-qgrkmi (or main, once
-   the PR is merged) && git pull
-2. nvidia-smi. If it fails in WSL: tell me to update the NVIDIA driver on Windows and
-   run "wsl --shutdown" in PowerShell; do not install a driver inside Ubuntu.
-3. bash scripts/setup_local_llm.sh --dry-run, show me the plan.
-4. bash scripts/setup_local_llm.sh. It asks for my sudo password; wait for me.
-5. Report per model: answer valid or not, cold and warm latency, "runs on" (GPU share).
-   If the main model runs partly on CPU or warm is above 2 s, say so and recommend
-   the comparison model if that one runs fully on the GPU.
-6. Put the printed LLM_* lines into .env (create it from .env.example if missing).
-   Never commit .env.
-7. Only invented test data. No real call content into the local model (docs/13 §0).
-Do not change code. Write the measured numbers into docs/18_MODEL_SELECTION.md §5
-under "GPU numbers" and docs/01_STATUS.md, on a new branch, and open a PR.
-```
+The paste block for the workbench setup is archived in `docs/HISTORY.md` under "Handover for a Claude Code session in Maxi's Ubuntu terminal (archive, moved from docs/18_MODEL_SELECTION.md, 11.12.2026)".
 
 ## 6. Decisions (Maxi, 06.10.2026)
 
@@ -260,8 +240,8 @@ the team (rule 5, no call is lost). The limit and its weekly windows are a datab
 
 ## 8. Next steps
 
-1. Maxi runs §5 on the workbench (handover above) and reports the GPU numbers.
-2. ~~T-2.4 part 3~~ **built 06.10.2026:** `--model` in sim and eval runner, `LLM_REASONING_EFFORT` (default empty, sent as `reasoning_effort` when set), tool reference in the prompt, `.env.example` documents every `LLM_*` setting with `qwen3:14b` as the workbench example. The cart in the conversation state followed on 07.10.2026: the order a model has understood so far travels in the compact state, so found dishes survive between turns (`docs/05_DIALOG_PROMPTS.md` §5).
+1. Maxi runs §5 on the workbench (handover in `docs/HISTORY.md`, section 5) and reports the GPU numbers.
+2. ~~T-2.4 part 3~~ built 06.10.2026 (text archived in `docs/HISTORY.md`, "Finished next steps of section 8 (archive, moved from docs/18_MODEL_SELECTION.md, 11.12.2026)").
 3. T-2.4 part 4: first eval run on `qwen3:14b` locally, then the same suite once on `mistral-small` (same family as the operation favourite); prompt work on what they show.
 4. T-5.3: hosted comparison of the shortlist with API test accounts and invented data only; report per §3; recommendation to Maxi.
 5. T-10.10: the chain against an audio-in model and a speech-to-speech model on the same cases, attached to T-5.3 (`docs/20_VOICE_LAYER.md` §6).
@@ -286,7 +266,7 @@ the team (rule 5, no call is lost). The limit and its weekly windows are a datab
    **Prompt fix for run C (23.11.2026, branch `feat/56-haiku-prompt-readback`):** Haiku 5.5 paraphrased the `readback`, so the core rightly refused the yes (rule 3), and the prompt's example "Allergie (Ehefrau)" contradicted the fixed note wording of the cases (Maxi chose the fixed form "WICHTIG !!! Allergie: <ingredient>" for every person). The prompt now says: the `readback` word for word, `confirm` only after the yes, `wish.note` word for word. Re-run of C: cases 85/107 (72 before), hard violations 0, false escalations 2.2 % (5.5 %), turn p50/p95 2.18/4.38 s, targets 2/27 (missed escalations only the pending `allergie_0032` and `allergie_0033`). One run each; 16 cases turned green, 3 red (`abholung_0070` writes "Müller" for "Mueller", `lieferung_0005`, `lieferung_0022`).
 
    `make eval MODEL=<model>` and `make eval-targets MODEL=<model>` for each run, the settings in `.env`. Read: hard metrics first (all 0 or out), then accuracy and false escalations, then `Model turn p50 / p95`. Estimated cost without prompt caching, from the about 22,500 tokens per case measured on the local model (`docs/01_STATUS.md` assumptions): 135 cases (108 plus 27 targets) are about 3 million tokens a run, so about 4 USD for A and under 1 USD each for B and C.
-6. ~~T-10.9~~ **built 28.10.2026 (migration 011):** `max_concurrent_calls` with weekly windows as database values (§7); D16's three need the SIP trunk entry (T-10.12), the test phase runs with one AI call.
+6. ~~T-10.9~~ built 28.10.2026 (text archived in `docs/HISTORY.md`, "Finished next steps of section 8 (archive, moved from docs/18_MODEL_SELECTION.md, 11.12.2026)").
 
 Sources (prices, 06.10.2026): Anthropic model table (cached 25.09.2026);
 [Mistral pricing overview](https://developer.puter.com/tutorials/mistral-api-pricing/),

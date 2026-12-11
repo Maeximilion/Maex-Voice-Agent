@@ -122,7 +122,7 @@
     <tr><th class="w33">Claude</th><th class="w33">Anrufer/in, Telefon A</th><th>Leitung, Telefon B</th></tr>
     <tr><td>Trennt den Sprachdienst vom Sprachmodell; das dauert vor und nach der Zeile bis zu 2 Minuten. Telefonanlage und Sprachdienst laufen.</td><td>Ruft an, wartet die Begrüßung ab und sagt: <span class="say">„Ich möchte einen Tisch reservieren.“</span> Bleibt dran.</td><td>Notiert die Zeiten. Nimmt Telefon B ab, beide sagen kurz etwas, auflegen.</td></tr>
   </table>
-  <p><strong>Erwartet:</strong> Die KI sagt: <span class="say">„Bei mir gibt es gerade eine technische Störung. Ich verbinde Sie direkt mit dem Restaurant.“</span> Danach klingelt Telefon B.</p>
+  <p><strong>Erwartet:</strong> Die KI sagt: <span class="say">„Bei mir hakt es gerade technisch. Ich verbinde Sie direkt mit dem Restaurant.“</span> Danach klingelt Telefon B.</p>
   <table class="f">
     <tr><td>Anruf gestartet<br><span class="t"></span></td><td>Telefon B klingelt<br><span class="t"></span></td><td>Sekunden<br><span class="s"></span></td><td>Störungssatz gehört<br><span class="c"></span>ja <span class="c"></span>nein</td><td>Bestanden<br><span class="c"></span>ja <span class="c"></span>nein</td></tr>
   </table>
@@ -149,7 +149,7 @@
     <tr><th class="w33">Claude</th><th class="w33">Anrufer/in, Telefon A</th><th>Leitung, Telefon B</th></tr>
     <tr><td>Schaltet nichts aus. Sieht nach dem Anruf nach, ob die Rückrufkarte für das Team angelegt ist, und meldet es im Chat.</td><td>Wie Zeile 4: <span class="say">„Kann ich bitte mit jemandem sprechen?“</span> Bleibt dran, bis die Ansage zu Ende ist und die Leitung von selbst auflegt.</td><td><strong>Lässt Telefon B klingeln.</strong> Nicht abnehmen und nicht wegdrücken. Notiert, wann es anfängt zu klingeln und wann der Anrufer die Ansage hört.</td></tr>
   </table>
-  <p><strong>Erwartet:</strong> Nach etwa 30 Sekunden Klingeln hört der Anrufer: <span class="say">„Im Restaurant hat gerade leider niemand abgenommen. Ich habe Ihre Nummer notiert. Das Restaurant ruft Sie so bald wie möglich zurück. Vielen Dank für Ihren Anruf. Auf Wiederhören.“</span></p>
+  <p><strong>Erwartet:</strong> Nach etwa 30 Sekunden Klingeln hört der Anrufer: <span class="say">„Im Restaurant geht gerade leider keiner ran. Ich habe Ihre Nummer notiert. Das Restaurant ruft Sie so bald wie möglich zurück. Danke für Ihren Anruf, auf Wiederhören.“</span></p>
   <table class="f">
     <tr><td>Telefon B klingelt ab<br><span class="t"></span></td><td>Ansage beginnt<br><span class="t"></span></td><td>Ansage wie oben<br><span class="c"></span>ja <span class="c"></span>nein</td><td>Rückrufkarte laut Claude<br><span class="c"></span>ja <span class="c"></span>nein</td><td>Bestanden<br><span class="c"></span>ja <span class="c"></span>nein</td></tr>
   </table>

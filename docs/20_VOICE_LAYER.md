@@ -121,7 +121,7 @@ core runs in a worker thread, and the port methods only enqueue.
 | Silence | A timer from the end of playback. Two re-prompts from code, then the farewell and hangup. |
 | Keypad | Digits are collected until `#` or a gap of 3 s, then handed over as one answer. |
 | Draining | Queued speech is played in order. A transfer or hangup waits for the end of the last sentence. |
-| Ear or mouth fails | An engine error, or speech energy without a transcript, is a failure of the call: outage sentence and handover to the team (§5). |
+| Ear or mouth fails | An engine error, or speech energy without a transcript, is a failure of the call: outage sentence and handover to the team (§5). Speech without a transcript twice in a row hears the bad-line sentence instead of the outage sentence (`on_voice_failure(bad_line=True)`, `SAY_BAD_LINE`, #1131). |
 | The model is slow | Built in the core (#252, 13.10.2026): one guest turn has `service_config.turn_deadline_seconds` (10), then the outage sentence and the team. The clock starts when the core gets the sentence, so what the ear takes before that is not in it. Still to build here: a hold sentence ("Bitte warten Sie einen Moment") spoken while a turn runs; with it the restaurant's value goes to 15 (Maxi, 12.10.2026). |
 | The model server sleeps | A server of our own that unloads an idle model loads it for the next request (4 to 23 s on the workbench, docs/22); a load of about 7 s or more (4 s and more when the first turn takes two requests) sends the caller after a quiet spell to the team, as the first turn's deadline is 10 s (#1105). With `LLM_WARM_UP_AFTER_SECONDS` (§7) the start of a call the AI takes sends one request in a thread of its own (`agent/warm_up.py`), before the greeting is made: what a call's first turn begins with (system prompt, tool reference, answer format; no menu, nothing of a caller), one token back, so the turn finds it in the server's prompt cache (a first sentence that asks for delivery gets the longer answer format and shares the rest). The turn never waits for it: its own request waits for the load on the server, and its deadline stays 10 s. A warm-up that fails is one warning in the log and changes nothing (when the server answered with a status, httpx adds its own line for the request, without the id of a call). One the server hangs on can hold a one-slot server's only slot: the first turn then waits behind it and goes to the team at its deadline (docs/22). Measured on the workbench's model in single runs (docs/22; the request built now on a patched copy of 35069027): after a sleep with the file in the page cache the first turn came sooner; with a load of 18.9 s and more (the one-word request) and of 14.3 s and more (off) it went to the team; the request built now was not run on a slow load. Its repeat on this head is open (#1105). |
 | Model client | One per call from the `llm_factory` the session is built with. The call handler closes it when the call ends, whichever way it ends. |
@@ -939,81 +939,11 @@ registered) until `... up -d --force-recreate wireguard asterisk` (§12).
 
 ### Handover: T-1.11, outage drills of the AI telephone (run 14.10.2026)
 
-| | |
-|---|---|
-| Start folder | the repository folder in the Ubuntu home directory (or a worktree of it), Ubuntu terminal |
-| The one command | `python3 -m scripts.voice_drill` (about 2 minutes, the first run longer for the image; `--dry-run` prints the steps, `--keep` leaves the containers running, `--down` stops them again) |
-| Maxi has to have ready | Docker Desktop running with the WSL integration. No account, no `.env` entry, no sudo |
-| What the result looks like | one line `pass` or `FAIL` per point, "35 of 35 points passed", exit code 0; `deploy/asterisk/drill-run/report.json` holds the same list, `drill.log` next to it the output of the containers |
-
-What it starts (`deploy/asterisk/docker-compose.drill.yml`, one Compose project per run folder, its
-own networks laid out as in production, no host port): the service `asterisk` of `docker-compose.yml` as it is, so the drills
-exercise the product's configuration; the service `voice` with the drill engines, a model address
-that does not exist and a throwaway database, migrated and seeded; and a stand-in for the router
-(`deploy/asterisk/drill/`), a second Asterisk that is the registrar the AI telephone registers at,
-the caller who rings it and the team telephone. Token and password are made new on every run; the
-kit checks that neither shows up in any container's output. The kit is `api/telephony/drill.py`;
-`scripts/voice_drill.py` is its entry.
-
-What the drills do not answer: anything about the pilot's router (T-10.1 step 2, T-10.2), speech
-(the drill engines hear nothing), and what the team sees as the caller's number on a handed-over
-call (§12).
+Finished: run 14.10.2026 with `python3 -m scripts.voice_drill`, 35 of 35 points passed. The run book is archived in `docs/HISTORY.md` under "Handover T-1.11, outage drills of the AI telephone (archive, moved from docs/20_VOICE_LAYER.md, 11.12.2026)".
 
 ### Handover: T-10.3, ear and mouth on the workbench (run 12.10.2026)
 
-| | |
-|---|---|
-| Start folder | the repository folder in the Ubuntu home directory (or a worktree of it), Ubuntu terminal |
-| The one command | `python3 -m scripts.speech_spike` (`--dry-run` prints the steps, `--limit 6` is a short trial of the kit, not a measurement; a full run takes about 20 minutes) |
-| Maxi has to have ready | Docker Desktop running with the WSL integration, about 14 GB of disk (image 4.8 GB, model files about 9 GB, both kept for the next run). No account, no `.env` entry, no sudo. The first run downloads the model files |
-| What the result looks like | one table for the ears, one for the mouths, one for the silence detector, then the pick, or `no-go` with the ear that came closest; exit code 0 with a pick, 1 without. An ear that returned an empty transcript for every number sentence (a dish name it heard does not count) is listed as failed ("heard nothing") and is never the pick: an empty transcript asks back and is never wrong, so it would pass the limit for silent wrong numbers. An ear that heard a few number sentences is judged as usual, the empty ones count as asked back. `deploy/speech/run/report.json` holds the same, `judged.json` every sentence with what each ear heard, `samples/` one sound file per voice and agent sentence, as a caller would hear it |
-
-What it runs (`deploy/speech/Dockerfile`, one image: the open speech engines next to the project's
-packages; three containers one after another, no host port): the first downloads the model files
-and is the only one with network access; the second speaks, hears and times
-(`api/telephony/speech_bench.py`); the third judges (`evals/heard.py`). The last two run with
-`--network none`, so no audio and no sentence leaves the machine. The sentences are the number eval
-(`evals/cases/nummern.jsonl`) and the dish names of the eval menu; the key terms an ear can be
-given are those dish names, read from the menu file. Which engines are tried is the table at the
-top of `api/telephony/speech_spike.py`.
-
-**On another menu than the eval menu (12.10.2026).** The evals and CI stay on the invented eval menu. To hear what the ears make of a real one, convert the register copies into the folder `imports/`, which git ignores, and hand the kit the file:
-
-```bash
-# Ubuntu terminal, repository folder (it needs the `.env` every Compose command needs).
-# REGISTER_DIR is the folder with the register copies; set it to yours. It is mounted read-only.
-# Exit 1 with the allergen errors is expected.
-REGISTER_DIR="$HOME/register"
-mkdir -p imports
-docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -v "$REGISTER_DIR:/register:ro" -v "$PWD/imports:/app/imports" \
-  api python -m scripts.kasse_to_csv /register --out imports
-python3 -m scripts.speech_spike --menu imports/menu_items.csv   # about 45 minutes for 173 dishes
-python3 -m scripts.speech_spike --judge-only                    # after a change to the number rule
-```
-
-**Spoken orders, a run of its own (13.10.2026).** `--orders N` speaks N orders per size instead of the other sentences: several dishes of the menu by their card numbers in one sentence ("Zweimal die 13, die 26d und einmal die S12."), drawn with a fixed seed, so every run speaks the same orders. `--order-sizes` sets how many dishes an order has (default `2,3,4`, up to 12). Each order gets one verdict (`evals/heard.py`): the transcript is cut into positions as the conversation cuts a sentence, each position goes through the number rule, and the order is **right** with every dish and quantity as said, **wrong** when a dish or quantity is taken that was not said or a dish is missing without a question, **asked** otherwise. The report counts per size, says how many of the dishes said arrived, and how many orders the rule gets right from the sentence as text, which no ear can beat. It is slow and never part of CI:
-
-```bash
-# Ubuntu terminal, repository folder. About 50 minutes for 180 orders of 2 to 12 dishes.
-python3 -m scripts.speech_spike --menu imports/menu_items.csv --orders 30 --order-sizes 2,3,4,6,9,12
-```
-
-With `--menu` the kit speaks the dish names of that file (without the number of pieces at the end, any other bracket stays), reads the file once, keeps a copy of it in the run folder and checks that copy in the image with the import's own rules before anything is spoken (`importer.parse`: a card number the search cannot take, a missing price, the same number twice) and ends the run on an error, every one of its card numbers once ("Nummer S12") and the sentences of the number eval, hands the ear a window of `KEY_TERMS` (10) names as key terms with each utterance, a dish with its own name among them and never the whole menu (hard rule 6: the full menu goes into no model context, and an ear's prompt is one; a menu of one dish gets no key term). The window is cut to what the ear's prompt takes before the ear hears, and the report counts what each utterance really got. The judge reads from the plan which letters a number can carry and what is on the card. The expectations of the number eval were written for the eval menu, so with another menu a number sentence is right when the transcript resolves like the sentence that was said. `--judge-only` speaks and hears nothing: it removes the old verdict and judges the recorded run in the run folder again with the number rule as it is now, against the menu the run was recorded with (every plan carries its menu). **A real menu stays out of the repository:** its names are in `imports/` and in the run folder only (a copy of the file, plan, results, the list of wrong numbers), both ignored by git, and the log below carries counts, no names. With `--menu` the kit refuses a `--run-dir` inside the repository other than its own, also where its own is a link to another folder of the repository.
-
-What the numbers are and are not:
-
-- **The callers are synthetic.** Every sentence is spoken by the mouth candidates, so a wrong
-  transcript is the ear's fault or the voice's, and the two cannot be told apart from the table. A
-  voice that mispronounces a dish name costs every ear the same.
-- **The line is a model**: the band of a telephone (300 to 3,400 Hz), 8 kHz A-law, back to 16 kHz.
-  No noise, no lost packets, no handset.
-- **A dish name counts only letter by letter.** The name search forgives more, so the dish column
-  is a lower bound and mostly shows what key terms change.
-- **The voices differ from run to run** (the mouth adds a little randomness to every sentence), so
-  single sentences flip between runs and the shares move by a point or two.
-- **The text model is not in the measurement.** The kit reports what ear and mouth take of the
-  1.5 s from voice to voice and what is left for the silence that ends a turn and for the model.
+Finished: run 12.10.2026 with `python3 -m scripts.speech_spike` (result in §11, measurement log). The run book is archived in `docs/HISTORY.md` under "Handover T-10.3, ear and mouth on the workbench (archive, moved from docs/20_VOICE_LAYER.md, 11.12.2026)".
 
 ### Handover: #637, a watermark on the real line (modelled line measured 15.11.2026 and 23.11.2026, real leg not run)
 
