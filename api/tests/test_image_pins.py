@@ -78,3 +78,21 @@ def test_the_n8n_pin_pattern_refuses_moving_and_pre_release_tags():
     ):
         assert not N8N_PIN.fullmatch(tag), tag
     assert N8N_PIN.fullmatch("2.49.7")
+
+
+# Python: the API's base image sets the version; a compose file that runs a Python
+# image runs the same tag, and Dependabot proposes no minor or major step of it on
+# its own (api/tests/test_asterisk_image_check.py, #1201).
+PYTHON_ANY = re.compile(r"\bpython:(\S+)")
+
+
+def test_compose_files_run_the_python_of_the_api_image():
+    (base,) = re.findall(
+        r"^FROM python:(\S+)", (REPO_ROOT / "api" / "Dockerfile").read_text(), re.M
+    )
+    for path in REPO_ROOT.glob("**/docker-compose*.yml"):
+        if ".git" in path.parts or "node_modules" in path.parts:
+            continue
+        for tag in PYTHON_ANY.findall(path.read_text()):
+            # A digest after the tag pins the same release harder.
+            assert tag.split("@")[0] == base, (path, tag, base)

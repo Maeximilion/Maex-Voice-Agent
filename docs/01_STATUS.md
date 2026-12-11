@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.16
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.17
 
 ---
 
@@ -139,6 +139,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 11.12.2026 | **n8n 3.5.6, the security release of 2026-12-10, replaces Dependabot #1201.** #1201 proposed 3.5.4, which misses the fixes of five advisories published 2026-12-10 (two high: prototype pollution by members, stored cross-site scripting in credential fields), and grouped a Python 3.13 step for the operator's chown container. Qualified in throwaway Compose projects without internet: the upgrade of a used 3.4.5 volume (six forward migrations, ready in 8 s, remembered ids, credentials and the owner kept), a fresh install, the key from the environment and the way back to 3.4.5 on the copy all gave the same 52 messages for 34 events as 3.4.5, byte for byte (`n8n/README.md`). Dependabot now holds Python minor and major steps in the compose files as in the Dockerfiles; two tests pin both. The workbench still runs 3.4.5: it moves by the runbook in `n8n/README.md` after the merge. |
 | 11.12.2026 | **#1158 E2, E4, V4, G1 and D1: five more hardening points of the scoped audit.** The volume copy container of `scripts/volume_backup.sh` runs `alpine:3.24` by digest, without network, with every capability dropped but what tar needs (E2). `scripts/audit_due.sh` counts `new_stack.py`, `remove_stack.py`, `volume_backup.sh` and `uptime_check.py` as exposed (E4). Asterisk loads no IAX2, DUNDi or ARI module and switches AMI and its HTTP server off by file, measured on the built 22.12.0 image: only UDP 5060 listens and the dialplan keeps every application and function (V4). The operations view no longer accepts the old `csrf_token` cookie of #888 S2, and its docs/24 row is gone (G1). A ledger replay after a restore marks a thinned event the dump held pending as failed, as the deletion job does (D1). Still open in #1158: V2, V3, C2, C3, D2, D3, A1. |
 | 11.12.2026 | **STATUS upkeep (#1207).** The age limit of the sweep is 14 days (Maxi, 11.12.2026). D35 to D39, What's Next item 5 (T-2.4, #37 closed), the T-3.16 note, the cloud session decisions of 15.11.2026 and the old text of item 18 moved unchanged to `docs/HISTORY.md` "What's Next and Open Decisions (archive, finished rows, 11.12.2026)". |
 | 11.12.2026 | **Orchestrator: lanes 4 and 5 are archived when their fast mode ends (Maxi, 2026-12-11: "Archive them").** #1199 kept them cleared as idle reserve lanes. Now an extra lane finishes its item after "fast mode over", answers "lane free" and the head archives it; it opens again only in a turn Maxi's message begins (a round start in Turbo or Ultra, a pin, or his next message while Auto runs one), because the app and the mod allow a session start only there. Until then Auto runs a fast mode with the lanes it has. `.claude/commands/orchestrator.md` sections 2, 4 and 5, `.claude/orchestrator/orchestration.md` "Usage", and the lane sentence under "Agents per weekday" in `CLAUDE.md`. |
@@ -180,6 +181,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.17 · 11.12.2026:** n8n 3.5.6 (security release of 2026-12-10) instead of Dependabot's 3.5.4 (#1201), qualified with upgrade, fresh install and way back; Dependabot holds Python minor and major steps in compose files
 - **v3.3.16 · 11.12.2026:** #1186: the scripted stand-in drops its read-back on an `out_of_zone` refusal at the yes too, so a later yes books the pickup it offers; eval case `lieferung_0034`, new case key `zone_off_after`
 - **v3.3.15 · 11.12.2026:** #1158 E2, E4, V4, G1, D1: volume copy container pinned and offline, audit watches the stack scripts, Asterisk without IAX2/DUNDi/ARI/AMI/HTTP, old CSRF cookie dropped, replay fails a pending thinned event
 - **v3.3.14 · 11.12.2026:** #1207: STATUS upkeep at 14 days, finished rows moved to HISTORY
