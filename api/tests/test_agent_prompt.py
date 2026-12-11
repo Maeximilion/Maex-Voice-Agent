@@ -59,3 +59,14 @@ def test_what_the_core_sends_stays_inside_its_budget(answers, monkeypatch):
     tokens = math.ceil(len(sent) / 4)
 
     assert tokens < CORE_TOKEN_BUDGET, f"~{tokens} tokens, budget {CORE_TOKEN_BUDGET}"
+
+
+@pytest.mark.parametrize("answers", [True, False], ids=["answers", "notes"])
+def test_the_system_prompt_keeps_its_800_in_both_allergen_modes(answers, monkeypatch):
+    """docs/05 §5: 800 tokens for the system prompt, measured on what the model
+    gets, the notes-mode swap included (#1133 item 6: about 799 there on
+    2026-12-11, so a prompt change makes room first)."""
+    monkeypatch.setattr(settings, "allergen_answers", answers)
+    tokens = math.ceil(len(build_system_prompt()) / 4)
+
+    assert tokens < 800, f"~{tokens} tokens, budget 800"
