@@ -7,6 +7,7 @@ where one is missing, failed in CI.
 """
 
 import os
+import re
 import shutil
 import subprocess
 import uuid
@@ -16,10 +17,35 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "volume_backup.sh"
-IMAGE = "alpine:3.20"
+# The script's own image, so a scratch volume is set up by what it runs.
+IMAGE = re.search(r"^IMAGE=(\S+)$", SCRIPT.read_text(), re.M).group(1)
 
 
-@pytest.fixture(scope="module", autouse=True)
+def test_the_helper_container_is_pinned_offline_and_without_spare_capabilities():
+    """#1158 E2: the container sees n8n's credential volume. Its image comes by
+    digest, it has no network, keeps only the capabilities tar needs and never
+    DAC_READ_SEARCH (#1158 E5); every `docker run` of the script goes through it."""
+    text = SCRIPT.read_text()
+    assert re.fullmatch(r"alpine:3\.\d+@sha256:[0-9a-f]{64}", IMAGE)
+    (run,) = re.findall(r"^RUN=\((.*)\)$", text, re.M)
+    assert run.split() == [
+        "docker",
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--cap-drop",
+        "ALL",
+        "--security-opt",
+        "no-new-privileges",
+    ]
+    assert "docker run" not in text.replace(f"RUN=({run})", "")
+    assert text.count('"${RUN[@]}"') == 2
+    added = set(re.findall(r"--cap-add (\w+)", text))
+    assert added == {"CHOWN", "DAC_OVERRIDE", "FOWNER"}
+
+
+@pytest.fixture(scope="module")
 def _tools():
     missing = [t for t in ("bash", "gpg", "docker") if shutil.which(t) is None]
     if (
@@ -45,7 +71,7 @@ def _in_volume(volume: str, script: str) -> str:
 
 
 @pytest.fixture
-def volume():
+def volume(_tools):
     name = f"maex-test-volume-{uuid.uuid4().hex[:8]}"
     subprocess.run(
         ["docker", "volume", "create", name], capture_output=True, check=True
@@ -68,7 +94,7 @@ def _passphrase(tmp_path: Path, text: str) -> Path:
 
 
 @pytest.fixture
-def env(tmp_path):
+def env(_tools, tmp_path):
     return {
         **os.environ,
         "BACKUP_DIR": str(tmp_path / "out"),
