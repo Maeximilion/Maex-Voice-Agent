@@ -196,7 +196,10 @@ def _gone_dish_say(session: Session, order: Order, now: datetime) -> str | None:
         labels = current_labels(session, order.id)
         name = labels[index][1] if labels and len(labels) == len(dishes) else dish.name
         gone = (SAY_SOLD_OUT if dish.active else SAY_OFF_MENU).format(name=name)
-        ask = ASK_WITHOUT.format(name=name) if len(dishes) > 1 else ASK_OTHER_DISH
+        # "Without it" only when another dish is left: lines of the same dish
+        # with other options go with it.
+        rest = any(other.id != dish.id for other in dishes)
+        ask = ASK_WITHOUT.format(name=name) if rest else ASK_OTHER_DISH
         return f"{gone} {SAY_NOT_PLACED} {ask}"
     return None
 

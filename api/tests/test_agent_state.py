@@ -226,6 +226,32 @@ def test_a_draft_the_domain_refuses_to_confirm_leaves_the_state(entity, intent):
     assert f"{entity}_id" not in state.to_prompt_json()
 
 
+@pytest.mark.parametrize("refused", ["order", "table"])
+def test_a_refused_confirm_forgets_the_heard_table_only_when_it_was_refused(refused):
+    """#1126 deep review: whatever refuses an order at its yes (a dish gone, a
+    switch off, a cancel on the tablet), the table the guest heard read back
+    before stays open for the team (G0 review #1130, finding 8). Only the
+    table's own refusal forgets it."""
+    table = uuid.uuid4()
+    if refused == "order":
+        state = make_state(
+            stage="readback_pending", intent="pickup", order_id=uuid.uuid4()
+        )
+    else:
+        state = make_state(
+            stage="readback_pending", intent="reservation", reservation_id=table
+        )
+    state.table_heard = table
+
+    apply_tool_result(
+        state,
+        "confirm",
+        ToolResult(ok=False, error_code="conflict", say="... leider aus."),
+    )
+
+    assert state.table_heard == (table if refused == "order" else None)
+
+
 @pytest.mark.parametrize(
     "failed",
     [

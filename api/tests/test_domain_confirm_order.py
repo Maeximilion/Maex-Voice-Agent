@@ -513,6 +513,27 @@ def test_the_only_dish_gone_asks_for_something_else(session, tenant_id, call_id)
     _refused_untouched(session, order_id)
 
 
+def test_one_dish_on_two_lines_gone_asks_for_something_else(
+    session, tenant_id, call_id
+):
+    """The same dish twice with other notes is still one dish: nothing is
+    left "without it"."""
+    dish = item(session, tenant_id, "23")
+    items = [
+        {"menu_item_id": dish, "quantity": 1, "note": "scharf"},
+        {"menu_item_id": dish, "quantity": 1, "note": "mild"},
+    ]
+    order_id = draft_order(
+        session, request(session, tenant_id, call_id, items), now=NOW
+    ).order_id
+    _dish(session, tenant_id, "23", sold_out_until=NOW + timedelta(hours=3))
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Frühlingsrollen", ASK_OTHER_DISH)
+
+
 def test_a_gone_dish_is_named_as_it_was_read_back(session, tenant_id, call_id):
     """A menu import renamed the dish since the read-back: the guest hears the
     name read to them, the one the draft's snapshot holds."""
