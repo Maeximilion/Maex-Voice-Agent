@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.6
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.7
 
 ---
 
@@ -182,6 +182,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.7 · 11.12.2026:** #1120 (c): a note that names an option of its dish is refused, the option goes into options with its price; (b), (d), (f) re-checked and recorded on #1120
 - **v3.2.6 · 11.12.2026:** #1158 V1, A2, E1, E3: no Claude key for voice in production, superuser check on the /health pool, https-only uptime push without redirects, volume copies follow the dump retention
 - **v3.2.5 · 11.12.2026:** #1128: the lock-wait test reads the statement_timeout Postgres held at the cancel instead of timing the turn
 - **v3.2.4 · 11.12.2026:** #1121 and #1114 (PR #1169): keys never take a read-back back; hops after a read-back carry no answered_say while it stands; real-model runs on #1119 show no measured change (head 2/8 and 2/8, main 1/8 and 1/8, 0 of 23 read-back hops repeat the question); deep review fixed, one point in docs/24

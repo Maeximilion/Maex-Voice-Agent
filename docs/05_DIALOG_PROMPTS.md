@@ -607,7 +607,9 @@ transcript:
   is the start of a call, which is the only place the model greets (and not at all with
   `greeted`). An offer of several dishes is therefore in sight for the one turn that
   answers it, by name and card number, never with an id; the order still takes only dishes
-  the core knows (`guards.take_cart`). On a tool hop it is no `last_say`: next to a tool
+  the core knows (`guards.take_cart`), and no note (of a line or of the order) that names an
+  option of its dish outside a removal or a health word: an option is ordered only in
+  `options`, with its price (#1120 (c), `guards._note_orders_an_option`). On a tool hop it is no `last_say`: next to a tool
   result a real model said it again word for word instead of the read-back the tool had
   delivered. It stands there as `answered_say` (an agent sentence, like every `_say` key),
   so a "Für vier" the model did not write into `slots` before the tool call keeps its
