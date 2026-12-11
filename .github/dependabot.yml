@@ -83,10 +83,15 @@ updates:
       - /deploy/speech
     schedule:
       interval: monthly
-    # One PR for all Dockerfile base images of a run instead of one per image.
+    # One PR for the minor and patch bumps of all Dockerfile base images of a run; a major
+    # comes alone, so its qualification never holds back a security patch (docs/21
+    # "Dependency qualification", #1142).
     groups:
       docker-images:
         patterns: ["*"]
+        update-types:
+          - minor
+          - patch
     commit-message:
       prefix: chore
       include: scope
@@ -132,10 +137,15 @@ updates:
       - /deploy/caddy
     schedule:
       interval: monthly
-    # One PR for all compose images of a run instead of one per image.
+    # One PR for the minor and patch bumps of all compose images of a run; a major (n8n
+    # 2.x to 3.x in #1136, grouped with a push server security patch) comes alone, so its
+    # qualification never holds back a security patch (docs/21 "Dependency qualification").
     groups:
       compose-images:
         patterns: ["*"]
+        update-types:
+          - minor
+          - patch
     commit-message:
       prefix: chore
       include: scope
