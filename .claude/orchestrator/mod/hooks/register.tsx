@@ -1,4 +1,4 @@
-// orchestrator: the local clock of the Orchestrator (successor of /chain).
+// orchestrator: the local clock of the Orchestrator (successor of the chain command).
 // The hosted coordinator cannot read plan usage, so this mod does, in the one
 // session where `/orch on <repo-path>` ran: every minute it reads usage, runs the
 // tested pacing core scripts/orch/pace.py, draws a pane and wakes its own session
