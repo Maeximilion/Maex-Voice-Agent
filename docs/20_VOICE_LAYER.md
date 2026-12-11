@@ -635,7 +635,7 @@ Built with T-1.11: the tenant is `TENANT_NAME` (exactly one of that name in the 
 telephone's own number; `VOICE_EAR` and `VOICE_MOUTH` (`whisper` and `piper`, the engines of T-10.5, or `fake`, the drill
 pair, refused outside dev and test); `VOICE_EAR_DEVICE` (`cuda` or `cpu`); `VOICE_MOUTH_VOICE`
 (the voice's file, D4; empty for the adapter's own, `thorsten` medium); `VOICE_SILENCE_SECONDS` (8, an assumption); `VOICE_LEFT_MIN_RING_SECONDS` (5, 0 to 30, Maxi's decision, #1062: the ringing a caller who left before a team leg answered needs for a card). `voice` does not
-start without any of them, without a model (`LLM_*`), or with the team on its own number. `LLM_WARM_UP_AFTER_SECONDS` (0, off; #1105)
+start without any of them, without a model (`LLM_*`), with a model whose host is not in `VOICE_MODEL_HOSTS` (default `localhost,127.0.0.1,host.docker.internal`, the workbench's own model server; checked in every `ENV`, #1158), or with the team on its own number. `LLM_WARM_UP_AFTER_SECONDS` (0, off; #1105)
 wakes a model server of our own at the start of a call the AI takes, once the model has not
 answered for that long (§4): two minutes less than the server's idle time. A model that answered
 within the setting then stays awake for at least two minutes of the call, which covers the greeting

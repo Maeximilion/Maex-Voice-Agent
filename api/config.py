@@ -109,6 +109,13 @@ class Settings(BaseSettings):
     # of a call is unknown and stays empty; 0 is a price (a local model).
     llm_input_cents_per_mtok: int | None = Field(default=None, ge=0)
     llm_output_cents_per_mtok: int | None = Field(default=None, ge=0)
+    # The model hosts `voice` may send real callers' words to, comma separated,
+    # in every ENV (#1158 V2, C2; Maxi 2026-12-12). The default names the
+    # workbench's own model server only; a hosted model's host (a `claude-*`
+    # model's is api.anthropic.com) is listed once its EU path and DPA exist
+    # (docs/09 U8). Any other host keeps `voice` down: the dialplan rings the
+    # team (docs/20 §5).
+    voice_model_hosts: str = "localhost,127.0.0.1,host.docker.internal"
     # Prices of the voice layer (docs/20 §7, §9, T-10.6), integer cents: the ear
     # per hour of audio, the mouth per million characters, a transfer leg per
     # hour. Without one the cost of a phone call is unknown and stays empty; 0

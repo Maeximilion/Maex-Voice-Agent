@@ -33,7 +33,7 @@ from typing import NoReturn
 
 from fastapi import FastAPI
 
-from api.agent.messages_llm import CLAUDE_PREFIX, client_from_settings
+from api.agent.messages_llm import CLAUDE_PREFIX, client_from_settings, model_host
 from api.agent.warm_up import warm_up_from_settings
 from api.config import LOCAL_ENVS, TOKEN_MIN_LENGTH, settings
 from api.core.database_role import refuse_a_superuser_role
@@ -238,6 +238,8 @@ def voice_from_settings() -> Voice:
         )
     if not local and {settings.voice_ear, settings.voice_mouth} & DRILL_ENGINES:
         _refuse("the drill engines hear nothing and are for dev and test only")
+    if refused := model_host_refused():
+        _refuse(refused)
     if not local and settings.llm_model.startswith(CLAUDE_PREFIX):
         # Real callers' words would leave the EU without a contract for it.
         _refuse(
@@ -289,6 +291,20 @@ def voice_from_settings() -> Voice:
         silence_seconds=settings.voice_silence_seconds,
         team_phone=handler.team_phone,
         left_min_ring_seconds=settings.voice_left_min_ring_seconds,
+    )
+
+
+def model_host_refused() -> str | None:
+    """Why the model's host may not hear real callers, or None. Every ENV: the
+    workbench takes outside calls with ENV=dev (#1158 C2)."""
+    host = model_host().lower()
+    listed = {name.strip().lower() for name in settings.voice_model_hosts.split(",")}
+    if not host or host in listed - {""}:
+        return None
+    # Real callers' words would reach a server nobody vetted for them.
+    return (
+        f"the model host {host!r} is not in VOICE_MODEL_HOSTS; list it only "
+        "with an EU path and a DPA for it (docs/09 U8)"
     )
 
 

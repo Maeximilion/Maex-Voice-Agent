@@ -184,6 +184,22 @@ def _unfenced(text: str) -> str:
     return body.rsplit("```", 1)[0].strip()
 
 
+def model_host() -> str:
+    """The host `client_from_settings` sends the conversation to; empty when
+    no model is set, which the client itself refuses."""
+    name = settings.llm_model
+    if name.startswith(CLAUDE_PREFIX):
+        return httpx.URL(API_URL).host
+    if not name or not settings.llm_base_url:
+        return ""
+    try:
+        host = httpx.URL(settings.llm_base_url).host
+    except (httpx.InvalidURL, ValueError):
+        host = ""
+    # An address without a host is never on the list.
+    return host or "(no host)"
+
+
 def client_from_settings(model: str | None = None) -> ChatCompletionsLLM | MessagesLLM:
     """The model client for `model`, or for `LLM_MODEL` without one."""
     name = model or settings.llm_model

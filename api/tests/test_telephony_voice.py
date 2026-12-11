@@ -22,7 +22,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from api.agent.llm import LLMError
 from api.agent.recording import SAY_WHAT_CAN_I_DO
-from api.config import settings
+from api.config import Settings, settings
 from api.core.errors import NotFound
 from api.domain.calls import tenant_named
 from api.models import Callback
@@ -1138,6 +1138,7 @@ def startable(monkeypatch, tmp_path):
         "voice_mouth": "fake",
         "llm_base_url": "http://model.invalid",
         "llm_model": "test",
+        "voice_model_hosts": "model.invalid",
         "env": "test",
     }.items():
         monkeypatch.setattr(settings, name, value)
@@ -1210,7 +1211,8 @@ def test_in_dev_the_ear_measure_passes_the_start_check(startable):
 
 def test_outside_dev_and_test_a_claude_model_is_refused(startable):
     """No EU path and no DPA yet: a Claude model answers evals, never a real
-    caller (docs/18 §3, T-5.3)."""
+    caller (docs/18 §3, T-5.3), listed host or not."""
+    startable.setattr(settings, "voice_model_hosts", "api.anthropic.com")
     startable.setattr(settings, "env", "prod")
     startable.setattr(settings, "voice_media_token", "x" * 32)
     startable.setattr(settings, "voice_ear", "whisper")
@@ -1218,6 +1220,76 @@ def test_outside_dev_and_test_a_claude_model_is_refused(startable):
     startable.setattr(settings, "llm_model", "claude-haiku-4-5")
     with pytest.raises(RuntimeError, match="Claude model is for evals"):
         voice_from_settings()
+
+
+@pytest.mark.parametrize("env", ["dev", "test", "prod"])
+@pytest.mark.parametrize(
+    ("model", "base_url"),
+    [
+        # A hosted server that speaks the chat completions API (#1158 V2).
+        ("gpt-5-mini", "https://api.openai.com/v1"),
+        # A Claude model on the workbench, which takes outside calls with
+        # ENV=dev (#1158 C2).
+        ("claude-haiku-5-5", ""),
+    ],
+)
+def test_a_model_host_off_the_list_is_refused_in_every_env(
+    startable, env, model, base_url
+):
+    """Callers' words go only to a model host the operator listed
+    (`VOICE_MODEL_HOSTS`, Maxi 2026-12-12); voice stays down and the dialplan
+    rings the team (docs/20 §5)."""
+    startable.setattr(settings, "env", env)
+    startable.setattr(settings, "voice_media_token", "x" * 32)
+    startable.setattr(settings, "voice_ear", "whisper")
+    startable.setattr(settings, "voice_mouth", "piper")
+    startable.setattr(settings, "llm_model", model)
+    startable.setattr(settings, "llm_base_url", base_url)
+    startable.setattr(settings, "anthropic_api_key", "a-key")
+    with pytest.raises(RuntimeError, match="VOICE_MODEL_HOSTS"):
+        voice_from_settings()
+
+
+def test_the_model_host_is_matched_whole_and_without_case(startable):
+    """A listed name is no prefix or suffix of another host."""
+    startable.setattr(settings, "voice_model_hosts", " Model.Invalid , other ")
+    startable.setattr(settings, "llm_base_url", "http://MODEL.invalid:8080/v1")
+    assert voice_app.model_host_refused() is None
+    for url in ("http://model.invalid.example.com/v1", "http://evil-model.invalid/v1"):
+        startable.setattr(settings, "llm_base_url", url)
+        assert "VOICE_MODEL_HOSTS" in (voice_app.model_host_refused() or "")
+    startable.setattr(settings, "voice_model_hosts", "")
+    startable.setattr(settings, "llm_base_url", "http://model.invalid/v1")
+    assert voice_app.model_host_refused() is not None
+    # Without a scheme httpx reads the whole address as a path: no host.
+    startable.setattr(settings, "voice_model_hosts", "model.invalid")
+    startable.setattr(settings, "llm_base_url", "model.invalid/v1")
+    assert voice_app.model_host_refused() is not None
+
+
+def test_the_default_list_takes_the_workbench_model_and_nothing_hosted(startable):
+    """Nothing changes for today's local model: the workbench reaches it at
+    `host.docker.internal` (docs/20 §10), a model on the host at localhost."""
+    default = Settings.model_fields["voice_model_hosts"].default
+    startable.setattr(settings, "voice_model_hosts", default)
+    for url in (
+        "http://host.docker.internal:8080/v1",
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:8080/v1",
+    ):
+        startable.setattr(settings, "llm_base_url", url)
+        assert voice_app.model_host_refused() is None
+    startable.setattr(settings, "llm_model", "claude-haiku-5-5")
+    assert voice_app.model_host_refused() is not None
+
+
+def test_a_listed_hosted_model_starts_outside_production(its_database):
+    """The operator who lists Anthropic's host takes the DPA question on
+    (docs/09 U8); production still refuses a Claude model (docs/18 §3)."""
+    its_database.setattr(settings, "llm_model", "claude-haiku-5-5")
+    its_database.setattr(settings, "anthropic_api_key", "a-key")
+    its_database.setattr(settings, "voice_model_hosts", "api.anthropic.com")
+    assert voice_from_settings().authorized(basic(TOKEN)["authorization"])
 
 
 def test_the_service_does_not_start_without_a_model(startable):
