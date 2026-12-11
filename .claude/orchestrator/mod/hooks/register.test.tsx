@@ -184,6 +184,17 @@ test('an unused 5-hour window without a reset counts as a fresh one from now; a 
   expect(parseUsage(windows({ percentUsed: 10 }), T0)).toBe('usage window values are missing')
 })
 
+test('a fresh window that get_usage leaves out counts as unused from now; a missing weekly window stays an error', () => {
+  const weekOnly = (label: string) =>
+    JSON.stringify({ plan: { status: 'ok', windows: [{ label, percentUsed: 7 }, { label: 'Weekly · Fable', percentUsed: 6 }] } })
+  expect(parseUsage(weekOnly('Weekly · all models'), T0)).toEqual({
+    used5h: 0,
+    resetsAt: '2026-12-10T17:00:00.000Z',
+    weekPct: 7,
+  })
+  expect(parseUsage(weekOnly('5-hour limit'), T0)).toBe('usage lacks the weekly all-models window')
+})
+
 test('a config from the transcript is checked: a bad repo, pin or stop counts as invalid', () => {
   expect(isValidConfig(config() as never)).toBe(true)
   expect(isValidConfig(config({ repo: 'C:/repo/../other' }) as never)).toBe(false)
