@@ -444,7 +444,8 @@ def order(session, tenant_id) -> Flow:
 
 
 @pytest.mark.parametrize(
-    "answer", ["Okay", "Alles klar", "Gut", "Okay, danke", "In Ordnung", "Ja", "Passt", "Jup"]
+    "answer",
+    ["Okay", "Alles klar", "Gut", "Okay, danke", "In Ordnung", "Ja", "Passt", "Jup"],
 )
 def test_an_answer_to_the_stated_time_books_the_order(session, state, order, answer):
     """Maxi, 23.11.2026: callers answer the time with "okay", "alles klar" or
