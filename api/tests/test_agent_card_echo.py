@@ -8,23 +8,37 @@ told the sentence was said, so it does not say it again.
 """
 
 import json
+import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
 from api.agent.llm import FakeLLM, LLMTurn, ToolCall
 from api.agent.loop import ConversationLoop
+from api.agent.state import initial_state
 from api.domain.menu.search import say_understood
 from api.models import MenuItem
 from api.schemas.menu import MenuHit
-from api.tests.test_agent_cart import (  # noqa: F401  # fixtures
-    NOW,
-    session,
-    state,
-    tenant_id,
-)
+from api.tests.test_domain_draft_order import NOW, _call, _tenant
 
-pytestmark = pytest.mark.usefixtures("session")
+
+@pytest.fixture
+def session(migrated_db_url):
+    engine = create_engine(migrated_db_url)
+    with Session(engine) as s:
+        yield s
+    engine.dispose()
+
+
+@pytest.fixture
+def tenant_id(session):
+    return _tenant(session, "Testbetrieb")
+
+
+@pytest.fixture
+def state(session, tenant_id):
+    return initial_state(_call(session, tenant_id), tenant_id, "+4972215551234")
 
 
 def _echo(session, tenant_id, number: str, said: str) -> str:
@@ -144,7 +158,7 @@ def test_no_early_echo_in_a_call_about_an_allergy(session, tenant_id, state):
 def test_the_echo_says_the_dish_with_its_number():
     """Number and dish, so a 14 heard as 40 is caught by the guest (#1131)."""
     hit = MenuHit(
-        menu_item_id="00000000-0000-0000-0000-000000000001",
+        menu_item_id=uuid.uuid4(),
         number="20",
         name="Pho Ga",
         price_cents=1290,

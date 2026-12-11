@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.12
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.13
 
 ---
 
@@ -187,6 +187,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.13 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
 - **v3.2.12 · 11.12.2026:** Orchestrator item 9: the core refuses a late read-back (a closing question where draft_order is due), keyed on the state
 - **v3.2.11 · 11.12.2026:** #1120: a note may not order a priced option; every read-back asks for the confirmation and jup is a yes; the notes prompt puts every excluded ingredient on the kitchen note; privacy notice line 19 (Maxi); deep review fixed
 - **v3.2.10 · 11.12.2026:** Orchestrator: work order (stale PRs, Security and Quality, decisions, issues) and fewer new issues per round (Maxi, 2026-12-11)

@@ -852,7 +852,8 @@ def test_every_hangup_in_the_eval_suite_follows_a_goodbye(session, tenant):
         hung_up += 1
         last = port.actions[-2]
         assert last.kind == "say", path.name
-        assert any(word in (last.value or "") for word in goodbyes), path.name
+        said = (last.value or "").casefold()
+        assert any(word.casefold() in said for word in goodbyes), path.name
     assert hung_up > 0
 
 

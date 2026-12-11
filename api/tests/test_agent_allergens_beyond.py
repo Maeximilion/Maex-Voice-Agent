@@ -2884,7 +2884,8 @@ def test_a_cart_note_with_an_absence_nobody_said_is_never_read_back(
     )
 
     assert json.loads(llm.calls[2][2])["hint"] == guards.HINT_NOTE_CLAIM
-    assert result.say == ["Die 13 ist notiert."]
+    # Behind the echo of the card number the guest named (#1131).
+    assert result.say[1:] == ["Die 13 ist notiert."]
     assert state.cart == [plain]
 
 
@@ -3732,7 +3733,8 @@ def test_a_free_from_word_written_apart_is_a_claim(session, known_tenant, claim)
     )
 
     assert said_nowhere(result, claim)
-    assert result.say[0] == SAY_ALLERGENS_BEYOND
+    # Behind the echo of the card number the guest named (#1131).
+    assert result.say[1] == SAY_ALLERGENS_BEYOND
 
 
 def test_a_denied_allergen_about_a_dish_is_refused_outside_an_allergy_call(
