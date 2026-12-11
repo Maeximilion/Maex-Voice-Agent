@@ -302,6 +302,63 @@ def test_the_allergy_still_has_to_reach_the_note(session, known_tenant):
     assert stored(session) == (None, ["WICHTIG !!! Allergie: Erdnuss"])
 
 
+@pytest.mark.parametrize(
+    ("said", "line_note", "order_note"),
+    [
+        (
+            "Einmal die Pho Bo auf Müller, ich darf weder Nüsse noch Sesam essen.",
+            "WICHTIG !!! darf weder Nüsse noch Sesam essen",
+            None,
+        ),
+        (
+            "Einmal die Pho Bo auf Müller. Nur Sesam und Senf sind tabu für mich.",
+            "WICHTIG !!! Nur Sesam und Senf sind tabu",
+            None,
+        ),
+        # For all dishes: the order's kitchen comment.
+        (
+            "Einmal die Pho Bo auf Müller. KEINE ERDNUSS, Notfall!",
+            None,
+            "WICHTIG !!! KEINE ERDNUSS, Notfall!",
+        ),
+    ],
+)
+def test_an_ingredient_the_guest_excludes_reaches_the_kitchen_note(
+    session, known_tenant, said, line_note, order_note
+):
+    """Maxi, #1120 (b), 2026-12-11: whatever the guest says must not be in the
+    food goes on the dish's kitchen note, or the order's, in the guest's words.
+    The core's allergy net knows none of these sentences; no guard of the core
+    stands between them and the note the model writes."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    run(
+        session,
+        state,
+        said,
+        search(),
+        draft(session, known_tenant, line_note=line_note, order_note=order_note),
+        LLMTurn(say="Passt das so?"),
+    )
+
+    assert stored(session) == (order_note, [line_note])
+    assert drafts_logged(session, state) == [None]
+
+
+def test_the_notes_prompt_notes_every_excluded_ingredient():
+    """Maxi, #1120 (b): the model is told to note an excluded ingredient, not
+    only a named allergy, and where a note for all dishes goes."""
+    line = next(
+        row
+        for row in prompt.build_system_prompt().splitlines()
+        if row.startswith("- Allergien")
+    )
+
+    assert line.startswith("- Allergien, unerwünschte Zutaten und Zutatenfragen:")
+    assert "ins `note` des Gerichts, für alle der Bestellung" in line
+    assert "+ Worte des Gasts" in line
+
+
 def test_an_additive_on_a_note_is_written_not_sent_to_the_team(session, known_tenant):
     state = state_for(session, known_tenant, phone=CALLER)
 
