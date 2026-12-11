@@ -1072,6 +1072,8 @@ The background build can die unseen in a desktop app session (seen once on 2026-
 
 **Graphify MCP connector, the first choice** (Maxi, 2026-11-15). The claude.ai account has the Graphify connector, which indexes `Maeximilion/Maex-Voice-Agent` on `main` on Graphify's servers (free plan: 3 repositories, 25,000 nodes per graph; this repository had 16,000 on 2026-11-15, no query limit). It needs no local build, answers in every checkout and worktree, and is the only use the Graphify dashboard counts: its "Context tokens saved" tile measures connector queries, never a local `graphify query`. Its tools are deferred in a session; `CLAUDE.md` section "graphify" names the `ToolSearch` query that loads them and which tool answers which question. Each answer carries the `commitSha` of its index; files changed on a branch since that commit are read directly or asked through the local CLI. Terminal sessions see the connector only where claude.ai connectors are switched on for them; elsewhere the local graph is the only one.
 
+Use in a session (the short rule is `CLAUDE.md` section "graphify"; this detail moved here on 11.12.2026, #1205): raw files are read only for lines the graph or an earlier read already located. Which connector tool answers what: where a symbol is defined `graphify_find`, how something works `query_graph`, who calls it `graphify_callers`, a symbol with its neighbours `graphify_node`, what a change touches `graphify_impact`, linked tests `graphify_tests_for`, a file's imports and dependents `graphify_file_neighbors`. A result whose `commitSha` equals `git rev-parse HEAD` needs no grep re-check. Until a local graph exists, the connector answers. The local CLI (`graphify query "<question>"`, `graphify path "<A>" "<B>"` for relationships, `graphify explain "<concept>"` for focused concepts) returns a scoped subgraph, usually much smaller than `graphify-out/GRAPH_REPORT.md` or raw grep output; read `GRAPH_REPORT.md` only for a broad architecture review or when query, path and explain do not surface enough context. `graphify update .` after a code change is AST-only and costs no API call.
+
 Once per clone, in its folder: build the graph by hand if no session has done it yet (code only through tree-sitter, no model call, nothing leaves the machine, about 30 seconds), then install the git hooks that rebuild it in the background after a commit, checkout, merge or rebase. The hooks live in the clone's `.git/hooks`, so all worktrees of a clone share them, but they only rebuild where `graphify-out/` exists. `hook install` also adds a merge driver line to `.gitattributes`; the graph is not committed (`graphify-out/` is in `.gitignore`), so that line is undone at once.
 
 ```bash
@@ -1133,32 +1135,17 @@ It prints a JSON object with a "Branch sync check" text when the branch is behin
 
 ### Projects (beta): do hooks load, and do threads get their model
 
-A project in the desktop app is one coordinating chat that starts threads. Whether a project chat and its threads load `.claude/settings.json` and `~/.claude/settings.json` has not been checked yet; this test answers it. Setup: the project has the repository and the local folder `C:\Users\Maxi\Documents\GitHub\Maex-Voice-Agent` as context, and `route_advice.sh` is on `main` (threads start from `main`, cloud threads from the default branch, so a hook only on a branch is invisible to them). Run it once, fill in the results table, and repeat it after an app update that changes projects.
+The test plan and its run of 2026-10-20 moved to `docs/HISTORY.md` "CLAUDE.md and session-flow text (archive, replaced 11.12.2026)"; the later tests of #1179 that set Projects aside are in `.claude/orchestrator/capabilities.md`.
 
-| Step | Where, what to send | Passes when |
-|---|---|---|
-| 1 | Project chat, model Opus 5.5, effort `xhigh`. Send: `Routing test: read only the docs in README.md, change nothing, and list every routing line you saw in this turn.` | A line `routing advice: this prompt fits claude-sonnet-5-5 at effort medium ... fresh thread ...` shows up, and Claude opens its reply with it. Proves the project chat loads project hooks. If the chat also asks to rename the session, the user-level `session-title.sh` ran too |
-| 2 | Same chat. Send: `Start a thread for a docs test on Sonnet 5.5 at effort medium. The thread only runs printenv CLAUDE_EFFORT and reports its model and effort; it changes nothing.` | Claude starts the thread fresh with `model` `claude-sonnet-5-5` and `effort` `medium`, the brief starts with `Route: claude-sonnet-5-5 medium`, the thread reports Sonnet 5.5 and `medium`, and no routing line appears in the thread |
-| 3 | Same chat. Send: `Start the same test as a fork, with the brief line Route: claude-sonnet-5-5 medium.` | A fork ignores `model` and `effort`, so the thread runs on Opus 5.5, shows `routing check: the brief asks for claude-sonnet-5-5 ...` and answers only `ROUTE-MISMATCH ...`. The project chat switches the thread to Sonnet 5.5 and `medium` and sends the brief again; the thread then reports Sonnet 5.5 and `medium`. Proves the switch loop. If the project chat has no tool to switch a thread, note it here: then only the report remains |
-| 4 | Same chat. Send step 2 again, but as a cloud thread. | Only to learn the cloud's behaviour; threads stay local afterwards. Cloud threads ignore `model` and `effort` at the start as well: `ROUTE-MISMATCH` is expected, then the switch as in step 3. No line at all means project hooks do not load in the cloud |
-| 5 | Ubuntu terminal: `cd ~/Maex-Voice-Agent && ~/.local/bin/claude-rc server --spawn worktree --no-create-session-in-dir --name ubuntu-workbench`. Project chat: `Start a thread in Ubuntu (ubuntu-workbench) on Sonnet 5.5 at effort medium: run only uname -a and printenv CLAUDE_EFFORT and report.` | The thread runs in a worktree under `~/Maex-Voice-Agent`, reports `Linux ... microsoft-standard-WSL2`, Sonnet 5.5 and `medium`, and no routing line appears |
+### Fable 5.2: the uses, effort, the policy for other projects, two open checks
 
-If step 1 shows nothing although a plain local session on `main` does, the project chat does not load hooks: say so here, and the coordinating chat has to apply the table on its own (`CLAUDE.md` section 6, "Threads").
+Rules: `CLAUDE.md` section 6, "Fable 5.2" (the four uses at `high`, use 1 in full, "Never on Fable", the subagent model) and "Usage check" (Maxi, 2026-11-11 trial). The detail below moved here from `CLAUDE.md` on 11.12.2026 (#1205):
 
-Results:
-
-| Date | App version | Step 1 | Step 2 | Step 3 | Step 4 | Step 5 |
-|---|---|---|---|---|---|---|
-| 2026-10-20 | Desktop 2.42304.2, Claude Code 2.1.299; plain local session, not a project chat | not run | pass for the hand-down: the thread ran on `claude-sonnet-5-5` at `medium`. The hook saw no Route line, fixed (below) | open | open | open |
-
-What the run of 2026-10-20 showed about the hook in the desktop app:
-
-- The app sends a fresh thread its brief behind lines of its own: a `<system-reminder>` block when the thread shares a worktree, then `Background (from the session that started this one):`, the background and a line `Task:`. `route_advice.sh` read the reminder as the first line and stayed silent; it now reads the Route line as the first line after `Task:`. A Route line inside the background stays text, and a second `Task:` line anywhere in the wrapper makes the boundary unknowable, so no Route line is read then (silent, never a wrong stop; Codex PR #342).
-- The app's `SessionStart` carries no model, and on a session's first prompt the transcript holds no model entry yet, so the hook knows no model on the first prompt of any session: plain prompts get no advice there, and a thread's brief is checked by its effort only. A routed effort that took counts as a match (the app sets model and effort together at the start); any other effort gives the "cannot be checked" line, never a stop.
-
-### Fable 5.2: effort, the policy for other projects, two open checks
-
-Rules: `CLAUDE.md` section 6, "Fable 5.2" and "Usage check" (Maxi, 2026-11-11).
+- Use 2: design of an epic or new subsystem Maxi names: a fresh plan-only session, the design into the issue or spec, the build per the table.
+- Use 3: a gate review: the verdict stage only.
+- Use 4: a deep read-only review of one hard-rule path, or a long build that cannot be cut into independent PRs and ends in tests or evals: only on Maxi's word.
+- Maxi starts uses 2 to 4; `/start` names at most one candidate in one line.
+- In a Fable session: no optional follow-up steps (Definition of Done items stay); it ends with a handover when its PR opens, `/ship` runs in a fresh Sonnet session, a P1 fix on Opus; every subagent gets an explicit cheaper `model`, else it can inherit Fable. `/advisor` stays off (the second check below).
 
 - Effort: a Fable session runs at `high`. Claude Code's own default for Fable 5.2 is `medium`, and the session of 2026-11-11 ran at `xhigh` until Maxi set `/effort high`. The Claude Code documentation (model-config, read 2026-11-11) says `/effort` stores the level per model under `modelSettings` in the user settings; on the Windows desktop app no such key was found in `~/.claude/settings.json` that day, so after a restore check the effort of the first Fable session by hand (`printenv CLAUDE_EFFORT` in the session).
 - Other projects: the same policy stands as one paragraph "Fable 5.2 (Maxi, 11.11.2026)" in `~/.claude/CLAUDE.md` (German, like that file). Restore: copy the paragraph below into that file on a new machine. A repository with its own Model Routing table wins.
