@@ -459,7 +459,6 @@ class ConversationLoop:
             or guards.sticky(state)
             or state.intent == "reservation"
             or escalation.is_question(user_text)
-            or _ASKED_BACK.match(user_text) is not None
         ):
             return None
         if self._menu_card is None:
@@ -2856,16 +2855,6 @@ def _remedy_card(card: str, offer: RemedyOffer) -> str:
     and the order the remedy is for (#888 S8)."""
     remedy = card.format(remedy=f"{offer.name}, {spoken_euro(offer.remedy_cents)}")
     return f"{remedy} {SUMMARY_REMEDY_ORDER} {offer.order}."
-
-
-# A number asked back with its mark lost on the way through the ear ("War das
-# die 13"): the verb first, as `escalation.is_question` reads "Ist das ...".
-# shortcut: a closed word list for the early echo only, add a word when the
-# call log shows one.
-_ASKED_BACK = re.compile(
-    r"\W*(?:war|wars|waren|meinten|meinst|meinen|sagten|sagtest|hatten|hatte)\b",
-    re.IGNORECASE,
-)
 
 
 def _without_echo(line: str, echo: str) -> str:

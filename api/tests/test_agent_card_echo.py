@@ -131,7 +131,9 @@ def test_a_model_that_repeats_the_echo_is_heard_once(session, tenant_id, state):
         # A number asked back passes `sole_item_number` (deep review of #1131).
         "Die 13?",
         "Ist das die 13?",
-        "War das die 13",
+        # Without its mark this one is echoed: telling it apart by its German
+        # words needs Maxi's word (AGENTS.md, #798; docs/24).
+        "War das die 13?",
         # More than the number: the model relays the search as before.
         "die 13 und die 47",
     ],
