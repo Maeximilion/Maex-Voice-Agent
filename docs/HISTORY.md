@@ -5407,7 +5407,7 @@ this implementation as a substitute for its required independent Claude review.
 
 ## Open Points from Reviews (archive, wish rows next to an allergy 11.12.2026)
 
-Orchestrator round 1, item 26 (plan #1181): the filler before an allergy ("Keine Ahnung, ...") no longer goes on the kitchen note; an allergy in front of its card number with a mark between them finds the dish (the row was narrowed to the forms still asked about). The two addition rows are moved to the real-model batch on #1119 (item M): taking an addition next to an allergy would need a wish that is both an allergy and an option, past the allergy guards; the read-back shows the dish without it. The allergy wording row was narrowed to its points (4) and (5). Rows as they stood:
+Orchestrator round 1, item 26 (plan #1181): a filler clause of its own next to an allergy ("Keine Ahnung, ...") no longer goes on the kitchen note, so the filler row was narrowed to the forms still on the note. The two addition rows moved to the real-model batch on #1119 (item M): taking an addition next to an allergy would need a wish that is both an allergy and an option, past the allergy guards; the read-back names the dish without it. The row of the allergy said before its dish stays open (the deep review took back the cut built for it), and the allergy wording row was narrowed to its points (4) and (5). Rows as they stood:
 
 | Point | Why still open | When due |
 |---|---|---|

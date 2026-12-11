@@ -1383,8 +1383,27 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
     tokens, words = _tokens(text)
     named = _allergy_words(words)
     if named:
+        plain = _clean(_FILLER_CLAUSE.sub(" ", text).strip())
+        if plain != text:
+            text = plain
+            tokens, words = _tokens(text)
+            named = _allergy_words(words)
+    if named:
         return _with_allergy(text, tokens, words, named, groups)
     return _classify(text, groups)
+
+
+# A clause that is only a filler ("Keine Ahnung, ich habe eine
+# Erdnussallergie", "..., keinen blassen Schimmer, ...") is no removal and no
+# allergen, next to an allergy (docs/24, own review of the #252 follow-up).
+# Only a clause of its own: "keine Ahnung ob das geht" and "keine Idee
+# Knoblauch" are read as before.
+# shortcut: closed list; add a word when the call log shows a filler on a note.
+_FILLER_CLAUSE = re.compile(
+    r"(?:^|(?<=[,.;!?]))\s*kein(?:e|en)?\s+(?:blassen?\s+)?"
+    r"(?:ahnung|plan|schimmer|sorge|sorgen|problem)\s*(?:[,.;!?]+\s*|$)",
+    re.IGNORECASE,
+)
 
 
 def kitchen_note(removal: str | None, allergy: str) -> str:
@@ -1779,9 +1798,7 @@ def _with_allergy(
     if not _CLAUSE_OPENERS & set(_words(clause)):
         before = max(text.rfind(mark, 0, word_at) for mark in ",.;!?")
         clause = text[before + 1 : clause_end]
-    head = _clean(
-        _NO_IDEA.sub("", _drop_trailing_glue(text[: tokens[start].start()]).strip())
-    )
+    head = _clean(_drop_trailing_glue(text[: tokens[start].start()]).strip())
     after = _denial(words, named, start)
     if after is not None:
         tail = text[tokens[after].start() :] if after < len(tokens) else ""
@@ -1844,14 +1861,6 @@ def _with_allergy(
         kind="allergy",
         ingredient=ingredient,
     )
-
-
-# "Keine Ahnung", "kein Plan" in front of an allergy is a filler, not a
-# removal for the kitchen note (docs/24, own review of the #252 follow-up).
-# The rest of its clause is read as before ("ob das geht" is no removal).
-_NO_IDEA = re.compile(
-    r"\bkein(?:e|en)?\s+(?:ahnung|plan|idee|schimmer)\b[\s,.;!?]*", re.IGNORECASE
-)
 
 
 # The one clause `_theirs_behind_a_denial` reads, after fold(): "nur meine

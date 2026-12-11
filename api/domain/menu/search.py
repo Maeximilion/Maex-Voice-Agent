@@ -286,33 +286,7 @@ def position_parts(
     an allergy of its own ("und einer Sesamallergie") is not a new position; it
     belongs to the one before (Codex PR #139, P1)."""
     parts = _position_parts(session, tenant_id, query, now, high, low, card)
-    if len(parts) == 1:
-        parts = _allergy_in_front(parts[0])
     return _keep_allergy_clauses(query, parts)
-
-
-_PIECES = re.compile(r"[^\W_]+|[,.;!?]")
-
-
-def _allergy_in_front(part: str) -> list[str]:
-    """ "Ich habe eine Erdnussallergie. Die 13 bitte.": an allergy said in front
-    of its number, left in one part, is cut at the last mark before the first
-    number, so it joins the dish behind it (G0 code review #1130 block 1).
-    Without a mark there ("Wegen meiner Erdnussallergie bitte die 13") the
-    part stays whole (docs/24)."""
-    if not opens_with_allergy(part):
-        return [part]
-    mark = None
-    for piece in _PIECES.finditer(part):
-        if piece.group() in ",.;!?":
-            mark = piece.start()
-        elif has_number(piece.group()):
-            break
-    else:
-        return [part]
-    if mark is None or not opens_with_allergy(part[:mark]):
-        return [part]
-    return [part[:mark].strip(), part[mark + 1 :].strip()]
 
 
 def _keep_allergy_clauses(query: str, parts: list[str]) -> list[str]:

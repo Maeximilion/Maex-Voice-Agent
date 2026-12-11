@@ -1506,18 +1506,34 @@ def test_removal_before_the_allergy_is_kept(said, note, ingredient):
         ),
         ("kein Plan, ich habe eine Erdnussallergie", "WICHTIG !!! Allergie: Erdnuss"),
         (
-            "Keine Ahnung ob das geht, ich habe eine Erdnussallergie",
+            "Keinen blassen Schimmer, ich habe eine Erdnussallergie",
             "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        (
+            "Kein Problem, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        ("ich habe eine Erdnussallergie, keine Sorge", "WICHTIG !!! Allergie: Erdnuss"),
+        # The ingredient is read without it too, also in a list before the
+        # allergy word.
+        (
+            "kein Plan, Sesam und Erdnussallergie",
+            "WICHTIG !!! Allergie: Sesam und Erdnuss",
         ),
         # A removal said with the filler stays.
         (
             "keine Ahnung, ohne Zwiebeln, ich habe eine Erdnussallergie",
             "WICHTIG !!! Allergie: Erdnuss. Ohne Zwiebeln",
         ),
-        # "keine" before a food is still a removal.
+        # Only a clause of its own is a filler: "keine" before a food, or a
+        # filler word that goes on, is read as before.
         (
             "keine Zwiebeln, ich habe eine Erdnussallergie",
             "WICHTIG !!! Allergie: Erdnuss. Keine Zwiebeln",
+        ),
+        (
+            "Bitte keine Idee Knoblauch, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss. Bitte keine Idee Knoblauch",
         ),
     ],
 )
@@ -1529,9 +1545,33 @@ def test_a_filler_before_an_allergy_is_no_removal(said, note):
 
 
 def test_a_filler_before_an_allergy_without_ingredient_waits_for_nothing():
-    """The same filler does not wait in `note` for the answer to "Wogegen?"."""
+    """The same filler does not wait in `note` for the answer to "Wogegen?",
+    nor stops the ingredient said behind it."""
     wish = wish_of("Keine Ahnung, ich habe eine Allergie", BEILAGE)
     assert (wish.kind, wish.ingredient, wish.note) == ("allergy", None, None)
+    wish = wish_of("keine Ahnung, Erdnussallergie", BEILAGE)
+    assert (wish.kind, wish.ingredient) == ("allergy", "Erdnuss")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Keine Ahnung, ich habe keine Allergie",
+        "ich habe keine Allergie, keine Ahnung",
+        "Keine Sorge, ich habe keine Allergie",
+    ],
+)
+def test_a_filler_next_to_a_denied_allergy_leaves_nothing_to_note(said):
+    assert classify_wish(said, BEILAGE) is None
+
+
+def test_a_filler_before_another_persons_allergy_stays_off_the_note():
+    """The path of another adult's allergy behind a denial reads it the same."""
+    wish = wish_of(
+        "Keine Ahnung, ich habe keine Allergie, nur meine Frau gegen Sesam", BEILAGE
+    )
+    assert wish.kind == "allergy"
+    assert "Ahnung" not in wish.text
 
 
 def test_removal_before_an_allergy_without_ingredient_waits_in_note():

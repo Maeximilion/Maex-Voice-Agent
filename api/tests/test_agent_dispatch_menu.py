@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 from api.agent.dispatch import SAY_ALLERGY_SCOPE, _split_allergy, dispatch
 from api.agent.state import ConversationState, apply_tool_result
-from api.domain.menu import search
 from api.models import Call, MenuItem, Order
 from api.schemas.menu import Wish
 from api.tests.test_domain_draft_order import NOW, _call, _tenant
@@ -769,15 +768,6 @@ def test_eine_position_wird_nur_einmal_zerlegt(
     [
         "Ich habe eine Erdnussallergie, die 13 bitte",
         "Ich habe eine Erdnussallergie, Nummer 13",
-        # The forms docs/24 kept open (G0 code review #1130 block 1 review).
-        "Ich habe eine Erdnussallergie. Die 13 bitte.",
-        "Ich habe eine Erdnussallergie, die 13, bitte",
-        pytest.param(
-            "Wegen meiner Erdnussallergie bitte die 13",
-            marks=pytest.mark.xfail(
-                strict=True, reason="docs/24: no mark between allergy and number"
-            ),
-        ),
     ],
 )
 def test_an_allergy_in_front_of_a_card_number_finds_the_dish(
@@ -791,26 +781,3 @@ def test_an_allergy_in_front_of_a_card_number_finds_the_dish(
     assert result.ok, result.say
     assert [r["number"] for r in result.data["results"]] == ["13"]
     assert result.data["wish"]["kind"] == "allergy"
-
-
-@pytest.mark.parametrize(
-    ("part", "cut"),
-    [
-        (
-            "Ich bin gegen Erdnüsse, Sesam allergisch. Die 13 bitte.",
-            ["Ich bin gegen Erdnüsse, Sesam allergisch", "Die 13 bitte."],
-        ),
-        (
-            "Ich habe eine Erdnussallergie, einmal die 13",
-            ["Ich habe eine Erdnussallergie", "einmal die 13"],
-        ),
-        # No number behind it, or a number before the mark: left whole.
-        ("Ich habe eine Erdnussallergie, und Sesam", None),
-        ("Ich habe eine Erdnussallergie die 13, bitte", None),
-        ("Die 13, ich habe eine Erdnussallergie", None),
-    ],
-)
-def test_an_allergy_in_front_is_cut_at_the_last_mark_before_its_number(part, cut):
-    """The cut keeps an allergen list with a comma in it whole: the allergy
-    part ends at the last mark in front of the first number."""
-    assert search._allergy_in_front(part) == (cut or [part])
