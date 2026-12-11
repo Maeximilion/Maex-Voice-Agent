@@ -466,3 +466,25 @@ def test_dependabot_keeps_the_asterisk_base_apart():
     ]
     names = {rule["dependency-name"] for rule in compose[0].get("ignore", [])}
     assert "maex-voice-agent/*" in names
+
+
+def test_dependabot_moves_python_only_as_its_own_work_package():
+    """Python moves with the API's Dockerfile, the CI and the docs as one work
+    package; #1201 grouped 3.12 to 3.13 for the operator's chown step with n8n."""
+    config = yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())
+    for ecosystem, directory in (("docker", "/api"), ("docker-compose", "/deploy")):
+        (update,) = [
+            u
+            for u in config["updates"]
+            if u["package-ecosystem"] == ecosystem
+            and directory in u.get("directories", [])
+        ]
+        held = {
+            kind
+            for rule in update.get("ignore", [])
+            if rule["dependency-name"] == "python"
+            for kind in rule.get("update-types", [])
+        }
+        assert {"version-update:semver-major", "version-update:semver-minor"} <= held, (
+            ecosystem
+        )

@@ -379,7 +379,9 @@ services:
     # api/tests/test_image_pins.py wants the pin in a "Checked" line of n8n/README.md.
     # 2.41.4 or newer is required: GHSA-3qcw-p65v-c7vq (unauthenticated, unbounded growth of
     # the database through the authorize endpoint) affects every older release.
-    image: n8nio/n8n:3.4.5
+    # On the 3.x line 3.5.6 or newer: the advisories of 2026-12-10 (GHSA-wmc2-39vm-5q69,
+    # GHSA-crff-57pm-j5ph and three more) are fixed there, not in 3.5.4 or 3.4.5.
+    image: n8nio/n8n:3.5.6
     restart: unless-stopped
     # Third-party code behind the proxy: never on `backend` with the database.
     networks: [edge]
@@ -401,7 +403,7 @@ services:
       N8N_LISTEN_ADDRESS: 0.0.0.0
       # An execution holds the event it carried, which can name a guest:
       # kept 168 hours, n8n's own default would be 336 (T-11.7,
-      # docs/03 "Löschkonzept"; names checked in n8n 2.45.6, 2.49.7 and 3.4.5).
+      # docs/03 "Löschkonzept"; names checked in n8n 2.45.6, 2.49.7, 3.4.5 and 3.5.6).
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "168"
     volumes:
