@@ -457,10 +457,12 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
             _number_set(state, number)
             state.slots["phone"] = number
     state.said_counts.update(counts_said(guest_text))
-    if state.last_say and is_yes(guest_text):
-        # A yes to the agent's own question ("Ich habe vier Personen
-        # verstanden, stimmt das?", docs/05 §2 rung 2) says its number.
-        state.said_counts.update(counts_said(state.last_say))
+    asked = counts_said(state.last_said or "")
+    if len(asked) == 1 and not state.unheard_say and is_yes(guest_text):
+        # A yes to the agent's own question that named one count ("Ich habe
+        # vier Personen verstanden, stimmt das?", docs/05 §2 rung 2) says it;
+        # a yes to "zu zweit oder zu viert?" says neither.
+        state.said_counts.update(asked)
     return bool(numbers)
 
 

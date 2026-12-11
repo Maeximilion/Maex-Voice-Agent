@@ -84,6 +84,7 @@ from api.domain.menu.numberwords import (
     MAX_VALUE,
     find_together,
     fold,
+    hesitation,
     parse_cardinal,
 )
 
@@ -359,12 +360,14 @@ def counts_said(sentence: str) -> set[int]:
     stands alone as one word ("vier", "12", "vierundzwanzig"), and "zu viert"
     and its siblings (`find_together`). Numbers in a row are the digits of a
     phone number, a date or a price and name no count ("null eins sieben
-    eins", "0171 2345678"), whether the core took them as a number or not; a
-    bare article is none ("ein Tisch").
-    shortcut: a count said in two words ("zwei und zwanzig") is read as two;
-    the model asks again."""
+    eins", "0171 2345678"), whether the core took them as a number or not,
+    also with a pause between them ("null eins sieben eins äh zwei"); a bare
+    article is none ("ein Tisch").
+    shortcut: a count said in two words ("zwei und zwanzig") is none; the
+    model asks again."""
     text = fold(_nfc(sentence))
-    said = [_number_of(word.strip(_AROUND_A_NUMBER + ":;!?")) for word in text.split()]
+    words = [word.strip(_AROUND_A_NUMBER + ":;!?") for word in text.split()]
+    said = [_number_of(word) for word in words if not _pause(word)]
     alone = {
         number
         for at, number in enumerate(said)
@@ -375,9 +378,14 @@ def counts_said(sentence: str) -> set[int]:
     return {number for number in alone if 0 < number <= MAX_VALUE} | find_together(text)
 
 
+def _pause(word: str) -> bool:
+    """A word that stands between the pieces of one dictated number."""
+    return hesitation(word) or word in ("und", "dann")
+
+
 def _number_of(word: str) -> int | None:
     """The number one folded word says, digits or a number word."""
-    if word.isdigit():
+    if word.isascii() and word.isdigit():
         return int(word)
     return None if word in ARTICLES else parse_cardinal(word)
 

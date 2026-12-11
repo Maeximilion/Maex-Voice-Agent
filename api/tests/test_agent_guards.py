@@ -2713,6 +2713,9 @@ def test_a_party_size_said_with_the_phone_number_counts(sentence, size):
         ("Null eins sieben eins.", "Zwei drei vier fünf sechs sieben acht."),
         # Digits in a row without a word for a number.
         ("Einen Tisch, null sieben zwei eins fünf fünf fünf vier vier.",),
+        # Pauses inside a dictated number (sweep of the deep review).
+        ("Meine Nummer ist null eins sieben eins äh zwei drei vier äh zwei.",),
+        ("Fünf fünf fünf und dann zwei.",),
     ],
 )
 def test_digits_in_a_row_never_count_taken_or_not(sentences):
@@ -2721,19 +2724,48 @@ def test_digits_in_a_row_never_count_taken_or_not(sentences):
     assert state.said_counts == set()
 
 
+def test_digits_that_are_no_ascii_digits_crash_nothing():
+    """`int("4²")` raises; a sentence with such a sign is read all the same."""
+    assert heard("Für 4² Personen ③").said_counts <= {4}
+
+
 def test_a_yes_to_the_agents_own_number_counts():
     """Rung 2 of the understanding ladder (docs/05 §2): the agent names
     what it understood, the guest's plain yes says that number."""
     state = heard("Einen Tisch für morgen.")
-    state.last_say = "Ich habe vier Personen verstanden, stimmt das?"
+    state.last_said = "Ich habe vier Personen verstanden, stimmt das?"
     note_guest_details(state, "Ja, genau.")
 
     assert state.said_counts == {4}
 
 
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "Sind Sie zu zweit oder zu viert?",
+        "Für zwei Personen um 19 Uhr, möchten Sie drinnen sitzen?",
+    ],
+)
+def test_a_yes_to_a_sentence_with_several_counts_says_none(asked):
+    state = heard("Einen Tisch für morgen.")
+    state.last_said = asked
+    note_guest_details(state, "Ja.")
+
+    assert state.said_counts == set()
+
+
+def test_a_yes_to_a_question_the_guest_talked_over_says_nothing():
+    state = heard("Einen Tisch für morgen.")
+    state.last_said = "Ich habe vier Personen verstanden, stimmt das?"
+    state.unheard_say = state.last_said
+    note_guest_details(state, "Ja.")
+
+    assert state.said_counts == set()
+
+
 def test_a_no_to_the_agents_own_number_counts_nothing():
     state = heard("Einen Tisch für morgen.")
-    state.last_say = "Ich habe vier Personen verstanden, stimmt das?"
+    state.last_said = "Ich habe vier Personen verstanden, stimmt das?"
     note_guest_details(state, "Nein.")
 
     assert state.said_counts == set()
