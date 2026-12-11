@@ -672,7 +672,7 @@ Legt die Aufgabe an, GUI meldet sie mit Ton. `reason`: `complaint` · `not_under
   "say": "Ich habe Ihre Nummer notiert. Das Restaurant ruft Sie so bald wie möglich zurück." }
 ```
 
-**Wirkung:** Aufgabe mit `status: open` anlegen, `audit_log` schreiben (`callback.created`), Ereignis `callback.created` in die Outbox legen.
+**Wirkung:** Aufgabe mit `status: open` anlegen, `audit_log` schreiben (`callback.created`), Ereignis `callback.created` in die Outbox legen. The event carries `callback_id`, `call_id` and `reason` only: n8n reads the reason, the number and the card text stay on the tablet (#1158 D2).
 
 **Bookings on every card (#764):** whoever wrote `summary` (the model, the core, the line), the stored card ends with the bookings of the call that stand, read from the database by `call_id`: "Bereits gebucht:" and each confirmed reservation (party size, date and time in the restaurant's zone, name) and each confirmed, approved or handed-over order (pickup or delivery, name, code), in the order they were made, never a note. The text of `summary` is cut to make room within the 1000 characters, the bookings never; bookings longer than that alone leave no room for it. So a table confirmed before an order began, or two bookings in one call, are all named, and the team does not book one twice. The conversation core writes no booking into its cards; it leaves room for these lines when it fits an open order onto a card.
 

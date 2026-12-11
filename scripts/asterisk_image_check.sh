@@ -110,7 +110,7 @@ echo "      $(cli 'core show version' | head -1)"
 for module in chan_websocket res_websocket_client res_http_websocket chan_pjsip \
     res_pjsip_session res_pjsip_sdp_rtp res_pjsip_outbound_authenticator_digest \
     res_pjsip_outbound_registration res_pjsip_acl res_pjsip_endpoint_identifier_ip \
-    res_resolver_unbound res_rtp_asterisk pbx_config bridge_simple bridge_native_rtp \
+    res_resolver_unbound res_rtp_asterisk res_srtp pbx_config bridge_simple bridge_native_rtp \
     app_dial app_exec app_stack app_verbose app_mixmonitor app_playback app_system \
     func_callerid func_curl func_env func_logic func_strings \
     codec_ulaw codec_alaw codec_resample format_wav format_sln format_pcm; do

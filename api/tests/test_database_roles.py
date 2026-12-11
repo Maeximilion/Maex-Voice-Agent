@@ -165,9 +165,11 @@ def test_health_is_down_on_a_superuser_once_the_database_answers(
     monkeypatch.setattr(settings, "env", "prod")
     monkeypatch.setattr(main, "engine", requests)
     monkeypatch.setattr(main, "_health_sessions", sessionmaker(bind=probes))
+    # Every request probes: the second answer must come from a second refused
+    # connection, not from the cached first one (#1158 A1).
+    monkeypatch.setattr(main, "HEALTH_PROBE_SECONDS", 0)
     try:
         with TestClient(app) as client:
-            # Twice: the first probe after the start is the database coming up.
             answers = [client.get("/health") for _ in range(2)]
     finally:
         requests.dispose()
