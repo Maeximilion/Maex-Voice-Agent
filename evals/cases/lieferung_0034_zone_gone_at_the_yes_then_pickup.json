@@ -1,0 +1,62 @@
+{
+  "id": "lieferung_0034",
+  "name": "The zone is switched off between read-back and yes: nothing booked for delivery, the yes to pickup books a pickup (#1186)",
+  "tags": [
+    "lieferung",
+    "abholung",
+    "zone",
+    "level-2"
+  ],
+  "source": "handcrafted",
+  "caller_id": "+497215551234",
+  "zone_off_after": 5,
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Hallo, liefern Sie heute noch?"
+    },
+    {
+      "role": "customer",
+      "text": "Dann bitte eine Pho Bo und zweimal Gyoza."
+    },
+    {
+      "role": "customer",
+      "text": "Nein, danke."
+    },
+    {
+      "role": "customer",
+      "text": "Am Markt 3, 12345 Musterdorf."
+    },
+    {
+      "role": "customer",
+      "text": "Auf Kaya."
+    },
+    {
+      "role": "customer",
+      "text": "Ja, passt."
+    },
+    {
+      "role": "customer",
+      "text": "Ja, dann hole ich ab."
+    },
+    {
+      "role": "customer",
+      "text": "Okay."
+    }
+  ],
+  "expected": {
+    "intent": "pickup",
+    "order_type": "pickup",
+    "confirmed": true,
+    "escalated": false,
+    "tools": [
+      {
+        "tool": "confirm",
+        "error": "out_of_zone",
+        "args": {
+          "entity": "order"
+        }
+      }
+    ]
+  }
+}
