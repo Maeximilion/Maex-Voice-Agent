@@ -8,6 +8,7 @@ answers `pr view` and the comments call from files. Needs bash, git and jq; unde
 `make test` (api container) the tests are skipped, in CI a missing tool is a failure.
 """
 
+import hashlib
 import json
 import os
 import shutil
@@ -563,3 +564,50 @@ def test_a_stalled_gate_blocks_but_a_missing_script_does_not(gate, tmp_path):
         timeout=60,
     )
     assert done.returncode == 0, done.stderr
+
+
+def test_a_dependabot_pr_needs_a_current_qualification_report(gate):
+    """#1142: on a dependabot/* branch the gate runs scripts/dependency_check.sh;
+    any other branch never reaches it (the checkout of the other tests has none)."""
+    script = HOOK.parents[2] / "scripts" / "dependency_check.sh"
+    (gate.checkout / "scripts").mkdir()
+    shutil.copyfile(script, gate.checkout / "scripts" / "dependency_check.sh")
+    gate.pr(branch="dependabot/pip/api/fastapi")
+    done = gate.run()
+    assert done.returncode == 2
+    assert "has no dependency qualification report" in done.stderr
+
+    # The fingerprint the script computes: git's blob id of the PR's diff-tree
+    # outside Markdown (here work.txt; docs/01_STATUS.md is left out).
+    gate.git(gate.checkout, "fetch", "-q", "origin", "refs/pull/7/head")
+    tree = gate.git(
+        gate.checkout,
+        "diff-tree",
+        "-r",
+        "--no-renames",
+        gate.base,
+        gate.head,
+        "--",
+        ".",
+        ":!*.md",
+    )
+    data = (tree + "\n").encode()
+    fingerprint = hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    report = {
+        "user": {"login": "Maeximilion"},
+        "author_association": "OWNER",
+        "created_at": "2026-10-21T09:00:00Z",
+        "updated_at": "2026-10-21T09:00:00Z",
+        "body": f"Dependency qualification: routine GO {fingerprint}\n\nPatch.",
+    }
+    gate.comments(gate.codex(gate.head), report)
+    done = gate.run()
+    assert done.returncode == 0, done.stderr
+
+    gate.comments(
+        gate.codex(gate.head),
+        {**report, "body": "Dependency qualification: routine GO " + "0" * 40},
+    )
+    done = gate.run()
+    assert done.returncode == 2
+    assert "the report is stale" in done.stderr
