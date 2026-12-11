@@ -29,6 +29,7 @@ from api.agent.loop import (
 from api.agent.state import ConversationState, note_guest_details
 from api.domain.menu import search_menu
 from api.domain.menu.importer import apply, parse
+from api.domain.menu.wishes import classify_wish
 from api.models import Call, Callback, Order, OrderItem, Reservation
 from api.tests.test_agent_allergens_beyond import CALLER, CLOSED, run, state_for
 from api.tests.test_domain_draft_order import KARTE, NOW, _tenant, item
@@ -1091,6 +1092,19 @@ def test_letters_the_guest_did_not_name_as_theirs_ask_for_no_note(said):
     state.seen_items = {"x": {"name": "Nudeln mit Garnelen", "number": "47"}}
 
     assert guards.unnoted_allergy(state, _two((PEANUT_NOTE, None))) is None
+
+
+def test_the_note_of_a_kein_behind_the_allergy_covers_it():
+    """docs/24: "kein Sesam" behind the allergy was dropped from the note, and
+    the draft went back for it. The note now carries the guest's words."""
+    said = "Die 13, ich habe eine Erdnussallergie, kein Sesam."
+    state = _named()
+    state.allergy_said = [said]
+    wish = classify_wish("ich habe eine Erdnussallergie, kein Sesam.", [])
+    assert wish is not None
+
+    assert guards.unnoted_allergy(state, _two((PEANUT_NOTE, None))) is not None
+    assert guards.unnoted_allergy(state, _two((wish.text, None))) is None
 
 
 @pytest.mark.parametrize(

@@ -522,6 +522,10 @@ def _stems_before(head: str) -> list[tuple[int, str]]:
     stems: list[tuple[int, str]] = []
     i = len(tokens) - 1
     while i >= 1 and fold(tokens[i].group()) in (",", "und", "oder", "sowie"):
+        # "Soja, und Sesamallergie": the comma before the joiner is no stem.
+        if tokens[i - 1].group() == ",":
+            i -= 1
+            continue
         word = tokens[i - 1]
         folded = fold(word.group())
         if (
@@ -1209,8 +1213,10 @@ def _removal_inside(words: list[str], named: list[int]) -> tuple[int, int, int] 
     Erdnuesse, aber ohne Zwiebeln", Codex PR #330): where its connectors begin,
     where "ohne" stands, and where it ends, at a new dish or allergy or at the
     end. "ohne", or "keine" that an "aber" or "bitte" leads to ("aber keine
-    Zwiebeln", "aber bitte keine", #331); a "keine" alone may still belong to
-    the allergy ("ich vertrage keine Erdnuesse, keine Mandeln"), and one that
+    Zwiebeln", "aber bitte keine", #331), or that names what it leaves out
+    ("Erdnussallergie, kein Sesam": the guest's words go to the kitchen,
+    Maxi 12.12.2026). A "keine" behind "vertrage" still belongs to the
+    allergy ("ich vertrage keine Erdnuesse, keine Mandeln"), and one that
     denies an allergy word leaves out no food ("aber keine weiteren
     Allergien", Codex PR #361)."""
     at = next(
@@ -1220,7 +1226,10 @@ def _removal_inside(words: list[str], named: list[int]) -> tuple[int, int, int] 
             if words[j] == "ohne"
             or (
                 words[j] in _KEIN
-                and _asked_to_leave_out(words, j, named[0])
+                and (
+                    _asked_to_leave_out(words, j, named[0])
+                    or _names_a_removal(words, j, named[0])
+                )
                 and not _denies_allergy_word(words, j)
             )
         ),
@@ -1263,6 +1272,16 @@ def _asked_to_leave_out(words: list[str], j: int, lo: int) -> bool:
             return True
         k -= 1
     return False
+
+
+def _names_a_removal(words: list[str], j: int, lo: int) -> bool:
+    """Does the "keine" at `j`, behind the allergy word at `lo`, name what
+    to leave out ("kein Sesam")? Not behind "vertrage", whose list it may
+    go on, and not with nothing behind it ("keine anderen")."""
+    if any(word.startswith(("vertrag", "vertraeg")) for word in words[lo:j]):
+        return False
+    at = _noun_after(words, j + 1, words[j])
+    return at < len(words) and words[at] != ","
 
 
 def _denies_allergy_word(words: list[str], j: int) -> bool:
