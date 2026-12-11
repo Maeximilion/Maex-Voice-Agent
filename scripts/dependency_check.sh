@@ -8,7 +8,7 @@
 #   Dependency qualification: <routine|elevated|high> <GO|NO-GO> <fingerprint>
 # --post puts that line above the file's text and edits this account's report in place, so a
 # second run adds no comment. The fingerprint hashes the PR's own changes outside Markdown
-# (git diff-tree from the merge base to the head): a status bump or a merge from a main that
+# (git diff-tree of the whole repository from the merge base to the head): a status bump or a merge from a main that
 # left those files alone keeps the report current; a Dependabot recreate, another version or
 # any code fix makes it stale.
 # Also checked: the report names every open issue by the owner or a collaborator that mentions
@@ -39,7 +39,8 @@ main=refs/dependency-check/main
 { git fetch -q "${url%/pull/*}" "+refs/heads/main:$main" "refs/pull/$n/head" 2>/dev/null &&
   git cat-file -e "$head^{commit}" 2>/dev/null; } || die "head ${head:0:7} of #$n could not be fetched"
 base=$(git merge-base "$main" "$head") || die "main and ${head:0:7} share no commit"
-fingerprint=$(git diff-tree -r --no-renames "$base" "$head" -- . ':!*.md' | git hash-object --stdin) ||
+# From the repository's top whatever folder this runs in: `.` would leave out pins elsewhere.
+fingerprint=$(git diff-tree -r --no-renames "$base" "$head" -- ':/' ':(top,exclude)*.md' | git hash-object --stdin) ||
   die "git diff-tree failed"
 echo "fingerprint $fingerprint"
 

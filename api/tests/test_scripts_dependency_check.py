@@ -146,19 +146,19 @@ def dep(tmp_path):
             json.dumps({"number": number, "body": body}), encoding="utf-8"
         )
 
-    def run(*args: str):
+    def run(*args: str, folder: str = "."):
         assert BASH is not None  # checked at the top of this fixture
         return subprocess.run(
             [BASH, SCRIPT.as_posix(), "5", *args],
-            cwd=work,
+            cwd=work / folder,
             env=env,
             capture_output=True,
             encoding="utf-8",
             timeout=60,
         )
 
-    def fingerprint() -> str:
-        line = run().stdout.splitlines()[0]
+    def fingerprint(folder: str = ".") -> str:
+        line = run(folder=folder).stdout.splitlines()[0]
         assert line.startswith("fingerprint ")
         return line.split()[1]
 
@@ -297,3 +297,16 @@ def test_closing_an_issue_with_an_open_checklist_fails(dep):
 
     dep.issue(1141, "- [x] split\n- [x] migration drill\n")
     assert dep.run().returncode == 0
+
+
+def test_a_run_from_a_subfolder_sees_pins_elsewhere(dep):
+    """Codex on #1200: `.` limited the diff to the folder the check ran in, so a
+    run from api/ kept a report current after a deploy/ pin moved."""
+    assert dep.fingerprint("api") == dep.fingerprint()
+    dep.comments(dep.report(dep.fingerprint("api")))
+    assert dep.run(folder="api").returncode == 0
+
+    dep.push({"deploy/compose.yml": "image: ntfy:2.38.3\n"})
+    done = dep.run(folder="api")
+    assert done.returncode == 1
+    assert "the report is stale" in done.stderr
