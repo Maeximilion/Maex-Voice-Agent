@@ -1,6 +1,6 @@
 # Orchestrator: rules for every lane session
 
-Every lane of an Orchestrator round (a build lane or the ship lane) reads this file and `~/.claude/orchestrator/round.txt` first. `round.txt` is written by the head for the running round: its session id, the ship lane's id, the plan link, the decisions issue, the weekly stop, the reserve item (missing: your brief names them). The head's side: `.claude/commands/orchestrator.md`. You build one item, the ship lane merges it; a build lane never merges. This file replaces `.claude/chain/brief-common.md`, which stays for `/chain` until one clean Orchestrator round.
+Every lane of an Orchestrator round (a build lane or the ship lane) reads this file and `~/.claude/orchestrator/round.txt` first. `round.txt` is written by the head for the running round: its session id, the ship lane's id, the plan link, the decisions issue, the weekly stop, the reserve item (missing: your brief names them). The head's side: `.claude/commands/orchestrator.md`. You build one item, the ship lane merges it; a build lane never merges. This file replaced the chain command's common brief.
 
 ## While you build
 - Maxi's exceptions to `CLAUDE.md` (quote them where a rule seems to say otherwise): "Don't stop the chain any more" (24.11.2026, holds for rounds: no handover at 300k or 450k, auto compaction carries you, so commit and push at every step and keep your state in the PR and in files).

@@ -51,7 +51,6 @@ ALLOWED_CLAUDE_FILES = (
     ".claude/hooks/sync_main.sh",
     ".claude/hooks/merge_gate.sh",
     ".claude/settings.json",
-    ".claude/chain/brief-common.md",
     ".claude/orchestrator/orchestration.md",
     ".claude/orchestrator/capabilities.md",
     ".claude/rules/migrations.md",

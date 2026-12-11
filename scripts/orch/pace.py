@@ -1,4 +1,4 @@
-"""Pacing core of the Orchestrator (successor of the /chain command).
+"""Pacing core of the Orchestrator (successor of the chain command).
 
 Usage: py -3.14 scripts/orch/pace.py tick < state.json
 
