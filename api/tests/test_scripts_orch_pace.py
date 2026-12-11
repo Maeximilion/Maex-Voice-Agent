@@ -586,3 +586,55 @@ def test_without_record_nothing_is_written(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert list(tmp_path.iterdir()) == []
+
+
+def _gate_state(
+    folder: Path, used: float, updated: datetime, resets: datetime = WEEK_RESET
+) -> None:
+    (folder / "state.json").write_text(
+        json.dumps(
+            {
+                "used_percentage": used,
+                "resets_at": resets.timestamp(),
+                "updated_at": updated.timestamp(),
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _record_into(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, **over: object
+) -> dict[str, Any]:
+    monkeypatch.setenv("USAGE_GATE_DIR", str(folder))
+    monkeypatch.setenv("ORCH_BURN_LOG", str(folder / "burn.csv"))
+    args = pace.parse_tick(_ultra_input(**over))
+    assert pace.record(args, pace.status(**args), False) is None
+    return json.loads((folder / "state.json").read_text(encoding="utf-8"))
+
+
+def test_a_cached_reading_never_undoes_a_newer_gate_reading(tmp_path, monkeypatch):
+    # Codex P1 on #1199: the status line saved 92 a minute ago; a failed get_usage
+    # ticks on a 20-minute-old 85.
+    _gate_state(tmp_path, 92, FRI_13_BERLIN - timedelta(minutes=1))
+    kept = _record_into(
+        tmp_path, monkeypatch, week_pct=85, reading_at="2026-12-11T11:40:00Z"
+    )
+    assert kept["used_percentage"] == 92
+
+
+def test_a_lower_reading_never_undoes_a_higher_one_of_the_same_week(
+    tmp_path, monkeypatch
+):
+    _gate_state(tmp_path, 92, FRI_13_BERLIN - timedelta(hours=1))
+    assert _record_into(tmp_path, monkeypatch, week_pct=85)["used_percentage"] == 92
+
+
+def test_a_newer_higher_reading_or_a_new_week_replaces_the_gate_reading(
+    tmp_path, monkeypatch
+):
+    _gate_state(tmp_path, 80, FRI_13_BERLIN - timedelta(hours=1))
+    assert _record_into(tmp_path, monkeypatch, week_pct=85)["used_percentage"] == 85
+    # Last week's 96 does not hold this week's 5.
+    _gate_state(tmp_path, 96, FRI_13_BERLIN, resets=WEEK_RESET - pace.WEEK_LEN)
+    assert _record_into(tmp_path, monkeypatch, week_pct=5)["used_percentage"] == 5

@@ -553,6 +553,27 @@ def gate_dir() -> Path:
     )
 
 
+# Two resets this close name the same week (the status line and get_usage round differently).
+SAME_WEEK_S = 3600.0
+
+
+def _gate_has_newer(folder: Path, args: dict[str, Any]) -> bool:
+    """The gate already holds a reading of this week that is as new or higher: keep it.
+
+    A failed get_usage ticks on the cached reading, and the terminal status line also
+    writes state.json; usage only grows within a week, so neither may be undone.
+    """
+    try:
+        old = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        reset = args["week_resets_at"].timestamp()
+        same_week = abs(float(old["resets_at"]) - reset) < SAME_WEEK_S
+        newer = float(old.get("updated_at", 0)) >= args["reading_at"].timestamp()
+        higher = float(old["used_percentage"]) > args["week_pct"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False  # no or unreadable state: write ours
+    return bool(same_week and (newer or higher))
+
+
 def record(
     args: dict[str, Any], out: dict[str, Any], heavy_granted: bool
 ) -> str | None:
@@ -584,7 +605,7 @@ def record(
     week_reset: datetime | None = args.get("week_resets_at")
     folder = gate_dir()
     # Only where the gate is installed, and only with a weekly reset to tell the week by.
-    if week_reset is not None and folder.is_dir():
+    if week_reset is not None and folder.is_dir() and not _gate_has_newer(folder, args):
         state = {
             "used_percentage": args["week_pct"],
             "resets_at": week_reset.timestamp(),

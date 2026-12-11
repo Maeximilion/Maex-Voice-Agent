@@ -434,7 +434,7 @@ wait "$child"
 
 ### usage_gate (Windows; Ubuntu optional)
 
-Blocks new Claude Code prompts once this week's usage reaches today's cap, so the last share of the weekly limit stays for Claude chat and Cowork. Needs only Python 3 (`python` on Windows, `python3` on Ubuntu). Caps by local weekday: Monday to Wednesday 80 percent, Thursday to Sunday 95. While `state.json` names the plan profile `ultra` (Maxi's plan is Ultra until 2027-02-10, #1193), the cap is the Orchestrator's day budget instead: the cumulative share of the week target 95 through the end of today (Monday 50, Tuesday to Thursday 6.25, Friday 25, Saturday 6.25, Sunday 0 percent of it; the evening after the Sunday reset is Monday's) plus 2 points, at most 97. Set aside while the plan is Ultra: the weekday caps above, which come back by themselves when the plan name changes. No network and no model calls.
+Blocks new Claude Code prompts once this week's usage reaches today's cap, so the last share of the weekly limit stays for Claude chat and Cowork. Needs only Python 3 (`python` on Windows, `python3` on Ubuntu). Caps by local weekday: Monday to Wednesday 80 percent, Thursday to Sunday 95. While `state.json` names the plan profile `ultra` (Maxi's plan is Ultra until 2027-02-10, #1193), the cap is the Orchestrator's day budget instead: the cumulative share of the week target 95 through the end of today (Monday 50, Tuesday to Thursday 6.25, Friday 25, Saturday 6.25, Sunday 0 percent of it; the evening after the Sunday reset is Monday's) plus 2 points, at most 97; days turn at Berlin midnight whatever the host's time zone (`zoneinfo`; without time zone data it falls back to host time). Set aside while the plan is Ultra: the weekday caps above, which come back by themselves when the plan name changes. No network and no model calls.
 
 - `gate.py statusline` is the status line: Claude Code hands it `rate_limits.seven_day`, it saves `used_percentage` and `resets_at` to `state.json` next to it and prints `week 41% / cap 80%`. A status line command that existed before is kept: `install.py` wraps it and `gate.py` prints its output instead.
 - `gate.py hook` runs on `UserPromptSubmit` and `SessionStart`. At or above the cap it exits 2 with a message; a session start cannot be blocked, so there it only warns.
@@ -473,6 +473,13 @@ import sys
 import time
 from datetime import datetime, timedelta
 
+try:
+    from zoneinfo import ZoneInfo
+
+    BERLIN = ZoneInfo("Europe/Berlin")
+except Exception:  # shortcut: no time zone data (Windows without tzdata), so host time; install tzdata if it shows
+    BERLIN = None
+
 DIR = os.environ.get("USAGE_GATE_DIR") or os.path.dirname(os.path.abspath(__file__))
 OVERRIDE_SENTENCE = "Fahre fort, egal ob das Limit erreicht ist oder nicht."
 CAPS = [80, 80, 80, 95, 95, 95, 95]  # Monday first, local time (any plan but Ultra)
@@ -505,9 +512,10 @@ def save(name, data):
 
 def ultra_cap(resets, now):
     """The schedule through the end of today plus the margin; the evening after the reset is the next day's."""
-    start = datetime.fromtimestamp(resets - WEEK)
+    # Berlin days, as scripts/orch/pace.py counts them, whatever the host's time zone.
+    start = datetime.fromtimestamp(resets - WEEK, BERLIN)
     day = start.date() + timedelta(days=0 if start.time() == datetime.min.time() else 1)
-    today = max(datetime.fromtimestamp(now).date(), day)
+    today = max(datetime.fromtimestamp(now, BERLIN).date(), day)
     total = 0.0
     while day <= today:
         total += DAY_SHARES[day.weekday()]
@@ -644,7 +652,7 @@ import sys
 import tempfile
 import time
 import unittest
-from datetime import datetime
+from datetime import datetime, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -755,9 +763,14 @@ class Script(unittest.TestCase):
 
 
 
-# Ultra (#1193): a week that reset on Sunday 06.12.2026 21:00 local and resets 13.12. 21:00.
-U_RESET = datetime(2026, 12, 13, 21).timestamp()
-U_DAY = {d: datetime(2026, 12, 7 + i, 12).timestamp() for i, d in enumerate("Mon Tue Wed Thu Fri Sat Sun".split())}
+# Ultra (#1193): a week that reset on Sunday 06.12.2026 21:00 Berlin and resets 13.12. 21:00.
+# Times in UTC, so the tests hold on a host in any time zone.
+UTC = timezone.utc
+U_RESET = datetime(2026, 12, 13, 20, tzinfo=UTC).timestamp()
+U_DAY = {
+    d: datetime(2026, 12, 7 + i, 11, tzinfo=UTC).timestamp()
+    for i, d in enumerate("Mon Tue Wed Thu Fri Sat Sun".split())
+}
 U_CAP = {"Mon": 49.5, "Tue": 55.4, "Wed": 61.4, "Thu": 67.3, "Fri": 91.1, "Sat": 97.0, "Sun": 97.0}
 
 
@@ -771,8 +784,14 @@ class Ultra(unittest.TestCase):
             self.assertEqual(gate.cap_for(now, ultra(0)), U_CAP[day], day)
 
     def test_the_evening_after_the_reset_belongs_to_monday(self):
-        sunday_evening = datetime(2026, 12, 6, 22).timestamp()
+        sunday_evening = datetime(2026, 12, 6, 21, tzinfo=UTC).timestamp()
         self.assertEqual(gate.cap_for(sunday_evening, ultra(0)), U_CAP["Mon"])
+
+    def test_days_turn_at_berlin_midnight_not_the_hosts(self):
+        # Codex P1 on #1199: 23:30 UTC on Monday is 00:30 Tuesday in Berlin.
+        late_monday_utc = datetime(2026, 12, 7, 23, 30, tzinfo=UTC).timestamp()
+        self.assertEqual(gate.cap_for(late_monday_utc, ultra(0)), U_CAP["Tue"])
+        self.assertIsNone(gate.check(ultra(50), None, late_monday_utc))
 
     def test_blocks_above_the_cap_and_passes_the_override(self):
         self.assertIsNone(gate.check(ultra(91.0), None, U_DAY["Fri"]))
