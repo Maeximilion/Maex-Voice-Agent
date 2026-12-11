@@ -151,6 +151,32 @@ def test_the_api_runs_the_check_when_it_starts(monkeypatch, superuser):
         pass
 
 
+def test_health_is_down_on_a_superuser_once_the_database_answers(
+    monkeypatch, superuser
+):
+    """#1158 A2: /health has a pool of its own. A database that is down at the
+    start and up afterwards left /health at 200 on a superuser's connection
+    while every request of the tablet was refused."""
+    from sqlalchemy.orm import sessionmaker
+
+    import api.main as main
+
+    requests, probes = _late(superuser.url), _late(superuser.url)
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(main, "engine", requests)
+    monkeypatch.setattr(main, "_health_sessions", sessionmaker(bind=probes))
+    try:
+        with TestClient(app) as client:
+            # Twice: the first probe after the start is the database coming up.
+            answers = [client.get("/health") for _ in range(2)]
+    finally:
+        requests.dispose()
+        probes.dispose()
+
+    assert [r.status_code for r in answers] == [503, 503]
+    assert answers[-1].json()["status"] == "database_down"
+
+
 def test_the_api_starts_as_before_on_the_workbench():
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200

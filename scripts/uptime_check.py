@@ -12,7 +12,8 @@ needs Python 3.12 and this file, nothing of the project.
 
 Configuration from the environment:
   UPTIME_URLS              /health addresses, separated by commas or spaces
-  UPTIME_PUSH_URL          push server (ntfy JSON publishing), e.g. https://push.example.com/
+  UPTIME_PUSH_URL          push server (ntfy JSON publishing), e.g. https://push.example.com/;
+                           https only (plain http to localhost), no redirect followed
   UPTIME_PUSH_TOKEN        bearer token of a user that may write the topic
   UPTIME_PUSH_TOPIC        default ops
   UPTIME_FAILURES          failed passes in a row before the push, default 3
@@ -36,10 +37,14 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 PRIORITIES = {"normal": 3, "high": 4}
 LOCAL = ZoneInfo("Europe/Berlin")
+# As the print bridge (printbridge/client.py): the token never travels in plain
+# text over a network.
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 State = dict[str, Any]
 Send = Callable[[str, str, str], None]
@@ -73,6 +78,18 @@ def probe(url: str, timeout: float) -> bool:
         return False
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """urllib follows a redirect with every header it was given, the token
+    included, to whatever address the answer names (#1158 E1). A push server
+    that redirects is a failed push, tried again on the next pass."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+
+_OPEN = urllib.request.build_opener(_NoRedirect).open
+
+
 def pusher(url: str, token: str, topic: str, timeout: float) -> Send:
     def send(title: str, text: str, priority: str) -> None:
         request = urllib.request.Request(
@@ -91,7 +108,7 @@ def pusher(url: str, token: str, topic: str, timeout: float) -> Send:
             },
             method="POST",
         )
-        with urllib.request.urlopen(request, timeout=timeout):
+        with _OPEN(request, timeout=timeout):
             pass
 
     return send
@@ -124,6 +141,11 @@ def _config(env: Mapping[str, str]) -> dict[str, Any]:
         raise ValueError("UPTIME_URLS is empty")
     if not push_url:
         raise ValueError("UPTIME_PUSH_URL is empty")
+    parts = urlsplit(push_url)
+    if parts.scheme != "https" and not (
+        parts.scheme == "http" and parts.hostname in LOCAL_HOSTS
+    ):
+        raise ValueError("UPTIME_PUSH_URL must start with https://")
     if not token:
         raise ValueError("UPTIME_PUSH_TOKEN is empty")
     try:
