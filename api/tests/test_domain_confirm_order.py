@@ -13,7 +13,15 @@ from api.core.errors import Conflict, NotFound
 from api.domain.confirm import confirm
 from api.domain.ordering import draft_order
 from api.events.types import ORDER_CONFIRMED
-from api.models import AuditLog, CallModeWindow, Order, OutboxEvent, ServiceConfig
+from api.domain.menu.search import SAY_SOLD_OUT
+from api.models import (
+    AuditLog,
+    CallModeWindow,
+    MenuItem,
+    Order,
+    OutboxEvent,
+    ServiceConfig,
+)
 from api.schemas.confirm import Confirmation, ConfirmRequest
 from api.tests.test_domain_draft_order import (
     BERLIN,
@@ -377,6 +385,96 @@ def test_stornierte_bestellung_ist_conflict(session, tenant_id, call_id):
         _confirm(session, tenant_id, call_id, order_id)
     assert err.value.say is not None
     assert "storniert" in err.value.say
+
+
+def _two_dish_draft(session, tenant_id, call_id) -> uuid.UUID:
+    items = [
+        {"menu_item_id": item(session, tenant_id, "23"), "quantity": 1},
+        {"menu_item_id": item(session, tenant_id, "13"), "quantity": 1},
+    ]
+    return draft_order(
+        session, request(session, tenant_id, call_id, items), now=NOW
+    ).order_id
+
+
+def _dish(session, tenant_id, number: str, **values) -> None:
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.tenant_id == tenant_id, MenuItem.number == number)
+        .values(**values)
+    )
+    session.commit()
+
+
+def _refused_untouched(session, order_id) -> None:
+    """Nothing left the draft: no code, no audit row, no ticket (CLAUDE.md §2 rule 3)."""
+    order = session.get(Order, order_id)
+    session.refresh(order)
+    assert order.status == "draft"
+    assert order.pickup_code is None
+    assert order.handover_state is None
+    assert _events(session) == []
+    assert (
+        session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.entity_id == order_id, AuditLog.action == "order.confirmed")
+        )
+        == 0
+    )
+
+
+def test_a_dish_sold_out_after_the_read_back_refuses_the_yes(
+    session, tenant_id, call_id
+):
+    """#1126: the team taps "Gericht aus" between the read-back and the guest's
+    yes. The order would reach the kitchen with a dish that is out."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "13", sold_out_until=NOW + timedelta(hours=3))
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    # The guest hears which dish is gone, and only that one.
+    assert err.value.say == SAY_SOLD_OUT.format(name="Pho Bo")
+    _refused_untouched(session, order_id)
+
+
+def test_a_dish_deactivated_after_the_read_back_refuses_the_yes(
+    session, tenant_id, call_id
+):
+    """Taken off the menu is gone for good, the same as sold out for the guest."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "23", active=False)
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == SAY_SOLD_OUT.format(name="Frühlingsrollen")
+    _refused_untouched(session, order_id)
+
+
+def test_a_dish_back_on_by_the_yes_confirms(session, tenant_id, call_id):
+    """`sold_out_until` already passed at the yes: the dish is available again."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "13", sold_out_until=NOW - timedelta(minutes=1))
+
+    assert _confirm(session, tenant_id, call_id, order_id, now=NOW).status == (
+        "confirmed"
+    )
+
+
+def test_a_confirmed_order_replays_after_its_dish_went_out(
+    session, tenant_id, call_id
+):
+    """The state carries idempotency: a dish sold out after the yes changes no
+    answer and sends no second ticket."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    first = _confirm(session, tenant_id, call_id, order_id, now=NOW)
+    _dish(session, tenant_id, "13", sold_out_until=NOW + timedelta(hours=3))
+
+    assert _confirm(session, tenant_id, call_id, order_id, now=NOW) == first
+    assert len(_events(session)) == 1
 
 
 def test_geloeschte_bestellung_ist_not_found(session, tenant_id, call_id):
