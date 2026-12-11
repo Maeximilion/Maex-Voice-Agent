@@ -340,6 +340,9 @@ def test_with_allergen_answers_a_missing_allergen_means_no_answer(
     dish(db, tenant_id, "2", "Pizza", 900)
     page = unescape(client.get(PAGE).text)
 
-    assert "Bei keinem Gericht ist ein Allergen hinterlegt: die KI gibt dazu keine Auskunft." in page
+    assert (
+        "Bei keinem Gericht ist ein Allergen hinterlegt: die KI gibt dazu keine Auskunft."
+        in page
+    )
     assert "Die KI gibt dazu keine Auskunft." in page
     assert "Allergene nennt die KI nicht" not in page

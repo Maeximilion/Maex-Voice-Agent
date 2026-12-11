@@ -31,7 +31,6 @@ from api.tests.test_agent_allergy_notes import draft, drafts_logged, search, sto
 from api.tests.test_domain_draft_order import KARTE, NOW, _tenant
 
 
-
 @pytest.fixture
 def session(migrated_db_url):
     engine = create_engine(migrated_db_url)
