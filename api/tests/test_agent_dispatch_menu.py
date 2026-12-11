@@ -473,6 +473,7 @@ def test_unbekannter_wunsch_hat_seinen_satz_ohne_wiederholung(
     assert result.say.startswith("Den Wunsch „mit Pommes“ kann ich leider nicht")
 
 
+@pytest.mark.allergen_answers
 def test_allergie_wiederholt_das_gericht_und_sagt_den_hinweis(
     session, tenant_id, call_id
 ):

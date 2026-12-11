@@ -147,6 +147,18 @@ def test_the_menu_line_counts_dishes_without_allergen_information(stack):
     menu = next(line for line in lines if " menu:" in line)
     assert f"{dishes} active dishes" in menu
     assert f"{dishes - with_info} without allergen information (allowed" in menu
+    # The production default (#1133): the agent names no allergen at all.
+    assert "the agent names no allergen at all, an allergy is a kitchen note" in menu
+
+
+@pytest.mark.allergen_answers
+def test_with_allergen_answers_the_menu_line_says_the_agent_has_none(stack):
+    """The switch on (#1133): a dish without values is one the agent says it
+    has no information on."""
+    _code, lines = selftest_run(stack)
+
+    menu = next(line for line in lines if " menu:" in line)
+    assert "(allowed: the agent says it has none)" in menu
 
 
 def test_a_stack_without_a_menu_names_the_menu_and_runs_no_call(engine):

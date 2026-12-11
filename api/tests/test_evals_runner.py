@@ -85,6 +85,7 @@ def _tags(folder: Path) -> set[str]:
     }
 
 
+@pytest.mark.allergen_answers
 def test_mandatory_cases_only_in_targets_stay_red_until_they_move(
     migrated_db_url, tmp_path
 ):
@@ -107,7 +108,6 @@ def test_mandatory_cases_only_in_targets_stay_red_until_they_move(
     assert not [c.id for c in report.cases if c.error], "a target case crashed"
 
 
-@pytest.mark.allergen_notes
 def test_suite_aus_dem_repo_besteht_mit_report(migrated_db_url, tmp_path):
     cases = tmp_path / "cases"
     shutil.copytree(CASES, cases, ignore=shutil.ignore_patterns("*.jsonl"))
@@ -336,13 +336,14 @@ def test_a_record_behind_a_lock_gives_up_instead_of_hanging(
     assert _rows(migrated_db_url) == []
 
 
+@pytest.mark.allergen_answers
 def test_the_allergen_answer_cases_stay_green_with_the_switch_on(
     migrated_db_url, tmp_path
 ):
     """`evals/allergen_answers/` keeps the cases of the allergen answers
     (traces, certainty, additives to the team), which the production default
-    no longer gives (Maxi, 01.12.2026): with `allergen_answers` on, as this
-    file runs, they stay green for the day the switch comes back."""
+    no longer gives (Maxi, 01.12.2026): with `allergen_answers` on, as its
+    marker runs it, they stay green for the day the switch comes back."""
     folder = runner.HERE / "allergen_answers"
     report = run(migrated_db_url, folder, tmp_path / "reports")
 
@@ -2617,3 +2618,43 @@ def test_args_name_a_successful_call_but_never_next_to_a_number():
     assert not _valid_tool(
         {"tool": "get_item_details", "number": "23", "args": {"query": "23"}}
     )
+
+
+# --- #1133 item 2: a run records the allergen switch --------------------------------
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_a_report_records_the_allergen_switch(on, monkeypatch):
+    """The switch changes what the agent says about allergens: a report and
+    its `eval_runs` row (`details`) say which mode the run measured."""
+    monkeypatch.setattr(settings, "allergen_answers", on)
+    report = RunReport(run_at="t", model="scripted", tags=[], cases=[])
+    report.decide()
+
+    assert report.to_json()["allergen_answers"] is on
+    assert f"Allergen answers: {'on' if on else 'off'}" in report.to_markdown()
+
+
+def test_the_baseline_is_a_run_with_the_same_allergen_switch(tmp_path, monkeypatch):
+    """A run in notes mode is never compared with one that gave allergen
+    answers. A report from before the switch was recorded stays a baseline
+    for either mode, so the first run after #1133 keeps its regression check."""
+    ok = CaseResult(id="a", name="", tags=[], passed=True)
+    monkeypatch.setattr(settings, "allergen_answers", True)
+    on = RunReport(run_at="t", model="scripted", tags=[], cases=[ok])
+    on.decide()
+    write(on, tmp_path, datetime(2026, 12, 11, 8, tzinfo=UTC))
+
+    assert previous_run(tmp_path, "scripted", [], allergen_answers=False) is None
+    assert previous_run(tmp_path, "scripted", [], allergen_answers=True) is not None
+    # Unnamed, the switch is this process's, as `runner.run` calls it.
+    assert previous_run(tmp_path, "scripted", []) is not None
+    monkeypatch.setattr(settings, "allergen_answers", False)
+    assert previous_run(tmp_path, "scripted", []) is None
+
+    for path in tmp_path.glob("eval_*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        del data["allergen_answers"]
+        path.write_text(json.dumps(data), encoding="utf-8")
+    assert previous_run(tmp_path, "scripted", [], allergen_answers=True) is not None
+    assert previous_run(tmp_path, "scripted", [], allergen_answers=False) is not None

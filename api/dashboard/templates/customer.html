@@ -79,7 +79,7 @@
   <div class="card ops-teil">
     <h2>Menu</h2>
     <p>{{ s.menu.items }} dishes, {{ s.menu.price_differences }} price differences to the register, {{ s.menu.without_allergen_information }} dishes without allergen information.</p>
-    {% if s.menu.without_allergen_information %}<p class="muted">For a dish without allergen information the agent says that it has none.</p>{% endif %}
+    {% if s.menu.without_allergen_information %}<p class="muted">The agent names no allergen for such a dish. With the allergen answers off, the default, it names none for any dish and takes an allergy as a note for the kitchen.</p>{% endif %}
   </div>
   {% endif %}
 

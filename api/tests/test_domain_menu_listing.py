@@ -164,6 +164,7 @@ def test_a_dish_without_an_allergen_row_is_marked_and_no_other(session, tenant_i
     assert shown.allergens_missing == 1
 
 
+@pytest.mark.allergen_answers
 def test_the_note_says_what_the_agent_says_about_the_dish(session, tenant_id):
     """One rule, two readers: a dish is marked exactly when `get_item_details`
     has no allergen information for it, and the count is the operator's."""

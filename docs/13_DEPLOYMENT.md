@@ -434,7 +434,7 @@ EUR; isolation and the unchanged code decide it.
   API, `--health-url` for another address), `database` (reachable and at the head migration of
   the checkout), `configuration` (tenant, `service_config`, opening hours; what `provision check`
   still lists follows as `note` lines), `menu` (active dishes and categories, and how many dishes
-  have no allergen information, which is allowed: the agent then says it has none),
+  have no allergen information, which is allowed: with `ALLERGEN_ANSWERS` on the agent then says it has none, off, the default, it names no allergen at all and an allergy is a kitchen note),
   `reservation` and, only with `--print-slip`, `print`. The last line is `connected` or
   `not connected: <check>`; exit code 0, else 3 health, 4 database, 5 configuration, 6 menu,
   7 reservation, 8 print (2 a wrong call).

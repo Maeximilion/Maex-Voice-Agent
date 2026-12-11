@@ -12,6 +12,7 @@ from urllib.parse import urlencode
 
 from sqlalchemy.orm import Session
 
+from api.config import settings
 from api.domain.menu import listing
 from api.domain.menu.sold_out import QUERY_MAX
 from api.gui.orders_view import euro
@@ -57,6 +58,8 @@ def page(
 
     narrowed = bool(query or only)
     return {
+        # What the notes say the agent does with allergens (#1133).
+        "allergen_answers": settings.allergen_answers,
         "query": query,
         "query_max": QUERY_MAX,
         "filters": [

@@ -3594,6 +3594,7 @@ def test_a_card_the_model_writes_without_an_allergy_stays(session, state):
     assert session.scalars(select(Callback)).one().summary == summary
 
 
+@pytest.mark.allergen_answers
 def test_a_table_draft_the_tool_cannot_read_stays_on_the_card_as_open(session, state):
     """A draft with an additive in its note goes to the team (#649). One
     whose time no tool can read left the table off the card, and the guest

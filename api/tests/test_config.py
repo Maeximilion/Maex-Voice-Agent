@@ -15,7 +15,7 @@ LONG_ENOUGH = "k" * 32
 
 
 def _settings(**values: Any) -> Settings:
-    # No .env and no process environment: only what the test names.
+    # No .env: only what the test names, and what it sets with monkeypatch.
     # pydantic-settings takes `_env_file` at runtime; without its mypy plugin
     # the signature mypy sees holds the fields only.
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]
@@ -242,3 +242,23 @@ def test_the_shared_settings_are_built_once():
 
     assert isinstance(settings, Settings)
     assert api.config.settings is settings
+
+
+@pytest.mark.parametrize(
+    "name", ["ALLERGEN_ANSWERS", "VOICE_EAR_MEASURE", "RECORDING_ENABLED"]
+)
+def test_a_blank_switch_starts_with_its_default(name, monkeypatch):
+    """A switch written as `NAME=` in .env is off, its default, instead of
+    a validation error that stops every process at start (#1133 item 5)."""
+    monkeypatch.setenv(name, "")
+
+    assert getattr(_settings(), name.lower()) is False
+
+
+@pytest.mark.parametrize("value", ["yes-please", "2"])
+def test_a_switch_with_a_wrong_word_still_refuses_to_start(value, monkeypatch):
+    """Only the blank line is read as the default: a typo is no silent off."""
+    monkeypatch.setenv("ALLERGEN_ANSWERS", value)
+
+    with pytest.raises(ValidationError, match="allergen_answers"):
+        _settings()

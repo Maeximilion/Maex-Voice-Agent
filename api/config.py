@@ -3,7 +3,7 @@
 import re
 from typing import TYPE_CHECKING, Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Kept importable from here, "X as X" for strict mypy: the stack imports them so.
@@ -237,6 +237,15 @@ class Settings(BaseSettings):
     alarm_bridge_silent_minutes: int = Field(default=5, ge=1)
     # Hours without a good backup after which a push goes out; 0 switches it off.
     alarm_backup_hours: int = Field(default=26, ge=0)
+
+    @field_validator(
+        "allergen_answers", "voice_ear_measure", "recording_enabled", mode="before"
+    )
+    @classmethod
+    def _blank_switch_is_off(cls, value: Any) -> Any:
+        """`NAME=` in .env is the switch's default, off, not a start failure
+        (#1133). Any other word still goes through the strict bool parsing."""
+        return False if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def _outbox_rows_outlive_their_payloads(self) -> Self:
