@@ -22,21 +22,34 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from api.core.errors import SAY_ON_FAILURE, SAY_TO_THE_TEAM, Conflict, NotFound
+from api.core.errors import (
+    SAY_ON_FAILURE,
+    SAY_TO_THE_TEAM,
+    Conflict,
+    NotFound,
+    OutOfZone,
+)
 from api.core.time import business_day, business_day_bounds_utc, tz, utcnow
 from api.domain.customers.contact import note_order
-from api.domain.menu.items import is_sold_out
+from api.domain.delivery.zones import check_delivery
+from api.domain.menu.items import is_sold_out, option_key
 from api.domain.menu.search import SAY_SOLD_OUT
 from api.domain.ordering.draft import draft_labels
-from api.domain.ordering.labels import current_labels
+from api.domain.ordering.labels import current_labels, labels_for_rows
 from api.domain.ordering.validation import delivery_closed_say, pickup_closed_say
 from api.domain.status.mode import mode_at
-from api.domain.status.service import DELIVERY, PICKUP
+from api.domain.status.service import (
+    DELIVERY,
+    PICKUP,
+    pickup_open,
+    service_open_at,
+)
 from api.events import enqueue
 from api.events.types import ORDER_CONFIRMED
 from api.models import (
     Address,
     AuditLog,
+    ItemOption,
     MenuItem,
     Order,
     OrderItem,
@@ -113,35 +126,41 @@ def confirm_order(
     if config is None or tenant is None:
         raise NotFound("Mandant ohne service_config", say=SAY_ON_FAILURE)
 
-    if order.type == DELIVERY and not config.delivery_enabled:
-        # The team switched delivery off between the read-back and the yes.
-        # A conflict: this draft can never be confirmed (`state._refused_for_good`).
+    at = now or utcnow()
+    local = tz(tenant.timezone)
+    # What the draft was taken on is read again at the yes: the team's switch
+    # and the hours of the service (#1186), a closed special day saved or the
+    # window over since the read-back. The emergency stop is no refusal here:
+    # `mode_at` below holds such an order for "Passt" (docs/02 section 4).
+    # A conflict: this draft can never be confirmed (`state._refused_for_good`),
+    # and the guest hears the sentence of the draft's own refusal.
+    if order.type == DELIVERY and not (
+        config.delivery_enabled
+        and service_open_at(session, req.tenant_id, at, local, DELIVERY)
+    ):
         raise Conflict(
-            "delivery switched off since the draft",
-            say=delivery_closed_say(
-                session, req.tenant_id, config, now or utcnow(), tz(tenant.timezone)
-            ),
+            "delivery closed since the draft",
+            say=delivery_closed_say(session, req.tenant_id, config, at, local),
         )
-    if order.type == PICKUP and not config.pickup_enabled:
-        # The same for pickup (T-3.10).
+    if order.type == PICKUP and not pickup_open(
+        session, req.tenant_id, config, at, local
+    ):
         raise Conflict(
-            "pickup switched off since the draft",
+            "pickup closed since the draft",
             say=pickup_closed_say(
-                session,
-                req.tenant_id,
-                config,
-                now or utcnow(),
-                tz(tenant.timezone),
-                req.call_id,
+                session, req.tenant_id, config, at, local, req.call_id
             ),
         )
+    if order.type == DELIVERY:
+        _require_zone(session, order, at)
 
-    gone = _gone_dish_say(session, order, now or utcnow())
+    gone = _gone_dish_say(session, order, at) or _gone_option_say(session, order)
     if gone is not None:
-        # A dish went sold out or off the menu between the read-back and the
-        # yes (#1126). A conflict like the switches above: the guest hears
-        # which dish is gone and the draft is dropped (`state._refused_for_good`).
-        raise Conflict("dish unavailable since the draft", say=gone)
+        # A dish went sold out or off the menu (#1126), or a chosen option left
+        # the menu (#1186), between the read-back and the yes. A conflict like
+        # the switches above: the guest hears what is gone and the draft is
+        # dropped (`state._refused_for_good`).
+        raise Conflict("dish or option unavailable since the draft", say=gone)
 
     # The mode that holds now, a window of `call_mode_windows` included (T-8.1).
     mode = mode_at(session, tenant, config, now).mode
@@ -205,6 +224,64 @@ def _gone_dish_say(session: Session, order: Order, now: datetime) -> str | None:
         rest = any(other.id != dish.id for other in dishes)
         ask = ASK_WITHOUT.format(name=name) if rest else ASK_OTHER_DISH
         return f"{gone} {SAY_NOT_PLACED} {ask}"
+    return None
+
+
+def _require_zone(session: Session, order: Order, now: datetime) -> None:
+    """The delivery address still lies in an active zone (#1186): the team may
+    have deactivated the zone or taken the postal code out of it since the
+    read-back. Read from the zones at the yes, as `draft_order` reads them;
+    two zones for the code go to the team there and here. A new fee or minimum
+    of a zone that still delivers there refuses nothing: the yes takes the
+    total the guest was read, as it does for a dish's price.
+    """
+    address = session.get(Address, order.address_id) if order.address_id else None
+    if address is None:
+        # Erased with its customer in the middle of the call (`address_id` is
+        # SET NULL): no postal code to check, and nothing the guest could fix.
+        return
+    try:
+        check_delivery(session, order.tenant_id, address.postal_code, now)
+    except OutOfZone as gone:
+        # The out-of-zone sentence of the draft, as a conflict like the others.
+        raise Conflict("delivery zone gone since the draft", say=gone.say) from gone
+
+
+def _gone_option_say(session: Session, order: Order) -> str | None:
+    """What the guest hears about the first chosen option that the menu no
+    longer offers on its dish, or None (#1186): a menu import dropped or
+    renamed it since the read-back. Compared as `draft_order` compares options
+    (`option_key`); the price the guest was read stays, as with a dish.
+    """
+    rows = session.scalars(
+        select(OrderItem)
+        .where(OrderItem.order_id == order.id)
+        .order_by(OrderItem.created_at)
+    ).all()
+    offered = {
+        (opt.menu_item_id, option_key(opt.group_name), option_key(opt.option_name))
+        for opt in session.scalars(
+            select(ItemOption).where(
+                ItemOption.menu_item_id.in_({row.menu_item_id for row in rows})
+            ),
+            # The call's session loaded these rows for the draft: a rename since
+            # must not be read from its copy.
+            execution_options={"populate_existing": True},
+        )
+    }
+    for index, row in enumerate(rows):
+        for chosen in row.options or []:
+            key = (
+                row.menu_item_id,
+                option_key(chosen["group"]),
+                option_key(chosen["option"]),
+            )
+            if key in offered:
+                continue
+            # Named as it was read back, not as a menu import renamed it since.
+            name = labels_for_rows(session, order.id, rows)[index][1]
+            gone = SAY_OPTION_GONE.format(option=chosen["option"], name=name)
+            return f"{gone} {SAY_NOT_PLACED} {ASK_OTHER_OPTION.format(name=name)}"
     return None
 
 

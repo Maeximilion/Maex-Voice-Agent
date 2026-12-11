@@ -93,7 +93,9 @@ def _confirm(session, tenant_id, call_id, order_id, key=None, now=None):
         entity_id=order_id,
         idempotency_key=key or uuid.uuid4().hex,
     )
-    return confirm(session, req, now)
+    # The yes at the draft's clock unless a test names its own: the yes reads
+    # the hours (#1186), which the wall clock of a test run may fall outside.
+    return confirm(session, req, now or NOW)
 
 
 def _events(session) -> list[OutboxEvent]:
@@ -340,6 +342,9 @@ def test_the_window_is_read_at_the_time_confirm_is_given(session, tenant_id, cal
     _mode(session, tenant_id, "overflow")
     # Three days from the real date, so the server's clock never falls in it.
     at = datetime.now(BERLIN).replace(hour=12, minute=0) + timedelta(days=3)
+    if at.weekday() == 0:
+        # The seed's rest day: the yes reads the hours (#1186).
+        at += timedelta(days=1)
     session.add(
         CallModeWindow(
             tenant_id=tenant_id,
@@ -592,7 +597,9 @@ def _option(session, tenant_id, option: str, **values) -> None:
         ItemOption.option_name == option,
     )
     if values:
-        session.execute(update(ItemOption).where(ItemOption.id.in_(rows)).values(**values))
+        session.execute(
+            update(ItemOption).where(ItemOption.id.in_(rows)).values(**values)
+        )
     else:
         session.execute(delete(ItemOption).where(ItemOption.id.in_(rows)))
     session.commit()
