@@ -600,7 +600,11 @@ def apply_tool_result(
 
     Ausnahme: der Gast korrigiert nach dem Vorlesen. Dann ist der vorgelesene
     Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert."""
-    if name in _CORRECTING_THE_TABLE or _refused_for_good(name, result):
+    # A refused confirm forgets the table heard only when that table was the
+    # draft refused: an order's dish gone at its yes leaves it open (#1126).
+    if name in _CORRECTING_THE_TABLE or (
+        _refused_for_good(name, result) and state.reservation_id == state.table_heard
+    ):
         state.table_heard = None
     if state.stage == "readback_pending" and _supersedes(name, result):
         _drop_readback(state, name)

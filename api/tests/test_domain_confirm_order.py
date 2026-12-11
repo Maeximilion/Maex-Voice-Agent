@@ -9,11 +9,28 @@ import pytest
 from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.orm import Session
 
+from api.agent.guards import false_booking
+from api.agent.state import ConversationState
 from api.core.errors import Conflict, NotFound
 from api.domain.confirm import confirm
+from api.domain.menu.search import SAY_SOLD_OUT
+from api.domain.menu.sold_out import set_sold_out
 from api.domain.ordering import draft_order
+from api.domain.ordering.confirm import (
+    ASK_OTHER_DISH,
+    ASK_WITHOUT,
+    SAY_NOT_PLACED,
+    SAY_OFF_MENU,
+)
 from api.events.types import ORDER_CONFIRMED
-from api.models import AuditLog, CallModeWindow, Order, OutboxEvent, ServiceConfig
+from api.models import (
+    AuditLog,
+    CallModeWindow,
+    MenuItem,
+    Order,
+    OutboxEvent,
+    ServiceConfig,
+)
 from api.schemas.confirm import Confirmation, ConfirmRequest
 from api.tests.test_domain_draft_order import (
     BERLIN,
@@ -377,6 +394,177 @@ def test_stornierte_bestellung_ist_conflict(session, tenant_id, call_id):
         _confirm(session, tenant_id, call_id, order_id)
     assert err.value.say is not None
     assert "storniert" in err.value.say
+
+
+def _two_dish_draft(session, tenant_id, call_id) -> uuid.UUID:
+    items = [
+        {"menu_item_id": item(session, tenant_id, "23"), "quantity": 1},
+        {"menu_item_id": item(session, tenant_id, "13"), "quantity": 1},
+    ]
+    return draft_order(
+        session, request(session, tenant_id, call_id, items), now=NOW
+    ).order_id
+
+
+def _dish(session, tenant_id, number: str, **values) -> None:
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.tenant_id == tenant_id, MenuItem.number == number)
+        .values(**values)
+    )
+    session.commit()
+
+
+def _gone_say(sentence: str, name: str, ask: str = ASK_WITHOUT) -> str:
+    return f"{sentence.format(name=name)} {SAY_NOT_PLACED} {ask.format(name=name)}"
+
+
+def _refused_untouched(session, order_id) -> None:
+    """Nothing left the draft: no code, no audit row, no ticket (CLAUDE.md §2 rule 3)."""
+    order = session.get(Order, order_id)
+    session.refresh(order)
+    assert order.status == "draft"
+    assert order.pickup_code is None
+    assert order.handover_state is None
+    assert _events(session) == []
+    assert (
+        session.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.entity_id == order_id, AuditLog.action == "order.confirmed")
+        )
+        == 0
+    )
+
+
+def test_a_dish_sold_out_after_the_read_back_refuses_the_yes(
+    session, tenant_id, call_id
+):
+    """#1126: the team taps "Gericht aus" between the read-back and the guest's
+    yes. The order would reach the kitchen with a dish that is out."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "13", sold_out_until=NOW + timedelta(hours=3))
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    # The guest hears which dish is gone, that nothing is ordered yet, and a
+    # question on: the order without it, or something else.
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Pho Bo")
+    _refused_untouched(session, order_id)
+
+
+def test_the_tablets_tap_in_the_middle_of_a_call_holds_at_the_yes(
+    migrated_db_url, session, tenant_id, call_id
+):
+    """The real switch on another tablet, while the call's session has the
+    dish loaded: the yes reads the row again, not the call's copy."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    dish = session.get(MenuItem, item(session, tenant_id, "13"))
+    assert dish.sold_out_until is None
+    engine = create_engine(migrated_db_url)
+    with Session(engine) as tablet:
+        set_sold_out(tablet, tenant_id, dish.id, True, "Europe/Berlin", now=NOW)
+    engine.dispose()
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    session.rollback()
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Pho Bo")
+    _refused_untouched(session, order_id)
+
+
+def test_a_dish_deactivated_after_the_read_back_refuses_the_yes(
+    session, tenant_id, call_id
+):
+    """Taken off the menu is gone for good, the same as sold out for the guest."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "23", active=False)
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    # Not "today": the dish is gone for good.
+    assert err.value.say == _gone_say(SAY_OFF_MENU, "Frühlingsrollen")
+    _refused_untouched(session, order_id)
+
+
+@pytest.mark.parametrize("sentence", [SAY_SOLD_OUT, SAY_OFF_MENU])
+@pytest.mark.parametrize("ask", [ASK_WITHOUT, ASK_OTHER_DISH])
+def test_the_model_may_speak_every_gone_dish_sentence(
+    call_id, tenant_id, sentence, ask
+):
+    """The model speaks the tool's `say`: none of the core's booking words, or
+    the guard refuses it and the guest hears nothing about the dish."""
+    state = ConversationState(call_id=call_id, tenant_id=tenant_id)
+    assert false_booking(state, _gone_say(sentence, "Pho Bo", ask)) is None
+
+
+def test_the_only_dish_gone_asks_for_something_else(session, tenant_id, call_id):
+    """An order of one dish has no "without it" to offer."""
+    order_id = _draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "23", sold_out_until=NOW + timedelta(hours=3))
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Frühlingsrollen", ASK_OTHER_DISH)
+    _refused_untouched(session, order_id)
+
+
+def test_one_dish_on_two_lines_gone_asks_for_something_else(
+    session, tenant_id, call_id
+):
+    """The same dish twice with other notes is still one dish: nothing is
+    left "without it"."""
+    dish = item(session, tenant_id, "23")
+    items = [
+        {"menu_item_id": dish, "quantity": 1, "note": "scharf"},
+        {"menu_item_id": dish, "quantity": 1, "note": "mild"},
+    ]
+    order_id = draft_order(
+        session, request(session, tenant_id, call_id, items), now=NOW
+    ).order_id
+    _dish(session, tenant_id, "23", sold_out_until=NOW + timedelta(hours=3))
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Frühlingsrollen", ASK_OTHER_DISH)
+
+
+def test_a_gone_dish_is_named_as_it_was_read_back(session, tenant_id, call_id):
+    """A menu import renamed the dish since the read-back: the guest hears the
+    name read to them, the one the draft's snapshot holds."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "13", name="Pho Bo Spezial", active=False)
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == _gone_say(SAY_OFF_MENU, "Pho Bo")
+
+
+def test_a_dish_back_on_by_the_yes_confirms(session, tenant_id, call_id):
+    """`sold_out_until` already passed at the yes: the dish is available again."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "13", sold_out_until=NOW - timedelta(minutes=1))
+
+    assert _confirm(session, tenant_id, call_id, order_id, now=NOW).status == (
+        "confirmed"
+    )
+
+
+def test_a_confirmed_order_replays_after_its_dish_went_out(session, tenant_id, call_id):
+    """The state carries idempotency: a dish sold out after the yes changes no
+    answer and sends no second ticket."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    first = _confirm(session, tenant_id, call_id, order_id, now=NOW)
+    _dish(session, tenant_id, "13", sold_out_until=NOW + timedelta(hours=3))
+
+    assert _confirm(session, tenant_id, call_id, order_id, now=NOW) == first
+    assert len(_events(session)) == 1
 
 
 def test_geloeschte_bestellung_ist_not_found(session, tenant_id, call_id):

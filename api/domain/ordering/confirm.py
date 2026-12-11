@@ -25,13 +25,24 @@ from sqlalchemy.orm import Session
 from api.core.errors import SAY_ON_FAILURE, SAY_TO_THE_TEAM, Conflict, NotFound
 from api.core.time import business_day, business_day_bounds_utc, tz, utcnow
 from api.domain.customers.contact import note_order
+from api.domain.menu.items import is_sold_out
+from api.domain.menu.search import SAY_SOLD_OUT
 from api.domain.ordering.draft import draft_labels
+from api.domain.ordering.labels import current_labels
 from api.domain.ordering.validation import delivery_closed_say, pickup_closed_say
 from api.domain.status.mode import mode_at
 from api.domain.status.service import DELIVERY, PICKUP
 from api.events import enqueue
 from api.events.types import ORDER_CONFIRMED
-from api.models import Address, AuditLog, Order, OrderItem, ServiceConfig, Tenant
+from api.models import (
+    Address,
+    AuditLog,
+    MenuItem,
+    Order,
+    OrderItem,
+    ServiceConfig,
+    Tenant,
+)
 from api.schemas.confirm import Confirmation, ConfirmRequest
 
 ACTOR_AGENT = "agent"
@@ -43,6 +54,14 @@ DIRECT_MODE = "primary"
 PICKUP_PREFIX = "A"
 
 SAY_CANCELLED = f"Diese Bestellung wurde bereits storniert. {SAY_TO_THE_TEAM}"
+# A dish gone at the yes (#1126): which one, that nothing is ordered yet, and a
+# question on, as the refusals of the switches ask on (delivery_closed_say).
+# The model speaks it, so none of the core's booking words (`guards._BOOKING_CLAIM`
+# refuses "aufgegeben" even negated).
+SAY_OFF_MENU = "{name} gibt es leider nicht mehr."
+SAY_NOT_PLACED = "Bestellt ist damit noch nichts."
+ASK_WITHOUT = "Möchten Sie ohne {name} bestellen, oder etwas anderes dafür?"
+ASK_OTHER_DISH = "Möchten Sie stattdessen etwas anderes?"
 ALREADY_CONFIRMED = ("confirmed", "approved", "handed_over")
 
 
@@ -113,6 +132,13 @@ def confirm_order(
             ),
         )
 
+    gone = _gone_dish_say(session, order, now or utcnow())
+    if gone is not None:
+        # A dish went sold out or off the menu between the read-back and the
+        # yes (#1126). A conflict like the switches above: the guest hears
+        # which dish is gone and the draft is dropped (`state._refused_for_good`).
+        raise Conflict("dish unavailable since the draft", say=gone)
+
     # The mode that holds now, a window of `call_mode_windows` included (T-8.1).
     mode = mode_at(session, tenant, config, now).mode
     waits_for = _waits_for(order, mode, config)
@@ -147,6 +173,35 @@ def confirm_order(
         )
     session.commit()
     return _answer(order)
+
+
+def _gone_dish_say(session: Session, order: Order, now: datetime) -> str | None:
+    """What the guest hears about the first dish of the order that is sold out
+    or off the menu now, or None. Read from the menu rows at the yes, never
+    from the draft (CLAUDE.md §2 rule 1). No row lock: a "Gericht aus" that
+    commits after this read counts as after the yes, which the team sees on
+    the ticket. The dish is named as it was read back (`current_labels`), not
+    as a menu import may have renamed it since.
+    """
+    dishes = session.scalars(
+        select(MenuItem)
+        .join(OrderItem, OrderItem.menu_item_id == MenuItem.id)
+        .where(OrderItem.order_id == order.id)
+        .order_by(OrderItem.created_at),
+        execution_options={"populate_existing": True},
+    ).all()
+    for index, dish in enumerate(dishes):
+        if dish.active and not is_sold_out(dish, now):
+            continue
+        labels = current_labels(session, order.id)
+        name = labels[index][1] if labels and len(labels) == len(dishes) else dish.name
+        gone = (SAY_SOLD_OUT if dish.active else SAY_OFF_MENU).format(name=name)
+        # "Without it" only when another dish is left: lines of the same dish
+        # with other options go with it.
+        rest = any(other.id != dish.id for other in dishes)
+        ask = ASK_WITHOUT.format(name=name) if rest else ASK_OTHER_DISH
+        return f"{gone} {SAY_NOT_PLACED} {ask}"
+    return None
 
 
 def _waits_for(order: Order, mode: str, config: ServiceConfig) -> str | None:

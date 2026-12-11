@@ -11,6 +11,7 @@ import copy
 import json
 import uuid
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -1073,6 +1074,42 @@ def test_the_yes_to_an_order_that_took_a_heard_tables_place_hands_the_table_over
         assert session.scalars(select(Callback)).one().reason == "out_of_scope"
     else:
         assert state.stage == "transferred"
+
+
+def _dish_23(session, tenant_id, **values) -> None:
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.tenant_id == tenant_id, MenuItem.number == "23")
+        .values(**values)
+    )
+    session.commit()
+
+
+def test_an_order_refused_at_its_yes_leaves_the_heard_table_open(
+    session, state, order, tenant_id
+):
+    """#1126 deep review: the dish of the order went out between its read-back
+    and the yes. That refusal is the order's, not the table's: the table the
+    guest heard stays open, and the yes to the order drafted anew still hands
+    it to the team (G0 review #1130, finding 8)."""
+    reservation_id = _table_left_for_an_order(session, state, order)
+    refused = state.order_id
+    _dish_23(session, tenant_id, sold_out_until=NOW + timedelta(hours=3))
+
+    turn(session, state, "Ja.", Model(order.confirm(refused)))
+
+    assert status(session, order, refused) == "draft"
+    assert state.order_id is None and state.table_heard == reservation_id
+
+    _dish_23(session, tenant_id, sold_out_until=None)
+    turn(session, state, "Dann doch zweimal die 23.", Model(*order.calls))
+    again = state.order_id
+    said = turn(session, state, "Ja.", Model(order.confirm(again), say="Danke."))
+
+    assert status(session, order, again) == "confirmed"
+    assert session.get(Reservation, reservation_id).status == "draft"
+    assert said[1] == SAY_TABLE_NOT_BOOKED
+    assert TABLE_ON_CARD in _handover_card(session, state)
 
 
 def test_a_handover_after_an_order_took_a_heard_tables_place_names_the_table(
