@@ -1007,15 +1007,18 @@ class ConversationLoop:
                     continue
                 # Rule 3 on time: a question where the draft is due goes back
                 # to the model once, for `draft_order` (Qwen4 race, 10.12.2026).
-                # Only with room for the two answers the retry needs, the draft
-                # and its read-back, in hops and in the turn's time at the pace
-                # of this turn: a retry that runs out would hand the call to
-                # the team for a question that was fine to say (deep review).
+                # Only with room for the answers the retry needs, the draft and
+                # its read-back, and a second draft where the first can come
+                # back once for the guest's health note (`unnoted_allergy`), in
+                # hops and in the turn's time at the pace of this turn: a retry
+                # that runs out would hand the call to the team for a question
+                # that was fine to say (deep review).
+                needed = 3 if state.allergy_said and not allergy_hint_given else 2
                 time_left = self._left_in_turn(turn_started)
-                room = MAX_TOOL_HOPS - hop > 2 and (
+                room = MAX_TOOL_HOPS - hop > needed and (
                     time_left is None
                     or turn_started is None
-                    or time_left > 2 * (self._clock() - turn_started) / (hop + 1)
+                    or time_left > needed * (self._clock() - turn_started) / (hop + 1)
                 )
                 closing = (
                     None

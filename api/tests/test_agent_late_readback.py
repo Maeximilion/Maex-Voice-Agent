@@ -329,6 +329,17 @@ def test_no_refusal_without_hops_left_for_the_draft(session, state):
     _passes_after(session, state, "Ja, genau.", [claim] * 4, LLMTurn(say=CLOSING))
 
 
+def test_an_allergy_call_keeps_a_hop_for_the_noted_draft(session, state):
+    """With an allergy said earlier the first draft may come back once for
+    its note (`unnoted_allergy`): three refused sentences leave three hops,
+    one too few for draft, second draft and read-back (sweep of the deep
+    review)."""
+    state.slots["guest_name"] = "Müller"
+    state.allergy_said = ["Ich habe eine Nussallergie."]
+    claim = LLMTurn(say="Ihre Bestellung ist bestätigt.")
+    _passes_after(session, state, "Ja, genau.", [claim] * 3, LLMTurn(say=CLOSING))
+
+
 def test_no_refusal_without_time_left_for_the_draft(session, state):
     """A model that took four of the ten seconds for its question would need
     eight more for the draft and the read-back: the question is said."""
