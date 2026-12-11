@@ -339,7 +339,6 @@ Start with [`docs/01_STATUS.md`](docs/01_STATUS.md) for where the project stands
 | [docs/24_OPEN_REVIEW_POINTS.md](docs/24_OPEN_REVIEW_POINTS.md) | Review findings left open, each with the reason and its trigger |
 | `docs/HISTORY.md` | Archive of the status file: older summaries, done rows, changelog lines and settled assumptions |
 | `docs/design/` | Design records and mockups per piece of the product interface and the public site |
-| `docs/superpowers/plans/` | Implementation plans for larger changes |
 | `docs/vorlagen/` | Templates for the restaurant: allergen list, call log, privacy notice, go-live checklist, team briefing, data protection records |
 
 </details>
