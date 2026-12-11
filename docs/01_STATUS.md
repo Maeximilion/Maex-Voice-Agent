@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.16
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.17
 
 ---
 
@@ -181,7 +181,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.16 · 11.12.2026:** #1170: the deep reviews of #1178 and of its fix ran; the menu search keeps every ingredient of a removal list in the note, books the dish after a dish whose name holds mit when they make another name of the card, reads closing phrases, weights and card letters said apart, and asks for a dish behind more lead words, pauses and an unclear dish
+- **v3.3.17 · 11.12.2026:** #1170: the deep reviews of #1178 and of its fix ran; the menu search keeps every ingredient of a removal list in the note, books the dish after a dish whose name holds mit when they make another name of the card, reads closing phrases, weights and card letters said apart, and asks for a dish behind more lead words, pauses and an unclear dish
+- **v3.3.16 · 11.12.2026:** #1186: the scripted stand-in drops its read-back on an `out_of_zone` refusal at the yes too, so a later yes books the pickup it offers; eval case `lieferung_0034`, new case key `zone_off_after`
 - **v3.3.15 · 11.12.2026:** #1158 E2, E4, V4, G1, D1: volume copy container pinned and offline, audit watches the stack scripts, Asterisk without IAX2/DUNDi/ARI/AMI/HTTP, old CSRF cookie dropped, replay fails a pending thinned event
 - **v3.3.14 · 11.12.2026:** #1207: STATUS upkeep at 14 days, finished rows moved to HISTORY
 - **v3.3.13 · 11.12.2026:** #1206: the chain command and its common brief are removed; the Orchestrator is the only multi-lane procedure.
