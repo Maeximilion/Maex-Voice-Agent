@@ -276,8 +276,9 @@ def previous_run(
     allergen_answers: bool | None = None,
 ) -> dict[str, Any] | None:
     """Jüngster **bestandene** Report mit demselben Modell und denselben Tags,
-    run with the same allergen switch (the one of this process when not named).
-    A report without the switch is no baseline: its mode is unknown (#1133)."""
+    run with the same allergen switch (the one of this process when not named,
+    #1133). A report from before the switch was recorded counts for either
+    mode: no first run after #1133 goes without a baseline."""
     if allergen_answers is None:
         allergen_answers = settings.allergen_answers
     # shortcut: the baseline comes from the JSON reports, not from `eval_runs`;
@@ -292,7 +293,7 @@ def previous_run(
             continue
         if (
             _filter_key(data.get("model", ""), data.get("tags", [])) == key
-            and data.get("allergen_answers") is allergen_answers
+            and data.get("allergen_answers", allergen_answers) is allergen_answers
             and data.get("verdict") == "bestanden"
         ):
             return {

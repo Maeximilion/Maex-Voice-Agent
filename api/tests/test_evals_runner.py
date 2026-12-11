@@ -2636,8 +2636,8 @@ def test_a_report_records_the_allergen_switch(on, monkeypatch):
 
 def test_the_baseline_is_a_run_with_the_same_allergen_switch(tmp_path, monkeypatch):
     """A run in notes mode is never compared with one that gave allergen
-    answers, and a report from before the switch was recorded is no baseline:
-    its mode is unknown."""
+    answers. A report from before the switch was recorded stays a baseline
+    for either mode, so the first run after #1133 keeps its regression check."""
     ok = CaseResult(id="a", name="", tags=[], passed=True)
     monkeypatch.setattr(settings, "allergen_answers", True)
     on = RunReport(run_at="t", model="scripted", tags=[], cases=[ok])
@@ -2651,4 +2651,5 @@ def test_the_baseline_is_a_run_with_the_same_allergen_switch(tmp_path, monkeypat
         data = json.loads(path.read_text(encoding="utf-8"))
         del data["allergen_answers"]
         path.write_text(json.dumps(data), encoding="utf-8")
-    assert previous_run(tmp_path, "scripted", [], allergen_answers=True) is None
+    assert previous_run(tmp_path, "scripted", [], allergen_answers=True) is not None
+    assert previous_run(tmp_path, "scripted", [], allergen_answers=False) is not None
