@@ -81,6 +81,7 @@ from api.domain.customers.phone import (
 from api.domain.menu.numberwords import (
     ARTICLES,
     CARD_SUFFIXES,
+    find_numbers,
     fold,
     parse_cardinal,
 )
@@ -338,18 +339,31 @@ def numbers_said(sentence: str) -> set[str]:
     digits is asked again and says it alone. An hour without its colon is read
     with one: "um 0900 Uhr, meine Nummer ist ..." (Codex PR #244, P2). A number
     said in words is read as these digits (`_in_digits`)."""
-    groups = [
-        piece.strip(_AROUND_A_NUMBER)
-        for run in _DIGIT_RUN.findall(_COMPACT_TIME.sub(r"\1:\2", _in_digits(sentence)))
-        for piece in _NUMBER_END.split(_without_trunk_zero(run))
-        if _has_digit(piece)
-    ]
+    groups = _digit_groups(sentence)
     if not groups or any(_may_be_a_head(group) for group in groups[:-1]):
         return set()
     if _ends_with_other_digits(groups[-1]):
         return set()
     number = e164(groups[-1])
     return {number} if number and not _cut_short(number) else set()
+
+
+def numbers_before_the_number(sentence: str) -> list[int]:
+    """The numbers of a sentence that gave a phone number, without that
+    number: it is the last of the sentence's digits (`numbers_said`), what
+    stands before it is a count, a date or a dish ("für 4 am 16.09., meine
+    Nummer ist 0171 2345678" gives 4, 16 and 9; #1183)."""
+    return find_numbers(" ".join(_digit_groups(sentence)[:-1]).replace(_SAID, ""))
+
+
+def _digit_groups(sentence: str) -> list[str]:
+    """The digits of a sentence in the groups a number may be, in order."""
+    return [
+        piece.strip(_AROUND_A_NUMBER)
+        for run in _DIGIT_RUN.findall(_COMPACT_TIME.sub(r"\1:\2", _in_digits(sentence)))
+        for piece in _NUMBER_END.split(_without_trunk_zero(run))
+        if _has_digit(piece)
+    ]
 
 
 # German mobile numbers (015, 016, 017) have ten or eleven digits behind +49.

@@ -2645,9 +2645,9 @@ def test_a_corrected_party_size_counts():
     state = heard(WISH, "Ach nein, doch fünf.", "Auf den Namen Mueller.")
 
     assert refusal(state, begin_turn(state), "Mueller", table(5)) is None
-    assert refusal(state, begin_turn(state), "Mueller", table(6)).hint == (
-        HINT_PARTY_SIZE
-    )
+    refused = refusal(state, begin_turn(state), "Mueller", table(6))
+    assert refused is not None
+    assert refused.hint == HINT_PARTY_SIZE
 
 
 @pytest.mark.parametrize(
@@ -2672,7 +2672,29 @@ def test_without_a_said_number_the_model_must_ask(sentences):
         for name in ("create_reservation", "check_slot"):
             call = table(size, name, phone)
             refused = refusal(state, begin_turn(state), "Mueller", call)
-            assert refused is not None and refused.hint == HINT_PARTY_SIZE
+            assert refused is not None
+            assert refused.hint == HINT_PARTY_SIZE
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Einen Tisch für vier morgen um sieben, meine Nummer ist 0171 2345678.",
+        "Für vier Personen bitte, meine Nummer ist null eins sieben eins "
+        "zwei drei vier fünf sechs sieben acht.",
+    ],
+)
+def test_a_party_size_said_with_the_phone_number_counts(sentence):
+    """The phone number is the last digits of its sentence: the count before
+    it is the guest's, the digits of the number are none."""
+    state = heard(sentence, "Auf den Namen Mueller.")
+    phone = state.slots["phone"]
+
+    assert refusal(state, begin_turn(state), "Mueller", table(4, phone=phone)) is None
+    for digits in (171, 2345678, 1, 2, 3):
+        refused = refusal(state, begin_turn(state), "M", table(digits, phone=phone))
+        assert refused is not None
+        assert refused.hint == HINT_PARTY_SIZE
 
 
 def test_a_call_without_party_size_is_left_to_the_validation():

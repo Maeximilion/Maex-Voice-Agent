@@ -14,8 +14,8 @@ from api.domain.menu.numberwords import (
     MAX_VALUE,
     find_item_number,
     find_numbers,
-    find_together,
     find_quantity,
+    find_together,
     parse_cardinal,
 )
 

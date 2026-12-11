@@ -19,6 +19,7 @@ from api.agent.guest_details import (
     name_said,
     names_a_phone_number,
     number_known,
+    numbers_before_the_number,
     numbers_said,
     words_said,
 )
@@ -150,8 +151,8 @@ class ConversationState(BaseModel):
     # Every other number the guest said, in words or digits ("vier", "4", "zu
     # viert"): a
     # party size a model writes is taken only when it stands in there (#1183).
-    # shortcut: any number of the call counts (a time, a corrected size), and
-    # one said with a phone number does not; the read-back names the size.
+    # shortcut: any number of the call counts (a time, a corrected size), the
+    # digits of a phone number do not; the read-back names the size.
     said_counts: set[int] = Field(default_factory=set)
     # The sentence that ended the last turn asked for the guest's number
     # (`guards.note_said`): the answer needs no word for what its digits are.
@@ -447,9 +448,11 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
             state.said_numbers.add(number)
             _number_set(state, number)
             state.slots["phone"] = number
-    if not numbers:
-        # The digits of a phone number are no party size.
-        state.said_counts.update(find_numbers(guest_text), find_together(guest_text))
+    # The digits of a phone number are no party size; the ones before it may be.
+    counts = (
+        numbers_before_the_number(guest_text) if numbers else find_numbers(guest_text)
+    )
+    state.said_counts.update(counts, find_together(guest_text))
     return bool(numbers)
 
 

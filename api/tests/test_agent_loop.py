@@ -3983,4 +3983,4 @@ def test_a_held_back_draft_with_an_unsaid_party_size_is_named_open(session, stat
     said = ToolCall("create_reservation", {**args, "party_size": 4})
 
     assert loop._draft_on_card(state, unsaid, None) == SUMMARY_TABLE_UNREAD
-    assert loop._draft_on_card(state, said, None).startswith("4 Personen")
+    assert (loop._draft_on_card(state, said, None) or "").startswith("4 Personen")
