@@ -2690,15 +2690,16 @@ def test_without_a_said_number_the_model_must_ask(sentences):
         ("Einen Tisch für zwölf Personen, meine Nummer ist 0171 2345678.", 12),
         ("Heute um 20 Uhr für 2 Personen, meine Nummer ist 0171 2345678.", 2),
         ("Um zwanzig Uhr für vier, meine Nummer ist 0171 2345678.", 4),
+        ("Für vier Personen, meine Nummer ist 030 / 5551234.", 4),
     ],
 )
 def test_a_party_size_said_with_the_phone_number_counts(sentence, size):
     """The count is the guest's; the digits of the number are none."""
     state = heard(sentence, "Auf den Namen Mueller.")
-    phone = state.slots["phone"]
+    phone = state.slots.get("phone", CALLER)
 
     assert refusal(state, begin_turn(state), "M", table(size, phone=phone)) is None
-    for digits in {171, 2345678, 1, 2, 3, 22, 24, 34} - {size}:
+    for digits in {30, 171, 2345678, 1, 2, 3, 22, 24, 34} - {size}:
         refused = refusal(state, begin_turn(state), "M", table(digits, phone=phone))
         assert refused is not None
         assert refused.hint == HINT_PARTY_SIZE
@@ -2716,6 +2717,9 @@ def test_a_party_size_said_with_the_phone_number_counts(sentence, size):
         # Pauses inside a dictated number (sweep of the deep review).
         ("Meine Nummer ist null eins sieben eins äh zwei drei vier äh zwei.",),
         ("Fünf fünf fünf und dann zwei.",),
+        # Codex PR #1198, P1: a separator standing alone.
+        ("Meine Nummer ist 030 / 5551234.",),
+        ("Meine Nummer ist 030 - 555 - 1234.",),
     ],
 )
 def test_digits_in_a_row_never_count_taken_or_not(sentences):

@@ -367,7 +367,8 @@ def counts_said(sentence: str) -> set[int]:
     model asks again."""
     text = fold(_nfc(sentence))
     words = [word.strip(_AROUND_A_NUMBER + ":;!?") for word in text.split()]
-    said = [_number_of(word) for word in words if not _pause(word)]
+    # A separator alone ("030 / 5551234") stands inside the row, as a pause.
+    said = [_number_of(word) for word in words if word and not _pause(word)]
     alone = {
         number
         for at, number in enumerate(said)
