@@ -633,6 +633,7 @@ class ConversationLoop:
         allergen_says: list[str] = []
         # The model's sentence went back once for its allergen words.
         allergen_back = False
+        late_back = False
         # ... for a sentence about a dish of the call (#928), and with no
         # allergen word in it.
         dish_back = dish_only = False
@@ -1003,6 +1004,31 @@ class ConversationLoop:
                     )
                     called.append(SAY)
                     pending_input = _tool_result_as_input(SAY, refused, zone)
+                    continue
+                # Rule 3 on time: a question where the draft is due goes back
+                # to the model once, for `draft_order` (Qwen4 race, 10.12.2026).
+                closing = (
+                    None
+                    if core_said or late_back or turn.understanding_failure
+                    else guards.late_read_back(
+                        aturn,
+                        state,
+                        say,
+                        asked_tools=any(name not in (SAY, CART) for name in called),
+                    )
+                )
+                if closing is not None:
+                    late_back = True
+                    log_refused(
+                        self._session,
+                        state.call_id,
+                        state.tenant_id,
+                        SAY,
+                        closing,
+                        seconds_left=self._left_in_turn(turn_started),
+                    )
+                    called.append(SAY)
+                    pending_input = _tool_result_as_input(SAY, closing, zone)
                     continue
                 say = guards.ask_for_the_dish(state, say)
                 # What the guest hears decides which offered dishes count as
