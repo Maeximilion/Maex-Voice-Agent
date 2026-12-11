@@ -123,6 +123,7 @@ core runs in a worker thread, and the port methods only enqueue.
 | Draining | Queued speech is played in order. A transfer or hangup waits for the end of the last sentence. |
 | Ear or mouth fails | An engine error, or speech energy without a transcript, is a failure of the call: outage sentence and handover to the team (§5). |
 | The model is slow | Built in the core (#252, 13.10.2026): one guest turn has `service_config.turn_deadline_seconds` (10), then the outage sentence and the team. The clock starts when the core gets the sentence, so what the ear takes before that is not in it. Still to build here: a hold sentence ("Bitte warten Sie einen Moment") spoken while a turn runs; with it the restaurant's value goes to 15 (Maxi, 12.10.2026). |
+| The model server sleeps | A server of our own that unloads an idle model loads it for the next request (4 to 23 s on the workbench, docs/22); a load of about 7 s or more (4 s and more when the first turn takes two requests) sends the caller after a quiet spell to the team, as the first turn's deadline is 10 s (#1105). With `LLM_WARM_UP_AFTER_SECONDS` (§7) the start of a call the AI takes sends one request in a thread of its own (`agent/warm_up.py`), before the greeting is made: what a call's first turn begins with (system prompt, tool reference, answer format; no menu, nothing of a caller), one token back, so the turn finds it in the server's prompt cache (a first sentence that asks for delivery gets the longer answer format and shares the rest). The turn never waits for it: its own request waits for the load on the server, and its deadline stays 10 s. A warm-up that fails is one warning in the log and changes nothing (when the server answered with a status, httpx adds its own line for the request, without the id of a call). One the server hangs on can hold a one-slot server's only slot: the first turn then waits behind it and goes to the team at its deadline (docs/22). Measured on the workbench's model in single runs (docs/22; the request built now on a patched copy of 35069027): after a sleep with the file in the page cache the first turn came sooner; with a load of 18.9 s and more (the one-word request) and of 14.3 s and more (off) it went to the team; the request built now was not run on a slow load. Its repeat on this head is open (#1105). |
 | Model client | One per call from the `llm_factory` the session is built with. The call handler closes it when the call ends, whichever way it ends. |
 | Call start | The first sentence answers the line. A transfer before any sentence (mode `paused` or `shadow`, limit reached, database down) leaves the call unanswered and rings the team. |
 
@@ -634,7 +635,15 @@ Built with T-1.11: the tenant is `TENANT_NAME` (exactly one of that name in the 
 telephone's own number; `VOICE_EAR` and `VOICE_MOUTH` (`whisper` and `piper`, the engines of T-10.5, or `fake`, the drill
 pair, refused outside dev and test); `VOICE_EAR_DEVICE` (`cuda` or `cpu`); `VOICE_MOUTH_VOICE`
 (the voice's file, D4; empty for the adapter's own, `thorsten` medium); `VOICE_SILENCE_SECONDS` (8, an assumption); `VOICE_LEFT_MIN_RING_SECONDS` (5, 0 to 30, Maxi's decision, #1062: the ringing a caller who left before a team leg answered needs for a card). `voice` does not
-start without any of them, without a model (`LLM_*`), or with the team on its own number. The
+start without any of them, without a model (`LLM_*`), or with the team on its own number. `LLM_WARM_UP_AFTER_SECONDS` (0, off; #1105)
+wakes a model server of our own at the start of a call the AI takes, once the model has not
+answered for that long (§4): two minutes less than the server's idle time. A model that answered
+within the setting then stays awake for at least two minutes of the call, which covers the greeting
+with the recording question, both silence questions and one sentence of a minute; a caller whose
+first request to the model comes later can still meet a sleeping one. It is sent only to an address
+in the house (localhost, `host.docker.internal`, a name without a dot, a private IP address), never
+with a key or a user in the address, and for no `claude-*` model. The log says at the start that it
+is on, and at each call that it answered, failed or was skipped. The
 prices came with T-10.6 (28.10.2026): `VOICE_EAR_CENTS_PER_HOUR` (audio fed to the ear),
 `VOICE_MOUTH_CENTS_PER_MCHAR` (characters given to the mouth) and `VOICE_OUTBOUND_CENTS_PER_HOUR`
 (a transfer leg), whole cents; the session measures the first two and reports them with the end

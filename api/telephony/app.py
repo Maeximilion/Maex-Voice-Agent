@@ -34,6 +34,7 @@ from typing import NoReturn
 from fastapi import FastAPI
 
 from api.agent.messages_llm import CLAUDE_PREFIX, client_from_settings
+from api.agent.warm_up import warm_up_from_settings
 from api.config import LOCAL_ENVS, TOKEN_MIN_LENGTH, settings
 from api.core.database_role import refuse_a_superuser_role
 from api.core.logging import configure_logging, get_logger
@@ -271,11 +272,13 @@ def voice_from_settings() -> Voice:
     announce(make_mouth(), ANNOUNCEMENTS_FOLDER)
 
     lines = Lines()
+    warm_up = warm_up_from_settings()
     handler = CallHandler(
         lines,
         tenant_id=tenant_id,
         session_factory=bounded_sessions(DB_TIMEOUT_MS),
-        llm_factory=lambda _db: client_from_settings(),
+        llm_factory=lambda _db: warm_up.client() if warm_up else client_from_settings(),
+        warm_up=warm_up.start if warm_up else None,
     )
     return Voice(
         events=handler,
