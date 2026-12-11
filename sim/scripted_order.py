@@ -157,8 +157,8 @@ class PickupScript:
         # comes, and a later yes would otherwise confirm the discarded order
         # (CLAUDE.md §2 rule 3).
         self.readback_for: str | None = None
-        # Its sentence: an order's closes with the time, and "Alles klar" to
-        # that is the yes (#678).
+        # Its sentence: an order's states the time before its question, and
+        # "Alles klar" to that is the yes (#678).
         self.readback: str | None = None
         # Further unclear parts of a sentence: one follow-up question after the
         # other, none drops out silently. After the first answer the next one
