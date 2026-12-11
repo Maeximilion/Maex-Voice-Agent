@@ -274,3 +274,26 @@ def test_main_judges_with_its_own_copy_of_the_script(repo, tmp_path):
     out = repo.run(main=newer).stdout
     assert out.startswith("main copy\n")
     assert f"baseline: {day(1)} {behind}" in out
+
+
+def test_the_stack_and_volume_scripts_count_as_exposed(repo):
+    """#1158 E4: these scripts write every customer's Caddy site, delete a
+    stack, carry n8n's credentials or send a bearer token, so a change to one
+    makes an audit due; another helper script does not."""
+    commit, log, due = repo
+    base = commit("api/core/a.py")
+    log((day(40), "full", base, "all"))
+    commit("scripts/session_usage.py")
+    assert "exposed files changed since: 0" in due()
+    watched = (
+        "scripts/new_stack.py",
+        "scripts/remove_stack.py",
+        "scripts/volume_backup.sh",
+        "scripts/uptime_check.py",
+    )
+    for path in watched:
+        commit(path)
+    out = due()
+    assert f"exposed files changed since: {len(watched)}" in out
+    for path in watched:
+        assert f"  {path}\n" in out

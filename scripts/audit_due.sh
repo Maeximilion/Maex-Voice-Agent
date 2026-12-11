@@ -29,7 +29,9 @@ log=docs/09_OPERATIONS_LEGAL.md
 # prompts/: the system prompt goes into the live model's context.
 exposed=(api/ prompts/ printbridge/ deploy/ n8n/ db/migrations/ docker-compose.yml
   docker-compose.override.yml .github/workflows/ scripts/backup.sh scripts/restore.sh
-  scripts/lib_pg.sh scripts/db_role.sh scripts/migrate.sh ':!*README.md' ':!api/tests/')
+  scripts/lib_pg.sh scripts/db_role.sh scripts/migrate.sh scripts/new_stack.py
+  scripts/remove_stack.py scripts/volume_backup.sh scripts/uptime_check.py
+  ':!*README.md' ':!api/tests/')
 # Only READMEs are left out of the Markdown: the prompts in prompts/ are Markdown too.
 
 mode=${1-}
