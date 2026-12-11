@@ -30,7 +30,6 @@ from api.tests.test_agent_allergens_beyond import CALLER, details, run, state_fo
 from api.tests.test_agent_allergy_notes import draft, drafts_logged, search, stored
 from api.tests.test_domain_draft_order import KARTE, NOW, _tenant
 
-pytestmark = pytest.mark.allergen_notes
 
 
 @pytest.fixture

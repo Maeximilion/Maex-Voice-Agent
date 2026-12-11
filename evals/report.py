@@ -81,6 +81,9 @@ class RunReport:
     previous: dict[str, Any] | None = None
     verdict: str = ""
     reasons: list[str] = field(default_factory=list)
+    # The switch changes what the agent says about allergens (#1133): a report
+    # says which mode it measured, and only compares with a run of the same.
+    allergen_answers: bool = field(default_factory=lambda: settings.allergen_answers)
 
     @property
     def total(self) -> int:
@@ -199,6 +202,7 @@ class RunReport:
             "run_at": self.run_at,
             "model": self.model,
             "tags": self.tags,
+            "allergen_answers": self.allergen_answers,
             "total": self.total,
             "passed": self.passed,
             "accuracy": self.accuracy,
@@ -221,6 +225,9 @@ class RunReport:
             "",
             f"**Urteil: {self.verdict}**"
             + (f" - {'; '.join(self.reasons)}" if self.reasons else ""),
+            "",
+            "Allergen answers: "
+            + ("on" if self.allergen_answers else "off (kitchen notes only)"),
             "",
             "| Metrik | Wert | Ziel |",
             "|---|---|---|",
@@ -263,9 +270,16 @@ def _filter_key(model: str, tags: list[str]) -> tuple[str, tuple[str, ...]]:
 
 
 def previous_run(
-    report_dir: Path, model: str, tags: list[str]
+    report_dir: Path,
+    model: str,
+    tags: list[str],
+    allergen_answers: bool | None = None,
 ) -> dict[str, Any] | None:
-    """Jüngster **bestandene** Report mit demselben Modell und denselben Tags."""
+    """Jüngster **bestandene** Report mit demselben Modell und denselben Tags,
+    run with the same allergen switch (the one of this process when not named).
+    A report without the switch is no baseline: its mode is unknown (#1133)."""
+    if allergen_answers is None:
+        allergen_answers = settings.allergen_answers
     # shortcut: the baseline comes from the JSON reports, not from `eval_runs`;
     # read the table instead when a machine's reports get lost (docs/08 §3).
     if not report_dir.is_dir():
@@ -278,6 +292,7 @@ def previous_run(
             continue
         if (
             _filter_key(data.get("model", ""), data.get("tags", [])) == key
+            and data.get("allergen_answers") is allergen_answers
             and data.get("verdict") == "bestanden"
         ):
             return {
