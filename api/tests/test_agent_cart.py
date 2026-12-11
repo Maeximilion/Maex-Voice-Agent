@@ -544,6 +544,7 @@ def test_note_that_orders_an_option_of_the_dish_is_refused(note):
         # The guest's allergy names what the 47 sells as a sauce.
         (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Erdnuss"),
         (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Erdnuss, Huhn"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Erdnussallergie, Erdnuss"),
         # Chosen with its price already: the note adds nothing to pay.
         (
             PHO,
@@ -586,6 +587,44 @@ def test_draft_whose_order_note_orders_an_option_is_refused():
 
     assert refused is not None
     assert refused.hint == HINT_NOTE_OPTION
+
+
+def test_order_note_orders_an_option_another_line_has_chosen():
+    """The 12 has its Spiegelei with the surcharge; "auch auf die 13" orders a
+    second one for free."""
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    searched(state, SUPPE, option_groups=[EXTRAS])
+    egg = [{"group": "Extras", "name": "Spiegelei"}]
+    call = ToolCall(
+        name="draft_order",
+        args={
+            "type": "pickup",
+            "items": [line(SUPPE, options=egg), line(PHO)],
+            "note": "Spiegelei auch auf die 13",
+        },
+    )
+
+    refused = refusal(state, begin_turn(state), "Nein danke.", call)
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
+
+
+def test_order_note_names_an_option_every_line_has_chosen():
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    egg = [{"group": "Extras", "name": "Spiegelei"}]
+    call = ToolCall(
+        name="draft_order",
+        args={
+            "type": "pickup",
+            "items": [line(PHO, options=egg)],
+            "note": "Spiegelei bitte separat",
+        },
+    )
+
+    assert refusal(state, begin_turn(state), "Ja.", call) is None
 
 
 def test_draft_whose_line_note_orders_an_option_is_refused():

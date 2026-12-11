@@ -591,9 +591,11 @@ def _options_fit(seen: dict[str, Any], line: dict[str, Any]) -> bool:
 # not the option "Erdnuss"); widen when the call log shows such a note.
 _NOTE_CLAUSE = re.compile(r"[;.!?]+")
 _NOTE_CUE = re.compile(
-    r"\b(?:(?P<off>ohne|kein\w*|weder|statt|anstatt|allergi\w*|unvertr\w*"
-    r"|intoleran\w*|reagier\w*|meiden)|mit|dazu|plus|zusätzlich|zusaetzlich"
-    r"|sondern|lieber|dafür|dafuer|aber)\b"
+    # The health words also inside a word: "Erdnussallergie, Erdnuss".
+    r"(?P<off>\b(?:ohne|kein\w*|weder|statt|anstatt|meiden)\b"
+    r"|\w*(?:allergi|unvertr|intoleran|reagier)\w*)"
+    r"|\b(?:mit|dazu|plus|zusätzlich|zusaetzlich|sondern|lieber|dafür|dafuer"
+    r"|aber)\b"
 )
 # "extra Gemüse" is ordered as "Gemüse" too.
 _EXTRA = re.compile(r"^extra\s+")
@@ -602,16 +604,17 @@ _EXTRA = re.compile(r"^extra\s+")
 def _note_orders_an_option(
     state: ConversationState, lines: list[dict[str, Any]], order_note: Any = None
 ) -> bool:
-    """Does a line's note, or the note of the whole order, order an option of
-    its dish (of any dish of the order) that its line has not chosen?"""
-    every = [option_key(o["name"]) for line in lines for o in line.get("options", [])]
+    """Does a line's note order an option of its dish that the line has not
+    chosen, or the note of the whole order one that any line could still take?
+    "Spiegelei auch auf die 13" is no free egg because the 30 has one."""
+    open_anywhere: set[str] = set()
     for line in lines:
-        names = _card_options(state, line["menu_item_id"])
         chosen = {option_key(o["name"]) for o in line.get("options", [])}
-        if _orders_one(line.get("note"), names - chosen):
+        unchosen = _card_options(state, line["menu_item_id"]) - chosen
+        if _orders_one(line.get("note"), unchosen):
             return True
-    names = set().union(*(_card_options(state, line["menu_item_id"]) for line in lines))
-    return _orders_one(order_note, names - set(every))
+        open_anywhere |= unchosen
+    return _orders_one(order_note, open_anywhere)
 
 
 def _card_options(state: ConversationState, item_id: str) -> set[str]:
