@@ -565,7 +565,9 @@ class ScriptedLLM:
         if not result.get("ok"):
             if self._pickup is not None:
                 # The tool's sentence offers pickup, or asks for one more dish.
-                self._pickup.on_order_refused(name, result.get("error_code"))
+                self._pickup.on_order_refused(
+                    name, result.get("error_code"), result.get("hint")
+                )
             if name == "search_menu" and self._pickup is not None:
                 # War es die Antwort auf eine Rueckfrage, gilt die Frage weiter.
                 reopened = self._pickup.on_search_failed(say)
