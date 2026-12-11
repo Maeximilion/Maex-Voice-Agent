@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.agent.guards import HINT_GUEST_NAME, HINT_GUEST_PHONE
+from api.agent.guards import HINT_GUEST_NAME, HINT_GUEST_PHONE, HINT_PARTY_SIZE
 from api.core.errors import SAY_ON_FAILURE
 from sim.scripted_llm import (
     _PRICE_QUESTION,
@@ -352,6 +352,9 @@ WITH_CALLER_ID = {"guest_name": "Mueller", "phone": "+497215551234"}
         ("create_callback", HINT_GUEST_PHONE, SAY_PHONE_AGAIN, "phone"),
         ("create_reservation", HINT_GUEST_PHONE, SAY_PHONE_AGAIN, "phone"),
         ("create_reservation", HINT_GUEST_NAME, QUESTIONS["guest_name"], "guest_name"),
+        # #1183: the size the guest never said is asked for, not handed over.
+        ("check_slot", HINT_PARTY_SIZE, QUESTIONS["party_size"], "party_size"),
+        ("create_reservation", HINT_PARTY_SIZE, QUESTIONS["party_size"], "party_size"),
     ],
 )
 def test_call_the_core_refused_for_a_guest_detail_asks_for_it_again(

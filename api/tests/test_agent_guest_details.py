@@ -883,7 +883,7 @@ def test_what_the_guest_said_never_goes_into_the_prompt():
 
 
 def test_patch_with_what_the_guest_said_is_taken():
-    state = heard("Auf Müller, und bitte unter 0171 2345678", caller=CALLER)
+    state = heard("Für vier auf Müller, und bitte unter 0171 2345678", caller=CALLER)
     patch = {"guest_name": "Müller", "phone": "0171 2345678", "party_size": 4}
     taken = {**patch, "phone": "+491712345678"}
 
@@ -928,7 +928,7 @@ def test_invented_name_does_not_replace_the_one_the_guest_said():
 
 @pytest.mark.parametrize("mangled", ["+497221555123", "+4915112345678", "unbekannt"])
 def test_patch_never_replaces_the_caller_id_with_a_number_nobody_said(mangled):
-    state = heard("Einmal die 23 zum Abholen bitte", caller=CALLER)
+    state = heard("Einen Tisch für zwei bitte", caller=CALLER)
 
     applied = apply_state_patch(state, {"phone": mangled, "party_size": 2})
 
@@ -979,7 +979,7 @@ def refused(state, call):
 
 
 OTHER = "0171 2345678"
-NAMES_ANOTHER_NUMBER = "Auf Müller, erreichbar unter 0171 2345678"
+NAMES_ANOTHER_NUMBER = "Für vier auf Müller, erreichbar unter 0171 2345678"
 
 
 @pytest.mark.parametrize(
@@ -992,7 +992,7 @@ NAMES_ANOTHER_NUMBER = "Auf Müller, erreichbar unter 0171 2345678"
     ],
 )
 def test_call_under_the_number_in_the_state_passes(call):
-    state = heard("Auf Müller bitte", caller=CALLER)
+    state = heard("Für vier auf Müller bitte", caller=CALLER)
 
     assert refused(state, call) is None
 
@@ -1238,7 +1238,7 @@ def test_number_is_refused_without_a_caller_id_too():
     ],
 )
 def test_call_without_the_detail_is_left_to_the_validation(call):
-    state = heard("Auf Müller bitte")
+    state = heard("Für vier auf Müller bitte")
 
     assert refused(state, call) is None
 

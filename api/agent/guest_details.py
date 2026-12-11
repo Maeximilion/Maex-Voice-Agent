@@ -81,7 +81,10 @@ from api.domain.customers.phone import (
 from api.domain.menu.numberwords import (
     ARTICLES,
     CARD_SUFFIXES,
+    MAX_VALUE,
+    find_together,
     fold,
+    hesitation,
     parse_cardinal,
 )
 
@@ -350,6 +353,42 @@ def numbers_said(sentence: str) -> set[str]:
         return set()
     number = e164(groups[-1])
     return {number} if number and not _cut_short(number) else set()
+
+
+def counts_said(sentence: str) -> set[int]:
+    """The party sizes a guest sentence may name (#1183): each number that
+    stands alone as one word ("vier", "12", "vierundzwanzig"), and "zu viert"
+    and its siblings (`find_together`). Numbers in a row are the digits of a
+    phone number, a date or a price and name no count ("null eins sieben
+    eins", "0171 2345678"), whether the core took them as a number or not,
+    also with a pause between them ("null eins sieben eins äh zwei"); a bare
+    article is none ("ein Tisch").
+    shortcut: a count said in two words ("zwei und zwanzig") is none; the
+    model asks again."""
+    text = fold(_nfc(sentence))
+    words = [word.strip(_AROUND_A_NUMBER + ":;!?") for word in text.split()]
+    # A separator alone ("030 / 5551234") stands inside the row, as a pause.
+    said = [_number_of(word) for word in words if word and not _pause(word)]
+    alone = {
+        number
+        for at, number in enumerate(said)
+        if number is not None
+        and (at == 0 or said[at - 1] is None)
+        and (at + 1 == len(said) or said[at + 1] is None)
+    }
+    return {number for number in alone if 0 < number <= MAX_VALUE} | find_together(text)
+
+
+def _pause(word: str) -> bool:
+    """A word that stands between the pieces of one dictated number."""
+    return hesitation(word) or word in ("und", "dann")
+
+
+def _number_of(word: str) -> int | None:
+    """The number one folded word says, digits or a number word."""
+    if word.isascii() and word.isdigit():
+        return int(word)
+    return None if word in ARTICLES else parse_cardinal(word)
 
 
 # German mobile numbers (015, 016, 017) have ten or eleven digits behind +49.

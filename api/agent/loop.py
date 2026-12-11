@@ -64,6 +64,7 @@ from api.agent.state import (
     note_guest_details,
     note_intent,
     order_dropped,
+    party_size_said,
 )
 from api.config import settings
 from api.core.envelope import SAY_ON_FAILURE
@@ -1969,6 +1970,9 @@ class ConversationLoop:
         """A draft that never reached its tool, for the card of a handover:
         the table it asked for, or its order as the open cart."""
         if call.name == "create_reservation":
+            if party_size_said(state, call.args.get("party_size")) is not True:
+                # The model's number, not the guest's: open, as unread (#1183).
+                return None
             with suppress(ValueError, TypeError):
                 return self._table_parts(state, call.args)
             return None

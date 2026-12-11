@@ -68,6 +68,7 @@ from api.agent.state import (
     last_words,
     line_key,
     order_corrected,
+    party_size_said,
     replace_cart,
     same_order,
 )
@@ -156,6 +157,12 @@ HINT_GUEST_PHONE = (
     "`slots`, Ziffer für Ziffer: die Nummer, von der der Gast anruft, oder die, "
     "die er als seine Rufnummer genannt hat. Steht kein `phone` in `slots`, frag "
     "den Gast, unter welcher Rufnummer mit Vorwahl er erreichbar ist."
+)
+HINT_PARTY_SIZE = (
+    "Abgelehnt: diese Personenzahl hat der Gast in diesem Anruf nicht genannt. "
+    "Nie eine Personenzahl raten, ändern oder aus Angaben zusammenrechnen. Nimm "
+    "die Zahl, die der Gast für den Tisch gesagt hat; hat er keine gesagt, frag "
+    "ihn, für wie viele Personen der Tisch sein soll."
 )
 # The loop has tried the team before the model reads this (`loop.py`).
 HINT_CALLBACK_PHONE = (
@@ -843,6 +850,13 @@ def refusal(
         return CALLBACK_WITHOUT_NUMBER if nobody_known else _GUEST_PHONE
     if phone is not None and not _phone_counts(state, phone):
         return _GUEST_PHONE
+    if (
+        call.name in ("check_slot", "create_reservation")
+        and "party_size" in call.args
+        and party_size_said(state, call.args["party_size"]) is False
+    ):
+        # The core books the size the guest said, not the model's (#1183).
+        return _PARTY_SIZE
     if call.name == "draft_order":
         if not _all_known(state, call):
             return _ITEM
@@ -950,6 +964,7 @@ _NOTE_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_NOTE_O
 _DRAFT_DIFFERS = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_DIFFERS)
 _GUEST_NAME = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_NAME)
 _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_PHONE)
+_PARTY_SIZE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_PARTY_SIZE)
 _NOT_BOOKED = ToolResult(ok=False, error_code="conflict", hint=HINT_NOT_BOOKED)
 _LATE_READBACK = ToolResult(ok=False, error_code="conflict", hint=HINT_LATE_READBACK)
 # The fixed sentences of an allergy turn (#798). The prompt gives the model
