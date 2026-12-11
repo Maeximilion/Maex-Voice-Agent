@@ -24,6 +24,7 @@ from api.agent.guards import (
     HINT_CART_OPTION,
     HINT_CART_SOLD_OUT,
     HINT_DRAFT_DIFFERS,
+    HINT_NOTE_OPTION,
     SAY_ALLERGY_NOTED,
     begin_turn,
     note_said,
@@ -491,6 +492,107 @@ def test_option_on_a_dish_without_options_is_refused():
 
     assert refused is not None
     assert refused.hint == HINT_CART_OPTION
+
+
+# The extras of #1120 (c): Spiegelei +1.50 and extra Gemüse +2.00 on the 13.
+EXTRAS = {
+    "group": "Extras",
+    "required": False,
+    "options": [
+        {"name": "Spiegelei", "price_delta_cents": 150, "default": False},
+        {"name": "extra Gemüse", "price_delta_cents": 200, "default": False},
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        # The notes of the report on #1110 after "Nein danke.".
+        "Spiegelei und Gemüse nicht vergessen",
+        "kein Problem, mit Spiegelei und extra Gemüse",
+        "WICHTIG !!! mit Spiegelei und extra Gemüse",
+        "ohne Koriander, dafür mit Spiegelei",
+        "SPIEGELEI dazu",
+    ],
+)
+def test_note_that_orders_an_option_of_the_dish_is_refused(note):
+    """#1120 (c): a note that orders what the card sells as an option reaches
+    the kitchen without its price; the total the core reads back lacks the
+    surcharge (CLAUDE.md §2 rule 1). The option goes into `options`."""
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+
+    refused = take_cart(state, [line(PHO, note=note)])
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
+    assert state.cart == []
+
+
+@pytest.mark.parametrize(
+    ("item_id", "groups", "options", "note"),
+    [
+        # A removal names the option to leave it off.
+        (PHO, [EXTRAS], [], "ohne Spiegelei und Gemüse"),
+        (PHO, [EXTRAS], [], "bitte kein Spiegelei"),
+        # The guest's allergy names what the 47 sells as a sauce.
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Erdnuss"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Erdnuss, Huhn"),
+        # Chosen with its price already: the note adds nothing to pay.
+        (
+            PHO,
+            [EXTRAS],
+            [{"group": "Extras", "name": "Spiegelei"}],
+            "Spiegelei bitte weich",
+        ),
+        # A word inside another is no option: "Erdnusssoße" is not "Erdnuss".
+        (ENTE, [FLEISCH, SAUCE], [], "Erdnusssoße extra scharf"),
+        (PHO, [EXTRAS], [], "nicht zu scharf"),
+    ],
+    # The dish ids are random per process: ids by the note keep xdist's
+    # workers on one collection.
+    ids=lambda value: value if isinstance(value, str) and " " in value else "",
+)
+def test_note_that_orders_no_option_is_taken(item_id, groups, options, note):
+    state = new_state()
+    searched(state, item_id, option_groups=groups)
+    fields = {"note": note, **({"options": options} if options else {})}
+
+    assert take_cart(state, [line(item_id, **fields)]) is None
+
+
+def test_draft_whose_order_note_orders_an_option_is_refused():
+    """The note on the whole order reaches the kitchen the same way."""
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    call = ToolCall(
+        name="draft_order",
+        args={
+            "type": "pickup",
+            "items": [line(PHO)],
+            "note": "Spiegelei auf die Suppe",
+        },
+    )
+
+    refused = refusal(state, begin_turn(state), "Nein danke.", call)
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
+
+
+def test_draft_whose_line_note_orders_an_option_is_refused():
+    state = new_state()
+    searched(state, PHO, option_groups=[EXTRAS])
+    call = ToolCall(
+        name="draft_order",
+        args={"type": "pickup", "items": [line(PHO, note="mit Spiegelei")]},
+    )
+
+    refused = refusal(state, begin_turn(state), "Nein danke.", call)
+
+    assert refused is not None
+    assert refused.hint == HINT_NOTE_OPTION
 
 
 @pytest.mark.parametrize("cart", [False, 0, 7, "zwei"])

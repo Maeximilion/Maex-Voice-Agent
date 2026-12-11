@@ -115,6 +115,12 @@ HINT_CART_OPTION = (
     "eines Gerichts stehen im Ergebnis von search_menu und unter `open`. Die "
     "Bestellung im Zustand ist unverändert."
 )
+HINT_NOTE_OPTION = (
+    "Abgelehnt: ein `note` bestellt etwas, das die Karte zu dem Gericht als "
+    "Option führt. Eine Option kommt nur in `options`, mit ihrem Preis, und nur, "
+    "wenn der Gast sie will; ein Weglassen schreibst du „ohne …“. Ruf denselben "
+    "Schritt noch einmal auf."
+)
 HINT_DRAFT_DIFFERS = (
     "Abgelehnt: die `items` von draft_order sind nicht der `cart` derselben "
     "Antwort. Beide müssen dieselbe Bestellung sein."
@@ -498,6 +504,8 @@ def take_cart(state: ConversationState, cart: Any) -> ToolResult | None:
             for line in lines
         ):
             refused = _CART_OPTION
+        elif _note_orders_an_option(state, lines):
+            refused = _NOTE_OPTION
         elif (
             claimed := _claims_in(
                 state,
@@ -570,6 +578,64 @@ def _options_fit(seen: dict[str, Any], line: dict[str, Any]) -> bool:
     )
 
 
+# A note must not order what the card sells as an option: it would reach the
+# kitchen without its price, and the total read back would lack the surcharge
+# (#1120 (c), CLAUDE.md §2 rule 1). A name counts as ordered unless the
+# nearest cue word in front of it in its clause leaves it off or names the
+# guest's health ("ohne Spiegelei und Gemüse", "WICHTIG !!! Allergie:
+# Erdnuss"); without any cue it is ordered ("Spiegelei nicht vergessen"). A
+# comma ends no clause: "Allergie: Sesam, Erdnuss" is one list, and "kein
+# Problem, mit Spiegelei" has its "mit".
+# A wrong refusal costs the model one retry with the hint, a wrong pass a
+# priced extra for free. shortcut: whole option names only ("Erdnusssoße" is
+# not the option "Erdnuss"); widen when the call log shows such a note.
+_NOTE_CLAUSE = re.compile(r"[;.!?]+")
+_NOTE_CUE = re.compile(
+    r"\b(?:(?P<off>ohne|kein\w*|weder|statt|anstatt|allergi\w*|unvertr\w*"
+    r"|intoleran\w*|reagier\w*|meiden)|mit|dazu|plus|zusätzlich|zusaetzlich"
+    r"|sondern|lieber|dafür|dafuer|aber)\b"
+)
+# "extra Gemüse" is ordered as "Gemüse" too.
+_EXTRA = re.compile(r"^extra\s+")
+
+
+def _note_orders_an_option(
+    state: ConversationState, lines: list[dict[str, Any]], order_note: Any = None
+) -> bool:
+    """Does a line's note, or the note of the whole order, order an option of
+    its dish (of any dish of the order) that its line has not chosen?"""
+    every = [option_key(o["name"]) for line in lines for o in line.get("options", [])]
+    for line in lines:
+        names = _card_options(state, line["menu_item_id"])
+        chosen = {option_key(o["name"]) for o in line.get("options", [])}
+        if _orders_one(line.get("note"), names - chosen):
+            return True
+    names = set().union(*(_card_options(state, line["menu_item_id"]) for line in lines))
+    return _orders_one(order_note, names - set(every))
+
+
+def _card_options(state: ConversationState, item_id: str) -> set[str]:
+    seen = state.seen_items.get(item_id, {})
+    return {
+        option_key(name)
+        for group in [*seen.get("required", []), *seen.get("optional", [])]
+        for name in group["options"]
+    }
+
+
+def _orders_one(note: Any, names: set[str]) -> bool:
+    if not isinstance(note, str) or not names:
+        return False
+    forms = {form for name in names for form in (name, _EXTRA.sub("", name)) if form}
+    for clause in _NOTE_CLAUSE.split(option_key(note)):
+        for form in forms:
+            for hit in re.finditer(rf"(?<!\w){re.escape(form)}(?!\w)", clause):
+                cues = list(_NOTE_CUE.finditer(clause, 0, hit.start()))
+                if not cues or not cues[-1].group("off"):
+                    return True
+    return False
+
+
 def refusal(
     state: ConversationState,
     start: TurnStart,
@@ -610,6 +676,13 @@ def refusal(
             return _ITEM
         if cart_sent and not _drafts_the_cart(state, call):
             return _DRAFT_DIFFERS
+        try:
+            lines = cart_lines(call.args.get("items"))
+        except ValidationError:
+            # Left to the validation in dispatch, which names the field.
+            return None
+        if _note_orders_an_option(state, lines, call.args.get("note")):
+            return _NOTE_OPTION
     return None
 
 
@@ -701,6 +774,7 @@ _ITEM = ToolResult(ok=False, error_code="invalid_input", hint=HINT_ITEM)
 _CART_ITEM = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_ITEM)
 _CART_SOLD_OUT = ToolResult(ok=False, error_code="conflict", hint=HINT_CART_SOLD_OUT)
 _CART_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_OPTION)
+_NOTE_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_NOTE_OPTION)
 _DRAFT_DIFFERS = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_DIFFERS)
 _GUEST_NAME = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_NAME)
 _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_PHONE)
