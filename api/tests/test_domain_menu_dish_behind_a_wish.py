@@ -561,3 +561,18 @@ def test_a_filler_in_front_of_an_order_still_asks(menus, menu, said):
 def test_a_card_letter_is_still_read(menus, said):
     parts = reading(menus, "eval", said)
     assert parts in ([("35b", None)], [ASKS]), parts
+
+
+@pytest.mark.parametrize(
+    ("said", "expected"),
+    [
+        # Behind a "mit" name only a piece that makes another name with its
+        # dish part stays a dish; a sauce of the same kind asks, as on `main`.
+        ("Ente mit Mango und süß-sauer", []),
+        # Inside a sentence a filler in front keeps a piece a wish.
+        ("Pho Bo ohne Koriander, aber bitte eine große Portion", ["13"]),
+        ("Pad Thai ohne Erdnüsse, und bitte ein Besteck", ["34"]),
+    ],
+)
+def test_the_sweep_of_the_second_review_reads_as_main(menus, said, expected):
+    assert booked(reading(menus, "eval", said)) == expected

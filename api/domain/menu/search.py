@@ -793,18 +793,6 @@ def _starts_like_one_of(
     )
 
 
-def _same_start(
-    session: Session, tenant_id: uuid.UUID, a: uuid.UUID, b: uuid.UUID
-) -> bool:
-    """Do the names of two dishes start with the same word ("Pizza mit
-    Salami" and "Pizza mit Pilzen")? (#1170)"""
-    firsts: dict[uuid.UUID, set[str]] = {a: set(), b: set()}
-    for item, words in _dish_heads(session, tenant_id):
-        if item in firsts:
-            firsts[item].add(words[0])
-    return any(_same_word(x, y) for x in firsts[a] for y in firsts[b])
-
-
 def _dishes_named_in_full(
     session: Session, tenant_id: uuid.UUID, text: str
 ) -> set[uuid.UUID]:
@@ -983,11 +971,15 @@ def _orders_more(head: str, after_sentence_end: bool) -> bool:
     # The apostrophe of "war's" is no part of the word, in any spelling.
     words = [fold(w).strip(_EDGE).translate(_APOSTROPHES) for w in head.split()]
     joined = bool(words) and words[0] in _PIECE_JOINERS
-    # Joiners and fillers in front ("Und bitte ...", "Dann dafür ...") are
-    # skipped; a word that opens a wish ("Und ohne Zwiebeln.") orders nothing.
+    # Joiners in front are skipped, and after a full stop fillers too ("Und
+    # bitte ein Schnitzel."); inside a sentence a filler keeps the piece a
+    # wish (", aber bitte eine große Portion"). A word that opens a wish
+    # ("Und ohne Zwiebeln.") orders nothing.
     while words and (
         words[0] in _PIECE_JOINERS | _PIECE_ADDERS
-        or (is_wish_word(words[0]) and not opens_a_wish(words[0]))
+        or (
+            after_sentence_end and is_wish_word(words[0]) and not opens_a_wish(words[0])
+        )
     ):
         words = words[1:]
     if not words or not normalize_query(" ".join(words)):
@@ -1054,9 +1046,10 @@ def _part_of_a_wish(
     `before` is the position as joined so far, so every ingredient of a list
     joins ("die 13 ohne Koriander, Zwiebeln und Garnelen"). `wished`: the
     position's search found a wish; a "mit" of the dish's own name is none, so
-    behind it a dish whose name starts the same stays a dish ("Pizza mit
-    Salami und Pilzen" is the 60 and the 61, #1170). `hits`: the dishes of the
-    position before and of the piece."""
+    behind it a piece that makes the dish it hit with that dish part and wish
+    word stays a dish ("Pizza mit Salami und Pilzen" is the 60 and the 61,
+    "Ente mit Mango und süß-sauer" still asks, #1170). `hits`: the dishes of
+    the position before and of the piece."""
     if _card_number_in(session, tenant_id, piece, card) is not None:
         return False
     candidates = wish_candidates(piece)
@@ -1069,12 +1062,14 @@ def _part_of_a_wish(
             not candidates or _starts_like_a_dish(session, tenant_id, head)
         ):
             return False
-        if (
-            not candidates
-            and hits[0] is not None
-            and _same_start(session, tenant_id, hits[0], hits[1])
-        ):
-            return False
+        before_wish = wish_candidates(before)
+        if not candidates and before_wish:
+            # The piece makes another dish of the card with the dish part
+            # and wish word before it: "Pizza" + "mit" + "Pilzen".
+            dish, wish, _ = before_wish[0]
+            other = f"{dish} {wish.split()[0]} {piece}"
+            if hits[1] in _dishes_named_in_full(session, tenant_id, other):
+                return False
     return not _dishes_named_in_full(
         session, tenant_id, head
     ) and not _dishes_named_in_full(session, tenant_id, piece)
@@ -1288,9 +1283,9 @@ def _search_with_wish(
         if any(names_it(h.name, candidates[0][2]) for h in found.results):
             return None
         # "Pho ohne Koriander und Gyoza": the dish in the wish is asked about
-        # as for a clear dish, with the dish as said (#1170). One of the hits
-        # named again ("Pho Bo, aber ohne Koriander und Pho Bo") is asked
-        # about by this result already.
+        # as for a clear dish, naming the hits (#1170). A piece that starts one
+        # of the hits ("Pho Bo, aber ohne Koriander und Pho Bo") is left to
+        # this result's question of which dish is meant.
         hidden = _dish_in_wish(session, tenant_id, candidates[0][1], card)
         hits = frozenset(h.menu_item_id for h in found.results)
         if hidden is not None and not _starts_like_one_of(
