@@ -1176,25 +1176,22 @@ def test_a_csrf_cookie_of_a_sibling_host_does_not_lock_the_taps_out(client, tena
 
     assert _pause(client, token) == 200
     assert _pause(client, "other") == 403
-    # The planted pair itself still passes while the old name is accepted for
-    # open tabs (session.csrf_ok); a foreign page cannot send this header.
+    # #1158 G1: the planted pair passes no more, the old name counts for nothing.
+    assert _pause(client, "planted-by-a-sibling-host") == 403
 
 
-def test_a_tab_opened_before_the_rename_keeps_working(client, tenant_id):
-    """#888 S2 migration: an open page still sends the old cookie's value, and
-    no tap may fail after the deploy, also once another tab got the new one."""
+def test_the_old_csrf_cookie_is_no_longer_accepted(client, tenant_id):
+    """#1158 G1: the fallback for tabs opened before the rename (#888 S2) is
+    gone before the first production deploy: only the view's own cookie pairs."""
     client.cookies.clear()
     client.cookies.set("csrf_token", "old-token-of-the-tab")
-    assert _pause(client, "old-token-of-the-tab") == 200
+    assert _pause(client, "old-token-of-the-tab") == 403
 
-    page = client.get("/gui/")
+    client.get("/gui/")
     new = client.cookies.get("maex_csrf")
     assert new and new != "old-token-of-the-tab"
-    # The old cookie is left alone: deleting it would lock the old tab out.
-    assert "csrf_token" not in page.headers["set-cookie"]
-    assert _pause(client, "old-token-of-the-tab") == 200
+    assert _pause(client, "old-token-of-the-tab") == 403
     assert _pause(client, new) == 200
-    assert _pause(client, "other") == 403
     assert _pause(client, "") == 403
 
 

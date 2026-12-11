@@ -323,7 +323,7 @@ def signed_in() -> Iterator[TestClient]:
     the tests of the view run it (`api/tests/conftest.py`)."""
     from api.core.auth import require_gui_proxy
     from api.domain.access.sessions import Access
-    from api.gui.session import require_admin, require_gui_session
+    from api.gui.session import cookie_name, require_admin, require_gui_session
     from api.main import app
 
     device = uuid.UUID(int=0)
@@ -335,7 +335,7 @@ def signed_in() -> Iterator[TestClient]:
     app.dependency_overrides.update(overrides)
     try:
         client = TestClient(app)
-        client.cookies.set("csrf_token", CSRF)
+        client.cookies.set(cookie_name("csrf"), CSRF)
         client.headers.update({"HX-Request": "true", "X-CSRF-Token": CSRF})
         yield client
     finally:

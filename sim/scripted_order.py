@@ -352,9 +352,9 @@ class PickupScript:
         A `confirm` the domain refused for good drops the read-back, as in the
         core (`state._refused_for_good`): no later yes goes to that order. The
         core's own refusal carries a `hint` and keeps the draft."""
-        if tool == "confirm" and code == "conflict" and hint is None:
+        if tool == "confirm" and code in ("conflict", "out_of_zone") and hint is None:
             self.readback_for = None
-        elif code == "out_of_zone":
+        if code == "out_of_zone":
             self.delivery = self._use_stored = False
             self.phase = "more" if self.phase == "dishes" else self.phase
         elif code == "below_minimum":

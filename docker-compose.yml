@@ -185,7 +185,6 @@ services:
       - ./.claude/hooks/sync_main.sh:/app/.claude/hooks/sync_main.sh:ro
       - ./.claude/hooks/merge_gate.sh:/app/.claude/hooks/merge_gate.sh:ro
       - ./.claude/settings.json:/app/.claude/settings.json:ro
-      - ./.claude/chain/brief-common.md:/app/.claude/chain/brief-common.md:ro
       - ./.claude/orchestrator/orchestration.md:/app/.claude/orchestrator/orchestration.md:ro
       - ./.claude/orchestrator/capabilities.md:/app/.claude/orchestrator/capabilities.md:ro
       - ./.claude/rules/migrations.md:/app/.claude/rules/migrations.md:ro
