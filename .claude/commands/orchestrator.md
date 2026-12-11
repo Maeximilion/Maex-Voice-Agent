@@ -14,19 +14,20 @@ Newest rule wins; a real doubt goes to the round's decisions issue as a question
 The mod `orchestrator` (repo copy `.claude/orchestrator/mod`, loaded per `docs/19_CLAUDE_CODE_SETUP.md` section 5 "Orchestrator mod") runs in this session only. Maxi types `/orch on <absolute path of the main folder>` once; the head never types it for him. Every minute it reads `get_usage`, runs `py -3.14 scripts/orch/pace.py tick` and, when the result changed, wakes this session with one line:
 
 ```
+ORCH-STATUS mode=<SUPER_SLOW|SLOW|NORMAL|TURBO|ULTRA> ahead=<+n> today=<week pct>/<today's cap> day_end=<HH:MM>Z release=<yes|no> reason=<why> lanes=<working>/<allowed> heavy=<yes|no> week=<pct>/<stop> agents=<per-session cap> [5h=<pct>/<HH:MM>Z] profile=ultra
 ORCH-STATUS mode=<SUPER_SLOW|SLOW|NORMAL|TURBO> ahead=<+n> used=<n> reset=<HH:MM>Z release=<yes|no> reason=<why> lanes=<working>/<allowed> heavy=<yes|no> week=<pct>/<stop> agents=<per-session cap>
 ```
 
-framed as "The orchestrator plugin sent a message". Such a turn is never Maxi's turn: it starts no session. The mod wakes at most every 3 minutes, plus one heartbeat after 50 quiet minutes while lanes work.
+The first form is the `ultra` profile, the second the `max` profile (section 4). It comes framed as "The orchestrator plugin sent a message". Such a turn is never Maxi's turn: it starts no session. The mod wakes at most every 3 minutes. Heartbeat: in `ultra` after every 50 quiet minutes while the clock is on, holds included (a cached wake costs about 0.1 of the head's context, a cold cache write about 2); in `max` only while lanes work. In `ultra` Turbo and Ultra also wake whenever `ahead` moved 2 points since the last wake, and a pinned fast mode that ended wakes with the line plus "<mode> over: the pin is cleared and Auto runs".
 
-The head keeps the mod's inputs true: after every brief, pause, resume, merge and stop it calls `mcp__orchestrator__report` with the working build lanes on Opus and on Sonnet, the time of the last release, the next item's route and trigger flag, and the week points reserved (6 for each released trigger item whose deep review has not ended). The answer is the new ORCH-STATUS line. `mcp__orchestrator__status` reads it without changing anything. `/orch hold`, `/orch release`, `/orch pin <mode>`, `/orch auto` are Maxi's buttons; the pane beside the chat shows the same.
+The head keeps the mod's inputs true: after every brief, pause, resume, merge and stop it calls `mcp__orchestrator__report` with the working build lanes on Opus and on Sonnet, the time of the last release, the next item's route and trigger flag, and the week points reserved (6 for each released trigger item whose deep review has not ended). The answer is the new ORCH-STATUS line. `mcp__orchestrator__status` reads it without changing anything. With it go `ship_working` (default true) and `heavy_granted` (true from "go heavy" to the end of that step) for the burn log. `/orch hold`, `/orch release`, `/orch pin <mode>`, `/orch auto`, `/orch stop <n>` and `/orch profile <ultra|max|plan>` are Maxi's buttons; the pane beside the chat shows the same. Each tick also appends a row to `~/.claude/orchestrator/burn.csv` (#1194 measures the burn per lane-hour from it) and feeds the usage gate's state file (`docs/19` section 4).
 
 The mod is dead when no ORCH-STATUS has arrived for 10 minutes while lanes work, or `mcp__orchestrator__status` reports a failed tick: compute the line yourself with `get_usage` and `py -3.14 scripts/orch/pace.py tick` (stdin as its docstring says), say so once in the chat with one push, and treat `heavy` as `no` until the mod ticks again.
 
 ## 2. The loop
 
-1. **Lanes** (27.11, "Lane sessions"): the build sessions are the lanes. In a turn Maxi's message begins, the head starts as many build lanes as the mode allows, at most 3 (Maxi, 2026-12-10: at most 3 build threads plus the ship lane), plus the ship lane. Only such a turn can start a session: the app refused `start_session` in a turn begun by a child's message, by an event and by a timer (27.11), and the mod denies the session-starting tools outside a turn of Maxi's own origin. Order in that turn: scouts for the items about to start (section 3), the starts, the ship lane if none runs, the open decisions as popups (section 5); nothing waits for an answer.
-2. **Release gate.** A brief goes to a free lane only while the newest ORCH-STATUS says `release=yes`, at most one release per line: report the release (`last_release` now), read the new line, then the next. `release=no` names the reason: `lanes` (count full), `gap` (staggered start, 10 to 30 minutes by mode), `hold-wall`, `hold-stale`, `stale-reading`, `wall`, `week-stop`, `week-reserve` (a trigger item needs more free week points). The item waits; nothing else is needed, the next line comes by itself.
+1. **Lanes** (27.11, "Lane sessions"): the build sessions are the lanes. In a turn Maxi's message begins, the head starts as many build lanes as the mode allows, at most 3 (Maxi, 2026-12-10: at most 3 build threads plus the ship lane), plus the ship lane. In the `ultra` profile it also starts lanes 4 and 5 when the round starts in Turbo or Ultra, or when Maxi pins one of them, and keeps them cleared under the title "Lane N: reserve" until the mode gives them work (section 4). Only such a turn can start a session: the app refused `start_session` in a turn begun by a child's message, by an event and by a timer (27.11), and the mod denies the session-starting tools outside a turn of Maxi's own origin. Order in that turn: scouts for the items about to start (section 3), the starts, the ship lane if none runs, the open decisions as popups (section 5); nothing waits for an answer.
+2. **Release gate.** A brief goes to a free lane only while the newest ORCH-STATUS says `release=yes`, at most one release per line: report the release (`last_release` now), read the new line, then the next. `release=no` names the reason: `lanes` (count full), `gap` (staggered start, 5 to 30 minutes by mode), `hold-budget` (today's share of the week is used), `hold-wall`, `hold-stale`, `stale-reading`, `wall`, `week-stop`, `week-reserve` (a trigger item needs more free week points). The item waits; nothing else is needed, the next line comes by itself.
 3. **On every lane message or note:** check the PR with `gh pr view`, add a line to `notes.txt`, report to the mod if counts changed, then answer in one or two lines. A note is a report, not proof.
 4. **On a "waiting" note, or a lane turn that ended on a wait:** run `py -3.14 scripts/codex_review.py <N>` and `gh pr checks <N>`. Both done on the same head: nudge "CI and Codex are done on <sha>, go on". Codex not started 10 minutes after a push: tell the lane to post one scoped `@codex review`.
 5. **On "PR #N ready, first review clean":** verify it the same way, then send the ship lane "ship #N" and free the lane (step 6). Orchestrator-changing PRs ship first, then plan order.
@@ -62,7 +63,28 @@ The mod is dead when no ORCH-STATUS has arrived for 10 minutes while lanes work,
 
 ## 4. Pacing
 
-The ORCH-STATUS line decides; the head does not compute `ahead` itself while the mod lives. The table behind it (`scripts/orch/pace.py`, thresholds at its top; a tuning PR changes numbers there only):
+The ORCH-STATUS line decides; the head does not compute `ahead` itself while the mod lives. `scripts/orch/pace.py` holds the tables, thresholds at its top; a tuning PR changes numbers there only (#1194 tunes the `ultra` start values from the burn log).
+
+**Profiles** (#1193, Maxi 2026-12-11: when the plan changes back, the Orchestrator changes back; nothing is deleted): the mod picks the profile from `get_usage`'s plan name, `ultra` for the Ultra plan (until 2027-02-10), `max` for any other; `/orch profile <name>` pins one, `/orch profile plan` hands it back. The line of the `ultra` profile ends in `profile=ultra`.
+
+**`ultra`: a daily budget of the weekly limit.** Each Berlin weekday gets a share of the week target 95: Monday 50, Tuesday to Thursday 6.25, Friday 25, Saturday 6.25, Sunday 0 percent of it; the week runs from the weekly reset, and the evening after the Sunday reset is Monday's. `line(t)` is the cumulative target, each day's share spread evenly over that day's hours; `ahead = week percent - line(now)` in week points; negative is unused budget and carries into the next day by itself. Today's cap (`today=<used>/<cap>`) is the line at the end of today.
+
+| Mode | On at `ahead` | Back at | Build lanes working | Gap between releases |
+|---|---|---|---|---|
+| Super slow | over +6 | +3 or below, to Slow | 1 | 30 min |
+| Slow | over +3 | 0 or below, to Normal | 2 | 20 min |
+| Normal | -5 to +3 | | 3 | 20 min |
+| Turbo | under -5 | -2 or above, to Normal | 4 | 10 min |
+| Ultra | under -15 | -10 or above, to Turbo | 5 | 5 min |
+
+- **Budget hold** (`release=no reason=hold-budget`, week percent at today's cap): every working lane gets "wall: commit now" and sleeps to two minutes after `day_end`; the mod also denies the session-starting tools while it holds, and while the weekly stop is on.
+- **Lanes 4 and 5** exist only for Turbo and Ultra (Claude's reading of Maxi's "extra lanes for Ultra and also Turbo"). When the mode drops below their count, each gets "fast mode over: finish your item, then free": it finishes its item (no pause mid-item), is freed and cleared, not archived. Lanes 1 to 3 keep the "pause" rule below.
+- **A pinned Turbo or Ultra ends by itself** at its back border (-2, -10): the mod clears the pin and wakes the head with "<mode> over"; the head tells the extra lanes "fast mode over" and sends one push notice. A pinned Slow or Super slow stays until Maxi sets Auto.
+- **5-hour window:** only while `get_usage` lists it (`5h=` in the line), its wall below still holds.
+- **Heavy step** fits while today's cap leaves 1.0 week points, plus the other lanes' burn over 45 minutes, plus 0.5; otherwise it waits for the next day.
+- **Weekly stop for rounds: 97.** The schedule ends at 95; two points absorb work in flight, three stay for Maxi. The usage gate (`docs/19` section 4) blocks prompts at today's cap plus 2, at most 97; its override sentence still lets Maxi through.
+
+**`max`: the 5-hour window. Set aside while the plan is Ultra** (it comes back by itself with the plan name):
 
 | Mode | On at `ahead` | Back at | Build lanes working | Gap between releases |
 |---|---|---|---|---|
@@ -71,15 +93,17 @@ The ORCH-STATUS line decides; the head does not compute `ahead` itself while the
 | Normal | between | | 3 | 20 min |
 | Turbo | under -20, 45 min or more to the reset, 8 week points free | -8 or above, or 30 min before the reset | 3 | 10 min |
 
-`ahead = 5-hour percent + minutes to reset / 3 - 97`. Turbo adds no lanes. Model and effort always come from the routing table; modes change count, gap and order only. In Slow and Super slow, Sonnet-routed items go first.
+`ahead = 5-hour percent + minutes to reset / 3 - 97`. Turbo adds no lanes; a pinned Ultra runs as Turbo. Weekly stop 90, gate caps Monday to Wednesday 80, Thursday to Sunday 95. A fresh window that `get_usage` does not list yet counts as unused from the first tick that saw it, with that assumed reset kept until a real one appears.
+
+Both profiles: model and effort always come from the routing table; modes change count, gap and order only. In Slow and Super slow, Sonnet-routed items go first.
 
 - **Over the count** (a mode drop, or a side session of Maxi's working): the lowest-order working lane gets "pause": it finishes its step, commits, pushes and sleeps in background chunks of 50 minutes until "resume". Resume only while ORCH-STATUS shows room, one lane per line, 5 minutes apart.
 - **Wall** (`release=no reason=hold-wall`): `wall = 96 - 1.5 per working Opus lane - 0.5 per working Sonnet lane`. Every working lane gets "wall: commit now": it commits at the next tool boundary, pushes only when its branch has no open PR, and sleeps to two minutes after the reset. A granted heavy step runs on. After the reset the lanes resume staggered, one per line.
-- **Heavy step** (the deep review of `/done`, `/code-review max`, a ledger batch, a workflow, three or more agents at once): the lane asks "need heavy for <step>". The head sends "go heavy" only while `heavy=yes`, one heavy step at a time; from "go heavy" to its end nothing is released and no paused lane resumes. `heavy=no`: the step is deferred, never skipped: the lane keeps its item paused and the head sends "go heavy" on the first line with `heavy=yes`, at the latest two minutes after the reset. A workflow needs Maxi's opt-in.
+- **Heavy step** (the deep review of `/done`, `/code-review max`, a ledger batch, a workflow, three or more agents at once): the lane asks "need heavy for <step>". The head sends "go heavy" only while `heavy=yes`, one heavy step at a time; from "go heavy" to its end nothing is released and no paused lane resumes. `heavy=no`: the step is deferred, never skipped: the lane keeps its item paused and the head sends "go heavy" on the first line with `heavy=yes`, at the latest two minutes after the reset (`ultra`: after `day_end`). A workflow needs Maxi's opt-in.
 - **Deep review in a round** (Maxi, 2026-12-10: "never skipped, only deferred"): every diff with an `xhigh` trigger gets `/code-review max` in `/done` before its PR opens, whether Maxi is there or away. The auto-mode skip and the review ledger line of `.claude/commands/done.md` do not apply in a round.
 - **Agents** (Maxi, 2026-12-10): the weekday row of `CLAUDE.md` "Agents per weekday" is per session: each session, the head and every lane, may run up to `agents=` subagents at once; sessions themselves do not count. On top, at most 3 build lanes plus the ship lane work at once, so Maxi keeps track.
-- **Week:** stop at 90 percent, 100 only for a round Maxi names; the value goes into `round.txt`, every brief and `/orch` (the mod's weekly stop). `release=no reason=week-stop`: lanes holding a trigger item build on through their review, the others finish their item or step and idle; the ship lane keeps shipping.
-- **Pinned mode** stays until Maxi sets Auto; at `ahead` +30 or -30 remind him once, large heading plus push.
+- **Week:** stop at 97 percent in `ultra`, 90 in `max`, 100 only for a round Maxi names; the value goes into `round.txt`, every brief and `/orch` (the mod's weekly stop). `release=no reason=week-stop`: lanes holding a trigger item build on through their review, the others finish their item or step and idle; the ship lane keeps shipping.
+- **Pinned mode** stays until Maxi sets Auto, except a fast mode in `ultra` (above); at `ahead` +30 or -30 remind him once, large heading plus push.
 - **Hold** (`/orch hold`): lanes finish the step, push, sleep 50, renewed; no release, no heavy step; the ship lane may finish a merge.
 
 ## 5. Rules
