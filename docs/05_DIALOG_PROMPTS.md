@@ -171,9 +171,10 @@ The AI Act asks for a truthful answer every time (docs/09 §1 L1), so the code g
 
 **Production default since 01.12.2026 (Maxi): kitchen notes only.** With
 `ALLERGEN_ANSWERS` off (`api/config.py`) the agent states no allergen at all.
-An allergy, and any question about an ingredient, ends as the dish's kitchen
-note ("WICHTIG !!! Allergie: Erdnuss", else "WICHTIG !!! " and the guest's
-words), printed on the slip, and one sentence to the guest: "Ihren Hinweis
+An allergy, any ingredient the guest wants left out and any question about an
+ingredient end as the dish's kitchen note, or the order's when they hold for
+all dishes ("WICHTIG !!! Allergie: Erdnuss", else "WICHTIG !!! " and the
+guest's words; Maxi, #1120 (b), 11.12.2026), printed on the slip, and one sentence to the guest: "Ihren Hinweis
 gebe ich an die Küche weiter." With several dishes in play the model asks
 "Gilt dies für alle Speisen oder für eine einzelne?". Even where the menu's
 allergens are wrong or missing, the kitchen reads the note. What stays:
