@@ -955,6 +955,8 @@ def test_keys_typed_after_the_answer_was_played_are_no_cut(call):
     call.clock.now += 1.0
     call.key("42#")
     assert call.core.calls[-1] == ("dtmf", "42") and call.core.count("unheard") == 0
+    # Keys report a cut as typed (#1121): that kind may not come here either.
+    assert call.core.count("unheard_by_key") == 0
 
 
 def test_a_final_reported_after_the_answer_was_played_is_still_older_than_it(call):

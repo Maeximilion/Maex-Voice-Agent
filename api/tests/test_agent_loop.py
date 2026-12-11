@@ -958,6 +958,37 @@ def test_a_refused_sentence_after_a_read_back_shows_no_answered_question(
     assert all("answered_say" not in call[1] for call in llm.calls[1:])
 
 
+def test_a_hop_after_a_dropped_read_back_keeps_the_answered_question(session, state):
+    """#1114 edge (deep review of #1169): a read-back that a later tool of the
+    same turn takes back (`check_slot` supersedes the draft) no longer stands,
+    so the hop after that tool shows the question the guest answered again
+    (Codex PR #291)."""
+    state.last_say = "Auf welchen Namen darf ich reservieren?"
+    table = {
+        "guest_name": "Müller",
+        "phone": "+4972215551234",
+        "party_size": 4,
+        "reserved_for": "2026-09-16T19:00:00+02:00",
+    }
+    slot = {"reserved_for": table["reserved_for"], "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Für wie viele Personen?"),
+        ]
+    )
+    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
+        state, READBACK_TURN
+    )
+
+    assert json.loads(llm.calls[1][2])["data"]["readback"]
+    assert "answered_say" not in llm.calls[1][1]
+    assert json.loads(llm.calls[2][2])["tool"] == "check_slot"
+    assert state.readback is None
+    assert llm.calls[2][1]["answered_say"] == "Auf welchen Namen darf ich reservieren?"
+
+
 def confirming(state, then_say="Was soll ich ändern?"):
     """A model that returns `confirm` with the id from the state, whatever the
     guest said, and speaks afterwards."""
