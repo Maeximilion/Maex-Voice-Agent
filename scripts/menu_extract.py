@@ -21,8 +21,8 @@ dishes, for the review's "one option for many dishes") and meta.json (model,
 prompt, seconds and tokens per page). Never an allergen or alias file: the
 model's answer is read field by field and anything else is dropped; a phone
 name is not printed, so a model's alias is a guess and the operator types
-aliases in the review. A price
-the docs/14 form does not take stays empty and the row is marked unreadable.
+aliases in the review. A price the docs/14 form does not take stays empty and
+the row is marked unreadable.
 
 Exit code: 0 written, 1 a page that is no image or a model that does not
 answer as asked, 2 wrong arguments.
@@ -250,6 +250,8 @@ def extract(
                 }
             )
     out.mkdir(parents=True, exist_ok=True)
+    # A folder of a v1 run holds guessed aliases; never leave them to be pasted.
+    (out / "item_aliases.csv").unlink(missing_ok=True)
     for name, text in collected.files().items():
         (out / name).write_text(text, encoding="utf-8")
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")

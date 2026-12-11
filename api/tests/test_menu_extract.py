@@ -272,15 +272,20 @@ def _strings(value) -> list[str]:
 
 
 def test_the_extraction_reads_prompt_v2(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "item_aliases.csv").write_text("number;alias\n12;Ente kross\n")
     meta = menu_extract.extract(
         _pages(tmp_path, 1),
-        tmp_path / "out",
+        out,
         base_url="http://model/v1",
         model="qwen",
         client=_model([json.dumps({"rows": []})], []),
     )
 
     assert menu_extract.PROMPT.name == meta["prompt"] == "menu_intake_v2.md"
+    # The guessed aliases of an earlier v1 run in the same folder are gone.
+    assert not (out / "item_aliases.csv").exists()
 
 
 def test_the_prompt_example_holds_no_dish_rule_or_price_to_copy():
