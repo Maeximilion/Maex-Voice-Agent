@@ -219,11 +219,12 @@ def say_understood(
     """Repeats at once what was clearly understood - the way a person on the
     phone does (Maxi, PR #127).
 
-    If the guest named a number, only the number comes back ("Nummer 9"). If
-    they described the dish ("Süß Sauer mit Ente"), the menu's name comes back
-    with the number ("Nummer 25a Ente süß-sauer"): not what was said, but what
-    the system made of it - a wrong hit is noticed at once that way. Without
-    the quantity; that comes with the readback from draft_order.
+    The number comes back with the menu's name of the dish, however the guest
+    named it ("die 20, Pho Ga", "die 25a, Ente süß-sauer" for "Süß Sauer mit
+    Ente"): not what was said, but what the system made of it. A 14 heard as
+    40 is noticed by the guest at once that way (#1131, Maxi 01.12.2026). The
+    form of the core's price sentence (`guards._price_say`). Without the
+    quantity; that comes with the readback from draft_order.
 
     The opening varies so it does not sound like an announcement. It is chosen
     from what was said, not at random: a replay says the same (docs/08).
@@ -234,19 +235,15 @@ def say_understood(
     the surcharge from the menu, never from the model (T-4.10).
     """
     names = [
-        _with_wish(
-            f"Nummer {spoken_card(hit.number)}"
-            if match_type == "exact_number"
-            else f"Nummer {spoken_card(hit.number)} {hit.name}",
-            wish,
-        )
-        for match_type, hit, wish in understood
+        _with_wish(f"die {spoken_card(hit.number)}, {hit.name}", wish)
+        for _, hit, wish in understood
     ]
     if not names:
         return None
     items = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} und {names[-1]}"
     lead = SAY_UNDERSTOOD[zlib.crc32(said.casefold().encode()) % len(SAY_UNDERSTOOD)]
-    return lead.format(items=items)
+    sentence = lead.format(items=items)
+    return sentence[0].upper() + sentence[1:]
 
 
 def _with_wish(item: str, wish: Wish | None) -> str:

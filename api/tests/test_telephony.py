@@ -28,6 +28,7 @@ from sqlalchemy import create_engine, event, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from api.agent.escalation import check
 from api.agent.llm import FakeLLM, LLMError, LLMTurn, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
@@ -64,6 +65,7 @@ from api.telephony import handler as handler_module
 from api.telephony.adapters.fake import FakeTelephony, load_call
 from api.telephony.handler import (
     FAREWELL,
+    SAY_BAD_LINE,
     SAY_OUTAGE,
     SAY_OUTAGE_FIRST,
     STILL_THERE,
@@ -764,7 +766,7 @@ def test_fake_stops_feeding_turns_once_the_line_is_gone():
         def on_unheard(self, session_id, unheard, *, by_key=False):
             pass
 
-        def on_voice_failure(self, session_id):
+        def on_voice_failure(self, session_id, *, bad_line=False):
             pass
 
         def on_call_ended(self, session_id, speech=None, **_):
@@ -1271,6 +1273,30 @@ def test_a_failing_ear_or_mouth_ends_with_the_outage_sentence_and_the_team(
     assert port.says(sid)[-1] == SAY_OUTAGE
     assert port.transfers(sid) == [TEAM_PHONE]
     assert the_call(session, sid).outcome == "error"
+
+
+def test_a_bad_line_is_named_before_the_call_goes_to_the_team(session, tenant):
+    """The ear made nothing of the caller twice (#1131): the caller hears that
+    the line is bad, not of a fault of ours, and the team is rung (rule 5).
+    Calling back later is offered only by the sentence after a team leg nobody
+    answered (`ANNOUNCEMENTS`)."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_voice_failure("s-1", bad_line=True)
+
+    assert port.says("s-1")[-1] == SAY_BAD_LINE
+    assert SAY_OUTAGE not in port.says("s-1")
+    assert "anrufen" not in SAY_BAD_LINE
+    assert port.transfers("s-1") == [TEAM_PHONE]
+
+
+def test_the_bad_line_sentence_trips_no_escalation_of_its_own():
+    """Should the ear hear the agent's own sentence, it reads as no complaint
+    and no illness: "schlecht" counts only with "mir" or "uns" (#1131)."""
+    assert check(SAY_BAD_LINE) is None
+    assert not speaks_of_health(SAY_BAD_LINE)
 
 
 def test_silence_or_a_failure_on_an_unknown_call_goes_to_the_team(session, tenant):
