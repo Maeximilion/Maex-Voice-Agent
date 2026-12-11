@@ -246,6 +246,31 @@ def test_andere_nummer_vom_gast_gilt(session, tenant):
     assert order.phone == "+497219998877"
 
 
+def test_new_number_at_the_read_back_is_no_handover(session, tenant):
+    """A new number drops the draft and leaves its cart (`state._number_set`):
+    the stand-in's question to start again meets the late read-back guard and
+    must not end in a handover on an unknown refusal (deep review)."""
+    fall = {
+        **case(
+            "Ich moechte etwas zum Abholen bestellen.",
+            "Die 23.",
+            "Das wars.",
+            "Auf den Namen Mueller.",
+            "Ach, erreichbar bin ich unter 0721 9998877.",
+            "Die 23.",
+            "Das wars.",
+            "Ja.",
+        ),
+        "caller_id": "+497215551234",
+    }
+    call, turns = replay(session, fall, tenant, now=NOW)
+
+    assert "Dann noch einmal von vorn" in said(turns)
+    confirmed = [o for o in orders(session) if o.status == "confirmed"]
+    assert [o.phone for o in confirmed] == ["+497219998877"]
+    assert call.finish().outcome == "completed"
+
+
 def test_unterdrueckte_nummer_wird_erfragt(session, tenant):
     _, turns = replay(
         session,

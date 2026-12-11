@@ -373,6 +373,14 @@ class PickupScript:
         self.delivery = self._use_stored = False
         return LLMTurn(tool_call=ToolCall("draft_order", self._draft_args(slots)))
 
+    def draft_now(self, slots: dict[str, Any]) -> LLMTurn:
+        """The draft the core asks for instead of a question
+        (`guards.late_read_back`). A cart is emptied only by a restart: then
+        the question goes once more, and the core lets a second one through."""
+        if self.cart:
+            return LLMTurn(tool_call=ToolCall("draft_order", self._draft_args(slots)))
+        return LLMTurn(say=SAY_RESTART)
+
     def on_readback(self, yes: bool, text: str = "") -> LLMTurn:
         order_id = self.readback_for
         if yes and order_id:

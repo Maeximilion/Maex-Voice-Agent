@@ -57,6 +57,7 @@ from api.agent.llm import ToolCall
 from api.agent.outcome import CLOSING_STAGES
 from api.agent.state import (
     _FLAG,
+    ADDRESS_SLOTS,
     ConversationState,
     cart_lines,
     last_words,
@@ -1069,6 +1070,10 @@ def order_changed(turn: AllergenTurn, state: ConversationState) -> bool:
     return turn.drafted or not same_order(state.cart, turn.cart_at_start)
 
 
+# Slots that only a delivery or a table fills.
+_NOT_A_PICKUP = ADDRESS_SLOTS | {"party_size", "reserved_for"}
+
+
 def late_read_back(
     turn: AllergenTurn, state: ConversationState, say: str, *, asked_tools: bool
 ) -> ToolResult | None:
@@ -1082,11 +1087,14 @@ def late_read_back(
 
     Keyed on the state, not on the model's words (Maxi: keep it simple): any
     sentence that asks something is refused once. Left alone: a turn that
-    called a tool (`asked_tools`, a guest question answered from the
-    database), changed the order (the guest is still adding dishes), speaks
-    of an allergy or leaves an allergen question open (the core's own
-    questions), and every call once a draft exists or it is booked
-    (`CLOSING_STAGES`): the goodbye after `confirm` is no late read-back.
+    called a tool or had its `cart` refused (`asked_tools`: a guest question
+    answered from the database, a wish the core turned down), changed the
+    order (the guest is still adding dishes), names an allergen, speaks of an
+    allergy or leaves an allergen question open (the core's own questions;
+    the loop also spares a sentence about the guest's health, `kept`), shows
+    a delivery or a table the intent did not catch (an address, a stored
+    customer, a party size or time, a table draft), and every call once a
+    draft exists or the call is closing (`CLOSING_STAGES`).
 
     shortcut: pickups only; a delivery also needs its address and zone, which
     `slots` does not prove complete (`find_customer`). Widen it when the call
@@ -1102,8 +1110,15 @@ def late_read_back(
         or not e164(state.slots.get("phone"))
         or turn.speaks
         or turn.pending
+        or bool(turn.guest_codes)
         or state.allergen_question_open
         or order_changed(turn, state)
+        # A delivery or a table `intent` missed (`note_intent` keeps a pickup):
+        # its questions come before any draft.
+        or state.customer is not None
+        or bool(state.slots.keys() & _NOT_A_PICKUP)
+        or state.reservation_id is not None
+        or state.table_heard is not None
     ):
         return None
     if any("open" in line for line in state.to_prompt_json().get("cart", [])):

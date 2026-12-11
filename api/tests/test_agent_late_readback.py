@@ -219,8 +219,23 @@ def test_a_guest_question_answered_from_a_tool_is_heard(session, state):
 
 
 def test_the_goodbye_after_a_booking_is_heard(session, state):
+    """As `confirm` leaves the state: the booked lines moved out of the cart."""
     state.slots["guest_name"] = "Müller"
     state.stage = "confirmed"
+    state.booked_cart, state.cart = state.cart, []
+    _passes(
+        session,
+        state,
+        "Danke.",
+        LLMTurn(say="Kann ich sonst noch etwas für Sie tun?"),
+    )
+
+
+def test_a_closing_call_with_an_order_left_is_not_drafted(session, state):
+    """A call handed to the team with a callback keeps its cart: talking on
+    would address the guest after the goodbye (`CLOSING_STAGES`)."""
+    state.slots["guest_name"] = "Müller"
+    state.stage = "callback"
     _passes(
         session,
         state,
@@ -255,11 +270,123 @@ def test_a_delivery_is_left_to_the_model(session, state):
     )
 
 
-def test_an_allergy_turn_keeps_the_kitchen_question(session, state):
+@pytest.mark.parametrize(
+    "guest",
+    [
+        "Ich habe eine Allergie.",
+        # A health word without an allergy word: the prompt asks the same
+        # question for "darf kein" (deep review).
+        "Mein Sohn darf keine Nüsse essen.",
+    ],
+)
+def test_an_allergy_turn_keeps_the_kitchen_question(session, state, guest):
+    state.slots["guest_name"] = "Müller"
+    _passes(session, state, guest, LLMTurn(say="Worauf genau soll die Küche achten?"))
+
+
+def test_a_wish_the_core_turned_down_is_answered_by_the_model(session, state):
+    """A refused `cart` is the guest's wish turned down: the model's question
+    about it is heard, the old order is not drafted over it (deep review)."""
     state.slots["guest_name"] = "Müller"
     _passes(
         session,
         state,
-        "Ich habe eine Allergie.",
-        LLMTurn(say="Worauf genau soll die Küche achten?"),
+        "Und noch die Ente.",
+        LLMTurn(
+            say="Die Ente, gern. Darf es noch etwas sein?",
+            cart=[
+                *state.cart,
+                {"menu_item_id": "00000000-0000-0000-0000-000000000047", "quantity": 1},
+            ],
+        ),
+        LLMTurn(say="Welche Ente meinen Sie?"),
     )
+
+
+@pytest.mark.parametrize(
+    "slots",
+    [
+        {"street": "Hauptstraße"},
+        {"postal_code": "76133"},
+        {"party_size": 4},
+        {"reserved_for": "2026-09-18T19:30"},
+    ],
+)
+def test_a_delivery_or_table_the_intent_missed_keeps_its_questions(
+    session, state, slots
+):
+    """`note_intent` keeps a pickup when the guest turns to a delivery or a
+    table without the words it knows (deep review)."""
+    state.slots.update(guest_name="Müller", **slots)
+    _passes(session, state, "Und dann noch.", LLMTurn(say="Und die Hausnummer?"))
+
+
+def test_no_refusal_without_hops_left_for_the_draft(session, state):
+    """Four refused sentences leave two hops: too few for the draft and its
+    read-back, so the question is said instead of ending in the outage."""
+    state.slots["guest_name"] = "Müller"
+    claim = LLMTurn(say="Ihre Bestellung ist bestätigt.")
+    _passes_after(session, state, "Ja, genau.", [claim] * 4, LLMTurn(say=CLOSING))
+
+
+def test_no_refusal_without_time_left_for_the_draft(session, state):
+    """A model that took four of the ten seconds for its question would need
+    eight more for the draft and the read-back: the question is said."""
+    state.slots["guest_name"] = "Müller"
+    clock = [0.0]
+
+    class SlowLLM(FakeLLM):
+        def next_turn(self, *args, **kwargs):
+            clock[0] += 4.0
+            return super().next_turn(*args, **kwargs)
+
+    llm = SlowLLM([LLMTurn(say=CLOSING)])
+    loop = ConversationLoop(
+        session,
+        llm,
+        "system",
+        now=NOW,
+        turn_deadline_seconds=10,
+        clock=lambda: clock[0],
+    )
+
+    assert loop.run_turn(state, "Ja, genau.").say == [CLOSING]
+
+
+def test_the_refusal_waits_for_a_fast_model_too(session, state, pho):
+    """The same deadline with a model at one second a hop: room enough, the
+    question is refused for the draft as without a deadline."""
+    clock = [0.0]
+
+    class FastLLM(FakeLLM):
+        def next_turn(self, *args, **kwargs):
+            clock[0] += 1.0
+            return super().next_turn(*args, **kwargs)
+
+    llm = FastLLM(
+        [
+            LLMTurn(say=CLOSING, state_patch={"guest_name": "Müller"}),
+            LLMTurn(tool_call=draft(pho)),
+            LLMTurn(say="Eine Pho Bo zur Abholung auf Müller. Passt das so?"),
+        ]
+    )
+    loop = ConversationLoop(
+        session,
+        llm,
+        "system",
+        now=NOW,
+        turn_deadline_seconds=10,
+        clock=lambda: clock[0],
+    )
+
+    result = loop.run_turn(state, "Auf Müller bitte.")
+
+    assert result.say == ["Eine Pho Bo zur Abholung auf Müller. Passt das so?"]
+    assert state.readback is not None
+
+
+def _passes_after(session, state, guest, before, last):
+    llm = FakeLLM([*before, last])
+    result = ConversationLoop(session, llm, "system", now=NOW).run_turn(state, guest)
+    assert result.say == [last.say]
+    assert state.readback is None
