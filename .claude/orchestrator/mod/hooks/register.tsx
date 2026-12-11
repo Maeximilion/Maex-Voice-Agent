@@ -16,6 +16,7 @@ import type {
   OrchestratorKey,
   OrchestratorMode,
   OrchestratorPace,
+  OrchestratorProfile,
   OrchestratorReading,
   OrchestratorReport,
   OrchestratorTick,
@@ -56,8 +57,18 @@ export const GUARDED_TOOLS: ReadonlySet<string> = new Set([
   'mcp__scheduled-tasks__run_scheduled_task',
   'mcp__scheduled-tasks__update_scheduled_task',
 ])
+// #1193: denied in any turn while the day's budget or the weekly stop holds the round.
+export const SESSION_TOOLS: ReadonlySet<string> = new Set([
+  'mcp__ccd_session__start_session',
+  'mcp__ccd_session_mgmt__unarchive_session',
+  'mcp__ccd_session__hand_off_to_session',
+  'mcp__ccd_session__move_to_cloud',
+])
 export const PERSON_ORIGINS: ReadonlySet<string> = new Set(['composer', 'bridge'])
-export const MODES: readonly OrchestratorMode[] = ['SUPER_SLOW', 'SLOW', 'NORMAL', 'TURBO']
+export const MODES: readonly OrchestratorMode[] = ['SUPER_SLOW', 'SLOW', 'NORMAL', 'TURBO', 'ULTRA']
+export const PROFILES: readonly OrchestratorProfile[] = ['ultra', 'max']
+// Ultra profile: Turbo and Ultra wake the head again once ahead moved this far since the last wake.
+export const AHEAD_STEP = 2
 export const FORWARD =
   'Act on this line as .claude/commands/orchestrator.md sections 2 and 4 say, then end your turn.'
 
@@ -88,7 +99,7 @@ const EMPTY_TICK: OrchestratorTick = {
   errors: [],
   key: null,
 }
-const EMPTY_WAKE: OrchestratorWake = { lastAt: null, line: null, pending: false, count: 0 }
+const EMPTY_WAKE: OrchestratorWake = { lastAt: null, line: null, pending: false, count: 0, ahead: null, note: null }
 
 const CONFIG_REF = { plugin: 'orchestrator', key: 'config' } as const
 const REPORT_REF = { plugin: 'orchestrator', key: 'report' } as const
@@ -117,6 +128,14 @@ const iso = (ms: number) => new Date(ms).toISOString()
 
 // ---------------------------------------------------------------- pure parts
 
+const MODE_WORDS: Record<OrchestratorMode, string> = {
+  SUPER_SLOW: 'Super slow',
+  SLOW: 'Slow',
+  NORMAL: 'Normal',
+  TURBO: 'Turbo',
+  ULTRA: 'Ultra',
+}
+
 // A checkout path as /orch on takes it: absolute, forward slashes, no trailing slash.
 export function normRepo(raw: string): string | null {
   const path = raw.trim().replace(/^["']|["']$/g, '').replace(/\\/g, '/').replace(/\/+$/, '')
@@ -137,14 +156,20 @@ export function isValidConfig(c: OrchestratorConfig): boolean {
     (c.repo === null || (typeof c.repo === 'string' && normRepo(c.repo) === c.repo)) &&
     typeof c.hold === 'boolean' &&
     (c.pin === null || MODES.includes(c.pin)) &&
+    (c.profile === undefined || c.profile === null || PROFILES.includes(c.profile)) &&
     finite(c.weeklyStop) !== undefined &&
     c.weeklyStop >= 1 &&
     c.weeklyStop <= 100
   )
 }
 
-// What get_usage answered, as text (the tool's own reply) or already parsed.
-export function parseUsage(raw: unknown, now: number): Omit<OrchestratorReading, 'readingAt'> | string {
+// What get_usage answered, as text (the tool's own reply) or already parsed. prev is the last
+// reading: its assumed 5-hour reset is kept, so the line does not move every minute (#1193 item 12).
+export function parseUsage(
+  raw: unknown,
+  now: number,
+  prev: OrchestratorReading | null = null,
+): Omit<OrchestratorReading, 'readingAt'> | string {
   let data = raw
   if (isRecord(data) && Array.isArray(data.content)) {
     const block = data.content.find(b => isRecord(b) && b.type === 'text')
@@ -165,14 +190,34 @@ export function parseUsage(raw: unknown, now: number): Omit<OrchestratorReading,
   if (week === undefined) return 'usage lacks the weekly all-models window'
   // get_usage leaves the 5-hour window out until the first request of a new one: unused, so fresh from now.
   // now + 300 minutes is the latest end such a window can have, so pace.py never sees time it lacks.
-  const five: Record<string, unknown> = windows.find(w => /5-hour/i.test(String(w.label))) ?? { percentUsed: 0 }
+  const listed = windows.find(w => /5-hour/i.test(String(w.label)))
+  const five: Record<string, unknown> = listed ?? { percentUsed: 0 }
   const used5h = finite(five.percentUsed)
   const weekPct = finite(week.percentUsed)
   let resetsAt = typeof five.resetsAt === 'string' && Number.isFinite(Date.parse(five.resetsAt)) ? five.resetsAt : null
-  // A window nobody has used yet may come without a reset: it counts as a fresh one from now.
-  if (resetsAt === null && used5h === 0) resetsAt = iso(now + WINDOW_MS)
+  const isAssumed = resetsAt === null && used5h === 0
+  // A window nobody has used yet may come without a reset: it counts as a fresh one from the first
+  // tick that saw it so, and that assumed reset stays until it passes or a real one appears.
+  if (isAssumed)
+    resetsAt =
+      prev?.assumedReset === true && Date.parse(prev.resetsAt) > now ? prev.resetsAt : iso(now + WINDOW_MS)
   if (used5h === undefined || weekPct === undefined || resetsAt === null) return 'usage window values are missing'
-  return { used5h, resetsAt, weekPct }
+  const weekReset = typeof week.resetsAt === 'string' && Number.isFinite(Date.parse(week.resetsAt)) ? week.resetsAt : null
+  return {
+    used5h,
+    resetsAt,
+    weekPct,
+    plan: planNameOf(plan),
+    weekResetsAt: weekReset,
+    fiveListed: listed !== undefined,
+    assumedReset: isAssumed,
+  }
+}
+
+// get_usage names the plan in plan.plan ("Ultra"); one line of at most 40 characters, else none.
+function planNameOf(plan: Record<string, unknown>): string | null {
+  const name = plan.plan
+  return typeof name === 'string' && name.trim() && name.length <= 40 && !/[\r\n]/.test(name) ? name.trim() : null
 }
 
 // The one JSON object pace.py tick reads on stdin.
@@ -195,11 +240,17 @@ export function buildTick(
     reading_at: iso(reading.readingAt),
     working_opus: report?.working_opus ?? 0,
     working_sonnet: report?.working_sonnet ?? 0,
-    ship_working: true,
+    ship_working: report?.ship_working ?? true,
     next_item_route: report?.next_item_route ?? DEFAULT_ROUTE,
     next_item_trigger: report?.next_item_trigger ?? false,
     now: iso(now),
     pin_mode: config.pin,
+    plan: reading.plan ?? null,
+    profile: config.profile ?? null,
+    week_resets_at: reading.weekResetsAt ?? null,
+    five_listed: reading.fiveListed ?? true,
+    heavy_granted: report?.heavy_granted ?? false,
+    record: true,
   }
 }
 
@@ -235,6 +286,12 @@ export function parsePace(stdout: string): OrchestratorPace | string {
     week_free: finite(out.week_free) ?? 0,
     week_stopped: out.week_stopped,
     agents: finite(out.agents) ?? null,
+    // A pace.py from before #1193 prints none of these: today's pacing, the max profile.
+    profile: out.profile === 'ultra' ? 'ultra' : 'max',
+    cap: finite(out.cap) ?? null,
+    day_end: typeof out.day_end === 'string' ? out.day_end : null,
+    unpin: out.unpin === true,
+    record_error: typeof out.record_error === 'string' ? oneLine(out.record_error) : null,
     line: out.line,
   }
 }
@@ -270,21 +327,34 @@ export function isChange(prev: OrchestratorKey | null, cur: OrchestratorKey): bo
   )
 }
 
-// At most one wake per 3 minutes, the latest change winning; a heartbeat after 50 quiet minutes while threads work.
+// Ultra profile, Turbo or Ultra: ahead moved AHEAD_STEP points since the last wake.
+export function isAheadMove(pace: OrchestratorPace, wake: OrchestratorWake): boolean {
+  if (pace.profile !== 'ultra' || (pace.mode !== 'TURBO' && pace.mode !== 'ULTRA')) return false
+  const last = wake.ahead ?? null
+  return last !== null && Math.abs(pace.ahead - last) >= AHEAD_STEP
+}
+
+// At most one wake per 3 minutes, the latest change winning; a heartbeat after 50 quiet minutes
+// while threads work, or (isAlwaysBeat, the ultra profile) whenever the clock is on, holds included.
 export function decideWake(
   wake: OrchestratorWake,
   changed: boolean,
   working: number,
   now: number,
+  isAlwaysBeat = false,
 ): { wake: boolean; pending: boolean } {
   const isDue = changed || wake.pending
   const isFree = wake.lastAt === null || now - wake.lastAt >= WAKE_GAP_MS
   if (isDue) return isFree ? { wake: true, pending: false } : { wake: false, pending: true }
-  if (working > 0 && wake.lastAt !== null && now - wake.lastAt >= HEARTBEAT_MS) return { wake: true, pending: false }
+  if ((working > 0 || isAlwaysBeat) && wake.lastAt !== null && now - wake.lastAt >= HEARTBEAT_MS)
+    return { wake: true, pending: false }
   return { wake: false, pending: false }
 }
 
-export const wakeText = (line: string) => `${line}\n${FORWARD}`
+export const wakeText = (line: string, note: string | null = null) => `${line}\n${note ? `${note}\n` : ''}${FORWARD}`
+
+export const unpinNote = (mode: OrchestratorMode) =>
+  `${MODE_WORDS[mode]} over: the pin is cleared and Auto runs; tell the extra lanes "fast mode over".`
 
 // The coordinator's report, checked field by field; a string is the error.
 export function toReport(input: Record<string, unknown>, at: number): OrchestratorReport | string {
@@ -307,6 +377,10 @@ export function toReport(input: Record<string, unknown>, at: number): Orchestrat
   if (typeof input.next_item_trigger !== 'boolean') return 'next_item_trigger must be true or false.'
   const reserved = finite(input.reserved)
   if (reserved === undefined || reserved < 0 || reserved > 100) return 'reserved must be week points from 0 to 100.'
+  const ship = input.ship_working ?? true
+  const heavy = input.heavy_granted ?? false
+  if (typeof ship !== 'boolean' || typeof heavy !== 'boolean')
+    return 'ship_working and heavy_granted must be true or false when given.'
   return {
     working_opus: opus,
     working_sonnet: sonnet,
@@ -314,13 +388,30 @@ export function toReport(input: Record<string, unknown>, at: number): Orchestrat
     next_item_route: route.trim(),
     next_item_trigger: input.next_item_trigger,
     reserved,
+    ship_working: ship,
+    heavy_granted: heavy,
     at,
   }
 }
 
+// What holds the round against new sessions (#1193): the day's budget or the weekly stop.
+export function sessionBlock(pace: OrchestratorPace | null): string | null {
+  if (pace === null) return null
+  if (pace.hold === 'budget') return "today's share of the weekly limit is used (until the next day)"
+  if (pace.week_stopped) return 'the weekly stop is on (/orch stop <n> moves it)'
+  return null
+}
+
 // S5: null lets the call pass, a string denies it.
-export function guardVerdict(tool: string, isActive: boolean, origin: string | null): string | null {
+export function guardVerdict(
+  tool: string,
+  isActive: boolean,
+  origin: string | null,
+  block: string | null = null,
+): string | null {
   if (!GUARDED_TOOLS.has(tool) || !isActive) return null
+  if (block !== null && SESSION_TOOLS.has(tool))
+    return `orchestrator: ${tool} is held because ${block}; /orch off lifts the guard.`
   if (origin !== null && PERSON_ORIGINS.has(origin)) return null
   return `orchestrator: ${tool} runs only in a turn the person started here (this turn began from ${origin ?? 'an unknown origin'}).`
 }
@@ -350,13 +441,13 @@ export function ago(then: number | null, now: number): string {
   return min < 60 ? `${min} min ago` : `${Math.floor(min / 60)} h ${min % 60} min ago`
 }
 
-const MODE_WORDS: Record<OrchestratorMode, string> = {
-  SUPER_SLOW: 'Super slow',
-  SLOW: 'Slow',
-  NORMAL: 'Normal',
-  TURBO: 'Turbo',
-}
 const lanesOf = (line: string) => /\blanes=(\d+)\/(\d+)/.exec(line)
+const signed = (n: number) => `${n > 0 ? '+' : ''}${n.toFixed(1)}`
+const HOLD_WORDS: Record<string, string> = {
+  wall: 'by the wall',
+  budget: "by the day's budget, until the next day",
+  stale: 'stale reading',
+}
 
 // ---------------------------------------------------------------- S1: the one call helper
 
@@ -439,15 +530,21 @@ const isWakeBusy = (now: number) => wakeSentAt !== null && now - wakeSentAt < WA
 
 // Only the minute timer calls this. A submit that fails or is dropped puts the wake back
 // as pending with its old time, so the next tick delivers it.
-function submitWake($: EngineInterface, line: string, prevLastAt: number | null, now: number) {
+function submitWake($: EngineInterface, line: string, note: string | null, prevWake: OrchestratorWake, now: number) {
   wakeSentAt = now
   const putBack = async (why: string) => {
-    await update($, wakeAtom, w => ({ ...w, lastAt: prevLastAt, pending: true }))
+    await update($, wakeAtom, w => ({
+      ...w,
+      lastAt: prevWake.lastAt,
+      ahead: prevWake.ahead ?? null,
+      note: w.note ?? note,
+      pending: true,
+    }))
     await update($, tickAtom, t => ({ ...t, errors: [...t.errors, { at: now, text: `wake failed: ${why}` }].slice(-5) }))
   }
   // S3: text only; never asUser, consent or any other attestation.
   void $.prompt
-    .submit({ text: wakeText(line) })
+    .submit({ text: wakeText(line, note) })
     .then(
       r => (r.drop === undefined ? undefined : putBack(`dropped: ${oneLine(r.drop)}`)),
       err => putBack(message(err)),
@@ -505,7 +602,7 @@ async function tickOnce($: EngineInterface, canWake: boolean): Promise<Orchestra
   const usage = await safeCall($, USAGE_TOOL, { session_id: 'self' })
   await noteSkip($, USAGE_TOOL, !usage.ok && usage.isSkipped)
   if (usage.ok) {
-    const parsed = parseUsage(usage.payload, now)
+    const parsed = parseUsage(usage.payload, now, prev.reading)
     if (typeof parsed === 'string') errors.push(parsed)
     else reading = { ...parsed, readingAt: now }
   } else errors.push(usage.reason)
@@ -523,10 +620,23 @@ async function tickOnce($: EngineInterface, canWake: boolean): Promise<Orchestra
       const parsed =
         run.exitCode === 0 ? parsePace(run.stdout) : `pace.py exit ${run.exitCode}: ${oneLine(run.stderr.split('\n')[0])}`
       if (typeof parsed === 'string') errors.push(parsed)
-      else pace = applyHold(parsed, config.hold)
+      else {
+        pace = applyHold(parsed, config.hold)
+        if (parsed.record_error !== null) errors.push(`record: ${parsed.record_error}`)
+      }
     } catch (err) {
       errors.push(`pace.py did not run: ${message(err)}`)
     }
+  }
+
+  // A fast mode pinned in the ultra profile ended (pace.py already ran Auto): clear the pin, tell the head.
+  let note: string | null = null
+  // Only a fast pin ends by itself; a Slow or Super slow pin stays whatever pace.py says.
+  if (pace?.unpin && (config.pin === 'TURBO' || config.pin === 'ULTRA')) {
+    const ended = config.pin
+    note = unpinNote(ended)
+    // A pin Maxi changed while this tick ran is his newer word: it stays.
+    await keepConfig($, c => (c.pin === ended ? { ...c, pin: null } : c))
   }
 
   const failures = errors.length > 0 ? prev.failures + 1 : 0
@@ -545,6 +655,8 @@ async function tickOnce($: EngineInterface, canWake: boolean): Promise<Orchestra
   const flags = await read($, flagsAtom)
   await syncNotices($, {
     wall: pace?.hold === 'wall' ? 'Hold by the wall: the 5-hour window reached the wall, nothing new starts.' : null,
+    budget:
+      pace?.hold === 'budget' ? "Hold by the budget: today's share of the weekly limit is used, nothing new starts." : null,
     'weekly-stop': pace?.week_stopped ? `Weekly stop: the week is at its stop of ${config.weeklyStop}.` : null,
     'ticks-failed': failures >= 3 ? `Three ticks in a row failed: ${errors[0] ?? 'see the pane'}` : null,
     'skipped-call':
@@ -552,12 +664,23 @@ async function tickOnce($: EngineInterface, canWake: boolean): Promise<Orchestra
   })
 
   if (pace !== null) {
+    if (note !== null) await update($, wakeAtom, w => ({ ...w, note }))
     const wake = await read($, wakeAtom)
     const working = (report?.working_opus ?? 0) + (report?.working_sonnet ?? 0)
-    const decision = decideWake(wake, isChange(prev.key, key ?? wakeKey(pace, config.hold, config.weeklyStop)), working, now)
+    const changed =
+      isChange(prev.key, key ?? wakeKey(pace, config.hold, config.weeklyStop)) || note !== null || isAheadMove(pace, wake)
+    const decision = decideWake(wake, changed, working, now, pace.profile === 'ultra')
     if (decision.wake && canWake && !isWakeBusy(now)) {
-      await update($, wakeAtom, w => ({ lastAt: now, line: pace.line, pending: false, count: w.count + 1 }))
-      submitWake($, pace.line, wake.lastAt, now)
+      const carried = wake.note ?? null
+      await update($, wakeAtom, w => ({
+        lastAt: now,
+        line: pace.line,
+        pending: false,
+        count: w.count + 1,
+        ahead: pace.ahead,
+        note: null,
+      }))
+      submitWake($, pace.line, carried, wake, now)
     } else {
       const pending = decision.pending || decision.wake
       if (pending !== wake.pending) await update($, wakeAtom, w => ({ ...w, pending }))
@@ -570,7 +693,7 @@ async function tickOnce($: EngineInterface, canWake: boolean): Promise<Orchestra
 // ---------------------------------------------------------------- /orch
 
 const USAGE =
-  'Usage: /orch on <repo-path> | off | status | hold | release | pin <SUPER_SLOW|SLOW|NORMAL|TURBO> | auto | stop <n>'
+  'Usage: /orch on <repo-path> | off | status | hold | release | pin <SUPER_SLOW|SLOW|NORMAL|TURBO|ULTRA> | auto | stop <n> | profile <ultra|max|plan>'
 
 async function statusText($: EngineInterface): Promise<string> {
   const config = await read($, configAtom)
@@ -578,7 +701,7 @@ async function statusText($: EngineInterface): Promise<string> {
   const now = await $.clock.now()
   if (!(await isActiveHere($))) return 'The clock is off in this session.'
   const failed = t.at !== t.paceAt ? `, the last tick ${ago(t.at, now)} failed` : ''
-  return `${t.pace?.line ?? 'No ORCH-STATUS line yet.'} (from the tick ${ago(t.paceAt, now)}${failed}${config.pin ? ', mode pinned' : ''}${config.hold ? ', hold on' : ''})`
+  return `${t.pace?.line ?? 'No ORCH-STATUS line yet.'} (from the tick ${ago(t.paceAt, now)}${failed}${config.pin ? ', mode pinned' : ''}${config.profile ? `, profile ${config.profile} pinned` : ''}${config.hold ? ', hold on' : ''})`
 }
 
 async function runCommand($: EngineInterface, args: string, originKind: string): Promise<string> {
@@ -620,6 +743,12 @@ async function runCommand($: EngineInterface, args: string, originKind: string):
     const stop = Number(rest)
     if (!Number.isFinite(stop) || stop < 1 || stop > 100) return 'The weekly stop is a number from 1 to 100.'
     change = c => ({ ...c, weeklyStop: stop })
+  } else if (sub === 'profile') {
+    const name = rest.toLowerCase()
+    // "plan" (or "auto") hands the choice back to get_usage's plan name.
+    if (name === 'plan' || name === 'auto') change = c => ({ ...c, profile: null })
+    else if (PROFILES.includes(name as OrchestratorProfile)) change = c => ({ ...c, profile: name as OrchestratorProfile })
+    else return `Pin the profile ${PROFILES.join(' or ')}, or "plan" to follow the plan name.`
   }
   if (change === null) return USAGE
   await keepConfig($, change)
@@ -641,6 +770,8 @@ async function statusJson($: EngineInterface): Promise<Record<string, unknown>> 
     line: t.pace?.line ?? null,
     pace: t.pace,
     pinned: config.pin,
+    profile: t.pace?.profile ?? null,
+    profile_pinned: config.profile ?? null,
     hold: config.hold,
     weekly_stop: config.weeklyStop,
     repo: config.repo,
@@ -668,6 +799,8 @@ const REPORT_SCHEMA = {
     next_item_route: { type: 'string', description: 'Route of the next item, e.g. "claude-opus-5-5 high".' },
     next_item_trigger: { type: 'boolean', description: 'Whether the next item carries an xhigh trigger.' },
     reserved: { type: 'number', minimum: 0, description: 'Week points held for released trigger items.' },
+    ship_working: { type: 'boolean', description: 'Whether the ship lane works now (default true).' },
+    heavy_granted: { type: 'boolean', description: 'Whether a granted heavy step runs now (default false).' },
   },
 }
 
@@ -677,13 +810,14 @@ export const register: Register = on => {
     stopClock()
     await $.command.register({
       name: 'orch',
-      description: 'Orchestrator clock of this session: on <repo-path>, off, status, hold, release, pin <mode>, auto, stop <n>',
-      argumentHint: 'on <repo-path> | off | status | hold | release | pin <mode> | auto | stop <n>',
+      description:
+        'Orchestrator clock of this session: on <repo-path>, off, status, hold, release, pin <mode>, auto, stop <n>, profile <ultra|max|plan>',
+      argumentHint: 'on <repo-path> | off | status | hold | release | pin <mode> | auto | stop <n> | profile <name>',
     })
     await $.tool.register({
       name: 'report',
       description:
-        'Orchestrator clock: store what the coordinator reported (working build threads, last release, next item route and trigger, reserved week points); answers the new ORCH-STATUS line. Works only in the session where /orch on ran.',
+        'Orchestrator clock: store what the coordinator reported (working build threads, last release, next item route and trigger, reserved week points, and optionally whether the ship lane works and a heavy step is granted, for the burn log); answers the new ORCH-STATUS line. Works only in the session where /orch on ran.',
       inputSchema: REPORT_SCHEMA,
     })
     await $.tool.register({
@@ -727,7 +861,12 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const tool = String(e.tool)
     if (!GUARDED_TOOLS.has(tool)) return next(e)
-    const verdict = guardVerdict(tool, await isActiveHere($), await read($, originAtom))
+    const verdict = guardVerdict(
+      tool,
+      await isActiveHere($),
+      await read($, originAtom),
+      sessionBlock((await read($, tickAtom)).pace),
+    )
 
     return verdict === null ? next(e) : { deny: verdict }
   }).catch(($, e, next) =>
@@ -768,6 +907,7 @@ export const register: Register = on => {
     const flags = await read($, flagsAtom)
     const now = await $.clock.now()
     const pace = t.pace
+    const isUltra = pace?.profile === 'ultra'
     const lanes = pace ? lanesOf(pace.line) : null
     // The last tick failed: the values shown come from an older one.
     const isOld = t.at !== t.paceAt
@@ -822,22 +962,33 @@ export const register: Register = on => {
             <Box flexDirection="column" gap="xs">
               {row('Mode', `${MODE_WORDS[pace.mode]} · ${config.pin ? 'pinned' : 'chosen by Auto'}`)}
               {row('Release',`${pace.release ? 'yes' : 'no'} · ${pace.reason}${from}`, pace.release ? ACCENT : WARN)}
-              {row('Ahead', `${pace.ahead > 0 ? '+' : ''}${pace.ahead.toFixed(1)} points`)}
-              {row(
-                '5-hour',
-                t.reading
-                  ? `${pace.used} % used · reset ${berlinTime(Date.parse(t.reading.resetsAt))} Berlin`
-                  : `${pace.used} % used`,
-              )}
+              {isUltra
+                ? row(
+                    'Today',
+                    `${t.reading?.weekPct ?? '?'} % of cap ${pace.cap?.toFixed(1) ?? '?'} % · ahead ${signed(pace.ahead)} · ${MODE_WORDS[pace.mode]}${pace.day_end ? ` · next day ${berlinTime(Date.parse(pace.day_end))} Berlin` : ''}`,
+                    pace.hold === 'budget' ? DANGER : TEXT,
+                  )
+                : row('Ahead', `${signed(pace.ahead)} points`)}
+              {(!isUltra || t.reading?.fiveListed === true) &&
+                row(
+                  '5-hour',
+                  t.reading
+                    ? `${pace.used} % used · reset ${berlinTime(Date.parse(t.reading.resetsAt))} Berlin`
+                    : `${pace.used} % used`,
+                )}
               {row(
                 'Week',
                 `${t.reading ? `${t.reading.weekPct} % used` : 'no reading yet'} · stop at ${config.weeklyStop} %${pace.week_stopped ? ' · stopped' : ''}`,
                 pace.week_stopped ? DANGER : TEXT,
               )}
-              {row('Heavy step', pace.heavy_ok ? 'ok' : 'deferred to after the reset', pace.heavy_ok ? TEXT : WARN)}
+              {row(
+                'Heavy step',
+                pace.heavy_ok ? 'ok' : isUltra ? 'deferred to the next day' : 'deferred to after the reset',
+                pace.heavy_ok ? TEXT : WARN,
+              )}
               {row('Agents today', pace.agents === null ? 'no limit' : `${pace.agents} at once`)}
               {row('Build threads', lanes ? `${lanes[1]} working of ${lanes[2]} lanes` : 'unknown')}
-              {pace.hold !== null && row('Hold', pace.hold === 'wall' ? 'by the wall' : 'stale reading', DANGER)}
+              {pace.hold !== null && row('Hold', HOLD_WORDS[pace.hold] ?? pace.hold, DANGER)}
             </Box>
           ) : (
             <Text color={MUTED}>Waiting for the first tick.</Text>
@@ -868,7 +1019,9 @@ export const register: Register = on => {
           {button('off', 'Off', false, off)}
         </Box>
         <Text color={MUTED} size="footnote">
-          {config.repo ? `Pace core: ${config.repo}/scripts/orch/pace.py · ticks every minute` : ''}
+          {config.repo
+            ? `Pace core: ${config.repo}/scripts/orch/pace.py · profile ${pace?.profile ?? 'unknown'}${config.profile ? ' (pinned)' : ' (by plan)'} · ticks every minute`
+            : ''}
         </Text>
       </Box>
     )

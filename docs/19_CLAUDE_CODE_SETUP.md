@@ -20,7 +20,7 @@
 
 Windows and Ubuntu each have their own copy of the hooks and of the settings. A change on one side has to be repeated on the other. Nothing in this file is secret: the scripts hold no keys, and the settings block below holds none either.
 
-Not backed up here, because it is specific to one machine: the `env` block of the Ubuntu settings (it routes Claude Code through the local proxy; its keys are named in section 3, "The `env` block") and the `autoMode` allow list. The usage gate was left out until 21.10.2026 (#323) and is backed up in section 4 now; its settings entries are written by its `install.py`, so section 3 does not list them. Also not backed up: its state files `state.json` and `override.json`, which the gate rebuilds from the status line, and its `test_gate.py` and `README.md`, which the gate does not need to run (the README text is summarised in section 4). `previous_statusline.json` is not disposable (the installer writes it owner-only, mode 0600, and tightens an older copy): it holds the status line from before the gate, so keep it in a machine backup together with the gate; without it `install.py remove` drops the status line, and it is then set again by hand from section 3.
+Not backed up here, because it is specific to one machine: the `env` block of the Ubuntu settings (it routes Claude Code through the local proxy; its keys are named in section 3, "The `env` block") and the `autoMode` allow list. The usage gate was left out until 21.10.2026 (#323) and is backed up in section 4 now; its settings entries are written by its `install.py`, so section 3 does not list them. Also not backed up: its state files `state.json` and `override.json`, which the gate rebuilds from the status line, and its `README.md`, which the gate does not need to run (the README text is summarised in section 4); `test_gate.py` is backed up in section 4 since #1193. While the Orchestrator mod runs, `state.json` is also written by `scripts/orch/pace.py` (below). `previous_statusline.json` is not disposable (the installer writes it owner-only, mode 0600, and tightens an older copy): it holds the status line from before the gate, so keep it in a machine backup together with the gate; without it `install.py remove` drops the status line, and it is then set again by hand from section 3.
 
 ## 2. The hooks
 
@@ -33,7 +33,7 @@ Not backed up here, because it is specific to one machine: the `env` block of th
 | `route_advice.sh` (project hook, `.claude/hooks/`) | SessionStart, PostModelSwitch, UserPromptSubmit | Compares the session's model and effort with the Model Routing table in `CLAUDE.md` (keyword heuristic: migration, price, zone, hours, allergen, confirm, escalation and similar go to Opus 5.5 `high`, and only a stall (the same failure after two fix attempts) raises to `xhigh` (Maxi, 2026-11-11); hooks, `domain/`, `agent/`, `deploy` and the rest to Opus 5.5 `high`; GUI, docs, seeds, imports to Sonnet 5.5 `medium`; a prompt that names only Markdown or `docs/` paths and no implementation area stays on Sonnet whatever its topic; a pure search or log read (also asked as "can you search ...") without a changing or debugging verb to Haiku 5.5, checked first so its subject does not count; doc file names such as `docs/13_DEPLOYMENT.md` do not count as code areas; a clause led by fix, implement, refactor or debug that names no GUI, docs or other Sonnet work keeps a mixed prompt off Sonnet in either order ("Fix authentication and update the GUI labels"); what a status update, review fix or run of existing tests is about stays its subject when it ends the prompt in up to three words ("Update the project status after the migration" stays on Sonnet); no keyword but a verb that asks for work (fix, add, run, review, "work on" and the like) to the default; a line without such a verb gets no advice). It compares the exact model ID (`claude-opus-5-5`, a suffix such as `[1m]` allowed) and the effort from `CLAUDE_EFFORT` (the live level Claude Code hands to hooks), else the hook input's `effort` where an event carries it, else `CLAUDE_CODE_EFFORT_LEVEL` (the launch value); an unknown effort is only asked about when `xhigh` is wanted. Never blocks: it shows the user one line and tells Claude to open its reply with it. A session stronger than the prompt needs is pointed at a thread instead of a switch. A line `Route: <model-id> <effort>` as the prompt's first line, right after a wrapper tag, or as the first line after the desktop app's `Task:` line (the brief of a thread, `CLAUDE.md` section 6, "Threads") replaces the keywords: the hook then only checks that the thread runs on what the brief asks for, and a Route line without a valid effort is reported as such. On the first mismatch it tells the thread to do no work and answer only `ROUTE-MISMATCH want=<model> <effort> have=<model> <effort>`, so the coordinating chat can switch the thread and send the brief again; on the same mismatch after that resend it lets the thread carry on and report it; after that it is silent; the count is per requested route, so a switch that only half took also carries on. When the hook does not know the model yet (the desktop app's `SessionStart` omits it, so on every session's first prompt), it does not stop the thread: it is silent when the effort is the routed one and otherwise carries on and reports that the setting could not be checked. It never recommends Fable 5.2 (the table uses it only when Maxi asks); a Fable session whose prompt names Fable is left alone unless the prompt withdraws it ("off Fable", "not on Fable"). Transfer counts as xhigh except as a file or data transfer. It runs in a UTF-8 locale, so German umlauts match without `LANG`. A hook cannot switch a model itself. Silent when model and effort match, for `/task` and `/start` (they check the table themselves), a slash command without arguments, a prompt with a pasted handover block (a `## Handover` heading) or a task id (`T-3.5`, a `/task` mention: `/task` and the work package row decide), a question about model, effort or routing that names no change of its own, subagents, machine-delivered prompts and plain answers such as "ja" or "weiter", and it repeats the same advice only once per session. The user-level `model-router.sh` yields in this repository because `CLAUDE.md` has its own table, so this is the only router here. Since it is a project hook it also runs in threads that do not use `~/.claude` (cloud, Projects) |
 | `agent_limit.sh` (project hook, `.claude/hooks/`) | SessionStart (every kind) | Reads today's row of the "Agents per weekday" table in `CLAUDE.md` (Maxi, 2026-11-02; the day in `Europe/Berlin`) and names it to the user and to Claude: agents at once, a workflow's agents included, and when workflows, ultracode, review and audit agents are worth it. The numbers live only in that table. Never blocks, and silent when the table has no row for the day. A session that runs past midnight keeps the day it started on until it resumes or compacts. On Windows, Git Bash without the zone data falls back to UTC, so the day can be one hour off around midnight |
 | `graphify_ready.sh` (project hook, `.claude/hooks/`) | SessionStart (`startup`, `resume`) | Starts `graphify update .` in the background where `graphify-out/graph.json` is missing: in the session's working folder and in the project folder (Maxi, 2026-11-15; section 5 "Graphify"). One line names the folder being built; silent when every graph exists. Without `graphify` on `PATH` it names the install steps. Never blocks |
-| `usage_gate/gate.py hook` | SessionStart, UserPromptSubmit (first entry of each event) | Exit 2 with a message when this week's usage has reached today's cap (Monday to Wednesday 80 percent, Thursday to Sunday 95), so a new prompt never reaches Claude. Details in section 4. |
+| `usage_gate/gate.py hook` | SessionStart, UserPromptSubmit (first entry of each event) | Exit 2 with a message when this week's usage has reached today's cap (Monday to Wednesday 80 percent, Thursday to Sunday 95; on the Ultra plan the Orchestrator's day budget plus 2, at most 97, #1193), so a new prompt never reaches Claude. Details in section 4. |
 | `merge_gate.sh` (project hook, `.claude/hooks/`) | PreToolUse on shell commands | Guards against a forgotten step, not against a session that tries to get around it. Any command that names `gh pr merge` passes only as `gh pr merge <number> --merge --match-head-commit <full sha>`, with `--delete-branch` after it, checked in the folder the command runs in (the hook input's `cwd`, where gh resolves the PR too); a `cd` in front is refused, it could select another repository; the check for the words ignores case, since PowerShell runs `GH` as `gh`, sees flags on either side of `pr` (`gh -R owner/repo pr merge`, `gh pr -R owner/repo merge`) and joins Bash and PowerShell line continuations first; a wrapped call, another strategy, `--auto`, a branch name, and a commit message or search that names the command are blocked with that form (write such text to a file or as `gh pr merg[e]`). Then, for a PR into `main` whose head is that sha: every check passed (a check that ran twice on the head counts by the run that started last, a queued rerun without a start time counts as the newest, and a run cancelled before it started as the oldest), the branch contains the current `main`, the status version is higher than `main`'s (read from the `> Status:` header line only, exactly three numbers, compared as numbers, so `2.7.00` is no bump over `2.7.0`; `main` and the pull ref are fetched from the repository in the PR's URL, the one gh picked, which can differ from `origin`) (not for a `chore/readme-weekly-*` branch whose changes are all `README.md`, `.github/assets/*.svg` or `png-sources.json`), and a review is clean: Codex's newest state comment names that head without open findings, or a comment by the owner or a collaborator that opens with `Merge gate: <full head sha>` and came after Codex's newest state. `onFailure: "block"` makes a timeout or a crash block too; a missing script does not (the settings line checks for it), because a session whose `CLAUDE_PROJECT_DIR` points elsewhere, for example after a move to another folder, would otherwise have every shell command blocked (seen 21.10.2026). Other commands pass after one grep for `merge` (about 0.1 s on Windows). Needs `jq`, `git` and `gh`. Tests: `api/tests/test_hooks_merge_gate.py`. Known limits: `gh api .../merge`, gh aliases and quoting tricks are not caught. |
 | `session-title.sh` | UserPromptSubmit | Keeps the session title in the form gate, task or topic, branch. Where the task ID follows from the branch it sets the title itself (`hookSpecificOutput.sessionTitle`); where only the topic is known it tells Claude to rename the session. It reads the current title from the input field `session_title`, falling back to the transcript (the desktop app records generated titles there too, a terminal session was not checked). |
 
@@ -434,15 +434,16 @@ wait "$child"
 
 ### usage_gate (Windows; Ubuntu optional)
 
-Blocks new Claude Code prompts once this week's usage reaches today's cap, so the last share of the weekly limit stays for Claude chat and Cowork. Needs only Python 3 (`python` on Windows, `python3` on Ubuntu). Caps by local weekday: Monday to Wednesday 80 percent, Thursday to Sunday 95. No network and no model calls.
+Blocks new Claude Code prompts once this week's usage reaches today's cap, so the last share of the weekly limit stays for Claude chat and Cowork. Needs only Python 3 (`python` on Windows, `python3` on Ubuntu). Caps by local weekday: Monday to Wednesday 80 percent, Thursday to Sunday 95. While `state.json` names the plan profile `ultra` (Maxi's plan is Ultra until 2027-02-10, #1193), the cap is the Orchestrator's day budget instead: the cumulative share of the week target 95 through the end of today (Monday 50, Tuesday to Thursday 6.25, Friday 25, Saturday 6.25, Sunday 0 percent of it; the evening after the Sunday reset is Monday's) plus 2 points, at most 97. Set aside while the plan is Ultra: the weekday caps above, which come back by themselves when the plan name changes. No network and no model calls.
 
 - `gate.py statusline` is the status line: Claude Code hands it `rate_limits.seven_day`, it saves `used_percentage` and `resets_at` to `state.json` next to it and prints `week 41% / cap 80%`. A status line command that existed before is kept: `install.py` wraps it and `gate.py` prints its output instead.
 - `gate.py hook` runs on `UserPromptSubmit` and `SessionStart`. At or above the cap it exits 2 with a message; a session start cannot be blocked, so there it only warns.
 - Override: a prompt containing the sentence held in `OVERRIDE_SENTENCE` goes through and writes `override.json`, which keeps the gate open until the weekly reset.
+- Since the desktop app runs no status line (its feed stopped on 2026-11-19), the Orchestrator mod feeds the gate: every tick `scripts/orch/pace.py` writes the week percent, the weekly reset and the plan profile into `state.json` (only where `~/.claude/usage_gate/` exists). The status line keeps the `plan` it finds there.
 - It never blocks on missing data, a finished week, unreadable files or any error. The status line runs only in the terminal UI; the desktop app, Remote Control and `claude -p` sessions are gated by the hook but do not refresh `state.json`, so they use the last number a terminal session saw. Usage only grows within a week, so an older number can let a prompt through late and never blocks one too early.
 - `install.py` backs up `settings.json` to `settings.json.<timestamp>.bak` (created exclusively with owner-only permissions, with a `-1`, `-2` suffix when the name is taken, so runs within one second keep every backup; read back and compared with the settings before anything changes), writes the new settings to a temporary file in the same folder and swaps it in with `os.replace` (a failed write leaves `settings.json` unchanged; the write is refused with "changed meanwhile" when the file differs from the snapshot the backup was taken from, apart from a small check-then-replace gap that the code marks; `previous_statusline.json` is deleted only after the write succeeded, also when an install makes a stale one obsolete because there is no status line any more). Any argument other than none or `remove` prints a usage line and exits without touching anything, and puts the hook command first in `SessionStart` and `UserPromptSubmit`, and sets the status line likewise. Both commands name the gate by its full path in the config folder (the folder of `CLAUDE_CONFIG_DIR` when set, else `~/.claude`), quoted and with forward slashes, for example `python3 '/home/user/.claude/usage_gate/gate.py' hook` (`python` on Windows), so PowerShell without Git Bash and a moved config folder work alike. The status line command is followed by `bash -c '<the old command>'` when there was one. Running it twice changes nothing; `install.py remove` takes it out again and restores the old status line. A hook entry written by an earlier version of the installer keeps its old command form until `install.py` is run again; a status line already set by the gate also keeps its old command, so remove it with `install.py remove` and install again to get the full-path form. A stale `previous_statusline.json` is also recognised when the current status line is the gate's own without a wrapped command, so a rerun after a failed delete removes it.
 - Windows has it installed since 15.10.2026. The Ubuntu copy of the folder exists, but Ubuntu does not run the gate: its settings carry no gate entry, and the Ubuntu restore below leaves the entries out of the copied hooks.
-- Checked 21.10.2026 (`install.py` as fixed that day: unique backups, atomic write, `CLAUDE_CONFIG_DIR`): the files below are the live copies on Windows and the Ubuntu folder is byte-identical for `gate.py`. They hold no key, token or personal path; the only user-specific text is the German override sentence, which is not secret. Gap: `test_gate.py` (121 lines) is not backed up here; rewrite it from the behaviour above if it is lost.
+- Checked 21.10.2026 (`install.py` as fixed that day: unique backups, atomic write, `CLAUDE_CONFIG_DIR`): the files below are the live copies on Windows and the Ubuntu folder is byte-identical for `gate.py`. They hold no key, token or personal path; the only user-specific text is the German override sentence, which is not secret. `gate.py` and `test_gate.py` below are the versions of #1193 (Ultra cap); they are installed into `~/.claude/usage_gate/` only after that PR is merged, with `python test_gate.py` green first, because a broken gate blocks every prompt.
 
 `~/.claude/usage_gate/gate.py`:
 
@@ -455,9 +456,13 @@ Blocks new Claude Code prompts once this week's usage reaches today's cap, so th
   gate.py hook                      UserPromptSubmit / SessionStart hook: exit 2 with a
                                     message when this week's usage >= today's cap
 
-Caps by local weekday: Mon-Wed 80, Thu-Sun 95. The override sentence in a prompt lets it
-through and keeps the gate open until the weekly reset. Missing or stale data and any
-error never block. No network, no model calls.
+Caps by local weekday: Mon-Wed 80, Thu-Sun 95. While state.json names the plan profile
+"ultra" (the Orchestrator mod writes it, #1193), the cap is instead the weekly schedule
+up to the end of today plus 2 points, at most 97: the share of the week target 95 for
+each day from the one after the reset through today (Mon 50, Tue-Thu 6.25, Fri 25,
+Sat 6.25, Sun 0 percent of it). The override sentence in a prompt lets it through and
+keeps the gate open until the weekly reset. Missing or stale data and any error never
+block. No network, no model calls.
 """
 
 import json
@@ -466,12 +471,17 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 
 DIR = os.environ.get("USAGE_GATE_DIR") or os.path.dirname(os.path.abspath(__file__))
 OVERRIDE_SENTENCE = "Fahre fort, egal ob das Limit erreicht ist oder nicht."
-CAPS = [80, 80, 80, 95, 95, 95, 95]  # Monday first, local time
+CAPS = [80, 80, 80, 95, 95, 95, 95]  # Monday first, local time (any plan but Ultra)
 WEEK = 7 * 86400
+# Ultra (#1193): the Orchestrator's day budget, kept in step with scripts/orch/pace.py.
+WEEK_TARGET = 95.0
+DAY_SHARES = [50.0, 6.25, 6.25, 6.25, 25.0, 6.25, 0.0]  # percent of WEEK_TARGET, Monday first
+ULTRA_MARGIN = 2.0
+ULTRA_MAX = 97.0
 
 
 def path(name):
@@ -493,7 +503,24 @@ def save(name, data):
     os.replace(tmp, path(name))
 
 
-def cap_for(now):
+def ultra_cap(resets, now):
+    """The schedule through the end of today plus the margin; the evening after the reset is the next day's."""
+    start = datetime.fromtimestamp(resets - WEEK)
+    day = start.date() + timedelta(days=0 if start.time() == datetime.min.time() else 1)
+    today = max(datetime.fromtimestamp(now).date(), day)
+    total = 0.0
+    while day <= today:
+        total += DAY_SHARES[day.weekday()]
+        day += timedelta(days=1)
+    return round(min(ULTRA_MAX, WEEK_TARGET * total / 100 + ULTRA_MARGIN), 1)
+
+
+def cap_for(now, state=None):
+    if isinstance(state, dict) and state.get("plan") == "ultra":
+        try:
+            return ultra_cap(float(state["resets_at"]), now)
+        except (KeyError, TypeError, ValueError):
+            pass
     return CAPS[datetime.fromtimestamp(now).weekday()]
 
 
@@ -521,12 +548,12 @@ def check(state, override, now):
     if not current or override_active(override, now):
         return None
     used, resets = current
-    cap = cap_for(now)
+    cap = cap_for(now, state)
     if used < cap:
         return None
     reset = datetime.fromtimestamp(resets).strftime("%a %d.%m. %H:%M")
     return (
-        f"Usage gate: weekly usage {used:.0f}% >= today's cap {cap}%. Prompt blocked; "
+        f"Usage gate: weekly usage {used:.0f}% >= today's cap {cap:g}%. Prompt blocked; "
         f"resets {reset}. To go on anyway, send: {OVERRIDE_SENTENCE}"
     )
 
@@ -564,14 +591,15 @@ def hook(data, now):
 def statusline(raw, wrapped, now):
     try:
         w = json.loads(raw)["rate_limits"]["seven_day"]
-        save(
-            "state.json",
-            {
-                "used_percentage": float(w["used_percentage"]),
-                "resets_at": float(w["resets_at"]),
-                "updated_at": now,
-            },
-        )
+        new = {
+            "used_percentage": float(w["used_percentage"]),
+            "resets_at": float(w["resets_at"]),
+            "updated_at": now,
+        }
+        old = load("state.json")
+        if isinstance(old, dict) and "plan" in old:
+            new["plan"] = old["plan"]  # the status line knows no plan: keep the mod's
+        save("state.json", new)
     except Exception:
         pass  # no rate_limits yet (first response, API key, non-Pro/Max): keep old state
     if wrapped:
@@ -580,10 +608,11 @@ def statusline(raw, wrapped, now):
         out = subprocess.run(wrapped, input=raw, capture_output=True, text=True, timeout=10)
         sys.stdout.write(out.stdout)
         return
-    current = week(load("state.json"), now)
+    state = load("state.json")
+    current = week(state, now)
     if current:
         flag = " override" if override_active(load("override.json"), now) else ""
-        print(f"week {current[0]:.0f}% / cap {cap_for(now)}%{flag}")
+        print(f"week {current[0]:.0f}% / cap {cap_for(now, state):g}%{flag}")
 
 
 def main():
@@ -601,6 +630,183 @@ if __name__ == "__main__":
     except Exception:
         code = 0  # any error lets the prompt through
     sys.exit(code)
+```
+
+`~/.claude/usage_gate/test_gate.py` (run it with `python test_gate.py` in that folder before every install of a changed `gate.py`):
+
+```python
+"""Tests for gate.py. Run: python test_gate.py"""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import gate  # noqa: E402
+
+GATE = os.path.join(HERE, "gate.py")
+# Local noon, Monday 12.10.2026 .. Sunday 18.10.2026
+DAYS = {d: datetime(2026, 10, 12 + i, 12).timestamp() for i, d in enumerate("Mon Tue Wed Thu Fri Sat Sun".split())}
+RESET = datetime(2026, 10, 18, 22).timestamp()  # Sunday evening
+CAP = {"Mon": 80, "Tue": 80, "Wed": 80, "Thu": 95, "Fri": 95, "Sat": 95, "Sun": 95}
+
+
+def state(used, resets=RESET):
+    return {"used_percentage": used, "resets_at": resets, "updated_at": 0}
+
+
+class Check(unittest.TestCase):
+    def test_below_cap_passes(self):
+        for day, now in DAYS.items():
+            self.assertIsNone(gate.check(state(CAP[day] - 0.5), None, now), day)
+
+    def test_at_cap_blocks_per_weekday(self):
+        for day, now in DAYS.items():
+            msg = gate.check(state(CAP[day]), None, now)
+            self.assertIn(f"cap {CAP[day]}%", msg, day)
+
+    def test_thursday_allows_what_wednesday_blocks(self):
+        self.assertIsNotNone(gate.check(state(85), None, DAYS["Wed"]))
+        self.assertIsNone(gate.check(state(85), None, DAYS["Thu"]))
+
+    def test_override_lets_through(self):
+        self.assertIsNone(gate.check(state(99), {"until": RESET}, DAYS["Fri"]))
+
+    def test_override_expired_after_reset(self):
+        after = RESET + 3600
+        # new window already saved at 99%: the old override no longer helps
+        self.assertIsNotNone(gate.check(state(99, RESET + gate.WEEK), {"until": RESET}, after))
+
+    def test_missing_or_stale_state_passes(self):
+        now = DAYS["Mon"]
+        self.assertIsNone(gate.check(None, None, now))
+        self.assertIsNone(gate.check({"used_percentage": "x"}, None, now))
+        self.assertIsNone(gate.check(state(100, resets=now - 1), None, now))
+
+    def test_override_sentence_matching(self):
+        self.assertTrue(gate.is_override("ok.\nFahre fort,  egal ob das Limit erreicht ist oder nicht"))
+        self.assertFalse(gate.is_override("Fahre fort"))
+
+    def test_override_until(self):
+        self.assertEqual(gate.override_until(state(90), DAYS["Fri"]), RESET)
+        self.assertEqual(gate.override_until(state(90), RESET + 10), RESET + gate.WEEK)
+        self.assertEqual(gate.override_until(None, 1000.0), 1000.0 + gate.WEEK)
+
+
+class Script(unittest.TestCase):
+    """End to end through the script, as Claude Code calls it."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.env = dict(os.environ, USAGE_GATE_DIR=self.dir)
+
+    def run_gate(self, payload, *args):
+        raw = payload if isinstance(payload, str) else json.dumps(payload)
+        return subprocess.run(
+            [sys.executable, GATE, *args], input=raw.encode(), capture_output=True, env=self.env
+        )
+
+    def write_state(self, used):
+        with open(os.path.join(self.dir, "state.json"), "w") as f:
+            json.dump(state(used, time.time() + 86400), f)
+
+    def prompt(self, text):
+        return self.run_gate({"hook_event_name": "UserPromptSubmit", "prompt": text}, "hook")
+
+    def test_blocks_then_override_opens(self):
+        self.write_state(100)
+        r = self.prompt("hello")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn(b"Usage gate", r.stderr)
+        self.assertEqual(self.prompt(gate.OVERRIDE_SENTENCE).returncode, 0)
+        self.assertEqual(self.prompt("next").returncode, 0)
+
+    def test_session_start_warns(self):
+        self.write_state(100)
+        r = self.run_gate({"hook_event_name": "SessionStart", "source": "startup"}, "hook")
+        self.assertEqual(r.returncode, 2)
+        self.assertIn(b"cannot be blocked", r.stderr)
+
+    def test_missing_state_and_bad_input_pass(self):
+        self.assertEqual(self.prompt("hello").returncode, 0)
+        self.assertEqual(self.run_gate("not json", "hook").returncode, 0)
+        self.assertEqual(self.run_gate("", "hook").returncode, 0)
+
+    def test_statusline_saves_state_and_keeps_it_without_rate_limits(self):
+        resets = time.time() + 86400
+        data = {"rate_limits": {"seven_day": {"used_percentage": 41.2, "resets_at": resets}}}
+        r = self.run_gate(data, "statusline")
+        self.assertIn(b"week 41%", r.stdout)
+        self.run_gate({"model": {"id": "x"}}, "statusline")
+        with open(os.path.join(self.dir, "state.json")) as f:
+            saved = json.load(f)
+        self.assertEqual((saved["used_percentage"], saved["resets_at"]), (41.2, resets))
+
+    def test_statusline_wraps_command(self):
+        cmd = [sys.executable, "-c", "import sys; print('wrapped:' + sys.stdin.read())"]
+        r = self.run_gate('{"a": 1}', "statusline", *cmd)
+        self.assertEqual(r.stdout.decode().strip(), 'wrapped:{"a": 1}')
+
+
+
+# Ultra (#1193): a week that reset on Sunday 06.12.2026 21:00 local and resets 13.12. 21:00.
+U_RESET = datetime(2026, 12, 13, 21).timestamp()
+U_DAY = {d: datetime(2026, 12, 7 + i, 12).timestamp() for i, d in enumerate("Mon Tue Wed Thu Fri Sat Sun".split())}
+U_CAP = {"Mon": 49.5, "Tue": 55.4, "Wed": 61.4, "Thu": 67.3, "Fri": 91.1, "Sat": 97.0, "Sun": 97.0}
+
+
+def ultra(used, resets=U_RESET):
+    return {"used_percentage": used, "resets_at": resets, "updated_at": 0, "plan": "ultra"}
+
+
+class Ultra(unittest.TestCase):
+    def test_cap_is_the_schedule_through_today_plus_two_at_most_97(self):
+        for day, now in U_DAY.items():
+            self.assertEqual(gate.cap_for(now, ultra(0)), U_CAP[day], day)
+
+    def test_the_evening_after_the_reset_belongs_to_monday(self):
+        sunday_evening = datetime(2026, 12, 6, 22).timestamp()
+        self.assertEqual(gate.cap_for(sunday_evening, ultra(0)), U_CAP["Mon"])
+
+    def test_blocks_above_the_cap_and_passes_the_override(self):
+        self.assertIsNone(gate.check(ultra(91.0), None, U_DAY["Fri"]))
+        msg = gate.check(ultra(91.1), None, U_DAY["Fri"])
+        self.assertIn("cap 91.1%", msg)
+        self.assertIn(gate.OVERRIDE_SENTENCE, msg)
+        self.assertIsNone(gate.check(ultra(99), {"until": U_RESET}, U_DAY["Fri"]))
+
+    def test_a_tuesday_blocks_what_the_max_caps_would_pass(self):
+        self.assertIsNotNone(gate.check(ultra(60), None, U_DAY["Tue"]))
+        self.assertIsNone(gate.check(dict(ultra(60), plan="max"), None, U_DAY["Tue"]))
+
+    def test_without_a_plan_the_weekday_caps_hold(self):
+        self.assertEqual(gate.cap_for(U_DAY["Mon"], state(0)), 80)
+        self.assertEqual(gate.cap_for(U_DAY["Mon"], {"plan": "ultra"}), 80)
+
+    def test_statusline_keeps_the_plan_the_mod_wrote(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "state.json"), "w") as f:
+            json.dump(ultra(10), f)
+        data = {"rate_limits": {"seven_day": {"used_percentage": 12, "resets_at": U_RESET}}}
+        subprocess.run(
+            [sys.executable, GATE, "statusline"],
+            input=json.dumps(data).encode(),
+            capture_output=True,
+            env={**os.environ, "USAGE_GATE_DIR": d},
+            check=True,
+        )
+        with open(os.path.join(d, "state.json")) as f:
+            saved = json.load(f)
+        self.assertEqual((saved["used_percentage"], saved["plan"]), (12, "ultra"))
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
 ```
 
 `~/.claude/usage_gate/install.py`:
@@ -884,7 +1090,7 @@ The mod `orchestrator` is the clock of an Orchestrator round (`.claude/commands/
 3. The app asks once "Turn on the mods Claude writes in this session?" in default or plan mode: Maxi answers `Turn them on`. In bypass mode it turns them on by itself. The mod loads when the turn ends.
 4. Maxi types `/orch on C:/Users/Maxi/Documents/GitHub/Maex-Voice-Agent` (absolute, forward slashes, no trailing slash). Only a command he types starts the clock; `/orch status` shows the line, `/orch off` stops it.
 
-Checks after a change to the mod (Git Bash, in the checkout; `claude.exe` of the desktop app, for example `C:/Users/Maxi/AppData/Roaming/Claude/claude-code/2.1.341/<hash>/claude.exe`): `claude.exe plugin validate .claude/orchestrator/mod` (the warnings for a missing author and icon are expected) and `claude.exe plugin test .claude/orchestrator/mod`; the pace core: `py -3.14 -m pytest -q -p no:cacheprovider --noconftest api/tests/test_scripts_orch_pace.py`. Live results of the mod and of the Projects (beta) tests: `.claude/orchestrator/capabilities.md`. A copy that is already loaded changes only after `/reload-plugins` or a new session.
+Checks after a change to the mod (Git Bash, in the checkout; `claude.exe` of the desktop app, for example `C:/Users/Maxi/AppData/Roaming/Claude/claude-code/2.1.341/<hash>/claude.exe`): `claude.exe plugin validate .claude/orchestrator/mod` (the warnings for a missing author and icon are expected) and `claude.exe plugin test .claude/orchestrator/mod`; the pace core: `py -3.14 -m pytest -q -p no:cacheprovider --noconftest api/tests/test_scripts_orch_pace.py`. Live results of the mod and of the Projects (beta) tests: `.claude/orchestrator/capabilities.md`. Every tick also appends one row to `~/.claude/orchestrator/burn.csv` (UTC time, week percent, plan, mode, working Opus and Sonnet lanes, ship lane working, heavy step granted; #1194 reads it) and feeds the usage gate's `state.json`; a failed write shows as an error in the pane. Tests point both elsewhere with `ORCH_BURN_LOG` and `USAGE_GATE_DIR`. A copy that is already loaded changes only after `/reload-plugins` or a new session.
 
 ### Ubuntu threads for projects and claude.ai
 

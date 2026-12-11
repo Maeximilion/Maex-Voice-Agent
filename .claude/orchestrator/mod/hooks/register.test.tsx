@@ -17,7 +17,9 @@ import {
   parsePace,
   parseUsage,
   safeCall,
+  sessionBlock,
   toReport,
+  unpinNote,
   WAKE_GAP_MS,
   wakeKey,
   wakeText,
@@ -79,6 +81,7 @@ function world(on: On) {
     submits: [] as Record<string, unknown>[],
     notices: [] as { text: string; key?: string }[],
     mcp: 0,
+    usage: USAGE,
   }
   on('session.id', () => ({ value: 'S1' }))
   on('command.register', () => ({ value: { command: 'orch' } }))
@@ -100,7 +103,7 @@ function world(on: On) {
   })
   on('tool.call', (_, e) => {
     w.calls.push(String(e.tool))
-    return e.tool === USAGE_TOOL ? ({ result: {}, text: USAGE } as never) : { result: 'ran' }
+    return e.tool === USAGE_TOOL ? ({ result: {}, text: w.usage } as never) : { result: 'ran' }
   })
   on('process.run', async (_, e) => {
     w.runs.push(e as Run)
@@ -162,7 +165,15 @@ async function startOn($: Engine, on: On) {
 // ---------------------------------------------------------------- pure parts
 
 test('parseUsage reads the 5-hour and the weekly all-models window', () => {
-  expect(parseUsage(USAGE, T0)).toEqual({ used5h: 24, resetsAt: '2026-12-10T15:10:00.191Z', weekPct: 7 })
+  expect(parseUsage(USAGE, T0)).toEqual({
+    used5h: 24,
+    resetsAt: '2026-12-10T15:10:00.191Z',
+    weekPct: 7,
+    plan: 'Ultra',
+    weekResetsAt: '2026-12-13T20:00:00.192Z',
+    fiveListed: true,
+    assumedReset: false,
+  })
   expect(parseUsage({ content: [{ type: 'text', text: USAGE }] }, T0)).toEqual(parseUsage(USAGE, T0))
   expect(parseUsage(JSON.parse(USAGE), T0)).toEqual(parseUsage(USAGE, T0))
   expect(parseUsage(JSON.stringify({ plan: { status: 'unavailable' } }), T0)).toBe('plan usage is unavailable')
@@ -180,6 +191,10 @@ test('an unused 5-hour window without a reset counts as a fresh one from now; a 
     used5h: 0,
     resetsAt: '2026-12-10T17:00:00.000Z',
     weekPct: 7,
+    plan: null,
+    weekResetsAt: null,
+    fiveListed: true,
+    assumedReset: true,
   })
   expect(parseUsage(windows({ percentUsed: 10 }), T0)).toBe('usage window values are missing')
 })
@@ -191,6 +206,10 @@ test('a fresh window that get_usage leaves out counts as unused from now; a miss
     used5h: 0,
     resetsAt: '2026-12-10T17:00:00.000Z',
     weekPct: 7,
+    plan: null,
+    weekResetsAt: null,
+    fiveListed: false,
+    assumedReset: true,
   })
   expect(parseUsage(weekOnly('5-hour limit'), T0)).toBe('usage lacks the weekly all-models window')
 })
@@ -204,6 +223,10 @@ test('a config from the transcript is checked: a bad repo, pin or stop counts as
   expect(isValidConfig(config({ weeklyStop: 0 }) as never)).toBe(false)
   expect(isValidConfig(config({ weeklyStop: '90' }) as never)).toBe(false)
   expect(isValidConfig(config({ active: 'yes' }) as never)).toBe(false)
+  // A config from before #1193 has no profile; a pinned one must be known.
+  expect(isValidConfig(config({ profile: 'ultra', pin: 'ULTRA' }) as never)).toBe(true)
+  expect(isValidConfig(config({ profile: null }) as never)).toBe(true)
+  expect(isValidConfig(config({ profile: 'pro' }) as never)).toBe(false)
 })
 
 test('parsePace refuses an object without a one-line ORCH-STATUS line', () => {
@@ -258,7 +281,12 @@ test('toReport checks each field', () => {
     next_item_trigger: false,
     reserved: 6,
   }
-  expect(toReport(good, T0)).toEqual({ ...good, at: T0 })
+  expect(toReport(good, T0)).toEqual({ ...good, ship_working: true, heavy_granted: false, at: T0 })
+  expect(toReport({ ...good, ship_working: false, heavy_granted: true }, T0)).toMatchObject({
+    ship_working: false,
+    heavy_granted: true,
+  })
+  expect(typeof toReport({ ...good, heavy_granted: 'yes' }, T0)).toBe('string')
   expect(toReport({ ...good, last_release: null }, T0)).toMatchObject({ last_release: null })
   expect(typeof toReport({ ...good, working_opus: -1 }, T0)).toBe('string')
   expect(typeof toReport({ ...good, working_sonnet: 1.5 }, T0)).toBe('string')
@@ -287,6 +315,7 @@ test('S5 verdict: guarded tools need a composer or bridge turn in the active ses
   }
   expect(guardVerdict('Read', true, null)).toBe(null)
   expect(parseMode('super-slow')).toBe('SUPER_SLOW')
+  expect(parseMode('ultra')).toBe('ULTRA')
   expect(parseMode('fast')).toBe(null)
 })
 
@@ -349,6 +378,12 @@ test('/orch on ticks: usage, pace.py with the tick JSON, one wake without asUser
     next_item_trigger: false,
     now: '2026-12-10T12:00:00.000Z',
     pin_mode: null,
+    plan: 'Ultra',
+    profile: null,
+    week_resets_at: '2026-12-13T20:00:00.192Z',
+    five_listed: true,
+    heavy_granted: false,
+    record: true,
   })
   // The command's own tick never wakes; the next minute tick delivers the pending wake.
   expect(w.submits.length).toBe(0)
@@ -670,4 +705,193 @@ test('the pane in a fork that brought the config back shows only that the clock 
   await ui.unmount()
   await w.clock.advance(3 * MIN)
   expect(w.runs).toEqual([])
+})
+
+// ---------------------------------------------------------------- #1193: plan profiles
+
+const ultraLine = (mode: string, ahead: string, release = 'yes', reason = 'ok') =>
+  `ORCH-STATUS mode=${mode} ahead=${ahead} today=25/89.1 day_end=23:00Z release=${release} reason=${reason} lanes=0/5 heavy=yes week=25/97 agents=8 profile=ultra`
+const ultraPace = (over: Partial<Pace> = {}): Pace =>
+  pace({
+    mode: 'ULTRA',
+    ahead: -53.2,
+    profile: 'ultra',
+    cap: 89.06,
+    day_end: '2026-12-11T23:00:00+00:00',
+    unpin: false,
+    record_error: null,
+    line: ultraLine('ULTRA', '-53.2'),
+    ...over,
+  })
+const WEEK_ONLY = JSON.stringify({
+  plan: {
+    status: 'ok',
+    plan: 'Ultra',
+    windows: [{ label: 'Weekly · all models', percentUsed: 25, resetsAt: '2026-12-13T20:00:00.192Z' }],
+  },
+})
+
+test('item 12: an assumed 5-hour reset stays until it passes or a real one appears', () => {
+  const first = parseUsage(WEEK_ONLY, T0) as never as Parameters<typeof parseUsage>[2] & object
+  expect(first).toMatchObject({ resetsAt: '2026-12-10T17:00:00.000Z', assumedReset: true, fiveListed: false })
+  const reading = { ...(first as object), readingAt: T0 } as never
+  expect(parseUsage(WEEK_ONLY, T0 + 7 * MIN, reading)).toMatchObject({ resetsAt: '2026-12-10T17:00:00.000Z' })
+  // Past the assumed reset: a new one from now.
+  expect(parseUsage(WEEK_ONLY, T0 + 301 * MIN, reading)).toMatchObject({ resetsAt: '2026-12-10T22:01:00.000Z' })
+  // A real window replaces it.
+  expect(parseUsage(USAGE, T0 + MIN, reading)).toMatchObject({ resetsAt: '2026-12-10T15:10:00.191Z', assumedReset: false })
+  // A reading kept from an older mod has no flag: a fresh assumption, as before.
+  const old = { used5h: 0, resetsAt: '2026-12-10T16:00:00.000Z', weekPct: 7, readingAt: T0 }
+  expect(parseUsage(WEEK_ONLY, T0 + MIN, old)).toMatchObject({ resetsAt: '2026-12-10T17:01:00.000Z' })
+})
+
+test('item 12: minute ticks in a fresh window send pace.py the same reset', async ($, on) => {
+  const w = world(on)
+  w.usage = WEEK_ONLY
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed(`on ${REPO}`))
+  await w.clock.advance(5 * MIN)
+  const resets = new Set(w.runs.map(r => stdinOf(r).resets_at))
+  expect([...resets]).toEqual(['2026-12-10T17:00:00.000Z'])
+  expect(stdinOf(w.runs[0]).five_listed).toBe(false)
+})
+
+test('a usage read that fails ("plan usage is unavailable") stays soft: the last reading ticks on', async ($, on) => {
+  const { w } = await startOn($, on)
+  w.usage = JSON.stringify({ plan: { status: 'unavailable' } })
+  await w.clock.advance(MIN)
+  expect(w.runs.length).toBe(2)
+  expect(stdinOf(w.runs[1]).week_pct).toBe(7)
+  expect(w.notices.filter(n => n.key === 'ticks-failed').length).toBe(0)
+  const status = JSON.parse(String((await $.tool.call({ tool: 'mcp__orchestrator__status' })).result))
+  expect(status.errors.map((e: { text: string }) => e.text)).toEqual(['plan usage is unavailable'])
+})
+
+test('parsePace reads the profile keys; a pace.py from before #1193 counts as the max profile', () => {
+  expect(parsePace(JSON.stringify(ultraPace()))).toMatchObject({ profile: 'ultra', cap: 89.06, unpin: false })
+  const { profile, cap, day_end, unpin, record_error, ...old } = pace()
+  expect(parsePace(JSON.stringify(old))).toMatchObject({ profile: 'max', cap: null, day_end: null, unpin: false })
+  expect(parsePace(JSON.stringify(pace({ mode: 'ULTRA' })))).toMatchObject({ mode: 'ULTRA' })
+})
+
+test('a pinned fast mode that ended is cleared and the head is told once', async ($, on) => {
+  const { w } = await startOn($, on)
+  await w.clock.advance(MIN)
+  expect(w.submits.length).toBe(1)
+  await $.command.run(typed('pin ultra'))
+  expect(stdinOf(w.runs[w.runs.length - 1]).pin_mode).toBe('ULTRA')
+  w.pace = ultraPace({ mode: 'TURBO', ahead: -9.5, unpin: true, line: ultraLine('TURBO', '-9.5') })
+  await w.clock.advance(3 * MIN)
+  const told = w.submits.filter(s => String(s.text).includes(unpinNote('ULTRA')))
+  expect(told.length).toBe(1)
+  expect(String(told[0]?.text)).toBe(wakeText(ultraLine('TURBO', '-9.5'), unpinNote('ULTRA')))
+  expect(stdinOf(w.runs[w.runs.length - 1]).pin_mode).toBe(null)
+  expect((await $.command.run(typed('status'))).text).not.toContain('mode pinned')
+})
+
+test('ultra profile: Turbo and Ultra wake again after a 2-point move; Normal does not', async ($, on) => {
+  const { w } = await startOn($, on)
+  w.pace = ultraPace()
+  await w.clock.advance(MIN)
+  expect(w.submits.length).toBe(1)
+  w.pace = ultraPace({ ahead: -51.5 })
+  await w.clock.advance(4 * MIN)
+  expect(w.submits.length).toBe(1)
+  w.pace = ultraPace({ ahead: -51.2, line: ultraLine('ULTRA', '-51.2') })
+  await w.clock.advance(MIN)
+  expect(w.submits.length).toBe(2)
+  // Normal in the ultra profile: moves alone wake nobody.
+  w.pace = ultraPace({ mode: 'NORMAL', ahead: 0, line: ultraLine('NORMAL', '+0.0') })
+  await w.clock.advance(4 * MIN)
+  const n = w.submits.length
+  w.pace = ultraPace({ mode: 'NORMAL', ahead: 2.5, line: ultraLine('NORMAL', '+2.5') })
+  await w.clock.advance(4 * MIN)
+  expect(w.submits.length).toBe(n)
+})
+
+test('ultra profile: a heartbeat every 50 quiet minutes with no lane working, holds included', async ($, on) => {
+  const { w } = await startOn($, on)
+  w.pace = ultraPace({ hold: 'budget', release: false, reason: 'hold budget', line: ultraLine('ULTRA', '-53.2', 'no', 'hold-budget') })
+  await w.clock.advance(MIN)
+  const n = w.submits.length
+  await w.clock.advance(49 * MIN)
+  expect(w.submits.length).toBe(n)
+  await w.clock.advance(MIN)
+  expect(w.submits.length).toBe(n + 1)
+  expect(w.notices.filter(x => x.key === 'budget').length).toBe(1)
+})
+
+test('decideWake: the ultra heartbeat beats without working lanes', () => {
+  const woke = { lastAt: T0, line: null, pending: false, count: 1 }
+  expect(decideWake(woke, false, 0, T0 + HEARTBEAT_MS, true)).toEqual({ wake: true, pending: false })
+  expect(decideWake(woke, false, 0, T0 + HEARTBEAT_MS - 1, true)).toEqual({ wake: false, pending: false })
+})
+
+test('guard: the budget hold or the weekly stop denies new sessions even in the person\'s turn', async ($, on) => {
+  expect(sessionBlock(null)).toBe(null)
+  expect(sessionBlock(parsePace(JSON.stringify(ultraPace({ hold: 'budget' }))) as never)).toContain('share')
+  expect(sessionBlock(parsePace(JSON.stringify(pace({ week_stopped: true }))) as never)).toContain('weekly stop')
+  expect(sessionBlock(parsePace(JSON.stringify(pace({ hold: 'wall' }))) as never)).toBe(null)
+  const blocked = guardVerdict('mcp__ccd_session__start_session', true, 'composer', 'the weekly stop is on')
+  expect(blocked).toContain('/orch off')
+  expect(guardVerdict('CronCreate', true, 'composer', 'the weekly stop is on')).toBe(null)
+  expect(guardVerdict('mcp__ccd_session__start_session', false, null, 'the weekly stop is on')).toBe(null)
+
+  const { w } = await startOn($, on)
+  w.pace = ultraPace({ hold: 'budget', release: false, reason: 'hold budget' })
+  await w.clock.advance(MIN)
+  await $.prompt.submit({ text: 'please', origin: { kind: 'composer' } } as never)
+  const denied = await $.tool.call({ tool: 'mcp__ccd_session__start_session', prompt: 'x' } as never)
+  expect(denied.deny ?? denied.text).toContain("today's share")
+  await $.tool.call({ tool: 'CronCreate', cron: '0 * * * *', prompt: 'x' } as never)
+  expect(w.calls.includes('CronCreate')).toBe(true)
+  expect(w.calls.includes('mcp__ccd_session__start_session')).toBe(false)
+})
+
+test('/orch profile pins a profile; plan hands it back; a record error shows as an error', async ($, on) => {
+  const { w } = await startOn($, on)
+  await $.command.run(typed('profile max'))
+  expect(stdinOf(w.runs[w.runs.length - 1]).profile).toBe('max')
+  expect((await $.command.run(typed('status'))).text).toContain('profile max pinned')
+  await $.command.run(typed('profile plan'))
+  expect(stdinOf(w.runs[w.runs.length - 1]).profile).toBe(null)
+  expect((await $.command.run(typed('profile pro'))).text).toContain('ultra or max')
+  w.pace = pace({ record_error: 'burn log: denied' })
+  await w.clock.advance(MIN)
+  const status = JSON.parse(String((await $.tool.call({ tool: 'mcp__orchestrator__status' })).result))
+  expect(status.errors.map((e: { text: string }) => e.text)).toContain('record: burn log: denied')
+})
+
+test('the pane in the ultra profile shows today against the cap and hides an unlisted 5-hour window', async ($, on) => {
+  const w = world(on)
+  w.usage = WEEK_ONLY
+  w.pace = ultraPace()
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(typed(`on ${REPO}`))
+  await w.clock.settle()
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /25 % of cap 89.1 % · ahead -53.2 · Ultra · next day 00:00 Berlin/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /% used · reset/ })).toBe(undefined)
+  expect(await ui.find({ type: 'Text', text: /profile ultra \(by plan\)/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: 'Ultra · now' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('a pin Maxi changes while an unpinning tick runs stays', async ($, on) => {
+  const { w } = await startOn($, on)
+  await $.command.run(typed('pin ultra'))
+  w.pace = ultraPace({ mode: 'TURBO', ahead: -9.5, unpin: true, line: ultraLine('TURBO', '-9.5') })
+  let open: () => void = () => {}
+  w.gate = new Promise<void>(resolve => {
+    open = resolve
+  })
+  await w.clock.advance(MIN)
+  await $.command.run(typed('pin slow'))
+  w.gate = null
+  open()
+  await w.clock.settle()
+  expect((await $.command.run(typed('status'))).text).toContain('mode pinned')
+  w.pace = pace({ mode: 'SLOW', line: line('SLOW', 'yes', 'ok') })
+  await w.clock.advance(MIN)
+  expect(stdinOf(w.runs[w.runs.length - 1]).pin_mode).toBe('SLOW')
 })
