@@ -257,6 +257,8 @@ class MenuIntake(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The review's rows (`dashboard/review.py`, op009); None before the first save.
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class MenuIntakeFile(Base):

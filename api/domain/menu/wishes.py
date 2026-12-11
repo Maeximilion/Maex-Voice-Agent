@@ -45,7 +45,7 @@ _REMOVE = frozenset({"ohne", "kein", "keine", "keinen", "keinem"})
 _ADD = frozenset({"mit", "extra"})
 _INSTEAD = frozenset({"statt", "anstatt"})
 # After a removal, what follows these is wished instead: "ohne Huhn, dafür Tofu".
-_SWAP = frozenset({"dafuer", "sondern", "lieber", "stattdessen"})
+_SWAP = frozenset({"dafuer", "sondern", "lieber", "stattdessen", "anstattdessen"})
 _LEAD_FILLER = frozenset({"bitte", "aber", "und", "dann", "dafuer"})
 # Verbindet Teile eines Wunsches, ohne selbst etwas zu wuenschen.
 _GLUE = frozenset({"gern", "gerne", "dazu", "noch", "als", "die", "der", "das", "den"})
@@ -2501,6 +2501,12 @@ def opens_with_allergy(text: str) -> bool:
     return False
 
 
+def is_wish_word(word: str) -> bool:
+    """Does the word open or join a wish ("ohne", "mit", "aber")? A count in
+    front of a dish skips no such word (#1110)."""
+    return fold(word) in _REMOVE | _ADD | _INSTEAD | _SWAP | _LEAD_FILLER
+
+
 def has_number(wish: str) -> bool:
     """Steht eine Zahl im Wunsch ("mit 2 Soßen")? Dann gilt Regel A: eine zweite
     Zahl neben der Nummer wird nachgefragt, nie als Wunsch abgetrennt. Artikel
@@ -2529,7 +2535,9 @@ def names_it(name: str, wish: str) -> bool:
     # Garnelen aus "Sommerrollen mit Garnelen", ist aber ein Wunsch (Codex PR
     # #139).
     said = [w for w in words if w not in _LEAD_FILLER]
-    named = _words(name)
+    # The same words dropped from the name: "mit Pommes und Salat" is the name
+    # "Schnitzel mit Pommes und Salat" (#1110 deep review).
+    named = [w for w in _words(name) if w not in _LEAD_FILLER]
     return bool(said) and any(
         named[i : i + len(said)] == said for i in range(len(named) - len(said) + 1)
     )

@@ -356,6 +356,39 @@ zerlegt, der Wunsch gehört dann zu seinem Teil (`positions[].wish`). Der Satz
 zur Allergie ist ein Entwurf und wird vor dem Echtbetrieb mit dem Rechts-Check
 abgestimmt (docs/09); der Wortlaut des Küchenhinweises steht fest (E14).
 
+**A dish behind a wish (#1110).** A wish runs to the end of the sentence, so
+a dish said behind it would end in the kitchen note. The search asks
+(`ambiguous`, say „Gehört „…“ zu Ihrem Wunsch bei …, oder möchten Sie das
+zusätzlich bestellen?") when the wish holds a card number („die 13, kein
+Koriander und die S12") or a piece behind „und", a comma, a full stop, „oder",
+„plus", „dazu" or a dash starts the way a name or alias of the card starts
+(„die 13, keine Zwiebeln und Ente", „die 13 ohne Koriander und Soße" with
+„Soße Chop Suey" on the card). It asks as well for a piece the card does not
+have when it reads as an order: an article or a count in front („…, und eine
+Pad Thai", „zwei Schnitzel") or a joiner at the start of a new sentence („die
+13 ohne Zwiebeln. Und Schnitzel"); an allergy with its article („und eine
+Sesamallergie") is none (Maxi, 08.12.2026). An ingredient that only stands
+inside a name („Zwiebeln" in „Rind mit Zwiebeln") stays in the wish, also where
+the sentence would otherwise be cut into positions („die 13 ohne Koriander und
+Zwiebeln" is the 13 with that note, not the 13 and the 40). Only a dish named
+in full behind a removal stays a position of its own („die 23 ohne Karotten
+und Pho Bo"); the start of a name is asked about. A card number the name search would strip („die 13, aber mit
+Garnelen", „Frühlingsrollen, doch die 24") makes the search ask for the
+number instead of taking the dish named like the wish; a number followed by a
+dish name is its count („die 2 Frühlingsrollen", also „die 2 Stück" or „die 2
+großen Frühlingsrollen", never across a pause, „und" or a wish word). Since
+the deep review of 08.12.2026: a dish named in full stays a dish of its own
+behind a wish, also with „mit" in its name („Rind mit Zwiebeln", „Chop Suey
+mit Huhn"), in another spelling („Wan Tan Suppe", „Miso Suppe", „Gebratenen
+Reis") or behind a lead word („und auch Frühlingsrollen"); a dish said with
+its own number („Pho Bo die 13") is that dish; a number not on the card says
+so; a code counts as a card number unless it is a word of a name
+(„Rumpsteak 200g") or a count („x2"); a wish that is the rest of the dish's
+own name („Schnitzel mit Pommes und Salat") hides no dish; only the piece
+with the hidden dish asks, the positions in front of it stay booked („Pho Bo
+und Pad Thai ohne Erdnüsse plus Gyoza"); and a closing word after a full stop
+(„Und danke.") orders nothing.
+
 **Harte Regel:** Der Agent darf nur eine Position übernehmen, die eine `menu_item_id` aus diesem Tool trägt. Bei `ambiguous` wird nachgefragt, nicht gewählt.
 
 ---
@@ -724,7 +757,7 @@ as every other request (the token is checked before the body's error is, also fo
 
 - Guest data, so two more headers are required (docs/23 §8, `core/ops_reason.py`):
   `X-Ops-Reason: <category> #<number>`, the category one of `restaurant_report`, `guest_complaint`,
-  `alarm`, `data_request` and the number a ticket or issue number of one to nine digits, never free
+  `alarm`, `data_request` (the menu import alone also takes `menu_change`, #572) and the number a ticket or issue number of one to nine digits, never free
   text; and `X-Ops-Actor: <operator account>`. A missing or malformed header: 400 `invalid_input`,
   nothing read, nothing written.
 - Before a row is read the stack writes and commits `audit_log`: actor `operator:<account>`, action
@@ -823,3 +856,37 @@ wrong customer changes nobody's restaurant. A missing reason or account is 400 `
   missing field never signs out every device. A PIN is taken as any short text and refused by the
   domain, so no validation message is built around one.
 - Not measured: none of these is on a call's path.
+
+### Menu import (#572 PR 2)
+
+`POST /v1/ops/menu/import` takes a ready CSV set of docs/14 and replaces `scripts/import_menu.py`
+on a customer's server. Headers as for the access steps: `OPS_TOKEN`, `X-Ops-Customer`,
+`X-Ops-Reason` (usually `menu_change #<ticket>`; `core/ops_reason.py` `MENU_REASONS`, a category no
+other ops route takes) and `X-Ops-Actor`.
+
+| Field | Meaning |
+|---|---|
+| `files` | `{"menu_items.csv": "<text>", ...}`: `menu_items.csv` required, `item_options.csv`, `item_allergens.csv` and `item_aliases.csv` optional (a missing file leaves that part as it is); at most 500,000 characters each (`schemas/ops.py` `MAX_CSV_CHARS`; through the dashboard the proxy's 256 KB per request is the tighter limit, about 160,000 characters for all four); any other name is `invalid_input` |
+| `dry_run` | default `true`: every row goes to the database and is rolled back |
+| `apply_price_changes` | default `false`: changed prices of dishes already on the menu are listed, not applied (T-4.9) |
+| `deactivate_missing` | default `false`: dishes not in the file become inactive (register as the source); more than half of the active menu is always refused, there is no switch for it here |
+
+The answer is `{"tenant", "errors", "warnings", "problem", "unclear", "report"}`: `errors` are
+the files' own faults from `importer.parse` (nothing is sent to the database; a field holding
+U+FFFD, a file that was not UTF-8, is one), `problem` one sentence why there is no report (more
+than half of the menu, the same number twice, a row the database refused: nothing stored; or a
+commit whose outcome is unknown, the one case with `unclear` true), and `report` the importer's
+`Report` with `changed`. The stack's audit row is the importer's own `menu.imported`, written
+only when a real import changed something, with `actor` `operator:<account>` and `reason` and
+`reference` in its payload as every ops audit row has them. The importer locks the tenant's dishes
+`FOR NO KEY UPDATE`: a second import waits, an order line that references a dish does not.
+
+The dashboard's menu page (`/customers/<key>/menu`, behind the step-up) sends a check (a dry
+run) first; the import button appears only on the page of a clean check, carries that check's
+fingerprint of files and switches and the page's one-time token, which is bound to that
+fingerprint, and is refused when either changed. The import reads the menu again: with
+`deactivate_missing` a dish added between check and import is deactivated though the check did
+not list it. A text field's CRLF line breaks are sent as LF, as the script reads them. The import
+is asked within 25 seconds in all (`IMPORT_DEADLINE_SECONDS`, below the proxy's 30 s `response_header_timeout`, so the page always comes back); a missed deadline or a failed ask
+is `_unclear`. Both requests are in the operator's audit (`customer.menu_import_asked`, then
+`_done`, `_not_done` or `_unclear`).
