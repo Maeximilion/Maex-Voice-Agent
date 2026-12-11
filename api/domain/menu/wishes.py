@@ -1384,11 +1384,12 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
     named = _allergy_words(words)
     if named:
         plain = _clean(_FILLER_CLAUSE.sub(" ", text).strip())
-        if plain != text:
-            text = plain
-            tokens, words = _tokens(text)
-            named = _allergy_words(words)
-    if named:
+        plain_tokens, plain_words = _tokens(plain)
+        plain_named = _allergy_words(plain_words)
+        # Kept as said when the filler's "kein" made the allergy word
+        # ("Laktose vertrage ich, kein Problem, aber Nuesse nicht").
+        if plain_named:
+            text, tokens, words, named = plain, plain_tokens, plain_words, plain_named
         return _with_allergy(text, tokens, words, named, groups)
     return _classify(text, groups)
 
@@ -1400,8 +1401,8 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
 # Knoblauch" are read as before.
 # shortcut: closed list; add a word when the call log shows a filler on a note.
 _FILLER_CLAUSE = re.compile(
-    r"(?:^|(?<=[,.;!?]))\s*kein(?:e|en)?\s+(?:blassen?\s+)?"
-    r"(?:ahnung|plan|schimmer|sorge|sorgen|problem)\s*(?:[,.;!?]+\s*|$)",
+    r"(?:^|(?<=[,.;!?]))\s*kein(?:e|en)?\s+(?:blasse[nr]?\s+)?"
+    r"(?:ahnung|plan|schimmer|sorge|sorgen|problem)\s*(?:[,.;!?]+|$)",
     re.IGNORECASE,
 )
 

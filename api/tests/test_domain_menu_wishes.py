@@ -1514,6 +1514,15 @@ def test_removal_before_the_allergy_is_kept(said, note, ingredient):
             "WICHTIG !!! Allergie: Erdnuss",
         ),
         ("ich habe eine Erdnussallergie, keine Sorge", "WICHTIG !!! Allergie: Erdnuss"),
+        (
+            "Kein blasser Schimmer, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # Two in a row, as speech-to-text spaces them.
+        (
+            "Keine Ahnung, kein Plan, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
         # The ingredient is read without it too, also in a list before the
         # allergy word.
         (
@@ -1563,6 +1572,20 @@ def test_a_filler_before_an_allergy_without_ingredient_waits_for_nothing():
 )
 def test_a_filler_next_to_a_denied_allergy_leaves_nothing_to_note(said):
     assert classify_wish(said, BEILAGE) is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Laktose vertrage ich, kein Problem, aber Nüsse nicht",
+        "Gluten vertrage ich, keine Sorge, nur keine Erdnüsse",
+    ],
+)
+def test_a_filler_that_carries_the_allergy_word_stays(said):
+    """Deep review sweep: here the "kein" of the filler makes "vertrage" an
+    allergy word; without it the intolerance said behind would become a plain
+    note. The text is then read as said, an allergy as before."""
+    assert wish_of(said, BEILAGE).kind == "allergy"
 
 
 def test_a_filler_before_another_persons_allergy_stays_off_the_note():
