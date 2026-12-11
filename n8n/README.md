@@ -171,5 +171,5 @@ n8n migrates its database forward only. A volume that 3.x has started on cannot 
    bash scripts/volume_backup.sh save n8n
    ```
 
-3. Set the new pin, `docker compose up -d n8n`, and once the webhook answers 401 without a password, `docker compose start dispatcher`. The outbox sends what waited.
+3. Set the new pin, `docker compose up -d n8n`, and once n8n is ready, `docker compose start dispatcher`. The outbox sends what waited. Ready means the webhook answers 401 without a password; that needs a published workflow. On an instance without one (the workbench on 11.12.2026, #1060), the webhook answers 404 and `/healthz` answering 200 is the signal: `docker compose exec n8n node -e "fetch('http://localhost:5678/healthz').then(r => process.exit(r.ok ? 0 : 1))"`.
 4. The way back: `docker compose stop dispatcher`, `docker compose rm -sf n8n`, `bash scripts/volume_backup.sh restore backups/volume_maex-voice-agent_n8ndata_20261207T102401Z.tar.gz.gpg n8n` with the file step 2 printed, set the old pin again, `docker compose up -d n8n`, check as in step 3. Events delivered on the new release are not among the copy's remembered ids; the dispatcher does not send them again, since the outbox marked them `sent`.
