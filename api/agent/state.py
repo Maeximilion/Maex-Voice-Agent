@@ -416,11 +416,14 @@ def _said_by_the_guest(state: ConversationState, slot: str, value: Any) -> bool:
 def party_size_said(state: ConversationState, size: Any) -> bool | None:
     """Whether a party size is one the guest said in this call, read as the
     tool's validation reads it (4, 4.0, "04"; #1183, rule 2). None for a value
-    that is no number at all: the validation names that one."""
+    that is no number at all: the validation names that one. A party of one
+    always counts: "eine Person" is said with an article, which no reading
+    takes for a number (Claude's choice on #1183, awaiting Maxi)."""
     try:
-        return _COUNT.validate_python(size) in state.said_counts
+        count = _COUNT.validate_python(size)
     except ValidationError:
         return None
+    return count == 1 or count in state.said_counts
 
 
 _COUNT: TypeAdapter[int] = TypeAdapter(int)
