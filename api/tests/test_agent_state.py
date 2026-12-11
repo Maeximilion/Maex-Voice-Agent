@@ -598,3 +598,65 @@ def test_a_status_with_a_flag_missing_is_not_kept(data):
     apply_tool_result(state, "get_service_status", ToolResult(ok=True, data=data))
 
     assert state.service is None
+
+
+GONE = str(uuid.uuid4())
+LEFT = str(uuid.uuid4())
+
+
+@pytest.mark.parametrize("name", ["confirm", "draft_order"])
+def test_a_dish_refused_as_gone_leaves_the_cart_and_counts_as_sold_out(name):
+    """#1184: the domain refuses a dish that went out after the guest chose it
+    and names it. The core drops its lines from the order and marks it gone,
+    so a model that sends the same order again is stopped by the core instead
+    of getting the same refusal a second time."""
+    state = make_state(stage="readback_pending", intent="pickup", order_id=uuid.uuid4())
+    state.seen_items = {GONE: {"sold_out": False}, LEFT: {"sold_out": False}}
+    state.cart = [
+        {"menu_item_id": GONE, "quantity": 2},
+        {"menu_item_id": LEFT, "quantity": 1},
+        {"menu_item_id": GONE, "quantity": 1, "note": "scharf"},
+    ]
+
+    apply_tool_result(
+        state,
+        name,
+        ToolResult(
+            ok=False,
+            error_code="conflict",
+            say="... leider aus.",
+            data={"menu_item_id": GONE},
+        ),
+    )
+
+    assert state.cart == [{"menu_item_id": LEFT, "quantity": 1}]
+    assert state.seen_items[GONE]["gone"] is True
+    assert "gone" not in state.seen_items[LEFT]
+    assert state.order_id is None
+    # The guest's answer to the refusal's question may ask for a replacement
+    # (`guards.late_read_back`).
+    assert state.gone_dish_asked
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        # A conflict that names no dish: a switch off, a cancel on the tablet.
+        ToolResult(ok=False, error_code="conflict", say="... geschlossen."),
+        # The core's own refusal: never about the menu.
+        ToolResult(ok=False, error_code="conflict", hint="Abgelehnt: kein Ja."),
+    ],
+)
+def test_a_refusal_that_names_no_dish_keeps_the_cart(refused):
+    """Only a refusal that names the gone dish changes the order: one of the
+    draft itself drops the read-back (`_refused_for_good`), the core's own
+    keeps it, and neither touches the lines."""
+    state = make_state(stage="readback_pending", intent="pickup", order_id=uuid.uuid4())
+    state.seen_items = {GONE: {"sold_out": False}}
+    state.cart = [{"menu_item_id": GONE, "quantity": 2}]
+
+    apply_tool_result(state, "confirm", refused)
+
+    assert state.cart == [{"menu_item_id": GONE, "quantity": 2}]
+    assert state.seen_items[GONE] == {"sold_out": False}
+    assert not state.gone_dish_asked
