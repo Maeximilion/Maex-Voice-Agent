@@ -8,7 +8,7 @@ import uuid
 
 import pytest
 
-from api.agent.consent import answers_the_read_back, is_yes
+from api.agent.consent import answers_the_read_back, is_yes, read_back_parts
 from api.agent.dispatch import ToolResult
 from api.agent.guards import (
     ADDITIVE_CLAIM,
@@ -44,9 +44,10 @@ from api.agent.guards import (
     take_cart,
     unexplained_codes,
     unlicensed,
+    without_allergen_sentences,
 )
 from api.agent.llm import ToolCall
-from api.agent.loop import _note_allergy_said
+from api.agent.loop import _asked_about_an_allergy, _note_allergy_said
 from api.agent.state import (
     ConversationState,
     apply_state_patch,
@@ -2297,8 +2298,65 @@ def test_an_acknowledgement_answers_no_question():
     assert answers_the_read_back("Okay", READBACK)
 
 
+def test_jup_and_hat_gestimmt_confirm():
+    """Maxi, #1120 (d), and the natural answer to "Hat alles gestimmt?"."""
+    assert is_yes("Jup")
+    assert is_yes("Ja, hat alles gestimmt")
+    assert is_yes("Hat gestimmt")
+    assert not is_yes("Nein, hat nicht gestimmt")
+    assert not is_yes("Hat alles gestimmt?")
+
+
+@pytest.mark.parametrize(
+    "readback",
+    [
+        # A table's read-back ends with the guest's note (deep review of
+        # #1120): a time in it is no order's time.
+        "Ein Tisch für vier Personen morgen um sieben Uhr, auf den Namen Müller, "
+        "mit Ihrem Hinweis: Verspätung so ungefähr 15 Minuten. Passt das so?",
+        "Ein Tisch für vier Personen morgen um sieben Uhr, auf den Namen Müller, "
+        "mit Ihrem Hinweis: kommen später. Es dauert so ungefähr 15 Minuten. "
+        "Passt das so?",
+    ],
+)
+def test_an_acknowledgement_never_books_a_table(readback):
+    assert not answers_the_read_back("Alles klar", readback, table=True)
+    assert answers_the_read_back("Ja", readback, table=True)
+
+
+def test_a_read_back_closed_with_another_question_stays_the_cores():
+    """Deep review of #1120: the order's read-back now carries its question;
+    a model that closes it with "Hat alles gestimmt?" still said the core's
+    words, its note is no allergen sentence of the model's, and no question
+    about an allergy."""
+    readback = (
+        "Einmal Nummer 13 Pho Bo, Ihr Hinweis: WICHTIG !!! Allergie: Erdnuss. "
+        "Macht 11 Euro 90, zur Abholung, auf den Namen Müller. "
+        "Es dauert so ungefähr 30 Minuten. Passt das so?"
+    )
+    say = readback.removesuffix(" Passt das so?") + " Hat alles gestimmt?"
+    turn, state = allergen_turn("Die 13 bitte.", search(PHO))
+    state.readback = readback
+    state.last_say = say
+
+    assert read_back_parts(readback)[1] in say
+    assert without_allergen_sentences(turn, state, say) == (say, None)
+    assert not _asked_about_an_allergy(state)
+
+
+def test_a_note_that_sounds_like_a_time_is_no_stated_time():
+    note_time = (
+        "Ein Tisch für vier, auf den Namen Müller, mit Ihrem Hinweis: Verspätung "
+        "so ungefähr 15 Minuten. Passt das so?"
+    )
+    assert not answers_the_read_back("Alles klar", note_time)
+
+
 def test_alles_klar_confirms_only_a_timed_read_back_heard_before_the_turn():
     state, draft_id = drafted()
+    # An order's read-back: a table's takes no acknowledgement.
+    state.reservation_id = None
+    state.order_id = uuid.UUID(draft_id)
     state.readback = TIMED
     note_said(state, TIMED)
     assert refusal(state, begin_turn(state), "Alles klar", confirm(draft_id)) is None

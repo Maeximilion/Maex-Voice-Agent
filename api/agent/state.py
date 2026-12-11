@@ -28,6 +28,7 @@ from api.domain.customers.phone import normalize_phone
 from api.domain.menu.items import option_key
 from api.domain.menu.numberwords import spoken_card
 from api.domain.menu.search import CLEAR_MATCHES
+from api.domain.menu.wishes import names_a_removal
 from api.schemas.orders import MAX_ITEMS, OrderItemIn
 
 Stage = Literal[
@@ -767,12 +768,14 @@ def _seen(hit: dict[str, Any]) -> dict[str, Any]:
         "required": groups(True),
         "optional": groups(False),
         # The options that change the price, which no note may order
-        # (`guards.take_cart`, #1120 (c)); names only, never shown to the model.
+        # (`guards.take_cart`, #1120 (c)), as [group, name]; never shown to the
+        # model. Not the register's deductions ("Ohne Fleisch" -1,00 EUR): a
+        # removal stays a note at the full price (docs/24, `wishes.kitchen_note`).
         "priced": [
-            option["name"]
+            [group["group"], option["name"]]
             for group in hit.get("option_groups") or []
             for option in group.get("options", [])
-            if option.get("price_delta_cents")
+            if option.get("price_delta_cents") and not names_a_removal(option["name"])
         ],
     }
 

@@ -38,7 +38,12 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from api.agent.consent import answers_the_read_back, is_yes, read_out
+from api.agent.consent import (
+    answers_the_read_back,
+    is_yes,
+    read_back_parts,
+    read_out,
+)
 from api.agent.dispatch import SAY_ALLERGY_SCOPE, ToolResult, validation_hint
 from api.agent.escalation import (
     SENTENCE,
@@ -402,7 +407,7 @@ def allergen_claim(
     otherwise, None for no claim. `additives` False skips the additive: a
     note "erdnussfrei, ohne Glutamat" is still a promise (`_claims_in`)."""
     rest = say
-    for own in (state.booking_say, state.readback):
+    for own in (state.booking_say, *read_back_parts(state.readback)):
         if own:
             rest = rest.replace(own, " ")
     # Whether the sentence names an allergen is read with the dish names in
@@ -447,7 +452,7 @@ def false_booking(state: ConversationState, say: str) -> ToolResult | None:
     # of a draft, which may hold a guest's note such as "für die bereits
     # gebuchte Feier" (Codex PR #347).
     rest = say
-    for own in (state.booking_say, state.readback):
+    for own in (state.booking_say, *read_back_parts(state.readback)):
         if own:
             rest = rest.replace(own, " ")
     if _BOOKING_CLAIM.search(rest) or _names_a_code(rest):
@@ -578,24 +583,56 @@ def _options_fit(seen: dict[str, Any], line: dict[str, Any]) -> bool:
     )
 
 
-# A note must not order what the card sells as a priced option: it would reach the
-# kitchen without its price, and the total read back would lack the surcharge
-# (#1120 (c), CLAUDE.md §2 rule 1). A name counts as ordered unless the
-# nearest cue word in front of it in its clause leaves it off or names the
-# guest's health ("ohne Spiegelei und Gemüse", "WICHTIG !!! Allergie:
-# Erdnuss"); without any cue it is ordered ("Spiegelei nicht vergessen"). A
-# comma ends no clause: "Allergie: Sesam, Erdnuss" is one list, and "kein
-# Problem, mit Spiegelei" has its "mit".
-# A wrong refusal costs the model one retry with the hint, a wrong pass a
-# priced extra for free. shortcut: whole option names only ("Erdnusssoße" is
-# not the option "Erdnuss"); widen when the call log shows such a note.
-_NOTE_CLAUSE = re.compile(r"[;.!?]+")
-_NOTE_CUE = re.compile(
-    # The health words also inside a word: "Erdnussallergie, Erdnuss".
-    r"(?P<off>\b(?:ohne|kein\w*|weder|statt|anstatt|meiden)\b"
-    r"|\w*(?:allergi|unvertr|intoleran|reagier)\w*)"
-    r"|\b(?:mit|dazu|plus|zusätzlich|zusaetzlich|sondern|lieber|dafür|dafuer"
-    r"|aber)\b"
+# A note must not order what the card sells as a priced option: it would reach
+# the kitchen without its price, and the total read back would lack the
+# surcharge (#1120 (c), CLAUDE.md §2 rule 1). A wrong refusal costs the model
+# one retry with the hint, a wrong pass a priced extra for free, so a name
+# counts as ordered unless its words leave it off (deep review of #1120):
+# - an add word right in front of it or just behind it orders it ("mit",
+#   "extra", "doppelt"; "dazu", "drauf", "nicht vergessen"), whatever else
+#   the clause says;
+# - a removal word right in front of it, also over a list joined by "und" or
+#   "oder", leaves it off ("ohne Spiegelei und Gemüse", "kein Spiegelei");
+# - a health word anywhere in its part of the clause leaves it off, before or
+#   behind it ("WICHTIG !!! Allergie: Erdnuss", "Erdnuss vertrage ich
+#   nicht"), and so does a bare list part behind such a part ("Allergie:
+#   Sesam, Erdnuss");
+# - anything else orders it ("Spiegelei auf die Suppe").
+# A weak name, an "extra X" option named "X" or a name the line chose in
+# another group ("Reis" as its side), is ordered only by an add word: "Gemüse
+# bitte knackig" and "Reis separat" speak of what the dish holds.
+# shortcut: whole option names only ("Erdnusssoße" is not the option
+# "Erdnuss", "Spiegeleier" not "Spiegelei"); widen when the call log shows such
+# a note.
+_NOTE_CLAUSE = re.compile(r"[;.!?\n\u2026\u2013\u2014]+")
+_NOTE_TOKEN = re.compile(r"\w+")
+_NOTE_COMMA = re.compile(",")
+# A name that begins with an add word adds by itself.
+_ADD_NAME = frozenset({"extra", "mit", "plus", "doppelt", "doppelte"})
+_ARTICLES = frozenset(
+    {"der", "die", "das", "den", "dem", "des", "ein", "eine", "einen", "einem"}
+    | {"einer", "eines"}
+)
+_ADD_BEFORE = frozenset(
+    {"mit", "extra", "plus", "zusätzlich", "zusaetzlich", "noch", "doppelt"}
+    | {"doppelte", "doppelten", "mehr", "dazu", "aber", "sondern", "lieber"}
+    | {"dafür", "dafuer", "stattdessen"}
+)
+_ADD_BEHIND = frozenset(
+    {"dazu", "drauf", "obendrauf", "extra", "dabei", "mehr", "vergessen"}
+    | {"zusätzlich", "zusaetzlich", "rein"}
+)
+_REMOVE = frozenset(
+    {"ohne", "kein", "keine", "keinen", "keinem", "keiner", "weder", "statt"}
+    | {"anstatt", "nichts"}
+)
+_JOINERS = frozenset({"und", "oder", "sowie", "noch"})
+# Words of a bare list part besides its names ("Allergie: Sesam, aber auch
+# Erdnuss").
+_LIST_WORDS = _ARTICLES | _JOINERS | {"auch", "aber"}
+_HEALTH = re.compile(
+    r"allergi|unvertr|vertr(?:ä|ae|a)g|intoleran|reagier|tabu|meiden|notfall"
+    r"|\b(?:esse|isst|essen|darf|dürfen|duerfen)\b.*\b(?:nicht|kein\w*|weder)\b"
 )
 # "extra Gemüse" is ordered as "Gemüse" too.
 _EXTRA = re.compile(r"^extra\s+")
@@ -604,38 +641,122 @@ _EXTRA = re.compile(r"^extra\s+")
 def _note_orders_an_option(
     state: ConversationState, lines: list[dict[str, Any]], order_note: Any = None
 ) -> bool:
-    """Does a line's note order an option of its dish that the line has not
-    chosen, or the note of the whole order one that any line could still take?
-    "Spiegelei auch auf die 13" is no free egg because the 30 has one."""
-    open_anywhere: set[str] = set()
+    """Does a line's note order a priced option of its dish that the line has
+    not chosen, or the note of the whole order one that any line could still
+    take? "Spiegelei auch auf die 13" is no free egg because the 30 has one."""
+    open_anywhere: dict[str, bool] = {}
     for line in lines:
-        chosen = {option_key(o["name"]) for o in line.get("options", [])}
-        unchosen = _card_options(state, line["menu_item_id"]) - chosen
-        if _orders_one(line.get("note"), unchosen):
+        names = _open_options(state, line)
+        if _orders_one(line.get("note"), names):
             return True
-        open_anywhere |= unchosen
+        for name, weak in names.items():
+            open_anywhere[name] = open_anywhere.get(name, True) and weak
     return _orders_one(order_note, open_anywhere)
 
 
-def _card_options(state: ConversationState, item_id: str) -> set[str]:
-    """The options of the dish that change its price: one without a price
-    ("scharf" of a Schaerfe group) costs nothing on a note ("nicht zu scharf").
-    A state from before #1120 has no `priced` and checks nothing."""
-    seen = state.seen_items.get(item_id, {})
-    return {option_key(name) for name in seen.get("priced", [])}
+def _open_options(state: ConversationState, line: dict[str, Any]) -> dict[str, bool]:
+    """The priced options of the line's dish it has not chosen, by group, each
+    with whether only an add word orders it: a name the line chose in another
+    group. A state from before #1120 has no `priced` and checks nothing."""
+    seen = state.seen_items.get(line["menu_item_id"], {})
+    chosen = {
+        (option_key(o["group"]), option_key(o["name"])) for o in line.get("options", [])
+    }
+    chosen_names = {name for _, name in chosen}
+    open_names: dict[str, bool] = {}
+    for group, name in seen.get("priced", []):
+        key = option_key(name)
+        if (option_key(group), key) not in chosen:
+            open_names[key] = open_names.get(key, True) and key in chosen_names
+    return open_names
 
 
-def _orders_one(note: Any, names: set[str]) -> bool:
+def _orders_one(note: Any, names: dict[str, bool]) -> bool:
+    """Does `note` order one of `names` (option key to whether it is weak)?"""
     if not isinstance(note, str) or not names:
         return False
-    forms = {form for name in names for form in (name, _EXTRA.sub("", name)) if form}
-    for clause in _NOTE_CLAUSE.split(option_key(note)):
-        for form in forms:
-            for hit in re.finditer(rf"(?<!\w){re.escape(form)}(?!\w)", clause):
-                cues = list(_NOTE_CUE.finditer(clause, 0, hit.start()))
-                if not cues or not cues[-1].group("off"):
-                    return True
+    text = option_key(note)
+    hits: list[tuple[int, int, bool]] = []
+    for name, weak in names.items():
+        forms = [(name, weak)]
+        if (bare := _EXTRA.sub("", name)) != name and bare:
+            forms.append((bare, True))
+        for form, form_weak in forms:
+            hits += [
+                (hit.start(), hit.end(), form_weak)
+                for hit in re.finditer(rf"(?<!\w){re.escape(form)}(?!\w)", text)
+            ]
+    # The longest name wins where two overlap ("extra gemüse" over "gemüse").
+    hits.sort(key=lambda hit: (hit[0], -hit[1]))
+    kept: list[tuple[int, int, bool]] = []
+    for hit in hits:
+        if not kept or hit[0] >= kept[-1][1]:
+            kept.append(hit)
+    spans = [(start, end) for start, end, _ in kept]
+    return any(_ordered(text, spans, start, end, weak) for start, end, weak in kept)
+
+
+def _ordered(
+    text: str, spans: list[tuple[int, int]], start: int, end: int, weak: bool
+) -> bool:
+    def breaks(pattern: re.Pattern[str]) -> list[re.Match[str]]:
+        # A mark inside an option's name ("Spiegelei m. Speck") ends nothing.
+        return [
+            m
+            for m in pattern.finditer(text)
+            if not any(s < m.end() and m.start() < e for s, e in spans)
+        ]
+
+    clause = breaks(_NOTE_CLAUSE)
+    lo = max((m.end() for m in clause if m.end() <= start), default=0)
+    hi = min((m.start() for m in clause if m.start() >= end), default=len(text))
+    commas = [m for m in breaks(_NOTE_COMMA) if lo <= m.start() < hi]
+    part_lo = max((m.end() for m in commas if m.end() <= start), default=lo)
+    part_hi = min((m.start() for m in commas if m.start() >= end), default=hi)
+    # The other names of the note count as list items, not as words.
+    masked = text
+    for s, e in spans:
+        masked = masked[:s] + " " * (e - s) + masked[e:]
+    before = [
+        w for w in _NOTE_TOKEN.findall(masked[part_lo:start]) if w not in _ARTICLES
+    ]
+    behind = _NOTE_TOKEN.findall(masked[end:part_hi])
+    first = _NOTE_TOKEN.findall(text[start:end])[0]
+    removed = _removed(before)
+    if before and before[-1] in _ADD_BEFORE and before[-2:-1] != ["nichts"]:
+        return True
+    if set(behind[:2]) & _ADD_BEHIND:
+        return True
+    if not weak and first in _ADD_NAME and not (before and before[-1] in _REMOVE):
+        # The name itself adds ("extra Gemüse").
+        return True
+    if weak or removed or _HEALTH.search(text[part_lo:part_hi]):
+        return False
+    bare = not [w for w in before + behind if w not in _LIST_WORDS]
+    earlier = text[lo:part_lo]
+    return not (bare and earlier and (_HEALTH.search(earlier) or _removes(earlier)))
+
+
+def _removed(words: list[str]) -> bool:
+    """Do `words`, read back from the name, reach a removal word over a list
+    joined by "und" or "oder" ("ohne Spiegelei und", "nichts mit")?"""
+    i = len(words) - 1
+    while i >= 0:
+        if words[i] in _REMOVE or (
+            words[i] == "mit" and words[i - 1 : i] == ["nichts"]
+        ):
+            return True
+        if words[i] not in _JOINERS:
+            return False
+        i -= 1
+        if i >= 0 and words[i] not in _REMOVE | _JOINERS:
+            # The item before the joiner.
+            i -= 1
     return False
+
+
+def _removes(text: str) -> bool:
+    return bool(set(_NOTE_TOKEN.findall(text)) & _REMOVE)
 
 
 def refusal(
@@ -1263,7 +1384,7 @@ def _without_core(turn: AllergenTurn, state: ConversationState, say: str) -> str
     last = state.last_said or ""
     table = last if last.startswith(SAY_ALLERGENS_LEAD) else None
     for own in (
-        state.readback,
+        *read_back_parts(state.readback),
         state.booking_say,
         table,
         *turn.tool_says,
@@ -1308,7 +1429,7 @@ def without_allergen_sentences(
         {
             own
             for own in (
-                state.readback,
+                *read_back_parts(state.readback),
                 state.booking_say,
                 *turn.tool_says,
                 named_allergy_question(state),
@@ -1998,7 +2119,19 @@ def with_the_guests_words(state: ConversationState, call: ToolCall) -> ToolCall 
         kept = note.removeprefix(NOTED_FOR_THE_GUEST.format(said=""))
         if not _each_survives(state, len(kept)):
             return None
-    return ToolCall(call.name, {**call.args, "note": note})
+    noted = ToolCall(call.name, {**call.args, "note": note})
+    if noted.name == "draft_order":
+        # The guest's own words may name a priced option the draft has not
+        # chosen ("Die 30 mit Spiegelei, ich habe eine Erdnussallergie"): the
+        # team takes the call rather than the kitchen making it for free
+        # (deep review of #1120).
+        try:
+            lines = cart_lines(noted.args.get("items"))
+        except ValidationError:
+            lines = []
+        if _note_orders_an_option(state, lines, note):
+            return None
+    return noted
 
 
 # What a cut may take from the end of a sentence without taking anything said.
@@ -2192,7 +2325,9 @@ def reread_on_yes(
     if (
         call is None
         or call.name != "confirm"
-        or not answers_the_read_back(user_text, state.readback)
+        or not answers_the_read_back(
+            user_text, state.readback, table=state.reservation_id is not None
+        )
     ):
         return None
     if _may_confirm(state, start, user_text, call):
@@ -2217,7 +2352,9 @@ def _may_confirm(
         start.readback_id is not None
         and _readback_id(state) == start.readback_id
         and str(call.args.get("entity_id")) == start.readback_id
-        and answers_the_read_back(user_text, state.readback)
+        and answers_the_read_back(
+            user_text, state.readback, table=state.reservation_id is not None
+        )
     )
 
 

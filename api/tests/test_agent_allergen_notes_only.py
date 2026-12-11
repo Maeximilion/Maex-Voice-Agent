@@ -354,9 +354,9 @@ def test_the_notes_prompt_notes_every_excluded_ingredient():
         if row.startswith("- Allergien")
     )
 
-    assert line.startswith("- Allergien, unerwünschte Zutaten und Zutatenfragen:")
-    assert "ins `note` des Gerichts, für alle der Bestellung" in line
-    assert "+ Worte des Gasts" in line
+    assert line.startswith("- Allergien, ungewollte Zutaten und Zutatenfragen:")
+    assert "ins `note` des Gerichts, für alle: Bestellung" in line
+    assert "+ Worte des Gasts ohne Nummer" in line
 
 
 def test_an_additive_on_a_note_is_written_not_sent_to_the_team(session, known_tenant):

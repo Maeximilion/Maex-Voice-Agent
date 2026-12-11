@@ -15,7 +15,10 @@ SAME_ADDRESS = "an dieselbe Adresse wie beim letzten Mal"
 # 2026-12-11: "ja", "passt" or "jup" books it).
 CONFIRM_QUESTION = "Passt das so?"
 # The time an order's read-back states before its question (#678).
-_STATED_TIME = re.compile(r"so ungefähr \d+ Minuten\.(?: Passt das so\?)?$")
+_STATED_TIME = re.compile(
+    r"(?:^|[.!?] )(?:Es|Das Ganze) dauert so ungefähr \d+ Minuten\."
+    r"(?: Passt das so\?)?$"
+)
 
 
 @dataclass(frozen=True)

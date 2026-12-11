@@ -125,6 +125,10 @@ YES = (
     "okay",
     "ok",
     "jup",
+    "jupp",
+    "jep",
+    "jap",
+    "japp",
 )
 NO = ("nein", "nicht", "falsch", "doch nicht", "anders")
 ACKNOWLEDGED = ("gut", "klar", "in ordnung")

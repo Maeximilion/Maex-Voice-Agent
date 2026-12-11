@@ -58,6 +58,8 @@ _YES = frozenset(
         "richtig",
         "passt",
         "stimmt",
+        # "Ja, hat alles gestimmt" to "Hat alles gestimmt?" (#1120 (d)).
+        "gestimmt",
         "korrekt",
         "okay",
         "ok",
@@ -85,6 +87,7 @@ _FILLER = frozenset(
         "das",
         "alles",
         "ist",
+        "hat",
         "es",
         "gut",
         "super",
@@ -282,19 +285,34 @@ _CLOSING = frozenset(
 )
 
 
-def answers_the_read_back(text: str, readback: str | None) -> bool:
+def answers_the_read_back(
+    text: str, readback: str | None, *, table: bool = False
+) -> bool:
     """Is `text` the guest's yes to `readback`? A yes (`is_yes`) always; an
-    acknowledgement ("Alles klar", "Gut") only to a read-back that states the
-    time of an order, also with the question behind it (#1120 (d)), or that
-    closes with a statement. Whether the read-back was what the guest heard
-    last is the guard's to check."""
+    acknowledgement ("Alles klar", "Gut") only to an order's read-back that
+    states its time, also with the question behind it (#1120 (d)), or to one
+    that closes with a statement. Never to a table's (`table`): its read-back
+    ends with the guest's note, which may sound like a time (deep review of
+    #1120). Whether the read-back was what the guest heard last is the
+    guard's to check."""
     if is_yes(text):
         return True
     if readback is None:
         return False
-    if readback.rstrip().endswith("?") and not states_the_time(readback):
+    if readback.rstrip().endswith("?") and (table or not states_the_time(readback)):
         return False
     return acknowledges(text)
+
+
+def read_back_parts(readback: str | None) -> tuple[str, ...]:
+    """The read-back as the core wrote it, and without its closing question:
+    a model may close it with another question `read_out` accepts ("Hat alles
+    gestimmt?"), and the core's words must still be found in what it said
+    (deep review of #1120)."""
+    if not readback:
+        return ()
+    body = _without_closing_question(readback)
+    return (readback, body) if body != readback.rstrip() else (readback,)
 
 
 def acknowledges(text: str) -> bool:
