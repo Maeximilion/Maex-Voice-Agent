@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.21
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.23
 
 ---
 
@@ -185,7 +185,9 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.21 · 11.12.2026:** docs/24 wish rows: a filler before an allergy is no removal, an allergy before its number with a mark finds the dish; additions next to an allergy go to #1119 item M
+- **v3.3.23 · 11.12.2026:** docs/24 wish rows: a filler before an allergy is no removal, an allergy before its number with a mark finds the dish; additions next to an allergy go to #1119 item M
+- **v3.3.22 · 11.12.2026:** docs: docs/24 row on _marked closed by measurement (find_item_number_ref at most 5.5 ms at the 300-character cap, no call-path caller)
+- **v3.3.21 · 11.12.2026:** docs: 1119 batch rows F to L, T-6.4 deferred
 - **v3.3.20 · 11.12.2026:** Register reader: an all-NUL memo pointer is empty, English messages (#1079 items 3 and 4)
 - **v3.3.19 · 11.12.2026:** Workbench on n8n 3.5.6 and migration 048 (#1060); n8n/README.md names /healthz as the readiness signal without a published workflow
 - **v3.3.18 · 11.12.2026:** #1170: the deep reviews of #1178 and of its fix ran; the menu search keeps every ingredient of a removal list in the note, books the dish after a dish whose name holds mit when they make another name of the card, reads closing phrases, weights and card letters said apart, and asks for a dish behind more lead words, pauses and an unclear dish
