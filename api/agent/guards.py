@@ -616,7 +616,8 @@ _ARTICLES = frozenset(
 _ADD_BEFORE = frozenset(
     {"mit", "extra", "plus", "zusätzlich", "zusaetzlich", "noch", "doppelt"}
     | {"doppelte", "doppelten", "mehr", "dazu", "aber", "sondern", "lieber"}
-    | {"dafür", "dafuer", "stattdessen"}
+    | {"dafür", "dafuer", "stattdessen", "gern", "gerne", "möchte", "moechte"}
+    | {"hätte", "haette", "nehme", "will"}
 )
 _ADD_BEHIND = frozenset(
     {"dazu", "drauf", "obendrauf", "extra", "dabei", "mehr", "vergessen"}
@@ -627,12 +628,16 @@ _REMOVE = frozenset(
     | {"anstatt", "nichts"}
 )
 _JOINERS = frozenset({"und", "oder", "sowie", "noch"})
+# A removal said behind the name ("Erdnuss bitte weglassen", "Spiegelei
+# nicht"), unless the guest asks not to forget it.
+_REMOVE_BEHIND = frozenset({"weglassen", "weg", "raus", "nicht"})
 # Words of a bare list part besides its names ("Allergie: Sesam, aber auch
 # Erdnuss").
 _LIST_WORDS = _ARTICLES | _JOINERS | {"auch", "aber"}
 _HEALTH = re.compile(
     r"allergi|unvertr|vertr(?:ä|ae|a)g|intoleran|reagier|tabu|meiden|notfall"
-    r"|\b(?:esse|isst|essen|darf|dürfen|duerfen)\b.*\b(?:nicht|kein\w*|weder)\b"
+    r"|\b(?:esse|isst|essen)\b.*\b(?:nicht|kein\w*)\b"
+    r"|\b(?:darf|dürfen|duerfen)\s+(?:kein\w*|weder|nicht\s+essen)\b"
 )
 # "extra Gemüse" is ordered as "Gemüse" too.
 _EXTRA = re.compile(r"^extra\s+")
@@ -666,6 +671,9 @@ def _open_options(state: ConversationState, line: dict[str, Any]) -> dict[str, b
     open_names: dict[str, bool] = {}
     for group, name in seen.get("priced", []):
         key = option_key(name)
+        if not _NOTE_TOKEN.search(key):
+            # A name without a word ("+") names nothing a note could order.
+            continue
         if (option_key(group), key) not in chosen:
             open_names[key] = open_names.get(key, True) and key in chosen_names
     return open_names
@@ -721,20 +729,50 @@ def _ordered(
         w for w in _NOTE_TOKEN.findall(masked[part_lo:start]) if w not in _ARTICLES
     ]
     behind = _NOTE_TOKEN.findall(masked[end:part_hi])
-    first = _NOTE_TOKEN.findall(text[start:end])[0]
-    removed = _removed(before)
-    if before and before[-1] in _ADD_BEFORE and before[-2:-1] != ["nichts"]:
+    first = next(iter(_NOTE_TOKEN.findall(text[start:end])), "")
+    last = before[-1] if before else ""
+    if (
+        behind[:1] != []
+        and behind[0] not in _JOINERS
+        and set(behind[:2]) & _REMOVE_BEHIND
+        and not {"vergessen", "fehlen"} & set(behind[:3])
+    ):
+        # Not across a list: "Spiegelei und nicht zu scharf" adds the egg.
+        return False
+    if (
+        last in _REMOVE
+        or (last == "mit" and before[-2:-1] == ["nichts"])
+        or (last == "noch" and "weder" in before)
+    ):
+        # Right in front of the name it beats any add word ("kein Spiegelei
+        # dazu", "weder Koriander noch Spiegelei").
+        return False
+    if last in _ADD_BEFORE or set(behind[:2]) & _ADD_BEHIND:
         return True
-    if set(behind[:2]) & _ADD_BEHIND:
-        return True
-    if not weak and first in _ADD_NAME and not (before and before[-1] in _REMOVE):
+    if not weak and first in _ADD_NAME:
         # The name itself adds ("extra Gemüse").
         return True
-    if weak or removed or _HEALTH.search(text[part_lo:part_hi]):
+    if weak or _removed(before) or _HEALTH.search(text[part_lo:part_hi]):
         return False
-    bare = not [w for w in before + behind if w not in _LIST_WORDS]
-    earlier = text[lo:part_lo]
-    return not (bare and earlier and (_HEALTH.search(earlier) or _removes(earlier)))
+    if [w for w in before + behind if w not in _LIST_WORDS]:
+        return True
+    # A bare list part takes the reading of the part that opens its list,
+    # over parts of one word: "Allergie: Huhn, Sesam, Erdnuss", not "Ohne
+    # Koriander, gut durch, Spiegelei".
+    for comma in reversed([m for m in commas if m.end() <= start]):
+        head = max((m.end() for m in commas if m.end() <= comma.start()), default=lo)
+        words = [
+            w
+            for w in _NOTE_TOKEN.findall(masked[head : comma.start()])
+            if w not in _LIST_WORDS
+        ]
+        part = text[head : comma.start()]
+        if _HEALTH.search(part) or _removes(part):
+            return False
+        if len(words) > 1:
+            return True
+        # One word is another item of the list ("Sesam").
+    return True
 
 
 def _removed(words: list[str]) -> bool:

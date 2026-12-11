@@ -532,6 +532,13 @@ HEAT = {
         "ohne Zwiebeln Spiegelei bitte",
         "ohne Zwiebeln und extra Gemüse",
         "Gemüse nicht vergessen",
+        # The gap sweep of the same review.
+        "Ich habe eine Erdnussallergie und hätte gern ein Spiegelei",
+        "Erdnussallergie und möchte Spiegelei",
+        "Spiegelei darf nicht fehlen",
+        "Ohne Koriander, gut durch, Spiegelei",
+        "Spiegelei und keine Zwiebeln",
+        "Spiegelei und nicht zu scharf",
     ],
 )
 def test_note_that_orders_an_option_of_the_dish_is_refused(note):
@@ -579,6 +586,14 @@ def test_note_that_orders_an_option_of_the_dish_is_refused(note):
         # What the dish holds anyway, named without an add word.
         (PHO, [EXTRAS], [], "Gemüse bitte knackig"),
         (PHO, [EXTRAS], [], "Gemüse separat"),
+        # The gap sweep: a removal right in front beats an add word behind,
+        # "weder ... noch" is a removal, and so is one said behind the name.
+        (PHO, [EXTRAS], [], "bitte kein Spiegelei dazu"),
+        (PHO, [EXTRAS], [], "ohne Spiegelei obendrauf"),
+        (PHO, [EXTRAS], [], "weder Koriander noch Spiegelei"),
+        (PHO, [EXTRAS], [], "Spiegelei bitte weglassen"),
+        (ENTE, [FLEISCH, SAUCE], [], "Erdnuss bitte nicht drauf"),
+        (ENTE, [FLEISCH, SAUCE], [], "WICHTIG !!! Allergie: Huhn, Sesam, Erdnuss"),
     ],
     # The dish ids are random per process: ids by the note keep xdist's
     # workers on one collection.
