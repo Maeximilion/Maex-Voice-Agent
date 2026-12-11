@@ -9,11 +9,19 @@ import pytest
 from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.orm import Session
 
+from api.agent.guards import false_booking
+from api.agent.state import ConversationState
 from api.core.errors import Conflict, NotFound
 from api.domain.confirm import confirm
 from api.domain.menu.search import SAY_SOLD_OUT
 from api.domain.menu.sold_out import set_sold_out
 from api.domain.ordering import draft_order
+from api.domain.ordering.confirm import (
+    ASK_OTHER_DISH,
+    ASK_WITHOUT,
+    SAY_NOT_PLACED,
+    SAY_OFF_MENU,
+)
 from api.events.types import ORDER_CONFIRMED
 from api.models import (
     AuditLog,
@@ -407,6 +415,10 @@ def _dish(session, tenant_id, number: str, **values) -> None:
     session.commit()
 
 
+def _gone_say(sentence: str, name: str, ask: str = ASK_WITHOUT) -> str:
+    return f"{sentence.format(name=name)} {SAY_NOT_PLACED} {ask.format(name=name)}"
+
+
 def _refused_untouched(session, order_id) -> None:
     """Nothing left the draft: no code, no audit row, no ticket (CLAUDE.md §2 rule 3)."""
     order = session.get(Order, order_id)
@@ -436,8 +448,9 @@ def test_a_dish_sold_out_after_the_read_back_refuses_the_yes(
     with pytest.raises(Conflict) as err:
         _confirm(session, tenant_id, call_id, order_id, now=NOW)
 
-    # The guest hears which dish is gone, and only that one.
-    assert err.value.say == SAY_SOLD_OUT.format(name="Pho Bo")
+    # The guest hears which dish is gone, that nothing is ordered yet, and a
+    # question on: the order without it, or something else.
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Pho Bo")
     _refused_untouched(session, order_id)
 
 
@@ -458,7 +471,7 @@ def test_the_tablets_tap_in_the_middle_of_a_call_holds_at_the_yes(
         _confirm(session, tenant_id, call_id, order_id, now=NOW)
 
     session.rollback()
-    assert err.value.say == SAY_SOLD_OUT.format(name="Pho Bo")
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Pho Bo")
     _refused_untouched(session, order_id)
 
 
@@ -472,8 +485,44 @@ def test_a_dish_deactivated_after_the_read_back_refuses_the_yes(
     with pytest.raises(Conflict) as err:
         _confirm(session, tenant_id, call_id, order_id, now=NOW)
 
-    assert err.value.say == SAY_SOLD_OUT.format(name="Frühlingsrollen")
+    # Not "today": the dish is gone for good.
+    assert err.value.say == _gone_say(SAY_OFF_MENU, "Frühlingsrollen")
     _refused_untouched(session, order_id)
+
+
+@pytest.mark.parametrize("sentence", [SAY_SOLD_OUT, SAY_OFF_MENU])
+@pytest.mark.parametrize("ask", [ASK_WITHOUT, ASK_OTHER_DISH])
+def test_the_model_may_speak_every_gone_dish_sentence(
+    call_id, tenant_id, sentence, ask
+):
+    """The model speaks the tool's `say`: none of the core's booking words, or
+    the guard refuses it and the guest hears nothing about the dish."""
+    state = ConversationState(call_id=call_id, tenant_id=tenant_id)
+    assert false_booking(state, _gone_say(sentence, "Pho Bo", ask)) is None
+
+
+def test_the_only_dish_gone_asks_for_something_else(session, tenant_id, call_id):
+    """An order of one dish has no "without it" to offer."""
+    order_id = _draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "23", sold_out_until=NOW + timedelta(hours=3))
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == _gone_say(SAY_SOLD_OUT, "Frühlingsrollen", ASK_OTHER_DISH)
+    _refused_untouched(session, order_id)
+
+
+def test_a_gone_dish_is_named_as_it_was_read_back(session, tenant_id, call_id):
+    """A menu import renamed the dish since the read-back: the guest hears the
+    name read to them, the one the draft's snapshot holds."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    _dish(session, tenant_id, "13", name="Pho Bo Spezial", active=False)
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    assert err.value.say == _gone_say(SAY_OFF_MENU, "Pho Bo")
 
 
 def test_a_dish_back_on_by_the_yes_confirms(session, tenant_id, call_id):
