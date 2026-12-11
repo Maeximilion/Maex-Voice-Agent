@@ -22,7 +22,13 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.orm import Session
 
 from api.config import settings
-from api.core.errors import AppError, InvalidInput, TeamDecides
+from api.core.errors import (
+    AppError,
+    DishGone,
+    DishOffMenu,
+    InvalidInput,
+    TeamDecides,
+)
 from api.core.ids import idempotency_key
 from api.core.logging import get_logger, log
 from api.core.time import to_utc, tz
@@ -587,7 +593,7 @@ def dispatch(
             # same signal as on `check_slot`, for the loop, which hands the
             # wish over on it. A model that skipped the check ends with the
             # team too.
-            data={"team_callback": True} if isinstance(exc, TeamDecides) else {},
+            data=_refusal_data(exc),
             say=exc.say,
             error_code=exc.code,
             hint=hint,
@@ -629,6 +635,15 @@ def log_refused(
 # A plain entry takes about a millisecond; the guest waits at most this past
 # the deadline for one, and a lock on the call's row costs the entry instead.
 _LOG_FLOOR_SECONDS = 0.1
+
+
+def _refusal_data(exc: AppError) -> dict[str, Any]:
+    """What the core reads from a refusal; the model never sees it
+    (`loop._tool_result_as_input`)."""
+    if isinstance(exc, DishGone | DishOffMenu):
+        # The dish that went out, which the core drops from the order (#1184).
+        return {"menu_item_id": str(exc.menu_item_id)}
+    return {"team_callback": True} if isinstance(exc, TeamDecides) else {}
 
 
 def _log_call(
