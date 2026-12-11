@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.9
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.10
 
 ---
 
@@ -151,6 +151,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 11.12.2026 | **Orchestrator round 1: the review ledger #1170 is done.** #1169's deep review ran before its merge (ticked, max). #1178 (#1110, a dish behind a wish) got its `/code-review max` on `main` afterwards: six finder angles, every candidate run through the dispatcher path on `main` and on the tree before #1178, a gap sweep. Fixed with red tests first: a dish whose own name holds „mit" made the next dish a wish of a plain pizza („Pizza mit Salami und Pilzen" booked the 62), a dish with its own wish joined the dish before it and was dropped („Gebratene Nudeln und Maki ohne Wasabi"), a whole name behind an article or „ne" and a third ingredient of a removal list were misread, closing phrases after a full stop asked, „300g" read as a card number, „die 35a Bun Cha" booked the 35b, and a dish behind „zusätzlich", a dash or an unclear dish stayed in the note. Evals as on `main` (110/110, targets 1/27 with the same failures, numbers 249/249). Left open with triggers: `docs/24_OPEN_REVIEW_POINTS.md`. |
 | 11.12.2026 | **Orchestrator: lanes 4 and 5 are archived when their fast mode ends (Maxi, 2026-12-11: "Archive them").** #1199 kept them cleared as idle reserve lanes. Now an extra lane finishes its item after "fast mode over", answers "lane free" and the head archives it; it opens again only in a turn Maxi's message begins (a round start in Turbo or Ultra, a pin, or his next message while Auto runs one), because the app and the mod allow a session start only there. Until then Auto runs a fast mode with the lanes it has. `.claude/commands/orchestrator.md` sections 2, 4 and 5, `.claude/orchestrator/orchestration.md` "Usage", and the lane sentence under "Agents per weekday" in `CLAUDE.md`. |
 | 11.12.2026 | **Orchestrator round 1 item 9: the core refuses a late read-back.** With a pickup's dishes and mandatory options in the cart, the guest's name and number known and no draft, a question the model asks instead of `draft_order` goes back to it once with a hint for the draft (`guards.late_read_back`, `HINT_LATE_READBACK`), keyed on the state, not on words. Tool turns, order changes, allergy turns, deliveries and closing stages are left alone (`api/tests/test_agent_late_readback.py`, docs/05 section 5). Built with fakes; the real-model measurement on Qwen4 (22 of 39 false handovers in the race of 10.12.2026) is still to run. |
 | 11.12.2026 | **Orchestrator: work order and fewer new issues (Maxi, 2026-12-11).** `.claude/commands/orchestrator.md` section 5 "Priorities": a round first adopts open PRs idle for 24 hours with no session on them, then Security and Quality alerts, then answered decisions, then issues by priority label and age; lanes fix findings in their PR and open a new issue only for Maxi's choice or a design of its own; the shift report counts issues closed against opened |
@@ -190,6 +191,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.10 · 11.12.2026:** #1170: the deep review of #1178 ran; the menu search again books a dish after a dish whose name holds mit, keeps a dish with its own wish, keeps every ingredient of a removal list in the note, and asks for a dish behind more lead words, dashes and an unclear dish
 - **v3.3.9 · 11.12.2026:** #1186: confirm reads the hours of the order's service (closed special days included), the delivery zone and the chosen options again; a closed service, a zone gone or an option gone since the read-back refuses the yes with the draft's sentence
 - **v3.3.8 · 11.12.2026:** #1185: the scripted stand-in drops its read-back when the domain refuses a confirm for good, so a later yes no longer confirms the dropped order and ends with the team (simulator only; target set identical to main)
 - **v3.3.7 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone

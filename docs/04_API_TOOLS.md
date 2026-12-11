@@ -398,6 +398,26 @@ with the hidden dish asks, the positions in front of it stay booked („Pho Bo
 und Pad Thai ohne Erdnüsse plus Gyoza"); and a closing word after a full stop
 („Und danke.") orders nothing.
 
+Since the deep review of #1178 (#1170): a piece joins the wish only behind a
+position whose search found a wish, judged against that position, not the bare
+piece before it, so every ingredient of a list stays in the note („die 13 ohne
+Koriander, Zwiebeln und Garnelen"), and a dish whose own name holds „mit"
+carries none („Pizza mit Salami und Pilzen" is the 60 and the 61, not a plain
+pizza). A dish with a wish of its own stays a dish when a dish's own word
+stands in front of that wish („Reis mit Huhn", „Maki ohne Wasabi"); a whole
+name also counts behind up to two words of its own („die großen
+Frühlingsrollen") and behind „ne", „zusätzlich", „außerdem" or „zudem". A pause
+or dash as the speech engine writes it („…", „–") cuts the wish like a comma.
+A further wish or a closing phrase after a full stop („Und ohne Zwiebeln.",
+„Und das war's.", „Und das ist alles.") orders nothing. A card letter counts
+only where the card has that lettered number („Rumpsteak 300g" is a weight),
+and a number with a letter or prefix is never a count („die 35a Bun Cha"
+asks). A spoken number runs only over number words („die 13 bitte Pad Thai"
+asks for the number). A dish in the wish of an unclear dish is asked about
+too („Pho ohne Koriander und Gyoza"), and a dish named twice stays one
+question even when one of them hides a dish in its wish („die 13, Pho Bo ohne
+Koriander plus Gyoza"). What stays open: `docs/24_OPEN_REVIEW_POINTS.md`.
+
 **Harte Regel:** Der Agent darf nur eine Position übernehmen, die eine `menu_item_id` aus diesem Tool trägt. Bei `ambiguous` wird nachgefragt, nicht gewählt.
 
 ---

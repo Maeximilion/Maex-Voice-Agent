@@ -68,6 +68,7 @@ from api.domain.menu.wishes import (
     names_a_removal,
     names_it,
     open_wish,
+    opens_a_wish,
     opens_with_allergy,
     removal_with,
     wish_candidates,
@@ -454,6 +455,9 @@ def _position_parts(
         return cut
 
     starts: list[int] = []  # where each position starts in the query
+    # Does the last position carry a wish its search found? Its own name with
+    # a "mit" ("Pizza mit Salami") is none (#1170).
+    wished = False
 
     i = 0
     while i < len(pieces):
@@ -465,6 +469,7 @@ def _position_parts(
                     said.setdefault(next(iter(ids)), set()).add(normalize_query(text))
                 positions.append(text)
                 starts.append(spans[i][0])
+                wished = False
                 i = j + 1
                 break
         else:
@@ -476,11 +481,15 @@ def _position_parts(
             # zwanzig") would be taken as a dish (Codex PR #147, ultra review).
             try:
                 found = search(piece)
-            except _DishInWish:
+            except _DishInWish as asked:
                 # "Pho Bo und Pad Thai ohne Erdnüsse plus Gyoza": only this
-                # piece asks about its hidden dish; Pho Bo stays (#1110).
+                # piece asks about its hidden dish; Pho Bo stays (#1110). Its
+                # dish counts as said, so "die 13, Pho Bo ohne Koriander plus
+                # Gyoza" still names one dish twice (#1170).
+                said.setdefault(asked.item_id, set()).add(normalize_query(asked.dish))
                 positions.append(piece)
                 starts.append(spans[i][0])
+                wished = True
                 i += 1
                 continue
             except (NotFound, _NumberBesideMore):
@@ -493,6 +502,7 @@ def _position_parts(
                     return whole(pieces[i + 1 :])
                 positions.append(piece)
                 starts.append(spans[i][0])
+                wished = False
                 i += 1
                 continue
             if found.match_type not in CLEAR_MATCHES or not found.results:
@@ -503,12 +513,14 @@ def _position_parts(
                 ref, _ = sole_item_number(piece, card)
                 if not (found.results and ref is not None and ref.heard):
                     return whole(pieces[i + 1 :])
-            elif i and _part_of_a_wish(session, tenant_id, pieces[i - 1], piece, card):
+            elif i and _part_of_a_wish(session, tenant_id, wished, piece, card):
                 # "die 13 ohne Koriander und Zwiebeln": the Zwiebeln of "Rind
                 # mit Zwiebeln" are a further ingredient; "die 13, gerne mit
                 # Garnelen" a wish of the 13, not the 24 (#1110). The piece
-                # joins the position before it; those in front stay.
+                # joins the position before it; those in front stay, and the
+                # next ingredient joins the same wish (#1170).
                 positions[-1] = query[starts[-1] : spans[i][1]]
+                wished = True
                 i += 1
                 continue
             else:
@@ -517,6 +529,7 @@ def _position_parts(
                 )
             positions.append(piece)
             starts.append(spans[i][0])
+            wished = found.wish is not None
             i += 1
     if len(positions) == 1 or any(len(words) > 1 for words in said.values()):
         return [query]
@@ -733,6 +746,36 @@ def _dish_heads(
     return list(heads[tenant_id])
 
 
+def _card_words(
+    session: Session, tenant_id: uuid.UUID
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Every folded word of the active names and aliases, and those of them
+    that are a dish's own words, in front of the name's first wish word
+    ("rind" of "Rind mit Zwiebeln", not "zwiebeln"); once per session, not
+    again for every word that looks like a card code (#1170)."""
+    cache = session.info.setdefault("menu_words", {})
+    if tenant_id not in cache:
+        heads = _dish_heads(session, tenant_id)
+        own: set[str] = set()
+        for _, words in heads:
+            for word in words:
+                if opens_a_wish(word):
+                    break
+                own.add(fold(word))
+        named = frozenset(fold(w) for _, words in heads for w in words)
+        cache[tenant_id] = (named, frozenset(own))
+    named, own = cache[tenant_id]
+    return named, own
+
+
+def _names_a_dish_word(session: Session, tenant_id: uuid.UUID, text: str) -> bool:
+    """Does a word name a dish's own word ("Reis" of "Gebratener Reis", "Maki"
+    of "Thunfisch Maki"), not only an ingredient behind a wish word of a name
+    ("Zwiebeln" of "Rind mit Zwiebeln")? (#1170)"""
+    _, own = _card_words(session, tenant_id)
+    return any(_same_word(w, o) for w in _said_dish_words(text) for o in own)
+
+
 def _starts_like_a_dish(session: Session, tenant_id: uuid.UUID, text: str) -> bool:
     """Do the words start the way a name or alias of the card starts ("Ente"
     for "Ente knusprig", "Pho Bo aber" for "Pho Bo")? An ingredient that only
@@ -752,12 +795,30 @@ def _dishes_named_in_full(
     """The dishes whose whole name or alias the words are ("Pho Bo", "Rind mit
     Zwiebeln", "auch Frühlingsrollen"), not only its start ("Soße" of "Soße
     Chop Suey")."""
-    said = _said_dish_words(text)
+    return _dishes_named(session, tenant_id, _said_dish_words(text))
+
+
+def _dishes_named(
+    session: Session, tenant_id: uuid.UUID, said: list[str]
+) -> set[uuid.UUID]:
     return {
         item
         for item, words in _dish_heads(session, tenant_id)
         if len(words) == len(said) and all(map(_same_word, said, words))
     }
+
+
+def _names_a_whole_dish(session: Session, tenant_id: uuid.UUID, text: str) -> bool:
+    """A whole name or alias, also behind up to two words of its own in front
+    ("die großen Frühlingsrollen"), but never behind a wish word ("keine
+    Frühlingsrollen") (#1170)."""
+    said = _said_dish_words(text)
+    for skip in range(min(3, len(said))):
+        if skip and is_wish_word(said[skip - 1]):
+            return False
+        if _dishes_named(session, tenant_id, said[skip:]):
+            return True
+    return False
 
 
 class _NumberBesideMore(Ambiguous):
@@ -767,14 +828,22 @@ class _NumberBesideMore(Ambiguous):
 
 class _DishInWish(Ambiguous):
     """A dish heard inside the wish of another (`_dish_in_wish`): only the
-    piece that carries it asks, the positions before it stay (#1110)."""
+    piece that carries it asks, the positions before it stay (#1110). It
+    carries the dish whose wish it is, as said, so that the same dish named
+    twice in other words still keeps the sentence whole (#1170)."""
+
+    def __init__(self, message: str, say: str, item_id: uuid.UUID, dish: str):
+        super().__init__(message, say=say)
+        self.item_id = item_id
+        self.dish = dish
 
 
 # A card code said as one word: "S12", "SM1", "35a" (#1110), also on a card
 # without such numbers (the guest named no dish), but never as a word of a
 # name ("Rumpsteak 200g") and never as a count ("x2").
 _CODE = re.compile(r"([a-zäöü]{0,3})(\d{1,4})([a-z]?)", re.IGNORECASE)
-_EDGE = " ,.;:!?-"
+# A pause or a dash as the speech engine writes it ends a word too (#1170).
+_EDGE = " ,.;:!?-\u2026\u2013\u2014"
 
 
 def _is_code(
@@ -784,13 +853,13 @@ def _is_code(
     if found is None or not (found.group(1) or found.group(3)):
         return False
     prefix, digits, letter = (fold(g) for g in found.groups())
-    # "x2" and "2x" are counts; a letter behind the number is one of a card's
-    # (a to g) or one this card has.
+    # "x2" and "2x" are counts; a letter behind the number is one this card
+    # has: "300g" is a weight, "35a" on a card without it a word (#1170).
     if "x" in (prefix, letter):
         return False
-    if letter and letter > "g" and f"{digits}{letter}" not in card.lettered:
+    if letter and f"{digits}{letter}" not in card.lettered:
         return False
-    named = {fold(w) for _, words in _dish_heads(session, tenant_id) for w in words}
+    named, _ = _card_words(session, tenant_id)
     return fold(word) not in named
 
 
@@ -799,16 +868,19 @@ def _counts_a_dish(
 ) -> bool:
     """Is the number in front of `end` the count of a dish named behind it
     ("die 2 Frühlingsrollen", "die 2 Stück Frühlingsrollen", "die 2 großen
-    Frühlingsrollen")? Not behind a pause or a joining word ("die 23, aber
-    ...", "die 23 und Gyoza"), and not across a word of a wish."""
+    Frühlingsrollen", "die zwei Maki")? Not behind a pause or a joining word
+    ("die 23, aber ...", "die 23 und Gyoza"), not across a word of a wish, and
+    never a number with a card letter or prefix ("die 35a Bun Cha", #1170)."""
     if end >= len(words) or raw[end - 1][-1] in _EDGE:
+        return False
+    if not words[end - 1].isdigit() and _CODE.fullmatch(words[end - 1]):
         return False
     for skip in range(3):
         if skip and is_wish_word(words[end + skip - 1]):
             return False
         if end + skip >= len(words) or fold(words[end + skip]) in _PIECE_JOINERS:
             return False
-        if _starts_like_a_dish(session, tenant_id, " ".join(words[end + skip :])):
+        if _names_a_dish_word(session, tenant_id, words[end + skip]):
             return True
     return False
 
@@ -834,7 +906,9 @@ def _card_number_at(
             # The whole spoken number ("die drei und zwanzig"), not its first
             # word (Codex, PR #1178).
             for n in range(min(len(words), i + 6), i + 1, -1):
-                if fold(words[n - 1]) == "und":
+                # Only number words: "die 13 bitte Pad Thai" ends at the 13,
+                # the "bitte" does not carry it to the Pad Thai (#1170).
+                if not has_number(words[n - 1]):
                     continue
                 ref, unclear = sole_item_number(" ".join(words[i:n]), card)
                 if ref is not None and not unclear:
@@ -856,18 +930,26 @@ def _card_number_in(
 # group holds the separator. No whitespace run around it: on a long run of
 # spaces that made the split quadratic (deep review, finding 8).
 _WISH_PIECES = re.compile(
-    r"([,;.!?]|\s-\s|\b(?:und|oder|sowie|plus|dazu)\b)", re.IGNORECASE
+    "([,;.!?\u2026]|\\s[-\u2013\u2014]\\s|[\u2013\u2014]|\\b(?:und|oder|sowie|plus|dazu)\\b)",
+    re.IGNORECASE,
 )
 _SENTENCE_END = frozenset(".!?;")
 _PIECE_JOINERS = frozenset({"und", "oder", "sowie", "plus", "dazu", "noch", "dann"})
-_PIECE_ARTICLES = frozenset({"ein", "eine", "einen", "einem", "einer", "einmal"})
+# "ne", "nen": "eine", "einen" as said ("und ne Pad Thai", #1170).
+_PIECE_ARTICLES = frozenset(
+    {"ein", "eine", "einen", "einem", "einer", "einmal", "ne", "nen"}
+)
+# What adds a dish without being a joiner ("und zusätzlich Ente", #1170).
+_PIECE_ADDERS = frozenset({"auch", "zusaetzlich", "ausserdem", "zudem"})
 # What may stand in front of a dish without being part of its name ("und auch
 # eine Pad Thai", "noch zwei Frühlingsrollen").
-_DISH_LEADS = _PIECE_JOINERS | _PIECE_ARTICLES | {"auch"}
-# A closing word after a full stop ("Und danke.") orders nothing.
+_DISH_LEADS = _PIECE_JOINERS | _PIECE_ARTICLES | _PIECE_ADDERS
+# A closing word after a full stop ("Und danke.", "Und das war's.", "Und das
+# ist alles.") orders nothing.
 _CLOSING = frozenset(
     {"danke", "dankeschoen", "vielen", "dank", "bitte", "schoen", "das", "wars"}
-    | {"war", "es", "alles", "tschuess", "gerne", "gern"}
+    | {"war", "es", "alles", "tschuess", "tschues", "gerne", "gern", "ist"}
+    | {"waere", "sonst", "nichts", "sehr", "ok", "okay"}
 )
 
 
@@ -875,17 +957,23 @@ def _orders_more(head: str, after_sentence_end: bool) -> bool:
     """Does a piece the card does not know still read as an order: an article
     or a count in front ("und eine Pad Thai", "zwei Schnitzel"), or a joiner
     at the start of a new sentence ("Und Schnitzel")? Maxi, 08.12.2026
-    (#1110): such a piece is asked about, not left in the kitchen note."""
-    words = [fold(w).strip(_EDGE) for w in head.split()]
+    (#1110): such a piece is asked about, not left in the kitchen note. A
+    further wish ("Und ohne Zwiebeln.") orders nothing (#1170)."""
+    # The apostrophe of "war's" is no part of the word.
+    words = [fold(w).strip(_EDGE).replace("'", "") for w in head.split()]
     joined = bool(words) and words[0] in _PIECE_JOINERS
-    while words and words[0] in _PIECE_JOINERS:
+    while words and words[0] in _PIECE_JOINERS | _PIECE_ADDERS:
         words = words[1:]
     if not words or not normalize_query(" ".join(words)):
         return False
-    if all(w in _CLOSING for w in words):
+    if all(w in _CLOSING for w in words) or is_wish_word(words[0]):
         return False
     first = words[0]
-    if first in _PIECE_ARTICLES or has_number(first):
+    # An article alone orders nothing: "ne" is also the "nicht wahr" of
+    # "Pho Bo ohne Koriander, ne?" (#1170).
+    if first in _PIECE_ARTICLES:
+        return len(words) > 1
+    if has_number(first):
         return True
     return after_sentence_end and joined
 
@@ -926,29 +1014,25 @@ def _dish_in_wish(
 
 
 def _part_of_a_wish(
-    session: Session, tenant_id: uuid.UUID, before: str, piece: str, card: CardFormat
+    session: Session, tenant_id: uuid.UUID, wished: bool, piece: str, card: CardFormat
 ) -> bool:
-    """Is a piece that hit a dish only the wish of the dish before it? So when
-    it or the piece before carries a wish, and it neither names a card number
-    nor a whole dish (`_dishes_named_in_full`), on its own ("Rind mit
-    Zwiebeln") or in front of its wish."""
-    candidates = wish_candidates(piece)
-    if not wish_candidates(before) and (
-        # "Pho Bo und Rind ohne Zwiebeln": a dish with a wish of its own
-        # behind one without (Codex, PR #1178); "die 13, gerne mit Garnelen"
-        # has no dish in front of its wish.
-        not candidates or _starts_like_a_dish(session, tenant_id, candidates[0][0])
-    ):
+    """Is a piece that hit a dish only the wish of the position before it?
+
+    Never with a card number in it. A piece with a wish of its own joins
+    unless a dish's own word stands in front of that wish: "die 13, aber mit
+    Garnelen" joins, "Rind ohne Zwiebeln" and "Reis mit Huhn" stay dishes
+    (#1170). Any other piece joins only behind a position whose search found
+    a wish (`wished`), not behind a dish whose own name holds one ("Pizza mit
+    Salami und Pilzen", #1170), and only when it is no whole dish ("die 23
+    ohne Karotten und Pho Bo", "die großen Frühlingsrollen"). The start of a
+    name ("Soße" of "Soße Chop Suey") joins and is asked about by the wish
+    (Maxi, 08.12.2026, #1110)."""
+    if _card_number_in(session, tenant_id, piece, card) is not None:
         return False
-    head = candidates[0][0] if candidates else piece
-    # Only a whole name stays a dish of its own ("die 23 ohne Karotten und Pho
-    # Bo"); the start of one ("Soße" of "Soße Chop Suey") is asked about by
-    # the wish (Maxi, 08.12.2026, #1110).
-    return (
-        _card_number_in(session, tenant_id, piece, card) is None
-        and not _dishes_named_in_full(session, tenant_id, head)
-        and not _dishes_named_in_full(session, tenant_id, piece)
-    )
+    candidates = wish_candidates(piece)
+    if candidates:
+        return not _names_a_dish_word(session, tenant_id, candidates[0][0])
+    return wished and not _names_a_whole_dish(session, tenant_id, piece)
 
 
 SAY_DISH_IN_WISH = (
@@ -1158,6 +1242,16 @@ def _search_with_wish(
         # the whole sentence decides (Codex PR #139).
         if any(names_it(h.name, candidates[0][2]) for h in found.results):
             return None
+        # "Pho ohne Koriander und Gyoza": the dish in the wish is asked about
+        # as for a clear dish, with the dish as said (#1170).
+        hidden = _dish_in_wish(session, tenant_id, candidates[0][1], card)
+        if hidden is not None:
+            raise _DishInWish(
+                "dish in a wish: " + hidden,
+                say=SAY_DISH_IN_WISH.format(piece=hidden, name=dish),
+                item_id=found.results[0].menu_item_id,
+                dish=dish,
+            )
         return found.model_copy(update={"wish": open_wish(candidates[0][1])})
     # The wish runs to the end of the sentence; a dish in it is asked about
     # (#1110). Behind a named dish ("Pizza mit Salami") only what follows it.
@@ -1177,6 +1271,8 @@ def _search_with_wish(
         raise _DishInWish(
             "dish in a wish: " + hidden,
             say=SAY_DISH_IN_WISH.format(piece=hidden, name=hit.name),
+            item_id=hit.menu_item_id,
+            dish=dish,
         )
     for _, wish, segment in candidates[first:]:
         if names_it(hit.name, segment):

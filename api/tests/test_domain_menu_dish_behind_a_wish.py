@@ -319,6 +319,11 @@ def test_a_piece_the_card_does_not_have_is_asked_about(menus, menu, said):
         ("die 13 ohne Zwiebeln. Danke.", None),
         # A thank-you after a full stop is no order (deep review 08.12.2026).
         ("die 13 ohne Zwiebeln. Und danke.", None),
+        # A closing phrase or a further removal after a full stop is no order
+        # (deep review of #1178, #1170).
+        ("die 13 ohne Zwiebeln. Und das war's.", None),
+        ("die 13 ohne Zwiebeln. Und das ist alles.", None),
+        ("die 13 ohne Koriander. Und ohne Zwiebeln.", None),
         ("die 13 ohne Zwiebeln und eine Erdnussallergie", None),
     ],
 )
@@ -428,3 +433,106 @@ def test_a_number_not_on_the_card_beside_a_wish_says_so(menus, menu):
     session, tenant = menus
     with pytest.raises(NotFound):
         search_menu(session, tenant(menu), "die 99, aber mit Garnelen", now=NOW)
+
+
+# Deep review of #1178 (#1170): what the merged code read worse than the code
+# before it, or still lost. Each sentence names every dish it books.
+@pytest.mark.parametrize(
+    ("menu", "said", "expected"),
+    [
+        # A dish whose own name holds "mit" carries no wish: the next dish is
+        # a position of its own, not a wish of a shorter name.
+        ("test", "Pizza mit Salami und Pilzen", [("60", None), ("61", None)]),
+        ("eval", "Rind mit Zwiebeln und Tom Kha", [("40", None), ("11", None)]),
+        # A dish with a wish of its own behind a dish or a wish stays a dish.
+        (
+            "eval",
+            "die 13 ohne Koriander und Reis mit Huhn",
+            [("13", "ohne Koriander"), ("31", "mit Huhn")],
+        ),
+        ("eval", "Pho Bo und Reis mit Huhn", [("13", None), ("31", "mit Huhn")]),
+        (
+            "eval",
+            "Gebratene Nudeln und Maki ohne Wasabi",
+            [("30", None), ("s12", "ohne Wasabi")],
+        ),
+        # A whole name behind an article, an adjective or a spoken "ne".
+        (
+            "eval",
+            "die 13 ohne Koriander und die großen Frühlingsrollen",
+            [("13", "ohne Koriander"), ("23", None)],
+        ),
+        (
+            "eval",
+            "Pho Bo ohne Koriander und ne Pad Thai",
+            [("13", "ohne Koriander"), ("34", None)],
+        ),
+        # A count in front of a dish named by a word of its name.
+        ("eval", "die zwei Maki", [("s12", None)]),
+    ],
+)
+def test_what_the_code_before_1178_read_right_stays_read(menus, menu, said, expected):
+    assert reading(menus, menu, said) == expected
+
+
+@pytest.mark.parametrize(
+    ("menu", "said", "number"),
+    [
+        # The third ingredient of a removal list is judged against the
+        # position it would join, not the bare piece before it.
+        ("eval", "die 13 ohne Koriander, Zwiebeln und Garnelen", "13"),
+        ("test", "Pizza ohne Oliven, Salami und Pilze", "62"),
+    ],
+)
+def test_every_ingredient_of_a_removal_list_stays_in_the_note(
+    menus, menu, said, number
+):
+    assert booked(reading(menus, menu, said)) == [number]
+
+
+@pytest.mark.parametrize(
+    ("said", "hidden"),
+    [
+        # A lead word the other readers know ("zusätzlich", "außerdem").
+        ("die 13 ohne Zwiebeln und zusätzlich Ente", "ente"),
+        ("die 13 ohne Zwiebeln und außerdem Gyoza", "gyoza"),
+        # A pause or a dash as the speech engine writes it.
+        ("die 13 ohne Zwiebeln… Pad Thai", "pad thai"),
+        ("die 13 ohne Zwiebeln \u2013 Pad Thai", "pad thai"),
+    ],
+)
+def test_a_dish_behind_more_lead_words_and_marks_is_not_hidden(menus, said, hidden):
+    parts = reading(menus, "eval", said)
+    assert hidden not in notes(parts), parts
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A card letter or a card number in front of a dish named otherwise.
+        "die 35a Bun Cha",
+        "die 13 bitte Pad Thai",
+        # The same dish named twice, once with a dish in its wish.
+        "die 13, Pho Bo ohne Koriander plus Gyoza",
+    ],
+)
+def test_a_number_beside_another_name_is_never_dropped(menus, said):
+    parts = reading(menus, "eval", said)
+    assert ASKS in parts, parts
+    assert booked(parts) == [], parts
+
+
+def test_a_weight_is_no_card_letter(menus):
+    """ "300g" is a weight, not the card number 300 with the letter g."""
+    session, tenant = menus
+    found = search_menu(session, tenant("names"), "Rumpsteak 300g", now=NOW)
+    assert [h.number for h in found.results] == ["72"]
+
+
+def test_a_dish_in_the_wish_of_an_unclear_dish_is_asked_about(menus):
+    """ "Pho" is the 13 or the 14; the Gyoza behind its wish is asked about
+    instead of riding along in the open wish."""
+    session, tenant = menus
+    with pytest.raises(Ambiguous) as asked:
+        search_menu(session, tenant("eval"), "Pho ohne Koriander und Gyoza", now=NOW)
+    assert "Gyoza" in (asked.value.say or ""), asked.value.say
