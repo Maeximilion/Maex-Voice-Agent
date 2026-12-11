@@ -23,9 +23,9 @@ passt").
 Read out (`read_out`) means: the sentence that ended a turn held the words of
 the draft, then the question that asks for the yes ("Passt das so?", "Ist das
 so richtig?"), and nothing that could change either. An order's read-back
-closes with its time instead ("Es dauert so ungefähr 30 Minuten.", #678) and
-needs no question: "Okay" or "Alles klar" to it is the yes
-(`answers_the_read_back`). Another question behind
+states its time before that question ("Es dauert so ungefähr 30 Minuten.
+Passt das so?", #678, #1120 (d)): "Okay" or "Alles klar" to it is the yes
+too (`answers_the_read_back`). Another question behind
 the read-back would be what the guest's yes answers.
 
 Strict on purpose: a yes that is missed costs the guest one more question, a
@@ -41,16 +41,25 @@ from collections.abc import Callable
 from itertools import pairwise
 
 from api.domain.calls.consent import Answer
+from api.domain.ordering.readback import states_the_time
 
 _YES = frozenset(
     {
         "ja",
         "jawohl",
         "jo",
+        # Maxi, #1120 (d): "jup" confirms, so do its spellings.
+        "jup",
+        "jupp",
+        "jep",
+        "jap",
+        "japp",
         "genau",
         "richtig",
         "passt",
         "stimmt",
+        # "Ja, hat alles gestimmt" to "Hat alles gestimmt?" (#1120 (d)).
+        "gestimmt",
         "korrekt",
         "okay",
         "ok",
@@ -78,6 +87,7 @@ _FILLER = frozenset(
         "das",
         "alles",
         "ist",
+        "hat",
         "es",
         "gut",
         "super",
@@ -139,7 +149,7 @@ _WORD = re.compile(r"[a-zäöüß]+")
 _VERB_SUBJECT = frozenset(
     {
         (verb, subject)
-        for verb in ("ist", "stimmt", "passt")
+        for verb in ("ist", "stimmt", "passt", "hat")
         for subject in ("das", "es")
     }
     | {("ist", "alles")}
@@ -157,7 +167,8 @@ _SPOKEN = re.compile(r"\w+")
 _ELLIPTIC = re.compile(r"\balles (?:so )?(?:richtig|korrekt|okay|ok)\b")
 # Assent words that are no adjective a question could end on.
 _PLAIN_YES = frozenset(
-    {"ja", "jawohl", "jo", "genau", "passt", "stimmt", "einverstanden"}
+    {"ja", "jawohl", "jo", "jup", "jupp", "jep", "jap", "japp"}
+    | {"genau", "passt", "stimmt", "einverstanden"}
     | {"bestaetigt", "bestätigt"}
 )
 # Where one sentence ends and the next begins, as far as the text shows it.
@@ -199,12 +210,13 @@ def asks(lowered: str) -> bool:
 
 
 def _opens_with_ist(words: list[str]) -> bool:
-    """ "Ist ..." as the first word of its clause, an assent or a thanks in
-    front not counted: the verb without a subject before it."""
+    """ "Ist ..." or "Hat ..." as the first word of its clause, an assent or a
+    thanks in front not counted: the verb without a subject before it. "Hat
+    alles gestimmt" asks as much as it answers (Codex review of #1196)."""
     at = 0
     while at < len(words) and (words[at] in _YES or words[at] in _OUTSIDE_THE_CLAUSE):
         at += 1
-    return at < len(words) and words[at] == "ist"
+    return at < len(words) and words[at] in ("ist", "hat")
 
 
 def _verb_first(words: list[str]) -> bool:
@@ -274,16 +286,34 @@ _CLOSING = frozenset(
 )
 
 
-def answers_the_read_back(text: str, readback: str | None) -> bool:
+def answers_the_read_back(
+    text: str, readback: str | None, *, table: bool = False
+) -> bool:
     """Is `text` the guest's yes to `readback`? A yes (`is_yes`) always; an
-    acknowledgement ("Alles klar", "Gut") only when the read-back closes with
-    a statement, the time of an order, and not with a question. Whether the
-    read-back was what the guest heard last is the guard's to check."""
+    acknowledgement ("Alles klar", "Gut") only to an order's read-back that
+    states its time, also with the question behind it (#1120 (d)), or to one
+    that closes with a statement. Never to a table's (`table`): its read-back
+    ends with the guest's note, which may sound like a time (deep review of
+    #1120). Whether the read-back was what the guest heard last is the
+    guard's to check."""
     if is_yes(text):
         return True
-    if readback is None or readback.rstrip().endswith("?"):
+    if readback is None:
+        return False
+    if readback.rstrip().endswith("?") and (table or not states_the_time(readback)):
         return False
     return acknowledges(text)
+
+
+def read_back_parts(readback: str | None) -> tuple[str, ...]:
+    """The read-back as the core wrote it, and without its closing question:
+    a model may close it with another question `read_out` accepts ("Hat alles
+    gestimmt?"), and the core's words must still be found in what it said
+    (deep review of #1120)."""
+    if not readback:
+        return ()
+    body = _without_closing_question(readback)
+    return (readback, body) if body != readback.rstrip() else (readback,)
 
 
 def acknowledges(text: str) -> bool:
@@ -349,6 +379,8 @@ _CONFIRMATION_QUESTIONS = frozenset(
         ("ist", "das", "richtig"),
         ("ist", "das", "so", "korrekt"),
         ("ist", "das", "korrekt"),
+        # Maxi, #1120 (d).
+        ("hat", "alles", "gestimmt"),
     }
 )
 

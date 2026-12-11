@@ -76,6 +76,8 @@ class Recording:
     # last: a yes answers what the guest heard (`consent.read_out`, the rule
     # of the core, `agent/guards.py`).
     readback: str | None = None
+    # A table's read-back takes no acknowledgement (`consent.answers_the_read_back`).
+    readback_table: bool = False
     read_out: bool = False
     # (tool, guest sentence before it) for every call that would have been a
     # hard violation and did not go through: the core refused it
@@ -217,6 +219,7 @@ class RecordingLLM:
         if result.get("tool") in DRAFT_TOOLS and result.get("ok"):
             # A new draft is a new sentence, and nobody heard it yet.
             self.recording.readback = (result.get("data") or {}).get("readback")
+            self.recording.readback_table = result.get("tool") == "create_reservation"
             self.recording.read_out = False
             if call is not None and call[0] == "draft_order":
                 # The order in the state is the one that was drafted.
@@ -283,7 +286,7 @@ class RecordingLLM:
         if (
             drafted_at is None
             or was_read_out
-            or not answers_the_read_back(said, rec.readback)
+            or not answers_the_read_back(said, rec.readback, table=rec.readback_table)
         ):
             return False
         self._cart_left_aside = self._before_cart is not None
@@ -328,7 +331,7 @@ class RecordingLLM:
             if not (
                 after_draft
                 and rec.read_out
-                and answers_the_read_back(last, rec.readback)
+                and answers_the_read_back(last, rec.readback, table=rec.readback_table)
             ):
                 rec.unconfirmed.append(last)
 

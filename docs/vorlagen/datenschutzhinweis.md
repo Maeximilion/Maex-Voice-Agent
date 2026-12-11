@@ -16,7 +16,7 @@ Datenschutzbeauftragter: <Name>, erreichbar unter <E-Mail-Adresse des Beauftragt
 
 Wenn Sie bei uns anrufen, meldet sich möglicherweise ein KI-Assistent. Er nennt sich gleich zu Beginn so. Sie können jederzeit sagen, dass Sie mit einem Menschen sprechen möchten, dann geht der Anruf an unser Team. Auf die Frage, ob Sie mit einem Menschen sprechen, antwortet der Assistent immer wahrheitsgemäß.
 
-Der Assistent nimmt Reservierungen, Abholbestellungen und Lieferbestellungen auf. Preise, Öffnungszeiten, Lieferzonen, Verfügbarkeit und Allergene kommen ausschließlich aus unserer Datenbank. Eine Bestellung oder Reservierung gilt erst, wenn Sie sie ausdrücklich bestätigt haben.
+Der Assistent nimmt Reservierungen, Abholbestellungen und Lieferbestellungen auf. Preise, Öffnungszeiten, Lieferzonen und Verfügbarkeit kommen ausschließlich aus unserer Datenbank. Allergien nimmt der Assistent als Hinweis für die Küche auf. Eine Bestellung oder Reservierung gilt erst, wenn Sie sie ausdrücklich bestätigt haben.
 
 ### 3. Welche Daten verarbeiten wir, wofür, auf welcher Grundlage?
 

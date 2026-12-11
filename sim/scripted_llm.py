@@ -114,7 +114,22 @@ ORDER_WORD = ("bestell",)
 RESERVATION_WORDS = ("tisch", "reserv", "platz", "personen")
 SUMMARY_OUT_OF_SCOPE = "Anliegen außerhalb dessen, was die KI selbst kann."
 
-YES = ("ja", "genau", "passt", "richtig", "stimmt", "gerne", "jawohl", "okay", "ok")
+YES = (
+    "ja",
+    "genau",
+    "passt",
+    "richtig",
+    "stimmt",
+    "gerne",
+    "jawohl",
+    "okay",
+    "ok",
+    "jup",
+    "jupp",
+    "jep",
+    "jap",
+    "japp",
+)
 NO = ("nein", "nicht", "falsch", "doch nicht", "anders")
 ACKNOWLEDGED = ("gut", "klar", "in ordnung")
 
@@ -300,9 +315,10 @@ class ScriptedLLM:
             # "So lange? Dann hole ich es doch ab": a new draft, before any yes.
             if self._pickup.delivery and _mentions_stem(text, PICKUP):
                 return self._pickup.to_pickup(slots)
-            # Its own words, not the core's rule (consent.py): the time that
-            # closes an order's read-back is acknowledged too (#678).
-            timed = (self._pickup.readback or "").endswith(".")
+            # Its own words, not the core's rule (consent.py): the time an
+            # order's read-back states before its question is acknowledged too
+            # (#678, #1120 (d)).
+            timed = "Minuten." in (self._pickup.readback or "")
             yes = (
                 _mentions_word(text, YES)
                 or (timed and _mentions_word(text, ACKNOWLEDGED))

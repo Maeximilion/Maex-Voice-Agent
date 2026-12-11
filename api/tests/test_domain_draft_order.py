@@ -159,7 +159,7 @@ def test_entwurf_mit_summe_readback_und_audit(session, tenant_id, call_id):
         "Zweimal Nummer 23 Frühlingsrollen, Ihr Hinweis: ohne Zwiebeln. "
         "Einmal Nummer 47 Ente knusprig mit Huhn und Erdnuss. "
         "Macht 28 Euro 80, zur Abholung, auf den Namen Müller. "
-        "Es dauert so ungefähr 30 Minuten."
+        "Es dauert so ungefähr 30 Minuten. Passt das so?"
     )
 
     order = session.get(Order, draft.order_id)
