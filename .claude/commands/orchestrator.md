@@ -35,7 +35,7 @@ The mod is dead when no ORCH-STATUS has arrived for 10 minutes while lanes work,
    In a round Maxi left running while away (27.11): no lane works and none can be filled: write the state files first (section 5), then `shutdown /s /f /t 60`.
 7. **On "merged #N":** report to the mod, rewrite the state memory, fill a free lane (step 6). The lane that built it, if no item has taken it, is cleared now: unbind as in step 6 (1), `clear_session`, title "Lane N: free". Until the merge an idle lane keeps its conversation: the ship lane may need the builder for a P1.
 8. **While lanes run:** nothing to arm: the mod's wakes and the lanes' messages carry the loop. On every wake, mod wakes included, act on the newest ORCH-STATUS line: pause, resume, release (section 4).
-9. **Plan runs empty:** plan about 20 new items on the plan issue and go on; they get lanes as lanes free. **Last item merged:** section 6.
+9. **Plan runs empty:** plan about 20 new items on the plan issue in the order of "Priorities" (section 5) and go on; they get lanes as lanes free. **Last item merged:** section 6.
 
 ## 3. Sessions and briefs
 
@@ -85,7 +85,7 @@ The ORCH-STATUS line decides; the head does not compute `ahead` itself while the
 ## 5. Rules
 
 **Decisions**
-- **Maxi back** (Maxi, 2026-12-11: his first message after he was away, or "resume" or "go on"): first the shift report, then the popups. It reads like a status note from a busy colleague to the boss: at most 15 lines, no prose around it, in this order: (1) one line with the round, how long it ran and usage now; (2) **Merged**: one line per PR, its number and what changed in plain words; over eight, the eight that matter most and "and N more" with the plan issue link; (3) **Stuck**: each parked or failed item in one line with what unblocks it; (4) **Decisions waiting**: their count and the decisions issue link; (5) **Next**: what the round does when he says go on. The same text goes as one comment on the plan issue. Its style follows the `i-have-adhd` skill (short lines, wins visible, no tangents); the skill itself is not loaded, because it stays on for the whole session.
+- **Maxi back** (Maxi, 2026-12-11: his first message after he was away, or "resume" or "go on"): first the shift report, then the popups. It reads like a status note from a busy colleague to the boss: at most 15 lines, no prose around it, in this order: (1) one line with the round, how long it ran, usage now, and issues closed against issues opened; (2) **Merged**: one line per PR, its number and what changed in plain words; over eight, the eight that matter most and "and N more" with the plan issue link; (3) **Stuck**: each parked or failed item in one line with what unblocks it; (4) **Decisions waiting**: their count and the decisions issue link; (5) **Next**: what the round does when he says go on. The same text goes as one comment on the plan issue. Its style follows the `i-have-adhd` skill (short lines, wins visible, no tangents); the skill itself is not loaded, because it stays on for the whole session.
 - Maxi there: in the first turn his message begins, ask the choices of merged and open PRs and the newest open decisions issue as closed popups, recommendation first, at most four per popup.
 - Maxi away (as 25.11, confirmed 2026-12-10): every choice takes the best option and is listed in the PR under "Claude's choice, awaiting Maxi". A big one (money, law, security design, production data, a product behaviour he has not decided) also goes into the round's decisions issue as it happens. Away changes only the decisions: planned items start and run as if he were here.
 - Never ask Maxi whether to start the next item.
@@ -96,6 +96,10 @@ The ORCH-STATUS line decides; the head does not compute `ahead` itself while the
 - Milestone messages only: a lane's own message wakes the head at once; turn-end notes wait until all lanes idle.
 - An item stopped without a PR: its lane takes the reserve item or the next planned one; the head then names a new reserve.
 - Nobody calls `set_monitor`. New sessions start without Remote Control.
+
+**Priorities** (Maxi, 2026-12-11: a round works issues off and opens as few as it can)
+- At the round start and whenever the plan runs empty, the head orders the work and writes that order on the plan issue: (1) **open PRs**: a PR with no commit, review reply or comment for 24 hours and no session working on it (`list_sessions`) is adopted, by the ship lane when only shipping is left, by a build lane when findings are open; a PR with newer activity stays with its session; (2) **Security and Quality**: open code scanning alerts (critical and high first), Dependabot alerts and PRs, secret scanning alerts; (3) items Maxi answered on the decisions issue; (4) **issues**: a `priority:` label first, then the oldest; one whose work is already done is closed with the evidence instead of planned.
+- A lane fixes what it finds in its item's PR. A finding it cannot fix there goes as a checklist line onto its item's issue or into `docs/24_OPEN_REVIEW_POINTS.md`; a new issue only for a choice Maxi must make or a design of its own.
 
 **Queue and drain** (Maxi, 2026-12-11)
 - **Queue:** work planned while a round runs goes into the plan issue under the heading "Queue", one line per item: issue, route, trigger flag, base and its goal in one sentence. The session that plans it builds nothing; it messages the head "queued #N" (`SendMessage` to the head id in `round.txt`), and the head answers "queued #N, position P". The head takes queue items after the planned items, in queue order, through the release gate like any item; an item that changes the Orchestrator itself goes first (section 2, step 6 (a)).
