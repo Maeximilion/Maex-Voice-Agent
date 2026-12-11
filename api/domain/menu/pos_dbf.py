@@ -1,49 +1,49 @@
-"""dBase-Tabellen der Kasse lesen, nur lesend (T-4.11).
+"""Read the register's dBase tables, read only (T-4.11).
 
-Eigener Leser statt einer Bibliothek: die sechs Dateien der Kasse brauchen nur
-Text, Zahl, Logisch, Datum und Memo, das Format ist seit Jahrzehnten fest, und
-die Tests müssen synthetische Dateien ohnehin selbst schreiben (echte Kassendaten
-kommen nie ins Repo). So bleibt es bei der Standardbibliothek.
+Own reader instead of a library: the register's six files only need text,
+number, logical, date and memo, the format has been fixed for decades, and the
+tests have to write synthetic files themselves anyway (real register data never
+goes into the repo). So it stays with the standard library.
 
-Nimmt Bytes, nicht Pfade: Datei öffnen ist Sache von `scripts/kasse_to_csv.py`.
-Gelöschte Zeilen (Markierung `*`) liefert der Leser mit `deleted=True`; die
-Kasse sperrt einen Artikel, indem sie ihn so markiert (docs/14 §Quelle Kasse).
+Takes bytes, not paths: opening a file is the job of `scripts/kasse_to_csv.py`.
+Deleted rows (mark `*`) come back with `deleted=True`; the register blocks an
+item by marking it so (docs/14 §Quelle Kasse).
 """
 
 import bisect
 import struct
 from dataclasses import dataclass
 
-# Byte 29 im Kopf: Sprachtreiber. Nur, was bekannt ist; alles andere ist ein
-# Fehler statt einer geratenen Codepage, sonst würden Umlaute still falsch.
+# Byte 29 of the header: language driver. Only what is known; anything else is
+# an error instead of a guessed code page, or umlauts would turn wrong silently.
 _CODEPAGES = {
     0x01: "cp437",
     0x02: "cp850",
     0x03: "cp1252",
     0x09: "cp437",
     0x0A: "cp850",
-    0x0F: "cp437",  # German OEM, so schreibt die Kasse
+    0x0F: "cp437",  # German OEM, as the register writes it
     0x10: "cp850",
     0x57: "cp1252",
     0x58: "cp1252",
 }
 _HEADER_END = 0x0D
 _EOF = 0x1A
-# Gültige Werte eines Logisch-Felds: wahr, falsch, unbekannt (leer oder ?).
+# Valid values of a logical field: true, false, unknown (empty or ?).
 _LOGICAL = frozenset(["", "?", *"TtYyFfNn"])
 _DELETED = ord("*")
 _STATUS = (ord(" "), _DELETED)
-# dBase IV: Memoblock beginnt mit FF FF 08 00 und der Länge inklusive Kopf.
+# dBase IV: a memo block starts with FF FF 08 00 and the length including head.
 _MEMO_IV = b"\xff\xff\x08\x00"
 _MEMO_III_END = b"\x1a"
-# Versionsbyte der Tabelle -> Memo-Format. Es gilt für jeden Block der .DBT,
-# geraten wird nie pro Block (Codex PR #149).
+# Version byte of the table -> memo format. It holds for every block of the
+# .DBT, never guessed per block (Codex PR #149).
 _MEMO_III, _MEMO_IV_FORMAT = "III", "IV"
 _MEMO_FORMATS = {0x83: _MEMO_III, 0x8B: _MEMO_IV_FORMAT, 0x8E: _MEMO_IV_FORMAT}
 
 
 class DbfError(ValueError):
-    """Datei ist keine lesbare dBase-Tabelle."""
+    """The file is no readable dBase table."""
 
 
 @dataclass(frozen=True)
@@ -62,38 +62,38 @@ class Table:
     deleted: tuple[bool, ...]
 
     def live(self) -> list[dict[str, str]]:
-        """Nur die nicht gelöschten Zeilen."""
+        """Only the rows that are not deleted."""
         return [r for r, d in zip(self.rows, self.deleted, strict=True) if not d]
 
 
 def read_table(data: bytes, memo: bytes | None = None) -> Table:
-    """Tabelle lesen. Alle Werte als Text, ohne Rand-Leerzeichen; Memo aufgelöst.
+    """Read a table. Every value as text, without edge spaces; memos resolved.
 
-    Zahlen bleiben Text ("  6.50" -> "6.50"): Geld wird erst beim Umwandeln zu
-    Cent, nie über float (CLAUDE.md §8). Jede kaputte Datei endet in DbfError,
-    damit der Aufrufer eine Meldung statt eines Tracebacks zeigt (Review T-4.11).
+    Numbers stay text ("  6.50" -> "6.50"): money becomes cents only on
+    conversion, never through float (CLAUDE.md §8). Every broken file ends in
+    DbfError, so the caller shows a message instead of a traceback (review T-4.11).
     """
     try:
         return _read(data, memo)
     except UnicodeDecodeError as exc:
         raise DbfError(
-            f"Zeichensatz passt nicht zum Inhalt (Byte 0x{exc.object[exc.start]:02x})"
+            f"code page does not fit the content (byte 0x{exc.object[exc.start]:02x})"
         ) from exc
     except (IndexError, struct.error) as exc:
-        raise DbfError("Datei beschädigt oder abgeschnitten") from exc
+        raise DbfError("file damaged or cut off") from exc
 
 
 def _read(data: bytes, memo: bytes | None) -> Table:
     if len(data) < 32:
-        raise DbfError("Datei zu kurz für einen dBase-Kopf")
+        raise DbfError("file too short for a dBase header")
     count, header_len, record_len = struct.unpack("<IHH", data[4:12])
     driver = data[29]
     encoding = _CODEPAGES.get(driver)
     if encoding is None:
-        raise DbfError(f"Unbekannter Zeichensatz (Sprachtreiber 0x{driver:02x})")
+        raise DbfError(f"unknown code page (language driver 0x{driver:02x})")
 
     if header_len > len(data):
-        raise DbfError("Datei kürzer als im Kopf angegeben")
+        raise DbfError("file shorter than its header says")
     fields: list[Field] = []
     offset = 32
     while offset < header_len and data[offset] != _HEADER_END:
@@ -102,23 +102,21 @@ def _read(data: bytes, memo: bytes | None) -> Table:
         fields.append(Field(name, chr(raw[11]), raw[16], raw[17]))
         offset += 32
     if sum(f.length for f in fields) + 1 != record_len:
-        raise DbfError("Satzlänge passt nicht zu den Feldern")
+        raise DbfError("record length does not fit the fields")
     rest = len(data) - (header_len + count * record_len)
     if rest < 0:
-        raise DbfError("Datei kürzer als im Kopf angegeben")
+        raise DbfError("file shorter than its header says")
     if rest > 1 or (rest == 1 and data[-1] != _EOF):
-        # Mehr als das Endezeichen 0x1A, auch eine halbe Zeile: Kopie mitten im
-        # Anhängen, die neue Zeile fehlte sonst still (Codex PR #149).
-        raise DbfError(
-            "Datei länger als im Kopf angegeben, Kopie während einer Änderung?"
-        )
+        # More than the end mark 0x1A, half a row too: a copy taken while a row
+        # was appended, the new row would be missing silently (Codex PR #149).
+        raise DbfError("file longer than its header says, copied during a change?")
     memo_format = _MEMO_FORMATS.get(data[0])
     if any(f.type == "M" for f in fields):
         if memo is None:
-            # Ohne .DBT wären die langen Felder still leer (docs/14).
-            raise DbfError("Memo-Datei (.DBT) fehlt")
+            # Without the .DBT the long fields would be empty silently (docs/14).
+            raise DbfError("memo file (.DBT) missing")
         if memo_format is None:
-            raise DbfError(f"Unbekanntes Memo-Format (Version 0x{data[0]:02x})")
+            raise DbfError(f"unknown memo format (version 0x{data[0]:02x})")
     starts = (
         _memo_starts(data, header_len, record_len, count, fields) if memo_format else []
     )
@@ -129,9 +127,9 @@ def _read(data: bytes, memo: bytes | None) -> Table:
         start = header_len + index * record_len
         record = data[start : start + record_len]
         if record[0] not in _STATUS:
-            # Nur " " und "*": ein gesperrter Artikel darf nicht still wieder
-            # aktiv werden, weil seine Marke kaputt ist (Codex PR #149).
-            raise DbfError(f"Zeile {index + 1}: Löschmarke 0x{record[0]:02x} ungültig")
+            # Only " " and "*": a blocked item must not come back to life
+            # silently because its mark is broken (Codex PR #149).
+            raise DbfError(f"row {index + 1}: invalid deletion mark 0x{record[0]:02x}")
         is_deleted = record[0] == _DELETED
         deleted.append(is_deleted)
         row: dict[str, str] = {}
@@ -140,8 +138,8 @@ def _read(data: bytes, memo: bytes | None) -> Table:
             raw = record[pos : pos + field.length]
             pos += field.length
             if field.type == "M":
-                # Memo gelöschter Zeilen nie lesen: ihr Zeiger kann ins Leere
-                # zeigen und würde sonst den ganzen Import blockieren.
+                # Never read the memo of a deleted row: its pointer may point
+                # nowhere and would block the whole import.
                 try:
                     row[field.name] = (
                         ""
@@ -151,15 +149,14 @@ def _read(data: bytes, memo: bytes | None) -> Table:
                         )
                     )
                 except DbfError as exc:
-                    raise DbfError(f"Zeile {index + 1}: {field.name}: {exc}") from exc
+                    raise DbfError(f"row {index + 1}: {field.name}: {exc}") from exc
             else:
                 value = raw.decode(encoding).strip()
                 if field.type == "L" and value not in _LOGICAL:
-                    # Kaputtes WRGSHOWALL schränkte ein Extra sonst still ein
+                    # A broken WRGSHOWALL would narrow an extra silently
                     # (Codex PR #149).
                     raise DbfError(
-                        f"Zeile {index + 1}: {field.name} „{value}“ ist kein "
-                        "logischer Wert"
+                        f"row {index + 1}: {field.name} {value!r} is no logical value"
                     )
                 row[field.name] = value
         rows.append(row)
@@ -188,7 +185,10 @@ def _memo_starts(
 def _pointer(raw: bytes) -> str:
     # One reading for _memo and _memo_starts: if they disagreed on padding, a
     # pointer _memo follows would not bound the memo before it (#1074 review).
-    return raw.decode("ascii", "replace").strip()
+    text = raw.decode("ascii", "replace").strip()
+    # An empty pointer filled with NUL bytes, as MS Access writes it, is empty
+    # as Harbour reads it (#1079); a NUL next to a digit stays unreadable.
+    return "" if not text.replace("\x00", "").strip() else text
 
 
 def _memo(
@@ -196,25 +196,25 @@ def _memo(
 ) -> str:
     text = _pointer(pointer)
     if not text or text.strip("0") == "":
-        return ""  # leer oder 0: kein Memo
+        return ""  # empty or 0: no memo
     if not text.isdigit():
-        # Kaputter Zeiger ist kein leeres Memo: sonst verschwänden z. B. die
-        # Warengruppen eines Extras still (Codex PR #149).
-        raise DbfError(f"Memo-Zeiger „{text}“ unlesbar")
+        # A broken pointer is no empty memo: or an extra's product groups, for
+        # example, would vanish silently (Codex PR #149).
+        raise DbfError(f"memo pointer {text!r} unreadable")
     if len(memo) < 32:
-        raise DbfError("Memo-Datei zu kurz")
-    # Blockgröße steht bei dBase IV in Byte 20-21; dBase III kennt nur 512,
-    # dort sind die Bytes frei und dürfen nicht gelesen werden.
-    # Little-Endian, an den echten Kassendateien geprüft: Byte 20-21 = 00 04
-    # (1024), Memo-Länge 56 00 00 00 (86). Big-Endian ergäbe 4 und 1,4 Mrd.
-    # (Codex PR #149 schlug Big-Endian vor, widerlegt).
+        raise DbfError("memo file too short")
+    # dBase IV keeps the block size in bytes 20-21; dBase III knows only 512,
+    # there the bytes are free and must not be read.
+    # Little-endian, checked on the real register files: bytes 20-21 = 00 04
+    # (1024), memo length 56 00 00 00 (86). Big-endian would give 4 and 1.4
+    # billion (Codex PR #149 proposed big-endian, refuted).
     if memo_format == _MEMO_IV_FORMAT:
         block_size = struct.unpack("<H", memo[20:22])[0] or 512
     else:
         block_size = 512
     start = int(text) * block_size
     if start >= len(memo):
-        raise DbfError(f"Memo-Block {text} fehlt in der .DBT")
+        raise DbfError(f"memo block {text} missing from the .DBT")
     # A memo ends where the next memo starts, never in another record's text
     # (Codex PR #149), in both formats. A next start beyond the file is a cut
     # copy and is reported as one below.
@@ -229,14 +229,14 @@ def _memo(
         nxt, bound = None, len(memo)
     if memo_format == _MEMO_IV_FORMAT:
         if memo[start : start + 4] != _MEMO_IV:
-            raise DbfError(f"Memo-Block {text} ohne dBase-IV-Kennung, .DBT beschädigt")
+            raise DbfError(f"memo block {text} has no dBase IV mark, .DBT damaged")
         if start + 8 > len(memo):
-            raise DbfError(f"Memo-Block {text} abgeschnitten")
+            raise DbfError(f"memo block {text} cut off")
         length = struct.unpack("<I", memo[start + 4 : start + 8])[0]
-        # Halbes Memo ist kein kürzeres Memo: sonst fehlten z. B. Warengruppen
-        # eines Extras still (Codex PR #149).
+        # Half a memo is no shorter memo: or an extra's product groups, for
+        # example, would be missing silently (Codex PR #149).
         if length < 8 or start + length > len(memo):
-            raise DbfError(f"Memo-Block {text} abgeschnitten")
+            raise DbfError(f"memo block {text} cut off")
         if start + length > bound:
             raise DbfError(
                 f"memo block {text} runs into the next memo (block {nxt}), .DBT damaged"
@@ -250,9 +250,9 @@ def _memo(
                 f"(block {nxt}), .DBT damaged"
             )
         if end == -1:
-            raise DbfError(f"Memo-Block {text} ohne Ende, .DBT abgeschnitten")
+            raise DbfError(f"memo block {text} has no end, .DBT cut off")
         body = memo[start:end]
-    # 0x8D 0x0A ist ein weicher Umbruch des Memo-Editors, kein "ì" (Review T-4.11).
+    # 0x8D 0x0A is a soft line break of the memo editor, no "ì" (review T-4.11).
     value = body.replace(b"\x8d\x0a", b"\r\n").decode(encoding)
     # "002\x00" matches no product group and no allergen word, so the extra or
     # the carrier check would drop out silently (#1074 review); like the NUL

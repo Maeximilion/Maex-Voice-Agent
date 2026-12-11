@@ -51,7 +51,7 @@ def test_unbekannter_zeichensatz_ist_fehler():
     """Nie eine Codepage raten: Umlaute wären still falsch."""
     dbf, dbt = write_dbf(FIELDS, ROWS, driver=0x00)
 
-    with pytest.raises(DbfError, match="Zeichensatz"):
+    with pytest.raises(DbfError, match="code page"):
         read_table(dbf, dbt)
 
 
@@ -65,9 +65,9 @@ def test_memo_datei_fehlt():
 def test_abgeschnittene_datei():
     dbf, dbt = write_dbf(FIELDS, ROWS)
 
-    with pytest.raises(DbfError, match="kürzer"):
+    with pytest.raises(DbfError, match="shorter"):
         read_table(dbf[:-100], dbt)
-    with pytest.raises(DbfError, match="zu kurz"):
+    with pytest.raises(DbfError, match="too short"):
         read_table(dbf[:10], dbt)
 
 
@@ -93,7 +93,7 @@ def test_kaputter_kopf_ist_dbf_fehler(cut):
 def test_nicht_dekodierbares_byte_ist_dbf_fehler():
     dbf, dbt = write_dbf(FIELDS, ROWS[:1], driver=0x03, encoding="cp437")
 
-    with pytest.raises(DbfError, match="Zeichensatz"):
+    with pytest.raises(DbfError, match="code page"):
         read_table(dbf, dbt)  # 0x81 (ü in cp437) ist in cp1252 nicht belegt
 
 
@@ -105,7 +105,7 @@ def test_kaputter_memo_zeiger_ist_dbf_fehler():
     assert dbf[pointer : pointer + 10] == b"         1"
     kaputt = dbf[:pointer] + b"      x1?!" + dbf[pointer + 10 :]
 
-    with pytest.raises(DbfError, match="Memo"):
+    with pytest.raises(DbfError, match="memo"):
         read_table(kaputt, dbt)
 
 
@@ -117,7 +117,7 @@ def test_abgeschnittenes_memo_ist_dbf_fehler(memo_iv):
     block = 1024 if memo_iv else 512
     cut = block + 20  # Blockkopf und ein Teil des Textes, Rest fehlt
 
-    with pytest.raises(DbfError, match="Memo"):
+    with pytest.raises(DbfError, match="memo"):
         read_table(dbf, dbt[:cut])
 
 
@@ -142,7 +142,7 @@ def test_dbase_iv_block_ohne_kennung_ist_fehler():
     # Ein 0x1A irgendwo dahinter: der alte Rückfall hätte Kopf und Fremdtext gelesen.
     kaputt = dbt[:1024] + b"\x00\x00\x00\x00" + dbt[1028:] + b"\x1a"
 
-    with pytest.raises(DbfError, match="Memo"):
+    with pytest.raises(DbfError, match="memo"):
         read_table(dbf, kaputt)
 
 
@@ -169,7 +169,7 @@ def test_dbase_iii_memo_without_end_does_not_read_the_next_memo():
     assert dbt is not None and dbt[512 + 7 : 512 + 9] == b"\x1a\x1a"
     damaged = dbt[: 512 + 7] + b"  " + dbt[512 + 9 :]
 
-    with pytest.raises(DbfError, match=r"Zeile 1: WRGSHOW: .*block 1.*next memo"):
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: .*block 1.*next memo"):
         read_table(dbf, damaged)
 
 
@@ -206,7 +206,7 @@ def test_dbase_iii_pointer_padding_does_not_skip_the_bound():
     damaged = dbt[: 512 + 7] + b"  " + dbt[512 + 9 :]
 
     assert read_table(odd, dbt).rows[1]["WRGSHOW"] == "007"
-    with pytest.raises(DbfError, match=r"Zeile 1: WRGSHOW: .*next memo"):
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: .*next memo"):
         read_table(odd, damaged)
 
 
@@ -220,7 +220,7 @@ def test_dbase_iv_length_past_the_next_memo_is_refused():
         dbt[: BLOCK + 4] + (length + BLOCK).to_bytes(4, "little") + dbt[BLOCK + 8 :]
     )
 
-    with pytest.raises(DbfError, match=r"Zeile 1: WRGSHOW: .*next memo \(block 2\)"):
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: .*next memo \(block 2\)"):
         read_table(dbf, damaged)
 
 
@@ -231,7 +231,7 @@ def test_memo_with_a_control_byte_is_refused(memo_iv):
     rows = [{"ZBEZEICH": "Mango", "WRGSHOW": "001 002\x00"}, MEMO_ROWS[1]]
     dbf, dbt = write_dbf(MEMO_FIELDS, rows, memo_iv=memo_iv)
 
-    with pytest.raises(DbfError, match=r"Zeile 1: WRGSHOW: .*control byte 0x00"):
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: .*control byte 0x00"):
         read_table(dbf, dbt)
 
 
@@ -248,23 +248,54 @@ def test_dbase_iv_length_one_byte_too_long_is_refused():
 
 
 def test_cut_dbt_is_reported_as_cut_also_with_a_later_pointer():
-    """Deep review of #1074: a copy cut inside the first memo says "abgeschnitten"
+    """Deep review of #1074: a copy cut inside the first memo says "cut off"
     (copy again), not "damaged" with a block that is not in the file."""
     dbf, dbt = write_dbf(MEMO_FIELDS, MEMO_ROWS, memo_iv=False)
     assert dbt is not None
 
-    with pytest.raises(DbfError, match=r"Zeile 1: WRGSHOW: .*abgeschnitten"):
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: .*cut off"):
         read_table(dbf, dbt[: 512 + 4])
 
 
 def test_dbase_iv_cut_inside_the_block_head_names_row_and_field():
     """Deep review of #1074: a .DBT cut inside a block's length word is a cut
-    memo of that row, not an anonymous "Datei beschädigt"."""
+    memo of that row, not an anonymous "file damaged"."""
     dbf, dbt = write_dbf(MEMO_FIELDS, MEMO_ROWS[:1])
     assert dbt is not None
 
-    with pytest.raises(DbfError, match=r"Zeile 1: WRGSHOW: .*abgeschnitten"):
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: .*cut off"):
         read_table(dbf, dbt[: BLOCK + 6])
+
+
+# Byte offset of the first row's WRGSHOW pointer: header, deletion mark, ZBEZEICH.
+MEMO_POINTER = 32 + 32 * len(MEMO_FIELDS) + 1 + 1 + 16
+
+
+@pytest.mark.parametrize("memo_iv", [False, True])
+@pytest.mark.parametrize("empty", [b"\x00" * 10, b"     \x00\x00\x00\x00\x00"])
+def test_memo_pointer_of_nul_bytes_is_an_empty_memo(memo_iv, empty):
+    """#1079: an empty memo pointer filled with NUL bytes, as MS Access writes
+    it (Harbour reads it as empty), is no memo, not an unreadable pointer."""
+    rows = [{"ZBEZEICH": "Mango"}, MEMO_ROWS[1]]
+    dbf, dbt = write_dbf(MEMO_FIELDS, rows, memo_iv=memo_iv)
+    assert dbf[MEMO_POINTER : MEMO_POINTER + 10] == b" " * 10
+    nul = dbf[:MEMO_POINTER] + empty + dbf[MEMO_POINTER + 10 :]
+
+    table = read_table(nul, dbt)
+
+    assert [r["WRGSHOW"] for r in table.rows] == ["", "007"]
+
+
+@pytest.mark.parametrize("damaged", [b"\x00" * 9 + b"1", b"1" + b"\x00" * 9])
+def test_memo_pointer_with_nul_next_to_digits_stays_unreadable(damaged):
+    """#1079: only a pointer of nothing but NUL and spaces is empty; NUL next
+    to a digit is a damaged pointer, never a guessed block."""
+    dbf, dbt = write_dbf(MEMO_FIELDS, MEMO_ROWS)
+    assert dbf[MEMO_POINTER : MEMO_POINTER + 10] == b"         1"
+    broken = dbf[:MEMO_POINTER] + damaged + dbf[MEMO_POINTER + 10 :]
+
+    with pytest.raises(DbfError, match=r"row 1: WRGSHOW: memo pointer .* unreadable"):
+        read_table(broken, dbt)
 
 
 def test_kaputte_loeschmarke_ist_dbf_fehler():
@@ -275,7 +306,7 @@ def test_kaputte_loeschmarke_ist_dbf_fehler():
     assert dbf[start : start + 1] == b"*"
     kaputt = dbf[:start] + b"#" + dbf[start + 1 :]
 
-    with pytest.raises(DbfError, match="Löschmarke"):
+    with pytest.raises(DbfError, match="row 1: invalid deletion mark"):
         read_table(kaputt, dbt)
 
 
@@ -285,7 +316,7 @@ def test_zeilen_hinter_der_satzzahl_sind_fehler():
     dbf, dbt = write_dbf(FIELDS, ROWS)
     weniger = dbf[:4] + (len(ROWS) - 1).to_bytes(4, "little") + dbf[8:]
 
-    with pytest.raises(DbfError, match="länger"):
+    with pytest.raises(DbfError, match="longer"):
         read_table(weniger, dbt)
 
 
@@ -304,7 +335,7 @@ def test_halbe_zeile_hinter_der_satzzahl_ist_fehler(rest):
     Endezeichen; nur ein einzelnes 0x1A darf folgen."""
     dbf, dbt = write_dbf(FIELDS, ROWS)
 
-    with pytest.raises(DbfError, match="länger"):
+    with pytest.raises(DbfError, match="longer"):
         read_table(dbf[:-1] + rest, dbt)
 
 
@@ -321,7 +352,7 @@ def test_kaputter_logischer_wert_ist_fehler(wert):
     Warengruppen einschränken."""
     dbf, dbt = write_dbf(FIELDS, [dict(ROWS[1], BONUS=wert)])
 
-    with pytest.raises(DbfError, match="BONUS"):
+    with pytest.raises(DbfError, match="row 1: BONUS"):
         read_table(dbf, dbt)
 
 
