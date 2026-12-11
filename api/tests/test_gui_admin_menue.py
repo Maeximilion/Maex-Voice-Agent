@@ -312,3 +312,34 @@ def test_the_search_runs_while_typing_and_has_a_visible_label(client, db, tenant
     assert 'hx-trigger="input delay:300ms, submit"' in page
     assert 'hx-select="#menue-liste"' in page and 'id="menue-liste"' in page
     assert '<label for="menue-suche">Nummer oder Name</label>' in page
+
+
+# --- #1133 item 1: the notes say what the agent does, by the switch -----------------
+
+
+def test_in_notes_mode_the_page_says_an_allergy_goes_to_the_kitchen(
+    client, db, tenant_id
+):
+    """The production default (`allergen_answers` off): the agent names no
+    allergen for any dish, so the page does not tie that to a missing one."""
+    dish(db, tenant_id, "1", "Suppe", 450)
+    dish(db, tenant_id, "2", "Pizza", 900)
+    page = unescape(client.get(PAGE).text)
+
+    assert "Allergene nennt die KI nicht" in page
+    assert "als Hinweis für die Küche" in page
+    assert "Bei keinem Gericht ist ein Allergen hinterlegt." in page
+    assert "gibt dazu keine Auskunft" not in page
+
+
+@pytest.mark.allergen_answers
+def test_with_allergen_answers_a_missing_allergen_means_no_answer(
+    client, db, tenant_id
+):
+    dish(db, tenant_id, "1", "Suppe", 450)
+    dish(db, tenant_id, "2", "Pizza", 900)
+    page = unescape(client.get(PAGE).text)
+
+    assert "Bei keinem Gericht ist ein Allergen hinterlegt: die KI gibt dazu keine Auskunft." in page
+    assert "Die KI gibt dazu keine Auskunft." in page
+    assert "Allergene nennt die KI nicht" not in page

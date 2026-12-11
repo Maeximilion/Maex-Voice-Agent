@@ -47,6 +47,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from api.config import settings
 from api.core.time import to_local, utcnow
 from api.db import engine as stack_engine
 from api.domain.access.sessions import stack_tenant_id
@@ -153,9 +154,15 @@ def check_menu(session: Session, tenant_id: uuid.UUID) -> str:
             *active, ~exists().where(ItemAllergen.menu_item_id == MenuItem.id)
         )
     )
+    # What the agent does with a dish without allergens, by the switch (#1133).
+    said = (
+        "the agent says it has none"
+        if settings.allergen_answers
+        else "the agent names no allergen at all, an allergy is a kitchen note"
+    )
     return (
         f"{dishes} active dishes in {categories} categories, {unknown} without "
-        "allergen information (allowed: the agent says it has none)"
+        f"allergen information (allowed: {said})"
     )
 
 
