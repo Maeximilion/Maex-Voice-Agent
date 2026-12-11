@@ -535,8 +535,9 @@ def test_in_production_the_csrf_cookie_is_host_bound_and_a_planted_one_is_ignore
     assert answer.status_code == 303
 
 
-def test_a_sign_in_page_opened_before_the_rename_still_signs_in(client, engine):
-    """#888 S2 migration: the form carries the old cookie's value."""
+def test_the_old_csrf_cookie_signs_no_one_in(client, engine):
+    """#1158 G1: a form carries its token in the body, which a foreign page can
+    post, so a `csrf_token` cookie a sibling host set must not pair with it."""
     _set_up_and_sign_in(client, engine)
     client.cookies.clear()
     client.cookies.set("csrf_token", "old-token-of-the-page")
@@ -544,7 +545,7 @@ def test_a_sign_in_page_opened_before_the_rename_still_signs_in(client, engine):
         "/gui/anmelden",
         data={"csrf_token": "old-token-of-the-page", "passwort": PASSWORD},
     )
-    assert answer.status_code == 303
+    assert answer.status_code == 403
 
 
 def test_in_production_failures_count_for_the_address_caddy_saw(production, engine):
