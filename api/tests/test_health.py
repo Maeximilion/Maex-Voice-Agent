@@ -161,3 +161,40 @@ def test_health_asks_the_database_once_in_a_few_seconds(monkeypatch):
     assert [r.status_code for r in (first, second, third)] == [200, 200, 200]
     assert first.json() == second.json() == {"status": "ok", "env": config.env}
     assert len(probes) == 2
+
+
+def test_a_running_probe_leaves_the_others_the_last_answer(monkeypatch):
+    """#1158 A1: while one probe runs (a stalled database holds it up to 2 s),
+    the other requests answer with the last result, a "down" too, instead of
+    each waiting on a probe of its own; once it is free the next one asks."""
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import Session
+
+    import api.main as main
+    from api.config import settings as config
+
+    probes = []
+    own = create_engine(config.database_url)
+    event.listen(own, "before_cursor_execute", lambda *args: probes.append(1))
+    monkeypatch.setattr(main, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(main, "_health_seen", [(own, 0.0, False)])
+
+    def own_database():
+        with Session(own) as session:
+            yield session
+
+    app.dependency_overrides[main.health_db] = own_database
+    main._health_probing.acquire()
+    try:
+        held = client.get("/health")
+        main._health_probing.release()
+        fresh = client.get("/health")
+    finally:
+        if main._health_probing.locked():
+            main._health_probing.release()
+        app.dependency_overrides.pop(main.health_db)
+        own.dispose()
+
+    assert (held.status_code, held.json()["status"]) == (503, "database_down")
+    assert fresh.status_code == 200
+    assert len(probes) == 1

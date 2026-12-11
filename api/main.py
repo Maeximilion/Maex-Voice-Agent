@@ -7,6 +7,7 @@ deshalb darf nie ein Stacktrace nach außen gelangen.
 
 from collections.abc import AsyncIterator, Generator
 from contextlib import asynccontextmanager
+from threading import Lock
 from time import monotonic
 
 from fastapi import Depends, FastAPI, Request
@@ -94,6 +95,9 @@ HEALTH_PROBE_SECONDS = 5.0
 # The last probe: its database (a new engine probes at once), when, and whether
 # it answered.
 _health_seen: list[tuple[object, float, bool]] = []
+# One probe at a time: during a stall every expired request would wait on its
+# own probe, and a slow failure finishing last would overwrite a newer "ok".
+_health_probing = Lock()
 
 
 def _database_answers(session: Session) -> bool:
@@ -115,10 +119,19 @@ def health(session: Session = Depends(health_db)) -> JSONResponse:
     #1130): 503 when it does not answer."""
     bind, now = session.get_bind(), monotonic()
     seen = _health_seen[-1] if _health_seen else None
-    if seen is None or seen[0] is not bind or now - seen[1] >= HEALTH_PROBE_SECONDS:
-        seen = (bind, now, _database_answers(session))
-        _health_seen[:] = [seen]
-    if not seen[2]:
+    if seen is not None and seen[0] is not bind:
+        seen = None
+    # A probe already running: answer with the last result; only a database with
+    # no result yet waits for it.
+    if (
+        seen is None or now - seen[1] >= HEALTH_PROBE_SECONDS
+    ) and _health_probing.acquire(blocking=seen is None):
+        try:
+            seen = (bind, now, _database_answers(session))
+            _health_seen[:] = [seen]
+        finally:
+            _health_probing.release()
+    if seen is None or not seen[2]:
         return JSONResponse(
             {"status": "database_down", "env": settings.env}, status_code=503
         )
