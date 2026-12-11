@@ -2647,6 +2647,10 @@ def test_the_baseline_is_a_run_with_the_same_allergen_switch(tmp_path, monkeypat
 
     assert previous_run(tmp_path, "scripted", [], allergen_answers=False) is None
     assert previous_run(tmp_path, "scripted", [], allergen_answers=True) is not None
+    # Unnamed, the switch is this process's, as `runner.run` calls it.
+    assert previous_run(tmp_path, "scripted", []) is not None
+    monkeypatch.setattr(settings, "allergen_answers", False)
+    assert previous_run(tmp_path, "scripted", []) is None
 
     for path in tmp_path.glob("eval_*.json"):
         data = json.loads(path.read_text(encoding="utf-8"))

@@ -260,5 +260,5 @@ def test_a_switch_with_a_wrong_word_still_refuses_to_start(value, monkeypatch):
     """Only the blank line is read as the default: a typo is no silent off."""
     monkeypatch.setenv("ALLERGEN_ANSWERS", value)
 
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="allergen_answers"):
         _settings()
