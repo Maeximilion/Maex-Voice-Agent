@@ -24,6 +24,7 @@ from api.domain.ordering.confirm import (
     SAY_OFF_MENU,
     SAY_OPTION_GONE,
 )
+from api.domain.ordering.validation import SAY_OPTION_MISSING, SAY_OPTION_TWICE
 from api.events.types import ORDER_CONFIRMED
 from api.models import (
     AuditLog,
@@ -667,9 +668,124 @@ def test_a_gone_dish_is_named_before_its_gone_option(session, tenant_id, call_id
     assert err.value.say == _gone_say(SAY_OFF_MENU, "Ente knusprig")
 
 
+def test_an_option_renamed_on_another_tablet_is_read_at_the_yes(
+    migrated_db_url, tenant_id, call_id
+):
+    """The call's session keeps what it loaded across commits (`api/db.py`):
+    with the draft's option rows still held, the yes reads the rename anyway."""
+    engine = create_engine(migrated_db_url)
+    with Session(engine, autoflush=False, expire_on_commit=False) as call:
+        order_id = _duck_draft(call, tenant_id, call_id)
+        held = call.scalars(select(ItemOption)).all()
+        with Session(engine) as tablet:
+            _option(tablet, tenant_id, "Huhn", option_name="Hähnchen")
+
+        with pytest.raises(Conflict) as err:
+            _confirm(call, tenant_id, call_id, order_id, now=NOW)
+    engine.dispose()
+
+    assert held
+    assert err.value.say == _option_say("Huhn")
+
+
+def _add_option(session, tenant_id, number: str, group: str, option: str) -> None:
+    session.add(
+        ItemOption(
+            menu_item_id=item(session, tenant_id, number),
+            group_name=group,
+            option_name=option,
+        )
+    )
+    session.commit()
+
+
+def _required(session, tenant_id, number: str, group: str) -> None:
+    session.execute(
+        update(ItemOption)
+        .where(
+            ItemOption.menu_item_id == item(session, tenant_id, number),
+            ItemOption.group_name == group,
+        )
+        .values(required=True)
+    )
+    session.commit()
+
+
+def test_a_required_choice_added_after_the_read_back_is_asked_for(
+    session, tenant_id, call_id
+):
+    """A menu import gives the spring rolls a required dip during the call: the
+    ticket would lack a choice `draft_order` asks for (hard rule 2)."""
+    order_id = _duck_draft(session, tenant_id, call_id)
+    for option in ("Süß-sauer", "Chili"):
+        _add_option(session, tenant_id, "23", "Dip", option)
+    _required(session, tenant_id, "23", "Dip")
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    ask = SAY_OPTION_MISSING.format(group="Dip", name="Frühlingsrollen")
+    assert err.value.say == f"{SAY_NOT_PLACED} {ask}"
+    _refused_untouched(session, order_id)
+
+
+def test_two_choices_of_a_group_made_required_since_are_asked_down_to_one(
+    session, tenant_id, call_id
+):
+    _add_option(session, tenant_id, "47", "Sauce", "Chili")
+    items = [
+        ente(
+            session,
+            tenant_id,
+            ("Fleisch", "Huhn"),
+            ("Sauce", "Erdnuss"),
+            ("Sauce", "Chili"),
+        )
+    ]
+    order_id = draft_order(
+        session, request(session, tenant_id, call_id, items), now=NOW
+    ).order_id
+    _required(session, tenant_id, "47", "Sauce")
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    ask = SAY_OPTION_TWICE.format(group="Sauce", name="Ente knusprig")
+    assert err.value.say == f"{SAY_NOT_PLACED} {ask}"
+    _refused_untouched(session, order_id)
+
+
+@pytest.mark.parametrize(
+    ("group", "option"), [("Sauce", "Erdnuss"), ("Fleisch", "Huhn")]
+)
+def test_an_option_whose_group_was_renamed_still_confirms(
+    session, tenant_id, call_id, group, option
+):
+    """The importer re-adds the rows under the new group name: the option is
+    still on the dish, so the guest is not told it is gone. A required group
+    renamed still holds the guest's one choice."""
+    order_id = _duck_draft(session, tenant_id, call_id)
+    session.execute(
+        update(ItemOption)
+        .where(
+            ItemOption.menu_item_id == item(session, tenant_id, "47"),
+            ItemOption.group_name == group,
+        )
+        .values(group_name=f"{group}art")
+    )
+    session.commit()
+
+    assert _confirm(session, tenant_id, call_id, order_id, now=NOW).status == (
+        "confirmed"
+    )
+
+
 def test_the_model_may_speak_the_gone_option_sentence(call_id, tenant_id):
     state = ConversationState(call_id=call_id, tenant_id=tenant_id)
     assert false_booking(state, _option_say("Erdnuss")) is None
+    for ask in (SAY_OPTION_MISSING, SAY_OPTION_TWICE):
+        said = f"{SAY_NOT_PLACED} {ask.format(group='Dip', name='Pho Bo')}"
+        assert false_booking(state, said) is None
 
 
 def test_geloeschte_bestellung_ist_not_found(session, tenant_id, call_id):

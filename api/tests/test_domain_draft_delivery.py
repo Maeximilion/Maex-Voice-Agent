@@ -1095,10 +1095,13 @@ def test_the_switch_leaves_a_pickup_alone(engine, session, tenant_id, call_id):
 # --- Hours and zone at the yes (#1186) -----------------------------------------------
 
 
-def _refused_at_the_yes(session, tenant_id, call_id, order_id, now=NOW) -> str:
-    """The yes is refused as a conflict, which drops the draft from the call
-    (`state._refused_for_good`), and nothing left the draft (hard rule 3)."""
-    with pytest.raises(Conflict) as err:
+def _refused_at_the_yes(
+    session, tenant_id, call_id, order_id, now=NOW, error=Conflict
+) -> str:
+    """The yes is refused as a conflict, or as `out_of_zone` for a zone gone,
+    both of which drop the draft from the call (`state._refused_for_good`), and
+    nothing left the draft (hard rule 3)."""
+    with pytest.raises(error) as err:
         confirmed(session, tenant_id, call_id, order_id, now=now)
     session.rollback()
     order = session.get(Order, order_id)
@@ -1133,6 +1136,38 @@ def test_a_closed_day_saved_after_the_read_back_refuses_the_yes(
     say = _refused_at_the_yes(session, tenant_id, call_id, draft.order_id)
 
     assert say == (SAY_DELIVERY_CLOSED if kind == "delivery" else SAY_PICKUP_CLOSED)
+
+
+def test_todays_hours_closed_in_place_after_the_read_back_refuse_the_yes(
+    engine, session, tenant_id, call_id
+):
+    """Today already had hours of its own, which the call's session read for
+    the draft; the team then closes the same row (`staff_changes` edits it in
+    place). The call's session does not expire on commit; the yes still reads
+    the row as the team left it, since nothing keeps the draft's copy."""
+    session.add(
+        SpecialDay(
+            tenant_id=tenant_id,
+            date=NOW.date(),
+            opens_at=time(17, 0),
+            closes_at=time(22, 0),
+        )
+    )
+    session.commit()
+    # The session of a call as `api/db.py` makes it.
+    with Session(engine, autoflush=False, expire_on_commit=False) as call:
+        draft = draft_order(call, delivery(call, tenant_id, call_id), now=NOW)
+        with Session(engine) as tablet:
+            tablet.execute(
+                update(SpecialDay)
+                .where(SpecialDay.tenant_id == tenant_id)
+                .values(closed=True, opens_at=None, closes_at=None)
+            )
+            tablet.commit()
+
+        say = _refused_at_the_yes(call, tenant_id, call_id, draft.order_id)
+
+    assert say == SAY_DELIVERY_CLOSED
 
 
 def test_a_yes_after_closing_time_is_refused(session, tenant_id, call_id):
@@ -1206,7 +1241,9 @@ def test_the_zone_gone_after_the_read_back_refuses_the_yes(
         tablet.execute(update(DeliveryZone).values(**change))
         tablet.commit()
 
-    say = _refused_at_the_yes(session, tenant_id, call_id, draft.order_id)
+    say = _refused_at_the_yes(
+        session, tenant_id, call_id, draft.order_id, error=OutOfZone
+    )
 
     assert say == SAY_OUT_OF_ZONE
 
@@ -1217,9 +1254,39 @@ def test_the_zone_gone_offers_no_closed_pickup(engine, session, tenant_id, call_
         tablet.execute(update(DeliveryZone).values(active=False))
         status_config.set_pickup(tablet, tenant_id, False)
 
-    say = _refused_at_the_yes(session, tenant_id, call_id, draft.order_id)
+    say = _refused_at_the_yes(
+        session, tenant_id, call_id, draft.order_id, error=OutOfZone
+    )
 
     assert say == SAY_OUT_OF_ZONE_NO_PICKUP
+
+
+def test_a_zone_gone_at_the_yes_keeps_delivery_out_of_a_closed_pickup(
+    engine, session, tenant_id, call_id
+):
+    """#524 after #1186: the call heard "Dorthin liefern wir leider nicht" at
+    the yes. A pickup refused next must not offer delivery to that address."""
+    _late_delivery(session, tenant_id)
+    # Pickup closed at 21:00, delivery runs until 23:00.
+    at = datetime(2026, 9, 15, 21, 30, tzinfo=BERLIN)
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=at)
+    with Session(engine) as tablet:
+        tablet.execute(update(DeliveryZone).values(active=False))
+        tablet.commit()
+    refused = dispatch(
+        session,
+        call_id,
+        tenant_id,
+        "confirm",
+        {"entity": "order", "entity_id": str(draft.order_id)},
+        now=at,
+    )
+    assert refused.error_code == "out_of_zone"
+
+    with pytest.raises(Closed) as err:
+        draft_order(session, request(session, tenant_id, call_id), now=at)
+
+    assert err.value.say == SAY_PICKUP_CLOSED
 
 
 def test_a_new_fee_after_the_read_back_keeps_the_total_read(
