@@ -21,7 +21,7 @@ Read `get_usage` at the start, before and after every agent, before every large 
 - "pause": finish the step, commit, push, then one background `sleep 3000` (50 minutes, never 60 or more), renewed; on each wake read `~/.claude/orchestrator/next-lane.txt` and `~/.claude/orchestrator/notes.txt`. Never end a turn without that sleep running. "resume" or the baton naming your item (`item 14`) ends it: message "lane taken item N" and go on.
 - "wall: commit now": commit at the next tool boundary; push only when your branch has no open PR (a half-done head would start CI and a Codex review); sleep in chunks to two minutes after the reset named in the message, or after the start of the next day when today's share of the weekly budget is used (`hold-budget`). A wake during that sleep (Auto-fix, a late message) ends at once: end your turn. A granted heavy step runs on.
 - "hold": finish the step, commit, push, sleep 50 minutes, renewed, until "resume".
-- "fast mode over: finish your item, then free" (lanes 4 and 5, which exist only for Turbo and Ultra): no pause mid-item; finish the item to "PR ready" or "stopped" as usual, then free the lane as below.
+- "fast mode over: finish your item, then free" (lanes 4 and 5, which exist only for Turbo and Ultra): no pause mid-item; finish the item to "PR ready" or "stopped" as usual, then free the lane as below; after your "lane free" the head archives the lane.
 - Sonnet lanes: no new fix round at 85 percent of the 5-hour window; at 90: commit, push, sleep to the reset.
 
 ## Messages to the head (SendMessage to its id), nothing in between
