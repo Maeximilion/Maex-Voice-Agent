@@ -88,8 +88,12 @@ def test_rueckruf_wird_angelegt_mit_audit_und_outbox(session, tenant_id, call_id
     assert len(events) == 1
     assert events[0].event_type == "callback.created"
     assert events[0].status == "pending"
-    assert events[0].payload["phone"] == "+497215551234"
-    assert events[0].payload["callback_id"] == str(task.callback_id)
+    # n8n reads ids and the reason only; number and card text stay on the tablet (#1158 D2).
+    assert events[0].payload == {
+        "callback_id": str(task.callback_id),
+        "call_id": str(call_id),
+        "reason": "not_understood",
+    }
 
 
 def test_telefonnummer_wird_normalisiert(session, tenant_id, call_id):
@@ -156,7 +160,7 @@ def test_an_open_order_joins_the_open_card_of_its_call(session, tenant_id, call_
         ("callback.created", "order_open"),
     ]
     assert pushes[1].payload["callback_id"] == str(first.callback_id)
-    assert pushes[1].payload["phone"] == "+497215551234"
+    assert set(pushes[1].payload) == {"callback_id", "call_id", "reason"}
     added = session.scalars(
         select(AuditLog).where(AuditLog.action == "callback.order_added")
     ).all()

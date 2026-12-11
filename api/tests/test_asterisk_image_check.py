@@ -299,6 +299,8 @@ MEDIA_MODULES = {
     # Every PJSIP call: its session and the SDP of its audio.
     "res_pjsip_session",
     "res_pjsip_sdp_rtp",
+    # SRTP for a trunk that encrypts its media (#1158 V3, T-10.12).
+    "res_srtp",
 }
 
 
