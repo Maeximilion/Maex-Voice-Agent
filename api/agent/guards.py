@@ -578,7 +578,7 @@ def _options_fit(seen: dict[str, Any], line: dict[str, Any]) -> bool:
     )
 
 
-# A note must not order what the card sells as an option: it would reach the
+# A note must not order what the card sells as a priced option: it would reach the
 # kitchen without its price, and the total read back would lack the surcharge
 # (#1120 (c), CLAUDE.md §2 rule 1). A name counts as ordered unless the
 # nearest cue word in front of it in its clause leaves it off or names the
@@ -615,12 +615,11 @@ def _note_orders_an_option(
 
 
 def _card_options(state: ConversationState, item_id: str) -> set[str]:
+    """The options of the dish that change its price: one without a price
+    ("scharf" of a Schaerfe group) costs nothing on a note ("nicht zu scharf").
+    A state from before #1120 has no `priced` and checks nothing."""
     seen = state.seen_items.get(item_id, {})
-    return {
-        option_key(name)
-        for group in [*seen.get("required", []), *seen.get("optional", [])]
-        for name in group["options"]
-    }
+    return {option_key(name) for name in seen.get("priced", [])}
 
 
 def _orders_one(note: Any, names: set[str]) -> bool:

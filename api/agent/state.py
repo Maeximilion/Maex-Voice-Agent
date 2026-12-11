@@ -766,6 +766,14 @@ def _seen(hit: dict[str, Any]) -> dict[str, Any]:
         "sold_out": bool(hit.get("sold_out")),
         "required": groups(True),
         "optional": groups(False),
+        # The options that change the price, which no note may order
+        # (`guards.take_cart`, #1120 (c)); names only, never shown to the model.
+        "priced": [
+            option["name"]
+            for group in hit.get("option_groups") or []
+            for option in group.get("options", [])
+            if option.get("price_delta_cents")
+        ],
     }
 
 

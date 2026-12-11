@@ -503,6 +503,11 @@ EXTRAS = {
         {"name": "extra Gemüse", "price_delta_cents": 200, "default": False},
     ],
 }
+HEAT = {
+    "group": "Schärfe",
+    "required": False,
+    "options": [{"name": "scharf", "price_delta_cents": 0, "default": False}],
+}
 
 
 @pytest.mark.parametrize(
@@ -549,6 +554,8 @@ def test_note_that_orders_an_option_of_the_dish_is_refused(note):
         # A word inside another is no option: "Erdnusssoße" is not "Erdnuss".
         (ENTE, [FLEISCH, SAUCE], [], "Erdnusssoße extra scharf"),
         (PHO, [EXTRAS], [], "nicht zu scharf"),
+        # An option without a price costs nothing on a note.
+        (PHO, [EXTRAS, HEAT], [], "bitte richtig scharf"),
     ],
     # The dish ids are random per process: ids by the note keep xdist's
     # workers on one collection.
