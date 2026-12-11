@@ -48,6 +48,10 @@ How to review:
   same root cause into one finding. Do not restart a search for cosmetic changes
   in unchanged, unaffected files after a fix; the existing severity rules remain.
 - Report a finding only when you can name a concrete failing input or sequence. No scenario, no finding.
+- On a dependency update, check its "Dependency qualification:" comment against the diff and
+  `docs/21_REVIEW_AUTOMATION.md` "Dependency qualification": a tier lower than the evidence
+  supports, an applicability claim the configuration contradicts, a pin left behind, or a check
+  reported as passed that did not run is a finding. The comment is evidence to verify, not proof.
 - A guard that tells a question from a wish, or a statement from a denial, by a pattern over German
   words is a finding. Decide by where the words come from: tool results, the accepted order, core
   strings. A new pattern needs Maxi's word (#798).
