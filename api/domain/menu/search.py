@@ -789,6 +789,27 @@ def _starts_like_a_dish(session: Session, tenant_id: uuid.UUID, text: str) -> bo
     )
 
 
+def _starts_like_one_of(
+    session: Session, tenant_id: uuid.UUID, text: str, items: set[uuid.UUID]
+) -> bool:
+    """Do the words start a name or alias of one of these dishes? (#1170)"""
+    said = _said_dish_words(text)
+    return bool(said) and any(
+        item in items
+        and all(_same_word(a, b) for a, b in zip(said, words, strict=False))
+        for item, words in _dish_heads(session, tenant_id)
+    )
+
+
+def _as_said(dish: str) -> str:
+    """The dish part as the guest said it, without a joining word at its end
+    ("Pho Bo, aber" is "Pho Bo")."""
+    words = dish.split()
+    while len(words) > 1 and is_wish_word(words[-1].strip(_EDGE)):
+        words.pop()
+    return " ".join(words).strip(_EDGE)
+
+
 def _dishes_named_in_full(
     session: Session, tenant_id: uuid.UUID, text: str
 ) -> set[uuid.UUID]:
@@ -879,6 +900,9 @@ def _counts_a_dish(
         if skip and is_wish_word(words[end + skip - 1]):
             return False
         if end + skip >= len(words) or fold(words[end + skip]) in _PIECE_JOINERS:
+            return False
+        # A dash said on its own is a pause: "die 23 - Pho Bo" (#1170).
+        if not words[end + skip]:
             return False
         if _names_a_dish_word(session, tenant_id, words[end + skip]):
             return True
@@ -1243,12 +1267,17 @@ def _search_with_wish(
         if any(names_it(h.name, candidates[0][2]) for h in found.results):
             return None
         # "Pho ohne Koriander und Gyoza": the dish in the wish is asked about
-        # as for a clear dish, with the dish as said (#1170).
+        # as for a clear dish, with the dish as said (#1170). One of the hits
+        # named again ("Pho Bo, aber ohne Koriander und Pho Bo") is asked
+        # about by this result already.
         hidden = _dish_in_wish(session, tenant_id, candidates[0][1], card)
-        if hidden is not None:
+        hits = {h.menu_item_id for h in found.results}
+        if hidden is not None and not _starts_like_one_of(
+            session, tenant_id, hidden, hits
+        ):
             raise _DishInWish(
                 "dish in a wish: " + hidden,
-                say=SAY_DISH_IN_WISH.format(piece=hidden, name=dish),
+                say=SAY_DISH_IN_WISH.format(piece=hidden, name=_as_said(dish)),
                 item_id=found.results[0].menu_item_id,
                 dish=dish,
             )
