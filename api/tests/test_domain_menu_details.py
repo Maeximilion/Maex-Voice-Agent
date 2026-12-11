@@ -94,6 +94,7 @@ def details(session, tenant_id, nummer: str, allergen_question: bool = True, **k
 # --- Fachlogik ---------------------------------------------------------------------
 
 
+@pytest.mark.allergen_answers
 def test_gepflegte_allergene_in_der_reihenfolge_der_lmiv(session, tenant_id):
     result = details(session, tenant_id, "23")
 
@@ -109,6 +110,7 @@ def test_gepflegte_allergene_in_der_reihenfolge_der_lmiv(session, tenant_id):
     )
 
 
+@pytest.mark.allergen_answers
 def test_ohne_gepflegten_wert_gibt_es_keine_auskunft(session, tenant_id):
     result = details(session, tenant_id, "12")
 
@@ -134,6 +136,7 @@ def test_beschreibung_und_optionen_kommen_mit(session, tenant_id):
     ]
 
 
+@pytest.mark.allergen_answers
 def test_ausverkauft_steht_auch_in_den_details(session, tenant_id):
     item = gericht(session, tenant_id, "23")
     session.execute(
@@ -154,6 +157,7 @@ def test_ausverkauft_steht_auch_in_den_details(session, tenant_id):
     )
 
 
+@pytest.mark.allergen_answers
 def test_fehlende_allergen_auskunft_wiegt_schwerer_als_ausverkauft(session, tenant_id):
     item = gericht(session, tenant_id, "12")
     session.execute(
@@ -208,6 +212,7 @@ def test_ohne_allergenfrage_bleibt_der_ausverkauft_satz(session, tenant_id):
     assert result.say == "Wan-Tan-Suppe ist heute leider aus."
 
 
+@pytest.mark.allergen_answers
 def test_confirmed_at_ist_das_ortsdatum(session, tenant_id):
     """Nachweis am 19.09. um 00:30 Ortszeit steht als 18.09. 22:30 UTC in der Zeile."""
     item = gericht(session, tenant_id, "23")
@@ -250,6 +255,7 @@ def post(client, tenant_id, menu_item_id, allergen_question=True, **extra):
     return client.post("/v1/tools/get_item_details", json=body, headers=AUTH)
 
 
+@pytest.mark.allergen_answers
 def test_tool_folgt_der_huelle(client, session, tenant_id):
     item = gericht(session, tenant_id, "23")
 
@@ -274,6 +280,7 @@ def test_tool_folgt_der_huelle(client, session, tenant_id):
     }
 
 
+@pytest.mark.allergen_answers
 def test_tool_sagt_den_rueckruf_zu(client, session, tenant_id):
     item = gericht(session, tenant_id, "12")
 
@@ -390,6 +397,7 @@ def test_latenz_p95_unter_300_ms(client, session, tenant_id):
     assert p95 < 300, f"p95 {p95:.1f} ms über dem Budget aus docs/04 §1"
 
 
+@pytest.mark.allergen_answers
 def test_every_code_has_its_lmiv_name_in_lmiv_order(session, tenant_id):
     """All 14 letters, stored in reverse: each gets the name of the LMIV
     (Annex II), in its order (#669). The model never maps a letter itself."""

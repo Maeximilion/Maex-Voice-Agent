@@ -335,6 +335,7 @@ def test_a_record_behind_a_lock_gives_up_instead_of_hanging(
     assert _rows(migrated_db_url) == []
 
 
+@pytest.mark.allergen_answers
 def test_the_allergen_answer_cases_stay_green_with_the_switch_on(
     migrated_db_url, tmp_path
 ):

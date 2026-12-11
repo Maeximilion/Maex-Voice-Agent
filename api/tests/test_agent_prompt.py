@@ -17,6 +17,7 @@ SYSTEM_CURRENT = (
 )
 
 
+@pytest.mark.allergen_answers
 def test_ohne_menue_index_kommt_der_reine_system_prompt():
     assert build_system_prompt() == SYSTEM_CURRENT
 
@@ -28,6 +29,7 @@ def test_aeltere_version_bleibt_ladbar():
 # --- The tool reference for a real model (T-2.4 part 3) -------------------------
 
 
+@pytest.mark.allergen_answers
 def test_tool_reference_names_every_tool_the_core_can_call():
     """A model can only call what it knows: every tool of `dispatch.TOOLS` with
     its arguments, after the system prompt."""

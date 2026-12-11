@@ -329,6 +329,7 @@ def test_a_bare_denial_or_no_health_word_does_not_arm_it(said):
     assert not arms_the_net(said)
 
 
+@pytest.mark.allergen_answers
 def test_the_claim_guard_still_refuses_a_dish_free_of_an_allergen(
     session, known_tenant
 ):
@@ -931,6 +932,7 @@ def test_after_the_dish_question_a_draft_without_it_gets_the_guests_words(
     assert state.order_note is not None and "keinen Sesam" in state.order_note
 
 
+@pytest.mark.allergen_answers
 def test_the_dish_question_leaves_an_open_allergen_question_open(session, known_tenant):
     """Only "Worauf genau ...?" is answered by an allergen; the dish question
     must not clear the letters a turn left open (deep review)."""

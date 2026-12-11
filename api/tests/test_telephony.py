@@ -2191,6 +2191,7 @@ def test_a_caller_who_left_before_the_team_answered_gets_a_card_that_says_so(
     assert SUMMARY_MISSED not in card.summary
 
 
+@pytest.mark.allergen_answers
 def test_an_allergen_question_keeps_its_card_when_nobody_answers(session, tenant):
     """Codex PR #369, P1: the core's card for an allergen question beyond the
     database (L17) reaches the card of a team leg nobody answered, not the
@@ -2273,6 +2274,7 @@ def test_an_allergy_said_into_a_protected_sentence_marks_the_missed_card(
     assert "Nuss" not in card.summary
 
 
+@pytest.mark.allergen_answers
 def test_a_core_card_with_the_marker_keeps_it_once_when_nobody_answers(session, tenant):
     """The core's own card leads with the marker already (#940): the line's
     card carries it once."""

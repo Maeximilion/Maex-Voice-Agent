@@ -1146,6 +1146,7 @@ def paraphrases_the_scope(state, said):
     return allergy_after_another_dish(state, said)
 
 
+@pytest.mark.allergen_answers
 def test_a_refused_scope_question_is_asked_on_the_retry(session, tenant_id, state):
     """Review of #1084: the retry of a refused sentence sees the state and the
     hint, not the search. The hint asked the scope question only for a

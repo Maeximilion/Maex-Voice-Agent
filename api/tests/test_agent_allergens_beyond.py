@@ -57,6 +57,9 @@ from api.tests.test_domain_draft_order import KARTE, NOW, _call, _tenant, item
 from api.tests.test_domain_menu_search import KARTE as SEARCH_KARTE
 from scripts.seed import seed
 
+# The whole file guards the allergen answers a later switch brings back (#1133).
+pytestmark = pytest.mark.allergen_answers
+
 BERLIN = ZoneInfo("Europe/Berlin")
 CLOSED = datetime(2026, 9, 15, 8, 0, tzinfo=BERLIN)  # before opening: no team
 CALLER = "+4972215551234"
