@@ -877,24 +877,27 @@ On „Aufnahme stoppen" (draft), then what the guest had not answered yet:
 > „Ich habe Ihr Anliegen notiert. Ein Mitarbeiter ruft Sie unter dieser Nummer zurück."
 
 **Ausfall**
-> „Bei mir gibt es gerade eine technische Störung. Ich verbinde Sie direkt mit dem Restaurant."
+> „Bei mir hakt es gerade technisch. Ich verbinde Sie direkt mit dem Restaurant."
 
 As the first sentence of a call, before the greeting (the database down at the start, a call the process does not know; `telephony/handler.py` `SAY_OUTAGE_FIRST`, draft), the AI says it is one first (L1 of docs/09), without the restaurant's name, which may not be readable then:
-> „Hier ist der KI-Assistent des Restaurants. Bei mir gibt es gerade eine technische Störung. Ich verbinde Sie direkt mit dem Restaurant."
+> „Hier ist der KI-Assistent des Restaurants. Bei mir hakt es gerade technisch. Ich verbinde Sie direkt mit dem Restaurant."
+
+**Bad line** (#1131, Maxi 01.12.2026; `telephony/handler.py` `SAY_BAD_LINE`, draft): instead of the outage sentence when the ear made nothing of the caller's speech twice in a row (`telephony/session.py` `UNHEARD_LIMIT`, docs/20 §4). The team is rung as on every outage (rule 5); calling back later is offered only by the sentence after a team leg nobody answered.
+> „Ich verstehe Sie leider sehr schlecht, vielleicht ist die Verbindung gerade schwach. Ich verbinde Sie mit dem Restaurant."
 
 **Nobody reachable** (`agent/loop.py` `SAY_NOBODY_REACHABLE`, draft): the core gives up, the team is not reachable and there is no number for a callback. No sentence that promises the team is spoken then. Before it gives up on a fault of ours (the model down, too slow or going in circles, the call past its limit), the core asks for the number to call back (`SAY_CALLBACK_NUMBER`), as on an allergen question beyond the database, on the wish for a person or a complaint the core hands over itself, and on a table only the team may agree to (#690), and at the end of the understanding ladder unless the number itself was what the guest could not give (#888 round 3 item 17); only a guest who gives none hears this sentence (#652).
-> „Ich kann Ihnen gerade leider nicht weiterhelfen und erreiche im Restaurant niemanden. Bitte rufen Sie später noch einmal an."
+> „Ich kann Ihnen gerade leider nicht weiterhelfen und erreiche im Restaurant niemanden. Rufen Sie gern später nochmal an."
 
 **Nobody answered the team** (`telephony/handler.py` `ANNOUNCEMENTS`, drafts, T-10.8): the AI handed the call to the team, and nobody answered at `TEAM_PHONE`. Asterisk plays it from a file `voice` renders at its start, so it is heard with `voice` down too, and only to a caller the AI answered: one who never heard the disclosure above (paused, shadow, `voice` not reached) hears nothing (docs/20 §5). The first only once the callback card is written, the second on anything else:
-> „Im Restaurant hat gerade leider niemand abgenommen. Ich habe Ihre Nummer notiert. Das Restaurant ruft Sie so bald wie möglich zurück. Vielen Dank für Ihren Anruf. Auf Wiederhören."
-> „Im Restaurant hat gerade leider niemand abgenommen. Bitte rufen Sie später noch einmal an. Vielen Dank für Ihren Anruf. Auf Wiederhören."
+> „Im Restaurant geht gerade leider keiner ran. Ich habe Ihre Nummer notiert. Das Restaurant ruft Sie so bald wie möglich zurück. Danke für Ihren Anruf, auf Wiederhören."
+> „Im Restaurant geht gerade leider keiner ran. Rufen Sie gern später nochmal an. Danke für Ihren Anruf, auf Wiederhören."
 
 **Silent line** (`telephony/handler.py` `STILL_THERE`, drafts): the caller has said nothing since the agent's last sentence ended. The code asks twice, then says the farewell and hangs up (docs/20 §4). A yes to one of these questions confirms no draft.
 > „Sind Sie noch da?"
 > „Ich höre Sie leider nicht. Sind Sie noch dran?"
 
 **Verabschiedung**
-> „Vielen Dank für Ihren Anruf. Auf Wiederhören."
+> „Danke für Ihren Anruf, auf Wiederhören."
 
 The line is hung up only after a goodbye (Maxi, 06.10.2026). The code says this sentence before every hangup unless the agent's last sentence already parts ("bis dann", "bis gleich", "Auf Wiederhören"), so it is never said twice (`telephony/handler.py`). A transfer needs no goodbye: the transfer sentence comes before it.
 

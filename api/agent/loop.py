@@ -112,8 +112,8 @@ logger = get_logger("api.agent.loop")
 # einem Satz für den Kunden kommt: lieber sauber abbrechen als den Anruf endlos
 # im Loop stehen zu lassen.
 MAX_TOOL_HOPS = 6
-SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran. Ich gebe an das Team weiter."
-SAY_STUCK = "Da komme ich gerade nicht weiter. Ich gebe an das Team weiter."
+SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran, ich gebe Sie ans Team weiter."
+SAY_STUCK = "Da komme ich gerade nicht weiter, ich gebe Sie ans Team weiter."
 SAY_ESCALATION = "Ich verbinde Sie sofort mit dem Team."
 # The answer to "Sind Sie ein Mensch?" (`escalation.without_human_question`),
 # truthful every time (docs/09 L1), and the offer of the team; a yes to the
@@ -121,7 +121,7 @@ SAY_ESCALATION = "Ich verbinde Sie sofort mit dem Team."
 SAY_NOT_A_PERSON = "Ich bin ein KI-Assistent, kein Mensch."
 SAY_TEAM_OFFER = "Möchten Sie lieber mit jemandem aus dem Team sprechen?"
 SAY_HUMAN_ANSWER = f"{SAY_NOT_A_PERSON} {SAY_TEAM_OFFER}"
-SAY_NOT_UNDERSTOOD = "Da komme ich gerade nicht weiter. Ich gebe an das Team weiter."
+SAY_NOT_UNDERSTOOD = "Da komme ich gerade nicht weiter, ich gebe Sie ans Team weiter."
 # The team is not reachable and no number is known, after an allergen
 # question beyond the database (L17): the core asks for one before it gives
 # up (Codex PR #369). Draft wording, checked with the texts of docs/05 §6.
@@ -138,7 +138,7 @@ CALLBACK_NUMBER_ASKS = 2
 # checked with the announcement texts of docs/05 §6.
 SAY_NOBODY_REACHABLE = (
     "Ich kann Ihnen gerade leider nicht weiterhelfen und erreiche im Restaurant "
-    "niemanden. Bitte rufen Sie später noch einmal an."
+    "niemanden. Rufen Sie gern später nochmal an."
 )
 
 # What the core took from the guest in a call. A guest turn that leaves all of
@@ -300,7 +300,7 @@ SAY_FOR_NAME = "Ihre Bestellung auf den Namen {name} ist"
 SAY_TABLE_BOOKED = "Ihre Reservierung ist bestätigt."
 # A confirmed call is closing (`outcome.CLOSING_STAGES`): the phone line hangs
 # up after this sentence and adds no second goodbye to it.
-SAY_BOOKED_GOODBYE = "Vielen Dank für Ihren Anruf und bis dann."
+SAY_BOOKED_GOODBYE = "Danke für Ihren Anruf, bis dann."
 # Deckelt die Rohtext-Beigabe zur Zusammenfassung (CreateCallbackRequest.summary
 # erlaubt bis zu 1000 Zeichen) - großzügig für eine gesprochene Äußerung, aber
 # eine harte Grenze statt eines ungeprüften Anhängens.

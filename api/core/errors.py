@@ -10,7 +10,7 @@ deshalb tragen Fehler einen Code, eine Meldung fürs Log und optional einen Satz
 SAY_TO_THE_TEAM = "Ich verbinde Sie mit dem Restaurant."
 # The sentence for every failure the guest cannot fix: the agent hands the call
 # to the team. Defined once here, so domain code needs no import of the HTTP hull.
-SAY_ON_FAILURE = f"Bei mir gibt es gerade eine technische Störung. {SAY_TO_THE_TEAM}"
+SAY_ON_FAILURE = f"Bei mir hakt es gerade technisch. {SAY_TO_THE_TEAM}"
 
 ERROR_CODES = (
     "invalid_input",

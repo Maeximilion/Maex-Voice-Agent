@@ -446,8 +446,7 @@ def test_replay_ohne_audit_zeile_uebergibt_mit_say(session, tenant_id, call_id):
     with pytest.raises(ServiceUnavailable) as err:
         draft_order(session, req, now=NOW)
     assert err.value.say == (
-        "Bei mir gibt es gerade eine technische Störung. "
-        "Ich verbinde Sie mit dem Restaurant."
+        "Bei mir hakt es gerade technisch. Ich verbinde Sie mit dem Restaurant."
     )
 
 

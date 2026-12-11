@@ -313,11 +313,16 @@ vorzuschlagen gibt:
 **Wiederholen, was verstanden wurde (nur Gesprächskern, Maxi PR #127):** jeder
 eindeutige Treffer (`exact_number`, `alias`, `fuzzy_single`, nicht ausverkauft)
 kommt im Agenten mit einem `say`, das ihn sofort wiederholt, bei `positions`
-alle eindeutigen Teile in einem Satz. Hat der Gast eine Nummer genannt, nur die
-Nummer („Gern, Nummer 23 und Nummer 13."); hat er das Gericht beschrieben, der
-Name der Karte mit Nummer („Alles klar, Nummer 48 Ente süß-sauer.") - nicht das
-Gesagte, sondern das, was das System daraus gemacht hat, damit ein falscher
-Treffer sofort auffällt. Ohne Menge, die kommt mit dem `readback`. Die
+alle eindeutigen Teile in einem Satz. Each hit comes back as its number with
+the menu's name of the dish, however the guest named it („Gern, die 23, Pho Ga
+und die 13, Pho Bo.", „Alles klar, die 48, Ente süß-sauer."): not what was
+said, but what the system made of it, so a 14 heard as 40 is caught at once
+(#1131, Maxi 01.12.2026). Ohne Menge, die kommt mit dem `readback`. When the
+guest's whole sentence is one card number and the search found exactly that
+dish, the core plays the sentence itself the moment the search answers, while
+the model works on (`agent/loop.py` `_early_echo`), and the model gets it as
+`said` instead of `say`; not in a call about an allergy, where the allergen
+rules decide what the guest hears about a dish. Die
 Einleitung wechselt, gewählt aus dem Gesagten, nicht zufällig: ein Replay sagt
 dasselbe. Unklare Teile behalten ihr eigenes `say` und werden nacheinander
 gefragt. Über HTTP bleibt `say` bei eindeutigen Treffern leer.
@@ -461,7 +466,7 @@ Outside → `ok: false`, `error.code: "out_of_zone"`, `say` offers pickup only w
   "data": { "available": false,
             "alternatives": ["2026-09-20T18:00:00Z", "2026-09-20T19:30:00Z"],
             "team_callback": false },
-  "say": "Um halb sieben ist leider voll. Sechs Uhr oder halb acht ginge."
+  "say": "Um halb sieben sind wir leider voll. Sechs Uhr oder halb acht ginge."
 }
 ```
 

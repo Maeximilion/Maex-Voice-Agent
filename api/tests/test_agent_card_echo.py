@@ -29,7 +29,9 @@ pytestmark = pytest.mark.usefixtures("session")
 
 def _echo(session, tenant_id, number: str, said: str) -> str:
     item = session.scalars(
-        select(MenuItem).where(MenuItem.tenant_id == tenant_id, MenuItem.number == number)
+        select(MenuItem).where(
+            MenuItem.tenant_id == tenant_id, MenuItem.number == number
+        )
     ).one()
     hit = MenuHit(
         menu_item_id=item.id,

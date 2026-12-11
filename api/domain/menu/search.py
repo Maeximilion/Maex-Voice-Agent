@@ -119,8 +119,8 @@ def say_allergy_note(name: str) -> str:
 SAY_UNDERSTOOD = (
     "Gern, {items}.",
     "Alles klar, {items}.",
-    "Notiert: {items}.",
-    "{items}, sehr gern.",
+    "Okay, {items}.",
+    "Klar, {items}.",
 )
 AMBIGUOUS_LIMIT = 3
 # Distance of the session threshold from the actual threshold, so the prefilter
@@ -242,8 +242,7 @@ def say_understood(
         return None
     items = names[0] if len(names) == 1 else f"{', '.join(names[:-1])} und {names[-1]}"
     lead = SAY_UNDERSTOOD[zlib.crc32(said.casefold().encode()) % len(SAY_UNDERSTOOD)]
-    sentence = lead.format(items=items)
-    return sentence[0].upper() + sentence[1:]
+    return lead.format(items=items)
 
 
 def _with_wish(item: str, wish: Wish | None) -> str:

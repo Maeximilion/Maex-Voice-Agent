@@ -95,8 +95,7 @@ PRIVACY_POINTER = " Hinweise zum Datenschutz finden Sie unter {address}."
 # Mode `shadow`, behind the answer to the recording question. Draft.
 SAY_TO_THE_TEAM = "Ich verbinde Sie mit dem Restaurant."
 SAY_OUTAGE = (
-    "Bei mir gibt es gerade eine technische Störung. "
-    "Ich verbinde Sie direkt mit dem Restaurant."
+    "Bei mir hakt es gerade technisch. Ich verbinde Sie direkt mit dem Restaurant."
 )
 # The outage sentence when it is the first of the call, before the greeting
 # (the database down at the start, a call this process does not know): the AI
@@ -116,16 +115,16 @@ SAY_BAD_LINE = (
 # The caller hears a goodbye before the line goes dead. The code adds it unless
 # the agent's last sentence already parts ("bis dann" after a reservation, "bis
 # gleich" after a pickup), so it is never said twice.
-FAREWELL = "Vielen Dank für Ihren Anruf. Auf Wiederhören."
+FAREWELL = "Danke für Ihren Anruf, auf Wiederhören."
 # After a team leg nobody answered, played by the dialplan from files the
 # process renders at its start (`app.announce`), so it is heard with `voice`
 # down too; by their file names. "noted" only once the card is written
 # (`on_team_missed`), the other on anything else (docs/20 §5). Drafts.
-SAY_NOBODY_ANSWERED = "Im Restaurant hat gerade leider niemand abgenommen."
+SAY_NOBODY_ANSWERED = "Im Restaurant geht gerade leider keiner ran."
 ANNOUNCEMENTS = {
     "missed_noted": f"{SAY_NOBODY_ANSWERED} {SAY_NOTED} {FAREWELL}",
     "missed_later": (
-        f"{SAY_NOBODY_ANSWERED} Bitte rufen Sie später noch einmal an. {FAREWELL}"
+        f"{SAY_NOBODY_ANSWERED} Rufen Sie gern später nochmal an. {FAREWELL}"
     ),
 }
 # What the code asks into a silent line, in this order; after the last one the
