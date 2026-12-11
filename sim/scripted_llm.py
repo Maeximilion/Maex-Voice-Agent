@@ -29,6 +29,7 @@ from api.agent.guards import (
     HINT_ALLERGY_TURN,
     HINT_GUEST_NAME,
     HINT_GUEST_PHONE,
+    HINT_LATE_READBACK,
     HINT_UNLICENSED_ALLERGEN,
     HINT_UNNOTED_ALLERGY,
     HINT_UNNOTED_LATER,
@@ -552,6 +553,14 @@ class ScriptedLLM:
             if state.get("allergy_said"):
                 return LLMTurn(say=SAY_ALLERGY_NOTED)
             return LLMTurn(say=SAY_ALLERGENS_OFFER)
+        if (
+            not result.get("ok")
+            and result.get("hint") == HINT_LATE_READBACK
+            and self._pickup is not None
+        ):
+            # The core wants the draft, not a question (`guards.late_read_back`);
+            # handing over on it, as on any unknown refusal, would lose the call.
+            return self._pickup.draft_now(slots)
         if not result.get("ok"):
             if self._pickup is not None:
                 # The tool's sentence offers pickup, or asks for one more dish.
