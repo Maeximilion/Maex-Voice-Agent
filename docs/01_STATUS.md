@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.4
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.5
 
 ---
 
@@ -181,6 +181,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.5 · 11.12.2026:** #1128: the lock-wait test reads the statement_timeout Postgres held at the cancel instead of timing the turn
 - **v3.2.4 · 11.12.2026:** #1121 and #1114 (PR #1169): keys never take a read-back back; hops after a read-back carry no answered_say while it stands; real-model runs on #1119 show no measured change (head 2/8 and 2/8, main 1/8 and 1/8, 0 of 23 read-back hops repeat the question); deep review fixed, one point in docs/24
 - **v3.2.3 · 11.12.2026:** #1126: confirm reads the order's dishes again, a dish sold out or off the menu since the read-back refuses the yes
 - **v3.2.2 · 11.12.2026:** Chain round 4 item 44 (#1105): the start of a call the AI takes wakes a model server of our own that sleeps (`LLM_WARM_UP_AFTER_SECONDS`, 0 is off), in the background, only to an address in the house; measured against a fake server and in single runs on the workbench's model (docs/22, the request built now on a patched copy of 35069027): the request carries what a call's first turn begins with (system prompt, tool reference, answer format; no caller data), so the turn after a sleep is shorter with the file cached. A slow load still reaches the team, an awake server pays for it (docs/22), and the measurement of this head on the workbench's model is open, the PR waits for it.
