@@ -97,6 +97,17 @@ class DishGone(Conflict):
         self.menu_item_id = menu_item_id
 
 
+class DishOffMenu(NotFound):
+    """A dish of the draft that this restaurant took off the menu (`active`
+    false) since the guest chose it (#1184 deep review). `not_found` for every
+    client, like an unknown dish; `menu_item_id` names it for the conversation
+    core, as `DishGone` does."""
+
+    def __init__(self, message: str, say: str, menu_item_id: uuid.UUID):
+        super().__init__(message, say=say)
+        self.menu_item_id = menu_item_id
+
+
 class ServiceUnavailable(AppError):
     code = "service_unavailable"
 

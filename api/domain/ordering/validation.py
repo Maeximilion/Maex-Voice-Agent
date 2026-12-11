@@ -20,6 +20,7 @@ from api.core.errors import (
     BelowMinimum,
     Closed,
     DishGone,
+    DishOffMenu,
     InvalidInput,
     NotFound,
     ServiceUnavailable,
@@ -149,7 +150,24 @@ def validated_lines(
             )
         )
     }
-    if ids - menu.keys():
+    if missing := ids - menu.keys():
+        # A dish of this menu taken off it since the guest chose it is named,
+        # so the conversation core drops it (#1184 deep review); only on this
+        # failure path, never for a draft that holds.
+        off = set(
+            session.scalars(
+                select(MenuItem.id).where(
+                    MenuItem.tenant_id == tenant_id, MenuItem.id.in_(missing)
+                )
+            )
+        )
+        for wanted in items:
+            if wanted.menu_item_id in off:
+                raise DishOffMenu(
+                    "Gericht inaktiv",
+                    say=SAY_ITEM_UNKNOWN,
+                    menu_item_id=wanted.menu_item_id,
+                )
         raise NotFound("Gericht unbekannt oder inaktiv", say=SAY_ITEM_UNKNOWN)
 
     offered: dict[uuid.UUID, Offered] = defaultdict(lambda: defaultdict(dict))

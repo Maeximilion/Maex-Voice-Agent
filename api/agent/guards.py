@@ -126,6 +126,12 @@ HINT_CART_SOLD_OUT = (
     "die Bestellung; sag dem Gast, dass es aus ist. Die Bestellung im Zustand ist "
     "unverändert."
 )
+HINT_DISH_GONE = (
+    "Abgelehnt: die Bestellung nennt ein Gericht, das es nicht mehr gibt; der "
+    "Gast hat das gerade gehört. Es kommt nicht in die Bestellung. Sag es nicht "
+    "noch einmal: bestell ohne es, wenn der Gast das will, sonst frag ihn, was "
+    "er stattdessen möchte. Die Bestellung im Zustand ist unverändert."
+)
 HINT_CART_OPTION = (
     "Abgelehnt: `cart` nennt eine Option, die es zu dem Gericht nicht gibt, "
     "dieselbe Option zweimal oder zwei aus einer Pflichtgruppe. Die Optionen "
@@ -229,12 +235,20 @@ class TurnStart:
 
     # The draft that was read back before this turn, if one waits for its yes.
     readback_id: str | None
+    # The turn before asked about a dish the domain refused as gone
+    # (`state.gone_dish_asked`): this turn answers it.
+    gone_dish_asked: bool = False
 
 
 def begin_turn(state: ConversationState) -> TurnStart:
     """Call once per guest turn, before the model. A draft whose sentence the
-    guest has not heard was not read back, whatever the stage says."""
-    return TurnStart(readback_id=_readback_id(state) if state.readback_heard else None)
+    guest has not heard was not read back, whatever the stage says. A question
+    about a gone dish lasts this one turn."""
+    asked, state.gone_dish_asked = state.gone_dish_asked, False
+    return TurnStart(
+        readback_id=_readback_id(state) if state.readback_heard else None,
+        gone_dish_asked=asked,
+    )
 
 
 def note_said(state: ConversationState, say: str) -> None:
@@ -517,6 +531,9 @@ def take_cart(state: ConversationState, cart: Any) -> ToolResult | None:
         ids = [line["menu_item_id"] for line in lines]
         if not all(item_id in state.known_item_ids for item_id in ids):
             refused = _CART_ITEM
+        elif _names_a_gone_dish(state, ids):
+            # The guest heard the domain's refusal already (#1184).
+            refused = _DISH_GONE
         elif any(state.seen_items.get(i, {}).get("sold_out") for i in ids):
             # A clear hit that is sold out is known, and draft_order would
             # refuse it in the end. In the state it would stand like any
@@ -860,6 +877,10 @@ def refusal(
     if call.name == "draft_order":
         if not _all_known(state, call):
             return _ITEM
+        if _names_a_gone_dish(state, _item_ids(call)):
+            # Sent again without `cart`, the draft would only fetch the
+            # domain's refusal a second time (#1184 deep review).
+            return _DISH_GONE
         if cart_sent and not _drafts_the_cart(state, call):
             return _DRAFT_DIFFERS
         try:
@@ -959,6 +980,7 @@ CALLBACK_WITHOUT_NUMBER = ToolResult(
 _ITEM = ToolResult(ok=False, error_code="invalid_input", hint=HINT_ITEM)
 _CART_ITEM = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_ITEM)
 _CART_SOLD_OUT = ToolResult(ok=False, error_code="conflict", hint=HINT_CART_SOLD_OUT)
+_DISH_GONE = ToolResult(ok=False, error_code="conflict", hint=HINT_DISH_GONE)
 _CART_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_OPTION)
 _NOTE_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_NOTE_OPTION)
 _DRAFT_DIFFERS = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_DIFFERS)
@@ -1325,7 +1347,12 @@ _NOT_A_PICKUP = ADDRESS_SLOTS | {"party_size", "reserved_for"}
 
 
 def late_read_back(
-    turn: AllergenTurn, state: ConversationState, say: str, *, asked_tools: bool
+    turn: AllergenTurn,
+    state: ConversationState,
+    say: str,
+    *,
+    asked_tools: bool,
+    answers_gone_dish: bool = False,
 ) -> ToolResult | None:
     """The failed result for a question the model asks where the core wants
     the draft read back; None lets it through. With the pickup's dishes in
@@ -1341,7 +1368,10 @@ def late_read_back(
     answered from the database, a wish the core turned down), changed the
     order (the guest is still adding dishes), names an allergen, speaks of an
     allergy or leaves an allergen question open (the core's own questions;
-    the loop also spares a sentence about the guest's health, `kept`), shows
+    the loop also spares a sentence about the guest's health, `kept`),
+    answers the question about a dish the domain refused as gone
+    (`answers_gone_dish`: the guest may want something else for it, #1184
+    deep review), shows
     a delivery or a table the intent did not catch (an address, a stored
     customer, a party size or time, a table draft), and every call once a
     draft exists or the call is closing (`CLOSING_STAGES`).
@@ -1352,6 +1382,7 @@ def late_read_back(
     if (
         "?" not in say
         or asked_tools
+        or answers_gone_dish
         or state.intent != "pickup"
         or not state.cart
         or state.readback is not None
@@ -2478,6 +2509,20 @@ def _may_confirm(
             user_text, state.readback, table=state.reservation_id is not None
         )
     )
+
+
+def _names_a_gone_dish(state: ConversationState, ids: list[str]) -> bool:
+    """A dish the domain refused as gone in this call (`state._dish_gone`)."""
+    return any(state.seen_items.get(i, {}).get("gone") for i in ids)
+
+
+def _item_ids(call: ToolCall) -> list[str]:
+    """The menu_item_ids of a draft as given; a wrong form is left to the
+    validation in dispatch."""
+    items = call.args.get("items")
+    if not isinstance(items, list):
+        return []
+    return [str(item.get("menu_item_id")) for item in items if isinstance(item, dict)]
 
 
 def _all_known(state: ConversationState, call: ToolCall) -> bool:

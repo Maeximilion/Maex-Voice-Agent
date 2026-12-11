@@ -18,10 +18,11 @@ import pytest
 from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
+from api.agent import dispatch as dispatch_module
 from api.agent.dispatch import ToolResult
 from api.agent.guards import (
-    HINT_CART_SOLD_OUT,
     HINT_CONFIRM,
+    HINT_DISH_GONE,
     begin_turn,
     note_said,
     reread_on_yes,
@@ -43,6 +44,7 @@ from api.agent.loop import (
 )
 from api.agent.state import ConversationState, apply_tool_result
 from api.domain.callbacks import create_callback, transfer
+from api.domain.ordering import draft_order
 from api.events.types import ORDER_CONFIRMED, RESERVATION_CONFIRMED
 from api.models import (
     AuditLog,
@@ -1119,11 +1121,14 @@ def test_an_order_refused_at_its_yes_leaves_the_heard_table_open(
     assert TABLE_ON_CARD in _handover_card(session, state)
 
 
-def test_a_dish_gone_at_the_yes_is_not_drafted_again(session, state, order, tenant_id):
+@pytest.mark.parametrize("with_cart", [True, False])
+def test_a_dish_gone_at_the_yes_is_not_drafted_again(
+    session, state, order, tenant_id, with_cart, monkeypatch
+):
     """#1184: the dish went out between the read-back and the yes. The domain
-    refuses and names it; a model that sends the same order again is stopped
-    by the core, so the guest does not hear the refusal twice and no second
-    draft reaches the domain."""
+    refuses and names it; a model that sends the same order again, with its
+    `cart` or as a bare draft, is stopped by the core with a hint that the
+    guest already heard it, and no second draft reaches the domain."""
     read_to_the_guest(session, state, order)
     refused = state.order_id
     _dish_23(session, tenant_id, sold_out_until=NOW + timedelta(hours=3))
@@ -1131,18 +1136,90 @@ def test_a_dish_gone_at_the_yes_is_not_drafted_again(session, state, order, tena
     turn(session, state, "Ja.", Model(order.confirm(refused)))
 
     assert state.order_id is None and state.cart == []
-    drafted = session.scalar(select(func.count()).select_from(Order))
+    domain_drafts = []
+    monkeypatch.setattr(
+        dispatch_module,
+        "draft_order",
+        lambda *args, **kwargs: (
+            domain_drafts.append(args) or draft_order(*args, **kwargs)
+        ),
+    )
     draft = order.calls[-1]
     again = Model(
-        LLMTurn(tool_call=draft, cart=draft.args["items"]),
-        say="Die 23 ist heute leider aus. Möchten Sie etwas anderes?",
+        LLMTurn(tool_call=draft, cart=draft.args["items"] if with_cart else None),
+        say="Möchten Sie stattdessen etwas anderes?",
     )
 
     turn(session, state, "Dann nochmal dasselbe.", again)
 
-    assert json.loads(again.inputs[-1])["hint"] == HINT_CART_SOLD_OUT
-    assert session.scalar(select(func.count()).select_from(Order)) == drafted
+    assert json.loads(again.inputs[-1])["hint"] == HINT_DISH_GONE
+    assert domain_drafts == []
     assert state.order_id is None and state.cart == []
+
+
+def test_the_answer_to_a_gone_dish_may_ask_for_the_replacement(
+    session, state, tenant_id
+):
+    """#1184 deep review: the guest heard "Möchten Sie ohne ... bestellen, oder
+    etwas anderes dafür?" and wants something else. The model's question for
+    it is no late read-back (`guards.late_read_back`): the order without the
+    replacement is not drafted in its place."""
+    ids = {
+        number: str(
+            session.scalar(
+                select(MenuItem.id).where(
+                    MenuItem.tenant_id == tenant_id, MenuItem.number == number
+                )
+            )
+        )
+        for number in ("23", "13")
+    }
+    calls = (
+        ToolCall("search_menu", {"query": "die 23"}),
+        ToolCall("search_menu", {"query": "die 13"}),
+        ToolCall(
+            "draft_order",
+            {
+                "type": "pickup",
+                "customer": {"name": "Müller", "phone": CALLER},
+                "items": [
+                    {"menu_item_id": ids["23"], "quantity": 2},
+                    {"menu_item_id": ids["13"], "quantity": 1},
+                ],
+            },
+        ),
+    )
+    turn(
+        session,
+        state,
+        "Zweimal die 23 und einmal die 13 zum Mitnehmen, auf Müller.",
+        Model(*calls),
+    )
+    assert state.stage == "readback_pending" and state.readback_heard
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.id == uuid.UUID(ids["13"]))
+        .values(sold_out_until=NOW + timedelta(hours=3))
+    )
+    session.commit()
+    turn(
+        session,
+        state,
+        "Ja.",
+        Model(
+            ToolCall("confirm", {"entity": "order", "entity_id": str(state.order_id)})
+        ),
+    )
+    assert state.cart == [{"menu_item_id": ids["23"], "quantity": 2}]
+    # Kept by a real model (`state_patch`); the stand-in writes no slots.
+    state.slots.update(guest_name="Müller", phone=CALLER)
+    question = "Was möchten Sie stattdessen?"
+    model = Model(say=question)
+
+    said = turn(session, state, "Etwas anderes.", model)
+
+    assert said == [question]
+    assert len(model.inputs) == 1
 
 
 def test_a_handover_after_an_order_took_a_heard_tables_place_names_the_table(
