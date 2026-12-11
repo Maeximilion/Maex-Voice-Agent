@@ -11,9 +11,9 @@ make a second open card before.
 Old data: two open cards of one call may exist (a card reopened next to a
 newer one). The upgrade keeps the oldest open, the card `create_callback`
 reads, and closes the others as done by `migration:047`, at the time of the
-migration; they stay in the history sheet. Like a team's "Erledigt", that
-mark starts their deletion period again (`jobs/retention.py` counts from
-`done_at`): kept visible for the team beats a shorter period for a duplicate.
+migration; they stay in the history sheet. Their deletion period counts from
+their creation, not from this mark (#1158 D3, `jobs/retention.py`
+`MIGRATION_CLOSED`): nobody marked them done.
 The downgrade opens exactly those again. The table is locked against other
 writers for the few statements, so no new card slips in between the cleanup
 and the index. On a database a restaurant
