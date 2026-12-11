@@ -13,7 +13,8 @@
 # reads the whole copy first, refuses while a container uses the volume, and replaces
 # the volume's content only after the copy was unpacked next to it.
 # Configuration from the environment or .env: BACKUP_DIR (default backups/),
-# BACKUP_PASSPHRASE_FILE. Needs docker, gpg and tar.
+# BACKUP_PASSPHRASE_FILE. Needs docker, gpg and tar. The nightly scripts/backup.sh
+# removes copies older than BACKUP_KEEP_DAYS, as it does its dumps.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib_pg.sh"
 

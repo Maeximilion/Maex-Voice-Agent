@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import threading
+import urllib.error
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -67,7 +68,7 @@ def test_the_outage_keeps_the_time_of_its_first_failure() -> None:
 
 ENV = {
     "UPTIME_URLS": URL,
-    "UPTIME_PUSH_URL": "http://push.example.com/",
+    "UPTIME_PUSH_URL": "https://push.example.com/",
     "UPTIME_PUSH_TOKEN": "tk_" + "x" * 29,
 }
 
@@ -168,6 +169,10 @@ def test_a_broken_state_file_starts_fresh(tmp_path: Path) -> None:
     [
         {"UPTIME_URLS": ""},
         {"UPTIME_PUSH_URL": " "},
+        # The token would cross the network in plain text (#1158 E1).
+        {"UPTIME_PUSH_URL": "http://push.example.com/"},
+        {"UPTIME_PUSH_URL": "push.example.com"},
+        {"UPTIME_PUSH_URL": "ftp://localhost/"},
         {"UPTIME_PUSH_TOKEN": ""},
         {"UPTIME_FAILURES": "0"},
         {"UPTIME_FAILURES": "three"},
@@ -195,8 +200,11 @@ def test_a_bad_configuration_refuses_before_any_probe(
 class _Handler(BaseHTTPRequestHandler):
     reply: ClassVar[tuple[int, bytes]] = (200, b'{"status":"ok","env":"prod"}')
     received: ClassVar[list[dict[str, Any]]] = []
+    followed: ClassVar[list[str | None]] = []
 
     def do_GET(self) -> None:
+        if self.path == "/landing":
+            type(self).followed.append(self.headers["Authorization"])
         status, body = type(self).reply
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -204,6 +212,11 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self) -> None:
+        if self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", "/landing")
+            self.end_headers()
+            return
         length = int(self.headers["Content-Length"])
         type(self).received.append(
             {
@@ -221,6 +234,7 @@ class _Handler(BaseHTTPRequestHandler):
 @pytest.fixture
 def server() -> Iterator[str]:
     _Handler.received = []
+    _Handler.followed = []
     httpd = HTTPServer(("127.0.0.1", 0), _Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -263,6 +277,28 @@ def test_push_posts_topic_title_and_priority_with_the_token(server: str) -> None
             },
         }
     ]
+
+
+def test_push_follows_no_redirect(server: str) -> None:
+    """#1158 E1: urllib would follow the 302 with the bearer token to whatever
+    address it names. The push fails instead and the next pass tries again."""
+    send = uptime_check.pusher(server + "moved", "tk_secret", "ops", 2.0)
+    with pytest.raises(urllib.error.HTTPError):
+        send("Server not answering", "text", "high")
+    assert _Handler.followed == []
+    assert _Handler.received == []
+
+
+def test_plain_http_is_taken_for_a_push_server_on_this_machine(
+    tmp_path: Path,
+) -> None:
+    """Plain http only to this machine (a tunnel to the push server)."""
+    env = {
+        **ENV,
+        "UPTIME_STATE_FILE": str(tmp_path / "s.json"),
+        "UPTIME_PUSH_URL": "http://127.0.0.1:9/",
+    }
+    assert uptime_check.run(env, T0, probe=lambda url, timeout: True) == 0
 
 
 # The env file and the cron line.

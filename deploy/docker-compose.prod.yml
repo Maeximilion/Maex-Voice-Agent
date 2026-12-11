@@ -24,7 +24,7 @@ services:
     command: ["uvicorn", "api.main:app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       ENV: prod
-      # The server's API calls no model; the key is for `voice` (base file).
+      # The server's API calls no model; LLM_API_KEY is for `voice` (base file).
       LLM_API_KEY: ""
       ANTHROPIC_API_KEY: ""
     # Not root, and the checkout read-only. The base file mounts the source
@@ -70,6 +70,9 @@ services:
     restart: always
     environment:
       ENV: prod
+      # Outside dev and test `voice` refuses every Claude model (docs/18 §3),
+      # and only a Claude model reads this key (#1158 V1).
+      ANTHROPIC_API_KEY: ""
       # No graphics card on the EU server (below): a local ear runs on the
       # processor, whatever .env says (Codex on PR #310).
       VOICE_EAR_DEVICE: cpu

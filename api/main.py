@@ -49,6 +49,10 @@ _DESCRIBED = settings.env == "dev"
 async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     # Like the token check in api/config.py, but it needs the database.
     refuse_a_superuser_role(settings.env, engine)
+    # /health has a pool of its own: with a database that is down at start, a
+    # check only on `engine` would leave /health at 200 on a superuser's
+    # connection while every request of the tablet fails (#1158 A2).
+    refuse_a_superuser_role(settings.env, _health_sessions.kw["bind"])
     yield
 
 

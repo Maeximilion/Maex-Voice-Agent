@@ -249,9 +249,11 @@ def test_own_code_gets_no_line_of_env_it_does_not_name():
 
 def test_every_setting_reaches_a_service():
     """A setting added to api/config.py but to none of the lists would keep its
-    default in every container, whatever .env says."""
+    default in every container, whatever .env says. The one exception is the
+    Claude key: only a Claude model reads it, and no container takes one in
+    production (#1158 V1); the base file still hands it to api and voice."""
     handed = set().union(*(_handed(_merged(s)["environment"]) for s in OWN_CODE))
-    assert _setting_names() - handed == set()
+    assert _setting_names() - handed == {"ANTHROPIC_API_KEY"}
 
 
 def test_each_secret_reaches_only_the_services_that_read_it():
@@ -270,7 +272,8 @@ def test_each_secret_reaches_only_the_services_that_read_it():
         "MONITOR_PUSH_TOKEN": {"dispatcher"},
         "VOICE_MEDIA_TOKEN": {"voice"},
         "LLM_API_KEY": {"voice"},
-        "ANTHROPIC_API_KEY": {"voice"},
+        # voice refuses a Claude model outside dev and test (#1158 V1).
+        "ANTHROPIC_API_KEY": set(),
     }
     for secret, services in readers.items():
         holders = {
@@ -282,6 +285,8 @@ def test_each_secret_reaches_only_the_services_that_read_it():
     # In development the API's container runs the evals, which may need a key.
     assert "LLM_API_KEY" in _services(_load(BASE))["api"]["environment"]
     assert "ANTHROPIC_API_KEY" in _services(_load(BASE))["api"]["environment"]
+    # And on the workbench voice may take a Claude model for the team's test calls.
+    assert "ANTHROPIC_API_KEY" in _services(_load(BASE))["voice"]["environment"]
     assert _services(_load(BASE))["asterisk"]["environment"]["ACCESS_PASSWORD"]
     assert "env_file" not in _services(_load(BASE))["asterisk"]
     assert _merged("caddy")["environment"]["GUI_PROXY_SECRET"] == (
