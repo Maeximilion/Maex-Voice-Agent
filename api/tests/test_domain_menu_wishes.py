@@ -1475,7 +1475,7 @@ def test_allgemeine_allergie_fragt_nach(gesagt):
             "Nüsse",
         ),
         # The removal that comes with an addition stays too; the addition
-        # itself is not taken next to an allergy (docs/01_STATUS.md, open point).
+        # itself is not taken next to an allergy (#1119 item M).
         (
             "ohne Zwiebeln, dafür mit Nudeln, ich habe eine Erdnussallergie",
             "WICHTIG !!! Allergie: Erdnuss. Ohne Zwiebeln",
@@ -1495,6 +1495,112 @@ def test_removal_before_the_allergy_is_kept(said, note, ingredient):
         ingredient,
         None,
     )
+
+
+@pytest.mark.parametrize(
+    ("said", "note"),
+    [
+        (
+            "Keine Ahnung, ich bin gegen Erdnuesse allergisch",
+            "WICHTIG !!! Allergie: Erdnuesse",
+        ),
+        ("kein Plan, ich habe eine Erdnussallergie", "WICHTIG !!! Allergie: Erdnuss"),
+        (
+            "Keinen blassen Schimmer, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        (
+            "Kein Problem, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        ("ich habe eine Erdnussallergie, keine Sorge", "WICHTIG !!! Allergie: Erdnuss"),
+        (
+            "Kein blasser Schimmer, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # Two in a row, as speech-to-text spaces them.
+        (
+            "Keine Ahnung, kein Plan, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # The ingredient is read without it too, also in a list before the
+        # allergy word.
+        (
+            "kein Plan, Sesam und Erdnussallergie",
+            "WICHTIG !!! Allergie: Sesam und Erdnuss",
+        ),
+        # A removal said with the filler stays.
+        (
+            "keine Ahnung, ohne Zwiebeln, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss. Ohne Zwiebeln",
+        ),
+        # Only a clause of its own is a filler: "keine" before a food, or a
+        # filler word that goes on, is read as before.
+        (
+            "keine Zwiebeln, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss. Keine Zwiebeln",
+        ),
+        (
+            "Bitte keine Idee Knoblauch, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss. Bitte keine Idee Knoblauch",
+        ),
+    ],
+)
+def test_a_filler_before_an_allergy_is_no_removal(said, note):
+    """docs/24 (own review of the #252 follow-up): "Keine Ahnung" in front of
+    an allergy went on the kitchen note as if it removed something."""
+    wish = wish_of(said, BEILAGE)
+    assert (wish.kind, wish.text, wish.note) == ("allergy", note, None)
+
+
+def test_a_filler_before_an_allergy_without_ingredient_waits_for_nothing():
+    """The same filler does not wait in `note` for the answer to "Wogegen?",
+    nor stops the ingredient said behind it."""
+    wish = wish_of("Keine Ahnung, ich habe eine Allergie", BEILAGE)
+    assert (wish.kind, wish.ingredient, wish.note) == ("allergy", None, None)
+    wish = wish_of("keine Ahnung, Erdnussallergie", BEILAGE)
+    assert (wish.kind, wish.ingredient) == ("allergy", "Erdnuss")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Keine Ahnung, ich habe keine Allergie",
+        "ich habe keine Allergie, keine Ahnung",
+        "Keine Sorge, ich habe keine Allergie",
+    ],
+)
+def test_a_filler_next_to_a_denied_allergy_leaves_nothing_to_note(said):
+    assert classify_wish(said, BEILAGE) is None
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Laktose vertrage ich, kein Problem, aber Nüsse nicht",
+        "Gluten vertrage ich, keine Sorge, nur keine Erdnüsse",
+        # Codex PR #1228 (P1): another allergy word that stays does not let
+        # the intolerance drop off the note.
+        "Ich habe eine Erdnussallergie. Laktose vertrage ich, kein Problem, "
+        "aber Nüsse nicht",
+    ],
+)
+def test_a_filler_that_carries_the_allergy_word_stays(said):
+    """Deep review sweep: here the "kein" of the filler makes "vertrage" an
+    allergy word; without it the intolerance said behind would become a plain
+    note or be left out. The text is then read as said, as before."""
+    wish = wish_of(said, BEILAGE)
+    assert wish.kind == "allergy"
+    assert wish.text != "WICHTIG !!! Allergie: Erdnuss"
+
+
+def test_a_filler_before_another_persons_allergy_stays_off_the_note():
+    """The path of another adult's allergy behind a denial reads it the same."""
+    wish = wish_of(
+        "Keine Ahnung, ich habe keine Allergie, nur meine Frau gegen Sesam", BEILAGE
+    )
+    assert wish.kind == "allergy"
+    assert "Ahnung" not in wish.text
 
 
 def test_removal_before_an_allergy_without_ingredient_waits_in_note():
