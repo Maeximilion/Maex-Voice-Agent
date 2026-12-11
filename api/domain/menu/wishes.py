@@ -2509,8 +2509,8 @@ def is_wish_word(word: str) -> bool:
 
 def opens_a_wish(word: str) -> bool:
     """Does the word open what a wish adds, removes or swaps ("mit", "ohne",
-    "statt")? In a dish name it ends the dish's own words: "Rind" is the dish
-    of "Rind mit Zwiebeln", "Zwiebeln" an ingredient (#1170)."""
+    "statt")? After a full stop such a word starts a further wish, not an
+    order ("Und ohne Zwiebeln.", #1170)."""
     return fold(word) in _REMOVE | _ADD | _INSTEAD
 
 

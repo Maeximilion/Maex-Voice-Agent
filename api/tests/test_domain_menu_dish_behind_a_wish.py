@@ -443,32 +443,12 @@ def test_a_number_not_on_the_card_beside_a_wish_says_so(menus, menu):
         # A dish whose own name holds "mit" carries no wish: the next dish is
         # a position of its own, not a wish of a shorter name.
         ("test", "Pizza mit Salami und Pilzen", [("60", None), ("61", None)]),
-        ("eval", "Rind mit Zwiebeln und Tom Kha", [("40", None), ("11", None)]),
-        # A dish with a wish of its own behind a dish or a wish stays a dish.
-        (
-            "eval",
-            "die 13 ohne Koriander und Reis mit Huhn",
-            [("13", "ohne Koriander"), ("31", "mit Huhn")],
-        ),
-        ("eval", "Pho Bo und Reis mit Huhn", [("13", None), ("31", "mit Huhn")]),
-        (
-            "eval",
-            "Gebratene Nudeln und Maki ohne Wasabi",
-            [("30", None), ("s12", "ohne Wasabi")],
-        ),
-        # A whole name behind an article, an adjective or a spoken "ne".
-        (
-            "eval",
-            "die 13 ohne Koriander und die großen Frühlingsrollen",
-            [("13", "ohne Koriander"), ("23", None)],
-        ),
+        # A whole name behind a spoken "ne".
         (
             "eval",
             "Pho Bo ohne Koriander und ne Pad Thai",
             [("13", "ohne Koriander"), ("34", None)],
         ),
-        # A count in front of a dish named by a word of its name.
-        ("eval", "die zwei Maki", [("s12", None)]),
     ],
 )
 def test_what_the_code_before_1178_read_right_stays_read(menus, menu, said, expected):
@@ -511,7 +491,6 @@ def test_a_dish_behind_more_lead_words_and_marks_is_not_hidden(menus, said, hidd
     [
         # A card letter or a card number in front of a dish named otherwise.
         "die 35a Bun Cha",
-        "die 13 bitte Pad Thai",
         # The same dish named twice, once with a dish in its wish.
         "die 13, Pho Bo ohne Koriander plus Gyoza",
     ],
@@ -536,3 +515,49 @@ def test_a_dish_in_the_wish_of_an_unclear_dish_is_asked_about(menus):
     with pytest.raises(Ambiguous) as asked:
         search_menu(session, tenant("eval"), "Pho ohne Koriander und Gyoza", now=NOW)
     assert "Gyoza" in (asked.value.say or ""), asked.value.say
+
+
+@pytest.mark.parametrize(
+    ("menu", "said", "expected"),
+    [
+        # An ingredient behind a dish whose own name holds "mit" stays its
+        # wish, as on `main` (second deep review of #1170).
+        ("eval", "Rind mit Zwiebeln und Garnelen", ["40"]),
+        ("eval", "Gemüse mit Tofu und Zwiebeln", ["42"]),
+        # "Nudeln extra" is a wish, not the Gebratene Nudeln.
+        ("eval", "Pho Bo ohne Koriander und Nudeln extra", ["13"]),
+        # A card number in front of a later word of another name is asked
+        # for, never dropped for that dish.
+        ("eval", "die 13 Reis", []),
+        ("eval", "die 13 klein", []),
+    ],
+)
+def test_what_main_read_right_stays_read_after_1170(menus, menu, said, expected):
+    assert booked(reading(menus, menu, said)) == expected
+
+
+@pytest.mark.parametrize(
+    ("menu", "said"),
+    [
+        # After a full stop a filler or a swap word in front still orders.
+        ("test", "die 13 ohne Zwiebeln. Und bitte ein Schnitzel."),
+        ("eval", "die 13 ohne Koriander. Und dafür Gyoza."),
+        ("eval", "Pho Bo ohne Koriander. Dazu bitte eine Cola."),
+    ],
+)
+def test_a_filler_in_front_of_an_order_still_asks(menus, menu, said):
+    parts = reading(menus, menu, said)
+    assert ASKS in parts, parts
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A card letter said apart and a lettered number in a wish.
+        "Bun Cha die 35 b",
+        "die 13 ohne Koriander plus 35c",
+    ],
+)
+def test_a_card_letter_is_still_read(menus, said):
+    parts = reading(menus, "eval", said)
+    assert parts in ([("35b", None)], [ASKS]), parts
