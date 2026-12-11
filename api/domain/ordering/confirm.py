@@ -169,13 +169,13 @@ def confirm_order(
         raise Conflict("dish or option unavailable since the draft", say=gone)
 
     # The mode that holds now, a window of `call_mode_windows` included (T-8.1).
-    mode = mode_at(session, tenant, config, now).mode
+    mode = mode_at(session, tenant, config, at).mode
     waits_for = _waits_for(order, mode, config)
     direct = waits_for is None
     order.status = "confirmed"
     order.pickup_code = _next_pickup_code(session, order, tenant.timezone)
     order.handover_state = "pending" if direct else None
-    note_order(session, order, now or utcnow())
+    note_order(session, order, at)
 
     session.add(
         AuditLog(
