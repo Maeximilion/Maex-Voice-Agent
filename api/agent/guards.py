@@ -135,6 +135,12 @@ HINT_GUEST_PHONE = (
     "die er als seine Rufnummer genannt hat. Steht kein `phone` in `slots`, frag "
     "den Gast, unter welcher Rufnummer mit Vorwahl er erreichbar ist."
 )
+HINT_PARTY_SIZE = (
+    "Abgelehnt: diese Personenzahl hat der Gast in diesem Anruf nicht genannt. "
+    "Nie eine Personenzahl raten, ändern oder aus Angaben zusammenrechnen. Nimm "
+    "die Zahl, die der Gast für den Tisch gesagt hat; hat er keine gesagt, frag "
+    "ihn, für wie viele Personen der Tisch sein soll."
+)
 # The loop has tried the team before the model reads this (`loop.py`).
 HINT_CALLBACK_PHONE = (
     "Abgelehnt: ein Rückruf braucht eine Rufnummer, und in `slots` steht kein "

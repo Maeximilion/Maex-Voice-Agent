@@ -17,6 +17,7 @@ from api.agent.guards import (
     HINT_CONFIRM,
     HINT_GUEST_PHONE,
     HINT_NO_DRAFT,
+    HINT_PARTY_SIZE,
     NOTE_CLAIM,
     SAY_ALLERGENS_OFFER,
     SAY_ALLERGY_NOTED,
@@ -51,6 +52,7 @@ from api.agent.state import (
     ConversationState,
     apply_state_patch,
     apply_tool_result,
+    note_guest_details,
 )
 from api.domain.menu.details import say_allergens
 from api.domain.menu.pos_convert import allergens_named
@@ -2583,3 +2585,103 @@ def test_a_wish_echo_is_read_by_its_wish_words(wish, say, denied):
     turn, state = allergen_turn("Die 47 bitte.", (name, echo, args))
 
     assert denials(turn, state, say) == denied
+
+
+# --- Rule 2: a party size only as the guest said it (#1183) ---
+
+CALLER = "+4972215551234"
+WISH = "Ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr."
+
+
+def heard(*sentences):
+    """A state after the guest said `sentences`, as the loop notes them."""
+    state = new_state(caller_phone=CALLER)
+    for sentence in sentences:
+        note_guest_details(state, sentence)
+    return state
+
+
+def table(party_size, name="create_reservation"):
+    args = {"party_size": party_size, "reserved_for": "2026-12-12T19:00:00+01:00"}
+    if name == "create_reservation":
+        args |= {"guest_name": "Mueller", "phone": CALLER, "idempotency_key": "k"}
+    return ToolCall(name, args)
+
+
+@pytest.mark.parametrize("name", ["create_reservation", "check_slot"])
+def test_a_party_size_the_guest_never_said_is_refused(name):
+    """The real-model run of #1169: four asked for, two booked, read back as
+    two and confirmed by a guest who did not listen closely."""
+    state = heard(WISH, "Auf den Namen Mueller.")
+    start = begin_turn(state)
+
+    refused = refusal(state, start, "Auf den Namen Mueller.", table(2, name))
+    assert refused is not None
+    assert refused.hint == HINT_PARTY_SIZE
+    assert refusal(state, start, "Auf den Namen Mueller.", table(4, name)) is None
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["Wir sind vier.", "Einen Tisch für 4 Personen bitte.", "Für vier, bitte."],
+)
+def test_a_party_size_in_words_or_digits_counts(sentence):
+    state = heard(sentence, "Auf den Namen Mueller.")
+
+    assert refusal(state, begin_turn(state), "Mueller", table(4)) is None
+    assert refusal(state, begin_turn(state), "Mueller", table("4")) is None
+
+
+def test_a_corrected_party_size_counts():
+    """The new number counts. The old one still does, as a number said in
+    the call: the read-back names the size, the guest's no is the net."""
+    state = heard(WISH, "Ach nein, doch fünf.", "Auf den Namen Mueller.")
+
+    assert refusal(state, begin_turn(state), "Mueller", table(5)) is None
+    assert refusal(state, begin_turn(state), "Mueller", table(6)).hint == (
+        HINT_PARTY_SIZE
+    )
+
+
+@pytest.mark.parametrize(
+    "sentences",
+    [
+        # No number at all: the model must ask, not guess (rule 2).
+        ("Ich möchte einen Tisch für morgen Abend.", "Auf den Namen Mueller."),
+        # The digits of a phone number are no party size.
+        (
+            "Ich möchte einen Tisch für morgen Abend.",
+            "Meine Nummer ist null sieben zwei eins fünf fünf fünf eins zwei.",
+        ),
+        # Not read without Maxi's word ("keep it simple"): the model asks once.
+        ("Wir kommen morgen zu zweit.",),
+    ],
+)
+def test_without_a_said_number_the_model_must_ask(sentences):
+    state = heard(*sentences)
+
+    for size in (1, 2, True, 2.0, None, "zwei"):
+        refused = refusal(state, begin_turn(state), sentences[-1], table(size))
+        assert refused is not None and refused.hint == HINT_PARTY_SIZE
+
+
+def test_a_call_without_party_size_is_left_to_the_validation():
+    state = heard("Ich möchte einen Tisch.")
+    call = ToolCall("check_slot", {"reserved_for": "2026-12-12T19:00:00+01:00"})
+
+    assert refusal(state, begin_turn(state), "Hallo", call) is None
+
+
+def test_state_patch_drops_a_party_size_the_guest_never_said():
+    state = heard(WISH)
+
+    assert apply_state_patch(state, {"party_size": 2}) == {}
+    assert "party_size" not in state.slots
+    assert apply_state_patch(state, {"party_size": 4}) == {"party_size": 4}
+
+
+def test_said_counts_never_reach_the_model():
+    state = heard(WISH)
+
+    assert state.said_counts == {4, 19}
+    assert "said_counts" not in str(state.to_prompt_json())
