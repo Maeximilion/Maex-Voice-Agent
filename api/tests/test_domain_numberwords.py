@@ -14,6 +14,7 @@ from api.domain.menu.numberwords import (
     MAX_VALUE,
     find_item_number,
     find_numbers,
+    find_together,
     find_quantity,
     parse_cardinal,
 )
@@ -1567,3 +1568,22 @@ def test_hundred_and_a_rest_in_one_word_is_a_number(text, value):
 
 def test_hundred_and_alone_is_no_number():
     assert parse_cardinal("hundertund") is None
+
+
+@pytest.mark.parametrize(
+    ("text", "together"),
+    [
+        ("Wir kommen zu viert.", {4}),
+        ("Zu zweit, morgen um sieben.", {2}),
+        ("Wir sind zu Fünft", {5}),
+        ("zu zwölft", {12}),
+        ("zu acht oder zu neunt", {8, 9}),
+        # Nothing beyond the closed set, and no "zu" no count.
+        ("zu dreizehnt", set()),
+        ("die vierte Nummer", set()),
+        ("Wir sind viert", set()),
+        ("Kommen Sie zu uns", set()),
+    ],
+)
+def test_find_together_reads_the_closed_set(text, together):
+    assert find_together(text) == together

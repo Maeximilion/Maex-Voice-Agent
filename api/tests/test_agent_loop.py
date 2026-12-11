@@ -67,7 +67,12 @@ from api.agent.loop import (
     _with_open_order,
 )
 from api.agent.outcome import call_outcome
-from api.agent.state import ALLERGY_SAID_MAX, ConversationState, initial_state
+from api.agent.state import (
+    ALLERGY_SAID_MAX,
+    ConversationState,
+    initial_state,
+    note_guest_details,
+)
 from api.domain.confirm import SAY_CANCELLED
 from api.models import Call, Callback, Reservation, ServiceConfig
 from scripts.seed import seed
@@ -3965,3 +3970,17 @@ def test_a_long_open_order_leaves_room_for_booking_and_marker(session, state):
         "weitere Positionen. Bereits gebucht: Reservierung, 2 Personen, "
         "16.09.2026 19:00 Uhr, Name Müller."
     )
+
+
+def test_a_held_back_draft_with_an_unsaid_party_size_is_named_open(session, state):
+    """The card of a handover names a held-back table only with a party size
+    the guest said; the model's own number waits as unread (#1183)."""
+    note_guest_details(state, "Einen Tisch für vier morgen um 19 Uhr.")
+    loop = ConversationLoop(session, FakeLLM([]), "system", now=NOW)
+    args = {"reserved_for": "2026-09-16T19:00:00+02:00", "guest_name": "Müller"}
+
+    unsaid = ToolCall("create_reservation", {**args, "party_size": 2})
+    said = ToolCall("create_reservation", {**args, "party_size": 4})
+
+    assert loop._draft_on_card(state, unsaid, None) == SUMMARY_TABLE_UNREAD
+    assert loop._draft_on_card(state, said, None).startswith("4 Personen")

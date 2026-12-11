@@ -26,7 +26,7 @@ from api.agent.intent import heard, names_the_way
 from api.core.errors import InvalidInput
 from api.domain.customers.phone import normalize_phone
 from api.domain.menu.items import option_key
-from api.domain.menu.numberwords import spoken_card
+from api.domain.menu.numberwords import find_numbers, find_together, spoken_card
 from api.domain.menu.search import CLEAR_MATCHES
 from api.schemas.orders import MAX_ITEMS, OrderItemIn
 
@@ -147,6 +147,12 @@ class ConversationState(BaseModel):
     # Each word with how often the guest said it in one sentence at most.
     said_words: dict[str, int] = Field(default_factory=dict)
     said_numbers: set[str] = Field(default_factory=set)
+    # Every other number the guest said, in words or digits ("vier", "4", "zu
+    # viert"): a
+    # party size a model writes is taken only when it stands in there (#1183).
+    # shortcut: any number of the call counts (a time, a corrected size), and
+    # one said with a phone number does not; the read-back names the size.
+    said_counts: set[int] = Field(default_factory=set)
     # The sentence that ended the last turn asked for the guest's number
     # (`guards.note_said`): the answer needs no word for what its digits are.
     asked_for_phone: bool = False
@@ -400,7 +406,15 @@ def _said_by_the_guest(state: ConversationState, slot: str, value: Any) -> bool:
         return name_said(value, state.said_words)
     if slot == "phone":
         return number_known(value, state.caller_phone, state.said_numbers)
+    if slot == "party_size":
+        return party_size_said(state, value)
     return True
+
+
+def party_size_said(state: ConversationState, size: Any) -> bool:
+    """A party size the guest said in this call: an int or its digits as the
+    tool's validation takes them, never `True` or "zwei" (#1183, rule 2)."""
+    return str(size).strip() in {str(count) for count in state.said_counts}
 
 
 _ORDER_WISHES: tuple[str, ...] = ("pickup", "delivery")
@@ -433,6 +447,9 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
             state.said_numbers.add(number)
             _number_set(state, number)
             state.slots["phone"] = number
+    if not numbers:
+        # The digits of a phone number are no party size.
+        state.said_counts.update(find_numbers(guest_text), find_together(guest_text))
     return bool(numbers)
 
 

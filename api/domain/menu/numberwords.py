@@ -594,6 +594,30 @@ def find_numbers(text: str) -> list[int]:
     return [span.value for span in _number_spans(_tokens(text))]
 
 
+# How many come together: "zu viert" is four. A closed set (Maxi, 2026-12-11,
+# #1183), nothing beyond it: "zu zweit" to "zu zwölft".
+_TOGETHER = {
+    "zweit": 2,
+    "dritt": 3,
+    "viert": 4,
+    "fuenft": 5,
+    "sechst": 6,
+    "siebt": 7,
+    "acht": 8,
+    "neunt": 9,
+    "zehnt": 10,
+    "elft": 11,
+    "zwoelft": 12,
+}
+_TOGETHER_SAID = re.compile(rf"\bzu\s+({'|'.join(_TOGETHER)})\b")
+
+
+def find_together(text: str) -> set[int]:
+    """How many people "zu viert" and its siblings say: {4}. Kept apart from
+    `find_numbers`, which also reads dish numbers: "zu viert" names no dish."""
+    return {_TOGETHER[word] for word in _TOGETHER_SAID.findall(fold(text))}
+
+
 def find_item_number(text: str, card: CardFormat = NO_PREFIXES) -> int | None:
     """The dish number in the sentence. An explicit "Nummer …" beats everything else.
 

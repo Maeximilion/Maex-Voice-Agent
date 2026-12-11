@@ -871,7 +871,7 @@ def test_item_ids_never_go_into_the_prompt_state():
     ],
 )
 def test_other_calls_pass_the_guards(call):
-    state = new_state(caller_phone="+4972215551234")
+    state = new_state(caller_phone="+4972215551234", said_counts={4})
 
     assert refusal(state, begin_turn(state), "Hallo", call) is None
 
@@ -881,7 +881,9 @@ def test_other_calls_pass_the_guards(call):
 
 def test_state_patch_keeps_what_a_guest_names():
     """Name and number only as the guest said them: test_agent_guest_details.py."""
-    state = new_state(caller_phone="+4972215551234", said_words={"mueller": 1})
+    state = new_state(
+        caller_phone="+4972215551234", said_words={"mueller": 1}, said_counts={4}
+    )
     patch = {
         "party_size": 4,
         "reserved_for": "2026-09-16T19:00:00+02:00",
@@ -898,7 +900,7 @@ def test_state_patch_drops_facts_from_a_tool_result():
     """Seen with a local model: `open` and `closes_at` from get_service_status
     copied into the slots, from where the next prompt would present them as
     something the guest said."""
-    state = new_state(slots={"phone": "+4972215551234"})
+    state = new_state(slots={"phone": "+4972215551234"}, said_counts={4})
 
     applied = apply_state_patch(
         state,
@@ -2601,10 +2603,10 @@ def heard(*sentences):
     return state
 
 
-def table(party_size, name="create_reservation"):
+def table(party_size, name="create_reservation", phone=CALLER):
     args = {"party_size": party_size, "reserved_for": "2026-12-12T19:00:00+01:00"}
     if name == "create_reservation":
-        args |= {"guest_name": "Mueller", "phone": CALLER, "idempotency_key": "k"}
+        args |= {"guest_name": "Mueller", "phone": phone, "idempotency_key": "k"}
     return ToolCall(name, args)
 
 
@@ -2623,7 +2625,12 @@ def test_a_party_size_the_guest_never_said_is_refused(name):
 
 @pytest.mark.parametrize(
     "sentence",
-    ["Wir sind vier.", "Einen Tisch für 4 Personen bitte.", "Für vier, bitte."],
+    [
+        "Wir sind vier.",
+        "Einen Tisch für 4 Personen bitte.",
+        "Für vier, bitte.",
+        "Wir kommen morgen zu viert.",
+    ],
 )
 def test_a_party_size_in_words_or_digits_counts(sentence):
     state = heard(sentence, "Auf den Namen Mueller.")
@@ -2647,22 +2654,25 @@ def test_a_corrected_party_size_counts():
     "sentences",
     [
         # No number at all: the model must ask, not guess (rule 2).
-        ("Ich möchte einen Tisch für morgen Abend.", "Auf den Namen Mueller."),
+        ("Ich möchte einen Tisch für morgen Abend.",),
         # The digits of a phone number are no party size.
         (
             "Ich möchte einen Tisch für morgen Abend.",
             "Meine Nummer ist null sieben zwei eins fünf fünf fünf eins zwei.",
         ),
-        # Not read without Maxi's word ("keep it simple"): the model asks once.
-        ("Wir kommen morgen zu zweit.",),
+        # "zu viert" is four, never two.
+        ("Wir kommen morgen zu viert.",),
     ],
 )
 def test_without_a_said_number_the_model_must_ask(sentences):
-    state = heard(*sentences)
+    state = heard(*sentences, "Auf den Namen Mueller.")
+    phone = state.slots.get("phone", CALLER)
 
     for size in (1, 2, True, 2.0, None, "zwei"):
-        refused = refusal(state, begin_turn(state), sentences[-1], table(size))
-        assert refused is not None and refused.hint == HINT_PARTY_SIZE
+        for name in ("create_reservation", "check_slot"):
+            call = table(size, name, phone)
+            refused = refusal(state, begin_turn(state), "Mueller", call)
+            assert refused is not None and refused.hint == HINT_PARTY_SIZE
 
 
 def test_a_call_without_party_size_is_left_to_the_validation():

@@ -61,6 +61,7 @@ from api.agent.state import (
     last_words,
     line_key,
     order_corrected,
+    party_size_said,
     replace_cart,
     same_order,
 )
@@ -611,6 +612,13 @@ def refusal(
         return CALLBACK_WITHOUT_NUMBER if nobody_known else _GUEST_PHONE
     if phone is not None and not _phone_counts(state, phone):
         return _GUEST_PHONE
+    if (
+        call.name in ("check_slot", "create_reservation")
+        and "party_size" in call.args
+        and not party_size_said(state, call.args["party_size"])
+    ):
+        # The core books the size the guest said, not the model's (#1183).
+        return _PARTY_SIZE
     if call.name == "draft_order":
         if not _all_known(state, call):
             return _ITEM
@@ -710,6 +718,7 @@ _CART_OPTION = ToolResult(ok=False, error_code="invalid_input", hint=HINT_CART_O
 _DRAFT_DIFFERS = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_DIFFERS)
 _GUEST_NAME = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_NAME)
 _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_PHONE)
+_PARTY_SIZE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_PARTY_SIZE)
 _NOT_BOOKED = ToolResult(ok=False, error_code="conflict", hint=HINT_NOT_BOOKED)
 # The fixed sentences of an allergy turn (#798). The prompt gives the model
 # all but the offer, which the core says itself (`loop.py`). Drafts for the
