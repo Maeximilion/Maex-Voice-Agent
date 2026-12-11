@@ -3041,6 +3041,14 @@ Moved unchanged from `docs/01_STATUS.md` section "Changelog" by the weekly STATU
 | 07.12.2026 | **STATUS upkeep 07.12.2026 (#562).** STATUS stood at 59 KB, no row was done or decided and older than a month, so only the changelog lines of 26.11. to 30.11. (42 lines, v2.69.97 to v2.71.0) moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 26.11. to 30.11.2026, 07.12.2026)"; `v3.0.0` stays as the stage marker. STATUS is now 46 KB. |
 | 07.12.2026 | **Scoped security audit for T-9.2 (docs/09 §5), and #1107 closed.** The 136 exposed files changed since `3fb8cbc1`, read on `ad34f2c6` by six read-only area reviewers on Opus 5.5 at `xhigh` with a skeptic per P2: no P1, 2 P2 (C1 a dictated card that reads like a booked remedy; E5 the chown helpers of #950 carry `DAC_READ_SEARCH`), 14 P3, every #888 fix holds; findings in #1158, log row in docs/09 §5, which moves the baseline. T-9.2's read of the real server (#840) stays for its go-live step. #1107 closed as not planned (Maxi, 07.12.2026: a note on the dish is enough, no allergy check on the note); its docs/24 row moved to `docs/HISTORY.md` and the parked branch `fix/allergy-note-ingredient` was deleted. |
 
+## Open Points from Reviews (archive, name in front of a card number fixed 11.12.2026)
+
+Fixed by #1110 (PR #1178): the piece with a name and a card number now asks for the number („die 13 und Sushi die 12" books the 13 and asks about „Sushi die 12"; checked in #1170).
+
+| Point | Why still open | When due |
+|---|---|---|
+| A name in front of a card number wins over the number (`api/domain/menu/search.py` `_position_parts`) | Deep review of chain round 4 item 25 (27.11.2026), as on main: in "die 13 und Sushi die 12" and "die 23 und Pho Bo die 24" the piece with a name and a number is a clear position, and its search takes the name (SM1, the 13) while the number said names another dish; the read-back before the yes names the dish. Asking when a name and a card number in one piece point at different dishes is a rule of its own, beside the correction check. | with the menu parser redesign (#207 batch 2) |
+
 ## CLAUDE.md and session-flow text (archive, replaced 11.12.2026)
 
 The pass "slim the instructions a session loads" (#1205, PR 1) shortened `CLAUDE.md`, `.claude/commands/handover.md`, `docs/12_CLAUDE_CODE_PLAYBOOKS.md` and `docs/19_CLAUDE_CODE_SETUP.md`. Each text below is the replaced or removed text, unchanged, with a note on where it stood and where its rule lives now.
