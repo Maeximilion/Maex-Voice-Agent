@@ -13,7 +13,10 @@ photos as JPEG/PNG), in page order. Settings by environment:
 MENU_VISION_BASE_URL (default http://127.0.0.1:8080/v1), MENU_VISION_MODEL,
 MENU_VISION_API_KEY (only where the server wants one). The prompt is
 `prompts/menu_intake_v2.md` (#1174: v1 asked for guessed phone names, left the
-base size out of its size group and showed a rule the model copied).
+base size out of its size group, had the model work out surcharges and showed
+a rule the model copied). A page's ordinal is the NN of its file name
+`page-NN.png` (as the review saves it) when every page is named so, else its
+place on the command line.
 
 Writes into --out: menu_items.csv (with the review's extra columns `page` and
 `unreadable`), item_options.csv, rules.txt (extras printed once for many
@@ -21,8 +24,12 @@ dishes, for the review's "one option for many dishes") and meta.json (model,
 prompt, seconds and tokens per page). Never an allergen or alias file: the
 model's answer is read field by field and anything else is dropped; a phone
 name is not printed, so a model's alias is a guess and the operator types
-aliases in the review. A price the docs/14 form does not take stays empty and
-the row is marked unreadable.
+aliases in the review. A folder that holds an item_aliases.csv is refused
+before the first page: it would be pasted as if this run wrote it. A price
+the docs/14 form does not take stays empty and the row is marked unreadable.
+The surcharge of a choice printed with its own price is worked out here, in
+cents, never by the model; a copied placeholder of the prompt's example is
+read as nothing printed.
 
 Exit code: 0 written, 1 a page that is no image or a model that does not
 answer as asked, 2 wrong arguments.
@@ -51,6 +58,10 @@ _EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
 _DOT = re.compile(r"^(\d+)\.(\d{1,2})$")
 TIMEOUT = 300.0
 MAX_TEXT = 200
+# A value of the prompt's example ("<dish name as printed>"), copied.
+_PLACEHOLDER = re.compile(r"^<[^<>]*>$")
+_PAGE_NAME = re.compile(r"^page-(\d{1,3})\.", re.IGNORECASE)
+ALIASES = "item_aliases.csv"
 
 
 class Refused(Exception):
@@ -78,12 +89,44 @@ def price(raw: Any) -> str | None:
 
 
 def _text(raw: Any) -> str:
-    """A printed field as one line: strings only, no control characters."""
+    """A printed field as one line: strings (a whole number, as a dish number
+    is often written, as its digits), no control characters, no copied
+    placeholder."""
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        raw = str(raw)
     if not isinstance(raw, str):
         return ""
     # Whitespace first: a line break or no-break space is not printable and
     # would glue two words together.
-    return "".join(c for c in " ".join(raw.split()) if c.isprintable())[:MAX_TEXT]
+    text = "".join(c for c in " ".join(raw.split()) if c.isprintable())[:MAX_TEXT]
+    return "" if _PLACEHOLDER.fullmatch(text) else text
+
+
+def _cents(eur: str) -> int:
+    """Cents of a price in the form `price` returns ("9", "9,5", "9,50")."""
+    euros, _, part = eur.partition(",")
+    return int(euros) * 100 + int(part.ljust(2, "0"))
+
+
+def _eur(cents: int) -> str:
+    sign = "-" if cents < 0 else ""
+    return f"{sign}{abs(cents) // 100},{abs(cents) % 100:02d}"
+
+
+def _delta(option: dict[str, Any], base: str | None) -> str:
+    """An option's surcharge over its dish's price. A choice printed with its
+    own price gets the difference worked out here (rule 1: never by the
+    model); a surcharge printed as such is taken as printed. What cannot be
+    read stays as printed and a missing one empty: the review refuses both
+    until the operator types it; never an assumed 0,00."""
+    if option.get("price") is not None:
+        own = price(option["price"])
+        if own is None:
+            return _text(option["price"])
+        # Without the dish's price the choice's own price is no surcharge.
+        return _eur(_cents(own) - _cents(base)) if base is not None else ""
+    raw = option.get("price_delta")
+    return price(raw) or _text(raw)
 
 
 def _answer(content: str) -> dict[str, Any]:
@@ -94,7 +137,7 @@ def _answer(content: str) -> dict[str, Any]:
         found = json.loads(body)
     except ValueError as bad:
         raise Refused("the model did not answer with JSON") from bad
-    if not isinstance(found, dict) or not isinstance(found.get("rows", []), list):
+    if not isinstance(found, dict) or not isinstance(found.get("rows"), list):
         raise Refused("the model's answer has no list of rows")
     return found
 
@@ -145,7 +188,17 @@ class Collected:
                 continue
             number = _text(row.get("number"))
             found = price(row.get("price"))
-            unreadable = row.get("unreadable") is True or found is None
+            options = row.get("options")
+            if options is None:
+                options = []
+            # Anything but a plain "no" marks the row (a hint for the review);
+            # options in another shape are lost, so the row says so.
+            unreadable = (
+                row.get("unreadable") not in (None, False)
+                or found is None
+                or not isinstance(options, list)
+                or not all(isinstance(o, dict) for o in options)
+            )
             self.items.append(
                 (
                     number,
@@ -157,7 +210,6 @@ class Collected:
                     "ja" if unreadable else "nein",
                 )
             )
-            options = row.get("options")
             for option in options if isinstance(options, list) else []:
                 if isinstance(option, dict):
                     self.options.append(
@@ -165,21 +217,27 @@ class Collected:
                             number,
                             _text(option.get("group")),
                             _text(option.get("option")),
-                            # Unreadable stays as printed and a missing one
-                            # empty: the review refuses both until the operator
-                            # types it; never an assumed 0,00.
-                            price(option.get("price_delta"))
-                            or _text(option.get("price_delta")),
+                            _delta(option, found),
                             "ja" if option.get("default") is True else "nein",
                             "ja" if option.get("required") is True else "nein",
                         )
                     )
-        for rule in answer.get("rules") or []:
-            if isinstance(rule, dict):
-                parts = [
-                    _text(rule.get(k))
-                    for k in ("scope", "group", "option", "price_delta")
-                ]
+        rules = answer.get("rules")
+        for rule in rules if isinstance(rules, list) else []:
+            if not isinstance(rule, dict):
+                continue
+            scope = rule.get("scope")
+            raw = rule.get("price_delta")
+            parts = [
+                ", ".join(_text(s) for s in scope)
+                if isinstance(scope, list)
+                else _text(scope),
+                _text(rule.get("group")),
+                _text(rule.get("option")),
+                price(raw) or _text(raw),
+            ]
+            # All of it a copied placeholder: nothing printed.
+            if any(parts):
                 self.rules.append(f"page {page}: " + " | ".join(parts))
 
     def files(self) -> dict[str, str]:
@@ -231,12 +289,23 @@ def extract(
     prompt = PROMPT.read_text(encoding="utf-8")
     collected = Collected()
     meta: dict[str, Any] = {"model": model, "prompt": PROMPT.name, "pages": []}
+    if (out / ALIASES).exists():
+        raise Refused(
+            f"{out / ALIASES} is no file of this run (it writes no aliases) and "
+            "would be pasted as if it were: move it away or choose another folder"
+        )
     for path in pages:
         # Every page is judged before the first request, not after minutes of GPU.
         with path.open("rb") as head:
             kind(head.read(16))
+    named = [_PAGE_NAME.match(path.name) for path in pages]
+    ordinals = (
+        [int(m.group(1)) for m in named if m]
+        if all(named)
+        else list(range(1, len(pages) + 1))
+    )
     with client() as http:
-        for number, path in enumerate(pages, start=1):
+        for number, path in zip(ordinals, pages, strict=True):
             started = clock()
             answer, usage = ask(http, base_url, model, path.read_bytes(), prompt)
             collected.add(number, answer)
@@ -250,8 +319,6 @@ def extract(
                 }
             )
     out.mkdir(parents=True, exist_ok=True)
-    # A folder of a v1 run holds guessed aliases; never leave them to be pasted.
-    (out / "item_aliases.csv").unlink(missing_ok=True)
     for name, text in collected.files().items():
         (out / name).write_text(text, encoding="utf-8")
     (out / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
