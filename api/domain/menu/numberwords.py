@@ -595,7 +595,8 @@ def find_numbers(text: str) -> list[int]:
 
 
 # How many come together: "zu viert" is four. A closed set (Maxi, 2026-12-11,
-# #1183), nothing beyond it: "zu zweit" to "zu zwölft".
+# #1183), nothing beyond it: "zu zweit" to "zu zwölft", and for one "eine
+# Person", "einer Person" and "allein", which the article rule never reads.
 _TOGETHER = {
     "zweit": 2,
     "dritt": 3,
@@ -610,12 +611,15 @@ _TOGETHER = {
     "zwoelft": 12,
 }
 _TOGETHER_SAID = re.compile(rf"\bzu\s+({'|'.join(_TOGETHER)})\b")
+_ONE_SAID = re.compile(r"\b(?:einer?\s+person|allein)\b")
 
 
 def find_together(text: str) -> set[int]:
     """How many people "zu viert" and its siblings say: {4}. Kept apart from
     `find_numbers`, which also reads dish numbers: "zu viert" names no dish."""
-    return {_TOGETHER[word] for word in _TOGETHER_SAID.findall(fold(text))}
+    folded = fold(text)
+    together = {_TOGETHER[word] for word in _TOGETHER_SAID.findall(folded)}
+    return together | ({1} if _ONE_SAID.search(folded) else set())
 
 
 def find_item_number(text: str, card: CardFormat = NO_PREFIXES) -> int | None:

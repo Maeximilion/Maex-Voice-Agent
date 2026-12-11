@@ -1583,6 +1583,13 @@ def test_hundred_and_alone_is_no_number():
         ("die vierte Nummer", set()),
         ("Wir sind viert", set()),
         ("Kommen Sie zu uns", set()),
+        # A party of one, by its three fixed forms only.
+        ("Einen Tisch für eine Person", {1}),
+        ("für einer Person", {1}),
+        ("Ich bin allein", {1}),
+        ("keine Person", set()),
+        ("die Personenzahl", set()),
+        ("ein Tisch", set()),
     ],
 )
 def test_find_together_reads_the_closed_set(text, together):

@@ -2668,7 +2668,7 @@ def test_without_a_said_number_the_model_must_ask(sentences):
     state = heard(*sentences, "Auf den Namen Mueller.")
     phone = state.slots.get("phone", CALLER)
 
-    for size in (2, 2.0, "2", " 02 "):
+    for size in (1, 2, True, 2.0, "2", " 02 "):
         for name in ("create_reservation", "check_slot"):
             call = table(size, name, phone)
             refused = refusal(state, begin_turn(state), "Mueller", call)
@@ -2698,7 +2698,7 @@ def test_a_party_size_said_with_the_phone_number_counts(sentence, size):
     phone = state.slots["phone"]
 
     assert refusal(state, begin_turn(state), "M", table(size, phone=phone)) is None
-    for digits in {171, 2345678, 2, 3, 22, 24, 34} - {size}:
+    for digits in {171, 2345678, 1, 2, 3, 22, 24, 34} - {size}:
         refused = refusal(state, begin_turn(state), "M", table(digits, phone=phone))
         assert refused is not None
         assert refused.hint == HINT_PARTY_SIZE
@@ -2724,13 +2724,29 @@ def test_digits_in_a_row_never_count_taken_or_not(sentences):
     assert state.said_counts == set()
 
 
-@pytest.mark.parametrize("size", [1, True, "1"])
-def test_a_party_of_one_always_passes(size):
-    """ "Einen Tisch für eine Person" names no number the core reads: a
-    table for one is never refused (Claude's choice on #1183)."""
-    state = heard("Einen Tisch für eine Person morgen um 19 Uhr.", "Auf Mueller.")
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Einen Tisch für eine Person morgen um 19 Uhr.",
+        "Für einer Person, bitte.",
+        "Ich komme allein.",
+    ],
+)
+def test_a_party_of_one_is_said_by_its_fixed_forms(sentence):
+    """Maxi, 2026-12-11: "eine Person", "einer Person" and "allein" say 1."""
+    state = heard(sentence, "Auf Mueller.")
 
-    assert refusal(state, begin_turn(state), "Mueller", table(size)) is None
+    for size in (1, True, "1"):
+        assert refusal(state, begin_turn(state), "Mueller", table(size)) is None
+
+
+def test_a_party_of_one_is_not_said_by_an_article():
+    """ "ein Tisch" names no one: the model asks for the size."""
+    state = heard("Ein Tisch morgen um 19 Uhr, auf Mueller bitte.")
+
+    refused = refusal(state, begin_turn(state), "Mueller", table(1))
+    assert refused is not None
+    assert refused.hint == HINT_PARTY_SIZE
 
 
 def test_digits_that_are_no_ascii_digits_crash_nothing():
