@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.11
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.12
 
 ---
 
@@ -151,6 +151,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 11.12.2026 | **#1158 E2, E4, V4, G1 and D1: five more hardening points of the scoped audit.** The volume copy container of `scripts/volume_backup.sh` runs `alpine:3.24` by digest, without network, with every capability dropped but what tar needs (E2). `scripts/audit_due.sh` counts `new_stack.py`, `remove_stack.py`, `volume_backup.sh` and `uptime_check.py` as exposed (E4). Asterisk loads no IAX2, DUNDi or ARI module and switches AMI and its HTTP server off by file, measured on the built 22.12.0 image: only UDP 5060 listens and the dialplan keeps every application and function (V4). The operations view no longer accepts the old `csrf_token` cookie of #888 S2, and its docs/24 row is gone (G1). A ledger replay after a restore marks a thinned event the dump held pending as failed, as the deletion job does (D1). Still open in #1158: V2, V3, C2, C3, D2, D3, A1. |
 | 11.12.2026 | **Orchestrator: lanes 4 and 5 are archived when their fast mode ends (Maxi, 2026-12-11: "Archive them").** #1199 kept them cleared as idle reserve lanes. Now an extra lane finishes its item after "fast mode over", answers "lane free" and the head archives it; it opens again only in a turn Maxi's message begins (a round start in Turbo or Ultra, a pin, or his next message while Auto runs one), because the app and the mod allow a session start only there. Until then Auto runs a fast mode with the lanes it has. `.claude/commands/orchestrator.md` sections 2, 4 and 5, `.claude/orchestrator/orchestration.md` "Usage", and the lane sentence under "Agents per weekday" in `CLAUDE.md`. |
 | 11.12.2026 | **Orchestrator round 1 item 9: the core refuses a late read-back.** With a pickup's dishes and mandatory options in the cart, the guest's name and number known and no draft, a question the model asks instead of `draft_order` goes back to it once with a hint for the draft (`guards.late_read_back`, `HINT_LATE_READBACK`), keyed on the state, not on words. Tool turns, order changes, allergy turns, deliveries and closing stages are left alone (`api/tests/test_agent_late_readback.py`, docs/05 section 5). Built with fakes; the real-model measurement on Qwen4 (22 of 39 false handovers in the race of 10.12.2026) is still to run. |
 | 11.12.2026 | **Orchestrator: work order and fewer new issues (Maxi, 2026-12-11).** `.claude/commands/orchestrator.md` section 5 "Priorities": a round first adopts open PRs idle for 24 hours with no session on them, then Security and Quality alerts, then answered decisions, then issues by priority label and age; lanes fix findings in their PR and open a new issue only for Maxi's choice or a design of its own; the shift report counts issues closed against opened |
@@ -190,6 +191,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.12 · 11.12.2026:** #1158 E2, E4, V4, G1, D1: volume copy container pinned and offline, audit watches the stack scripts, Asterisk without IAX2/DUNDi/ARI/AMI/HTTP, old CSRF cookie dropped, replay fails a pending thinned event
 - **v3.3.11 · 11.12.2026:** Dependency: pyinstaller-hooks-contrib 2026.11 for the print bridge build (#1202)
 - **v3.3.10 · 11.12.2026:** Dependency: types-pyyaml 6.0.12.20261206 (#1204)
 - **v3.3.9 · 11.12.2026:** #1186: confirm reads the hours of the order's service (closed special days included), the delivery zone and the chosen options again; a closed service, a zone gone or an option gone since the read-back refuses the yes with the draft's sentence
