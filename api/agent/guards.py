@@ -615,7 +615,7 @@ def refusal(
     if (
         call.name in ("check_slot", "create_reservation")
         and "party_size" in call.args
-        and not party_size_said(state, call.args["party_size"])
+        and party_size_said(state, call.args["party_size"]) is False
     ):
         # The core books the size the guest said, not the model's (#1183).
         return _PARTY_SIZE

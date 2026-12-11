@@ -2668,7 +2668,7 @@ def test_without_a_said_number_the_model_must_ask(sentences):
     state = heard(*sentences, "Auf den Namen Mueller.")
     phone = state.slots.get("phone", CALLER)
 
-    for size in (1, 2, True, 2.0, None, "zwei"):
+    for size in (1, 2, True, 2.0, "2", " 02 "):
         for name in ("create_reservation", "check_slot"):
             call = table(size, name, phone)
             refused = refusal(state, begin_turn(state), "Mueller", call)
@@ -2677,24 +2677,88 @@ def test_without_a_said_number_the_model_must_ask(sentences):
 
 
 @pytest.mark.parametrize(
-    "sentence",
+    ("sentence", "size"),
     [
-        "Einen Tisch für vier morgen um sieben, meine Nummer ist 0171 2345678.",
-        "Für vier Personen bitte, meine Nummer ist null eins sieben eins "
-        "zwei drei vier fünf sechs sieben acht.",
+        ("Einen Tisch für vier morgen um sieben, meine Nummer ist 0171 2345678.", 4),
+        (
+            "Für vier Personen bitte, meine Nummer ist null eins sieben eins "
+            "zwei drei vier fünf sechs sieben acht.",
+            4,
+        ),
+        # Deep review: a count in words is no row of digits, and a time
+        # before it does not run into it.
+        ("Einen Tisch für zwölf Personen, meine Nummer ist 0171 2345678.", 12),
+        ("Heute um 20 Uhr für 2 Personen, meine Nummer ist 0171 2345678.", 2),
+        ("Um zwanzig Uhr für vier, meine Nummer ist 0171 2345678.", 4),
     ],
 )
-def test_a_party_size_said_with_the_phone_number_counts(sentence):
-    """The phone number is the last digits of its sentence: the count before
-    it is the guest's, the digits of the number are none."""
+def test_a_party_size_said_with_the_phone_number_counts(sentence, size):
+    """The count is the guest's; the digits of the number are none."""
     state = heard(sentence, "Auf den Namen Mueller.")
     phone = state.slots["phone"]
 
-    assert refusal(state, begin_turn(state), "Mueller", table(4, phone=phone)) is None
-    for digits in (171, 2345678, 1, 2, 3):
+    assert refusal(state, begin_turn(state), "M", table(size, phone=phone)) is None
+    for digits in {171, 2345678, 1, 2, 3, 22, 24, 34} - {size}:
         refused = refusal(state, begin_turn(state), "M", table(digits, phone=phone))
         assert refused is not None
         assert refused.hint == HINT_PARTY_SIZE
+
+
+@pytest.mark.parametrize(
+    "sentences",
+    [
+        # A number the core did not take (no area code), after the question.
+        ("Einen Tisch für morgen.", "Fünf fünf fünf eins zwei drei vier."),
+        # A number dictated in two turns.
+        ("Null eins sieben eins.", "Zwei drei vier fünf sechs sieben acht."),
+        # Digits in a row without a word for a number.
+        ("Einen Tisch, null sieben zwei eins fünf fünf fünf vier vier.",),
+    ],
+)
+def test_digits_in_a_row_never_count_taken_or_not(sentences):
+    state = heard(*sentences)
+
+    assert state.said_counts == set()
+
+
+def test_a_yes_to_the_agents_own_number_counts():
+    """Rung 2 of the understanding ladder (docs/05 §2): the agent names
+    what it understood, the guest's plain yes says that number."""
+    state = heard("Einen Tisch für morgen.")
+    state.last_say = "Ich habe vier Personen verstanden, stimmt das?"
+    note_guest_details(state, "Ja, genau.")
+
+    assert state.said_counts == {4}
+
+
+def test_a_no_to_the_agents_own_number_counts_nothing():
+    state = heard("Einen Tisch für morgen.")
+    state.last_say = "Ich habe vier Personen verstanden, stimmt das?"
+    note_guest_details(state, "Nein.")
+
+    assert state.said_counts == set()
+
+
+@pytest.mark.parametrize("size", [4, 4.0, "4", "04", " 4 "])
+def test_a_said_size_counts_in_any_form_the_tool_reads(size):
+    state = heard(WISH, "Auf den Namen Mueller.")
+
+    assert refusal(state, begin_turn(state), "Mueller", table(size)) is None
+
+
+@pytest.mark.parametrize("size", [None, "vier", [4]])
+def test_a_size_that_is_no_number_is_left_to_the_validation(size):
+    state = heard(WISH, "Auf den Namen Mueller.")
+
+    assert refusal(state, begin_turn(state), "Mueller", table(size)) is None
+    assert apply_state_patch(state, {"party_size": size}) == {}
+
+
+def test_a_decomposed_umlaut_still_says_the_number():
+    """An "ü" may arrive as u plus a mark of its own (Codex PR #244)."""
+    state = heard("Wir sind fu\u0308nf, oder zu zwo\u0308lft.")
+
+    assert state.said_counts == {5, 12}
 
 
 def test_a_call_without_party_size_is_left_to_the_validation():

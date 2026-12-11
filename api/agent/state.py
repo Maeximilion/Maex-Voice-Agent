@@ -12,14 +12,15 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
+from api.agent.consent import is_yes
 from api.agent.dispatch import ToolResult
 from api.agent.guest_details import (
     clean_name,
+    counts_said,
     e164,
     name_said,
     names_a_phone_number,
     number_known,
-    numbers_before_the_number,
     numbers_said,
     words_said,
 )
@@ -27,7 +28,7 @@ from api.agent.intent import heard, names_the_way
 from api.core.errors import InvalidInput
 from api.domain.customers.phone import normalize_phone
 from api.domain.menu.items import option_key
-from api.domain.menu.numberwords import find_numbers, find_together, spoken_card
+from api.domain.menu.numberwords import spoken_card
 from api.domain.menu.search import CLEAR_MATCHES
 from api.schemas.orders import MAX_ITEMS, OrderItemIn
 
@@ -148,11 +149,11 @@ class ConversationState(BaseModel):
     # Each word with how often the guest said it in one sentence at most.
     said_words: dict[str, int] = Field(default_factory=dict)
     said_numbers: set[str] = Field(default_factory=set)
-    # Every other number the guest said, in words or digits ("vier", "4", "zu
-    # viert"): a
-    # party size a model writes is taken only when it stands in there (#1183).
-    # shortcut: any number of the call counts (a time, a corrected size), the
-    # digits of a phone number do not; the read-back names the size.
+    # The numbers the guest said that may be a party size (`counts_said`):
+    # a party size a model writes is taken only when it stands in there, or
+    # was named by the agent and answered with a plain yes (#1183).
+    # shortcut: any count of the call counts (a time, the size before a
+    # correction); the read-back names the size, the guest's no is the net.
     said_counts: set[int] = Field(default_factory=set)
     # The sentence that ended the last turn asked for the guest's number
     # (`guards.note_said`): the answer needs no word for what its digits are.
@@ -408,14 +409,21 @@ def _said_by_the_guest(state: ConversationState, slot: str, value: Any) -> bool:
     if slot == "phone":
         return number_known(value, state.caller_phone, state.said_numbers)
     if slot == "party_size":
-        return party_size_said(state, value)
+        return party_size_said(state, value) is True
     return True
 
 
-def party_size_said(state: ConversationState, size: Any) -> bool:
-    """A party size the guest said in this call: an int or its digits as the
-    tool's validation takes them, never `True` or "zwei" (#1183, rule 2)."""
-    return str(size).strip() in {str(count) for count in state.said_counts}
+def party_size_said(state: ConversationState, size: Any) -> bool | None:
+    """Whether a party size is one the guest said in this call, read as the
+    tool's validation reads it (4, 4.0, "04"; #1183, rule 2). None for a value
+    that is no number at all: the validation names that one."""
+    try:
+        return _COUNT.validate_python(size) in state.said_counts
+    except ValidationError:
+        return None
+
+
+_COUNT: TypeAdapter[int] = TypeAdapter(int)
 
 
 _ORDER_WISHES: tuple[str, ...] = ("pickup", "delivery")
@@ -448,11 +456,11 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
             state.said_numbers.add(number)
             _number_set(state, number)
             state.slots["phone"] = number
-    # The digits of a phone number are no party size; the ones before it may be.
-    counts = (
-        numbers_before_the_number(guest_text) if numbers else find_numbers(guest_text)
-    )
-    state.said_counts.update(counts, find_together(guest_text))
+    state.said_counts.update(counts_said(guest_text))
+    if state.last_say and is_yes(guest_text):
+        # A yes to the agent's own question ("Ich habe vier Personen
+        # verstanden, stimmt das?", docs/05 §2 rung 2) says its number.
+        state.said_counts.update(counts_said(state.last_say))
     return bool(numbers)
 
 

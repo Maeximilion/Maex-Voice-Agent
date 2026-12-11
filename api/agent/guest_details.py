@@ -81,7 +81,8 @@ from api.domain.customers.phone import (
 from api.domain.menu.numberwords import (
     ARTICLES,
     CARD_SUFFIXES,
-    find_numbers,
+    MAX_VALUE,
+    find_together,
     fold,
     parse_cardinal,
 )
@@ -339,7 +340,12 @@ def numbers_said(sentence: str) -> set[str]:
     digits is asked again and says it alone. An hour without its colon is read
     with one: "um 0900 Uhr, meine Nummer ist ..." (Codex PR #244, P2). A number
     said in words is read as these digits (`_in_digits`)."""
-    groups = _digit_groups(sentence)
+    groups = [
+        piece.strip(_AROUND_A_NUMBER)
+        for run in _DIGIT_RUN.findall(_COMPACT_TIME.sub(r"\1:\2", _in_digits(sentence)))
+        for piece in _NUMBER_END.split(_without_trunk_zero(run))
+        if _has_digit(piece)
+    ]
     if not groups or any(_may_be_a_head(group) for group in groups[:-1]):
         return set()
     if _ends_with_other_digits(groups[-1]):
@@ -348,22 +354,32 @@ def numbers_said(sentence: str) -> set[str]:
     return {number} if number and not _cut_short(number) else set()
 
 
-def numbers_before_the_number(sentence: str) -> list[int]:
-    """The numbers of a sentence that gave a phone number, without that
-    number: it is the last of the sentence's digits (`numbers_said`), what
-    stands before it is a count, a date or a dish ("für 4 am 16.09., meine
-    Nummer ist 0171 2345678" gives 4, 16 and 9; #1183)."""
-    return find_numbers(" ".join(_digit_groups(sentence)[:-1]).replace(_SAID, ""))
+def counts_said(sentence: str) -> set[int]:
+    """The party sizes a guest sentence may name (#1183): each number that
+    stands alone as one word ("vier", "12", "vierundzwanzig"), and "zu viert"
+    and its siblings (`find_together`). Numbers in a row are the digits of a
+    phone number, a date or a price and name no count ("null eins sieben
+    eins", "0171 2345678"), whether the core took them as a number or not; a
+    bare article is none ("ein Tisch").
+    shortcut: a count said in two words ("zwei und zwanzig") is read as two;
+    the model asks again."""
+    text = fold(_nfc(sentence))
+    said = [_number_of(word.strip(_AROUND_A_NUMBER + ":;!?")) for word in text.split()]
+    alone = {
+        number
+        for at, number in enumerate(said)
+        if number is not None
+        and (at == 0 or said[at - 1] is None)
+        and (at + 1 == len(said) or said[at + 1] is None)
+    }
+    return {number for number in alone if 0 < number <= MAX_VALUE} | find_together(text)
 
 
-def _digit_groups(sentence: str) -> list[str]:
-    """The digits of a sentence in the groups a number may be, in order."""
-    return [
-        piece.strip(_AROUND_A_NUMBER)
-        for run in _DIGIT_RUN.findall(_COMPACT_TIME.sub(r"\1:\2", _in_digits(sentence)))
-        for piece in _NUMBER_END.split(_without_trunk_zero(run))
-        if _has_digit(piece)
-    ]
+def _number_of(word: str) -> int | None:
+    """The number one folded word says, digits or a number word."""
+    if word.isdigit():
+        return int(word)
+    return None if word in ARTICLES else parse_cardinal(word)
 
 
 # German mobile numbers (015, 016, 017) have ten or eleven digits behind +49.

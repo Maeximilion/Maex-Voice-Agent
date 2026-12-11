@@ -29,6 +29,7 @@ from api.agent.guards import (
     HINT_ALLERGY_TURN,
     HINT_GUEST_NAME,
     HINT_GUEST_PHONE,
+    HINT_PARTY_SIZE,
     HINT_UNLICENSED_ALLERGEN,
     HINT_UNNOTED_ALLERGY,
     HINT_UNNOTED_LATER,
@@ -648,6 +649,10 @@ class ScriptedLLM:
         if hint == HINT_GUEST_NAME:
             question = SAY_NAME if self._pickup is not None else QUESTIONS["guest_name"]
             return LLMTurn(say=question, understanding_failure="guest_name")
+        if hint == HINT_PARTY_SIZE:
+            return LLMTurn(
+                say=QUESTIONS["party_size"], understanding_failure="party_size"
+            )
         return None
 
     def _after_failure(self, say: str | None) -> LLMTurn:

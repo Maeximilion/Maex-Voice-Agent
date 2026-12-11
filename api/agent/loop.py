@@ -1843,7 +1843,7 @@ class ConversationLoop:
         """A draft that never reached its tool, for the card of a handover:
         the table it asked for, or its order as the open cart."""
         if call.name == "create_reservation":
-            if not party_size_said(state, call.args.get("party_size")):
+            if party_size_said(state, call.args.get("party_size")) is not True:
                 # The model's number, not the guest's: open, as unread (#1183).
                 return None
             with suppress(ValueError, TypeError):
