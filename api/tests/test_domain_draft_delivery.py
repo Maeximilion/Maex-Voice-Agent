@@ -59,6 +59,7 @@ from api.models import (
     RecognitionObjection,
     Reservation,
     ServiceConfig,
+    SpecialDay,
 )
 from api.schemas.callbacks import CreateCallbackRequest
 from api.schemas.confirm import ConfirmRequest
@@ -1089,6 +1090,218 @@ def test_the_switch_leaves_a_pickup_alone(engine, session, tenant_id, call_id):
         status_config.set_delivery(tablet, tenant_id, False)
 
     assert confirmed(session, tenant_id, call_id, draft.order_id).status == "confirmed"
+
+
+# --- Hours and zone at the yes (#1186) -----------------------------------------------
+
+
+def _refused_at_the_yes(
+    session, tenant_id, call_id, order_id, now=NOW, error=Conflict
+) -> str:
+    """The yes is refused as a conflict, or as `out_of_zone` for a zone gone,
+    both of which drop the draft from the call (`state._refused_for_good`), and
+    nothing left the draft (hard rule 3)."""
+    with pytest.raises(error) as err:
+        confirmed(session, tenant_id, call_id, order_id, now=now)
+    session.rollback()
+    order = session.get(Order, order_id)
+    session.refresh(order)
+    assert (order.status, order.pickup_code) == ("draft", None)
+    assert session.scalar(select(func.count()).select_from(OutboxEvent)) == 0
+    assert err.value.say is not None
+    return err.value.say
+
+
+def _closed_today(engine, tenant_id) -> None:
+    """The team saves today as a closed special day on another tablet."""
+    with Session(engine) as tablet:
+        tablet.add(SpecialDay(tenant_id=tenant_id, date=NOW.date(), closed=True))
+        tablet.commit()
+
+
+@pytest.mark.parametrize("kind", ["delivery", "pickup"])
+def test_a_closed_day_saved_after_the_read_back_refuses_the_yes(
+    engine, session, tenant_id, call_id, kind
+):
+    """#1186: the team closes today between the read-back and the yes. Both
+    services are closed, so the sentence offers nothing else."""
+    req = (
+        delivery(session, tenant_id, call_id)
+        if kind == "delivery"
+        else request(session, tenant_id, call_id)
+    )
+    draft = draft_order(session, req, now=NOW)
+    _closed_today(engine, tenant_id)
+
+    say = _refused_at_the_yes(session, tenant_id, call_id, draft.order_id)
+
+    assert say == (SAY_DELIVERY_CLOSED if kind == "delivery" else SAY_PICKUP_CLOSED)
+
+
+def test_todays_hours_closed_in_place_after_the_read_back_refuse_the_yes(
+    engine, session, tenant_id, call_id
+):
+    """Today already had hours of its own, which the call's session read for
+    the draft; the team then closes the same row (`staff_changes` edits it in
+    place). The call's session does not expire on commit; the yes still reads
+    the row as the team left it, since nothing keeps the draft's copy."""
+    session.add(
+        SpecialDay(
+            tenant_id=tenant_id,
+            date=NOW.date(),
+            opens_at=time(17, 0),
+            closes_at=time(22, 0),
+        )
+    )
+    session.commit()
+    # The session of a call as `api/db.py` makes it.
+    with Session(engine, autoflush=False, expire_on_commit=False) as call:
+        draft = draft_order(call, delivery(call, tenant_id, call_id), now=NOW)
+        with Session(engine) as tablet:
+            tablet.execute(
+                update(SpecialDay)
+                .where(SpecialDay.tenant_id == tenant_id)
+                .values(closed=True, opens_at=None, closes_at=None)
+            )
+            tablet.commit()
+
+        say = _refused_at_the_yes(call, tenant_id, call_id, draft.order_id)
+
+    assert say == SAY_DELIVERY_CLOSED
+
+
+def test_a_yes_after_closing_time_is_refused(session, tenant_id, call_id):
+    """The window closes at 22:00 between the read-back and the yes: a draft
+    made at the yes's time would be refused the same way."""
+    before = datetime(2026, 9, 15, 21, 59, 30, tzinfo=BERLIN)
+    after = datetime(2026, 9, 15, 22, 0, 30, tzinfo=BERLIN)
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=before)
+
+    say = _refused_at_the_yes(session, tenant_id, call_id, draft.order_id, now=after)
+
+    assert say == SAY_DELIVERY_CLOSED
+
+
+def test_delivery_hours_gone_at_the_yes_offer_pickup(
+    engine, session, tenant_id, call_id
+):
+    """The sentence of the draft's refusal: pickup still runs, so it is offered."""
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
+    with Session(engine) as tablet:
+        tablet.execute(
+            delete(OpeningHours).where(
+                OpeningHours.tenant_id == tenant_id, OpeningHours.service == "delivery"
+            )
+        )
+        tablet.commit()
+
+    say = _refused_at_the_yes(session, tenant_id, call_id, draft.order_id)
+
+    assert say == f"{SAY_DELIVERY_CLOSED} Möchten Sie abholen?"
+
+
+def test_pickup_hours_gone_at_the_yes_leave_a_delivery_alone(
+    engine, session, tenant_id, call_id
+):
+    """Each order is held to the hours of its own service."""
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
+    with Session(engine) as tablet:
+        tablet.execute(
+            delete(OpeningHours).where(
+                OpeningHours.tenant_id == tenant_id, OpeningHours.service == "pickup"
+            )
+        )
+        tablet.commit()
+
+    assert confirmed(session, tenant_id, call_id, draft.order_id).status == "confirmed"
+
+
+def test_a_confirmed_order_replays_after_closing_time(session, tenant_id, call_id):
+    """The state carries idempotency: closing after the yes changes no replay."""
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
+    first = confirmed(session, tenant_id, call_id, draft.order_id)
+    night = datetime(2026, 9, 15, 23, 30, tzinfo=BERLIN)
+
+    assert confirmed(session, tenant_id, call_id, draft.order_id, now=night) == first
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"active": False}, {"postal_codes": ["99999"]}],
+    ids=["zone_deactivated", "code_taken_out"],
+)
+def test_the_zone_gone_after_the_read_back_refuses_the_yes(
+    engine, session, tenant_id, call_id, change
+):
+    """#1186: the team deactivates the zone or takes the postal code out of it
+    (`owner_zones.save_zone`) between the read-back and the yes. The guest
+    hears the out-of-zone sentence of the draft, with pickup on offer."""
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
+    with Session(engine) as tablet:
+        tablet.execute(update(DeliveryZone).values(**change))
+        tablet.commit()
+
+    say = _refused_at_the_yes(
+        session, tenant_id, call_id, draft.order_id, error=OutOfZone
+    )
+
+    assert say == SAY_OUT_OF_ZONE
+
+
+def test_the_zone_gone_offers_no_closed_pickup(engine, session, tenant_id, call_id):
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
+    with Session(engine) as tablet:
+        tablet.execute(update(DeliveryZone).values(active=False))
+        status_config.set_pickup(tablet, tenant_id, False)
+
+    say = _refused_at_the_yes(
+        session, tenant_id, call_id, draft.order_id, error=OutOfZone
+    )
+
+    assert say == SAY_OUT_OF_ZONE_NO_PICKUP
+
+
+def test_a_zone_gone_at_the_yes_keeps_delivery_out_of_a_closed_pickup(
+    engine, session, tenant_id, call_id
+):
+    """#524 after #1186: the call heard "Dorthin liefern wir leider nicht" at
+    the yes. A pickup refused next must not offer delivery to that address."""
+    _late_delivery(session, tenant_id)
+    # Pickup closed at 21:00, delivery runs until 23:00.
+    at = datetime(2026, 9, 15, 21, 30, tzinfo=BERLIN)
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=at)
+    with Session(engine) as tablet:
+        tablet.execute(update(DeliveryZone).values(active=False))
+        tablet.commit()
+    refused = dispatch(
+        session,
+        call_id,
+        tenant_id,
+        "confirm",
+        {"entity": "order", "entity_id": str(draft.order_id)},
+        now=at,
+    )
+    assert refused.error_code == "out_of_zone"
+
+    with pytest.raises(Closed) as err:
+        draft_order(session, request(session, tenant_id, call_id), now=at)
+
+    assert err.value.say == SAY_PICKUP_CLOSED
+
+
+def test_a_new_fee_after_the_read_back_keeps_the_total_read(
+    engine, session, tenant_id, call_id
+):
+    """The yes takes the total the guest was read, as with a dish's price: the
+    zone still delivers there, only its fee and minimum changed."""
+    draft = draft_order(session, delivery(session, tenant_id, call_id), now=NOW)
+    with Session(engine) as tablet:
+        tablet.execute(update(DeliveryZone).values(fee_cents=900, min_order_cents=5000))
+        tablet.commit()
+
+    assert confirmed(session, tenant_id, call_id, draft.order_id).status == "confirmed"
+    order = session.get(Order, draft.order_id)
+    assert (order.delivery_fee_cents, order.total_cents) == (FEE, 1380 + FEE)
 
 
 def test_a_correction_keeps_the_fee_in_the_total(session, tenant_id, call_id):

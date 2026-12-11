@@ -187,7 +187,7 @@ The connection between work and board arises through keywords and branch names, 
 | `.claude/skills/github-project/SKILL.md` | The same rule for Claude Code |
 
 
-## 6. Compatible label catalog and safe reconciliation
+## 8. Compatible label catalog and safe reconciliation
 
 The versioned catalog is `scripts/labels.json`, next to the metadata entry point
 (and available in the development container's existing scripts mount). Keep the
@@ -246,50 +246,4 @@ the daily and hourly reconciliation remain the recovery paths.
 
 ### Historical audit and recovery
 
-The 05.11.2026 audit is `.github/label-backfill-2026-11-05.json`: 549 entries
-(145 issues, 404 PRs), each with original labels, a title/body fingerprint, reviewed
-additions and a reason. All original PR branch diffs were inspected by path;
-shared merge commits are not used as a substitute for each PR's own scope. The
-only reviewed removal is the conflicting `chore` type on documentation issue #324;
-its `docs` label and all unrelated metadata stay. Supporting labels are additive.
-#554 tracks delivery and final live verification. During application the existing
-metadata workflow inherited `priority: high` from privacy-retention issue #64
-onto PR #460. The live-state guard stopped that group before writing; the reviewed
-plan was corrected to preserve this evidenced priority, then resumed. No manual
-priority was overwritten.
-
-Execution verified on 05.11.2026: 544 historical entries changed; the second
-read-only reconciliation against a fresh paginated GitHub snapshot found zero
-remaining additions/removals across all 549 audited entries. Including the two
-new delivery PRs, all 551 current entries had a valid single priority, compatible
-primary type and an evidenced area. All 18 closed unmerged PRs retained their
-state, assignees and milestone identity. The catalog held 46 labels, 12 newly
-added. This verifies the live backfill; the workflow changes still need their PR
-review and merge before becoming the default automation.
-
-With an authorized token in `GITHUB_TOKEN` and the target repository in
-`GITHUB_REPOSITORY`, from the repository root:
-
-```sh
-python3 scripts/pr_metadata.py --sync-labels --dry-run
-python3 scripts/pr_metadata.py --sync-labels
-python3 scripts/pr_metadata.py --apply-label-plan .github/label-backfill-2026-11-05.json --dry-run
-python3 scripts/pr_metadata.py --apply-label-plan .github/label-backfill-2026-11-05.json
-python3 scripts/pr_metadata.py --apply-label-plan .github/label-backfill-2026-11-05.json --dry-run
-```
-
-Review the first dry run before applying. Each item is reread immediately before
-writing; a changed title/body or unexpected label set stops the run. The writer
-uses additive endpoints and only explicitly reviewed primary-type removals,
-pauses between writes, then rereads the result. Re-running accepts the plan's
-partially applied state and skips finished entries, so a failed request does not
-require rolling back good changes. Never replace all labels with the snapshot.
-
-The last dry run must report zero changes. If the scope or manual labels changed,
-inspect the live item and make a new reviewed plan; do not weaken the fingerprint
-check to force the old plan through. Keep the original audit for traceability.
-For an erroneous assignment, compare original and live labels, remove only the
-specific added label and restore an explicitly removed type if appropriate;
-retain subsequent manual changes. There is no automatic bulk rollback that can
-safely infer later human intent. New items after this snapshot use normal event
-reconciliation and are not silently treated as audited history.
+The label backfill of 05.11.2026 (#554) ran and was verified; its plan file `.github/label-backfill-2026-11-05.json` is removed (git history keeps it). The audit text, the verification figures and the run commands are archived in `docs/HISTORY.md` under "Historical audit and recovery of the label backfill (archive, moved from docs/16_GITHUB_PROJECT.md, 11.12.2026)". `scripts/pr_metadata.py --sync-labels` and `--apply-label-plan <file> --dry-run` stay for a future reviewed plan.

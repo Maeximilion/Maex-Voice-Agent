@@ -336,8 +336,9 @@ def test_selbstkorrektur_wird_nicht_mit_der_karte_zerlegt(session, tenant_id, ca
 
 
 def test_nummern_werden_als_nummern_wiederholt(session, tenant_id, call_id):
-    """Der Gast nennt Nummern: der Agent wiederholt nur die Nummern, wie ein
-    Mensch am Telefon. Der Satz kommt aus dem Code, nicht vom Modell."""
+    """The guest names numbers: the agent repeats each with the dish of the
+    menu, so a 14 heard as 40 is caught at once (#1131). The sentence
+    comes from the code, not from the model."""
     result = run(
         session,
         tenant_id,
@@ -347,8 +348,10 @@ def test_nummern_werden_als_nummern_wiederholt(session, tenant_id, call_id):
     )
 
     assert result.ok
-    assert "Nummer 23, Nummer 13 und Nummer 47" in result.data["say"]
-    assert "Frühlingsrollen" not in result.data["say"]
+    assert (
+        "die 23, Frühlingsrollen, die 13, Pho Bo und die 47, Ente knusprig"
+        in result.data["say"]
+    )
     assert result.say == result.data["say"]
 
 
@@ -363,7 +366,7 @@ def test_namen_werden_mit_dem_namen_der_karte_wiederholt(session, tenant_id, cal
         {"query": "Frühlingsrollen und knusprige Ente"},
     )
 
-    assert "Nummer 23 Frühlingsrollen und Nummer 47 Ente knusprig" in result.data["say"]
+    assert "die 23, Frühlingsrollen und die 47, Ente knusprig" in result.data["say"]
 
 
 def test_auch_ein_einzelnes_gericht_wird_wiederholt(session, tenant_id, call_id):
@@ -372,8 +375,8 @@ def test_auch_ein_einzelnes_gericht_wird_wiederholt(session, tenant_id, call_id)
         session, tenant_id, call_id, "search_menu", {"query": "knusprige Ente bitte"}
     )
 
-    assert "Nummer 23" in by_number.say and "Frühlingsrollen" not in by_number.say
-    assert "Nummer 47 Ente knusprig" in by_name.say
+    assert "die 23, Frühlingsrollen" in by_number.say
+    assert "die 47, Ente knusprig" in by_name.say
 
 
 def test_teil_ohne_treffer_behaelt_seinen_satz(session, tenant_id, call_id):
@@ -381,7 +384,7 @@ def test_teil_ohne_treffer_behaelt_seinen_satz(session, tenant_id, call_id):
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 23 und die 99"}
     )
-    assert "Nummer 23" in result.data["say"]
+    assert "die 23, Frühlingsrollen" in result.data["say"]
     assert "99" not in result.data["say"]
     assert "99" in result.data["positions"][1]["say"]
 
@@ -403,7 +406,7 @@ def test_wiederholung_klingt_nicht_immer_gleich_ist_aber_reproduzierbar(
         run(session, tenant_id, call_id, "search_menu", {"query": q}).say
         for q in queries
     ]
-    leads = {s.split("Nummer")[0] for s in says}
+    leads = {s.split("die ")[0] for s in says}
     assert len(leads) > 1
     again = run(session, tenant_id, call_id, "search_menu", {"query": "die 23"}).say
     assert again == says[0]
@@ -446,7 +449,7 @@ def test_hinweis_wird_mit_wiederholt(session, tenant_id, call_id):
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 23 ohne Karotten"}
     )
-    assert "Nummer 23, ohne Karotten" in result.say
+    assert "die 23, Frühlingsrollen, ohne Karotten" in result.say
     assert result.data["wish"]["kind"] == "note"
 
 
@@ -459,7 +462,7 @@ def test_option_der_karte_mit_aufpreis_wird_mit_wiederholt(session, tenant_id, c
         "search_menu",
         {"query": "Ente knusprig mit Erdnuss"},
     )
-    assert "Nummer 47 Ente knusprig mit Erdnuss, 50 Cent Aufpreis" in result.say
+    assert "die 47, Ente knusprig mit Erdnuss, 50 Cent Aufpreis" in result.say
     assert result.data["wish"]["option"] == "Erdnuss"
     assert result.data["wish"]["price_delta_cents"] == 50
 
@@ -484,7 +487,7 @@ def test_allergie_wiederholt_das_gericht_und_sagt_den_hinweis(
         "search_menu",
         {"query": "Pho Bo, ich habe eine Erdnussallergie"},
     )
-    assert "Nummer 13 Pho Bo" in result.say
+    assert "die 13, Pho Bo" in result.say
     assert "frei davon" in result.say
     assert "Erdnussallergie" not in result.say
 
@@ -501,7 +504,10 @@ def test_wunsch_in_einer_aufzaehlung(session, tenant_id, call_id):
     first, second = result.data["positions"]
     assert first["wish"]["kind"] == "note"
     assert second["wish"] is None
-    assert "Nummer 23, ohne Karotten und Nummer 13 Pho Bo" in result.data["say"]
+    assert (
+        "die 23, Frühlingsrollen, ohne Karotten und die 13, Pho Bo"
+        in result.data["say"]
+    )
 
 
 @pytest.mark.parametrize(

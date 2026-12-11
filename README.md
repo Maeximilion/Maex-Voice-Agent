@@ -271,7 +271,7 @@ All settings come from `.env`. Template and description of all variables: `.env.
 
 ## Development
 
-The project is set up for Claude Code. `CLAUDE.md` contains the work instructions, `.claude/commands/` holds the commands `/start`, `/task`, `/done`, `/ship`, `/fix-bug`, `/eval`, `/gate`, `/handover`, `/project` and `/chain`. Workflows: `docs/12_CLAUDE_CODE_PLAYBOOKS.md`.
+The project is set up for Claude Code. `CLAUDE.md` contains the work instructions, `.claude/commands/` holds the commands `/start`, `/task`, `/done`, `/ship`, `/fix-bug`, `/eval`, `/gate`, `/handover`, `/project` and `/chain`. Session flow: the command files; workbench and adapter playbooks: `docs/12_CLAUDE_CODE_PLAYBOOKS.md`.
 
 <details>
 <summary>Make targets and the text phone</summary>
@@ -323,7 +323,7 @@ Start with [`docs/01_STATUS.md`](docs/01_STATUS.md) for where the project stands
 | `docs/09_OPERATIONS_LEGAL.md` | Runbook and legal checklist |
 | `docs/10_GLOSSARY.md` | Terms |
 | `docs/11_MODULE.md` | Layers, dependency rules, build plan per module |
-| `docs/12_CLAUDE_CODE_PLAYBOOKS.md` | Session workflows and slash commands |
+| `docs/12_CLAUDE_CODE_PLAYBOOKS.md` | Playbooks S7 (voice-layer media adapter) and S10 (workbench task in Ubuntu WSL) |
 | `docs/13_DEPLOYMENT.md` | Operating locations, EU server, backups, CI |
 | `docs/14_MENU_IMPORT_FORMAT.md` | CSV format for menu digitization |
 | `docs/15_README_STRATEGY.md` | When and how to maintain this README, its images, the demo and their design |
@@ -339,7 +339,6 @@ Start with [`docs/01_STATUS.md`](docs/01_STATUS.md) for where the project stands
 | [docs/24_OPEN_REVIEW_POINTS.md](docs/24_OPEN_REVIEW_POINTS.md) | Review findings left open, each with the reason and its trigger |
 | `docs/HISTORY.md` | Archive of the status file: older summaries, done rows, changelog lines and settled assumptions |
 | `docs/design/` | Design records and mockups per piece of the product interface and the public site |
-| `docs/superpowers/plans/` | Implementation plans for larger changes |
 | `docs/vorlagen/` | Templates for the restaurant: allergen list, call log, privacy notice, go-live checklist, team briefing, data protection records |
 
 </details>
