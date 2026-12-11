@@ -257,6 +257,7 @@ def test_unbekannter_wunsch_wird_gesagt_nicht_angeboten(session, tenant_id):
     assert "kann ich leider nicht anbieten" in result.say
 
 
+@pytest.mark.allergen_answers
 def test_allergie_kommt_als_hinweis_ohne_zusage(session, tenant_id):
     result = suche(session, tenant_id, "Pho Bo, ich habe eine Erdnussallergie")
     assert [h.number for h in result.results] == ["13"]
@@ -266,6 +267,7 @@ def test_allergie_kommt_als_hinweis_ohne_zusage(session, tenant_id):
     assert "Küche" not in result.say
 
 
+@pytest.mark.allergen_answers
 def test_search_keeps_the_removal_before_the_allergy(session, tenant_id):
     result = suche(
         session, tenant_id, "Pho Bo ohne Zwiebeln, ich habe eine Erdnussallergie"

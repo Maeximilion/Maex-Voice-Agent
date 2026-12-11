@@ -11,7 +11,8 @@ line per check, in this order, and the run stops at the first that fails:
 2. database: reachable, and at the head migration of this checkout.
 3. configuration: the stack's tenant, its `service_config` and opening hours.
 4. menu: active dishes, with how many have no allergen information (allowed:
-   the agent then says it has none, docs/05).
+   with `ALLERGEN_ANSWERS` on the agent then says it has none, docs/05; off,
+   the default, it names no allergen at all, #1133).
 5. reservation: a simulated call through the agent with the scripted stand-in
    model books a table: draft, the yes, `confirm`, then the tablet's day list
    and its event stream see it. It is a test call (`calls.is_test`): no outbox
@@ -47,6 +48,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from api.config import settings
 from api.core.time import to_local, utcnow
 from api.db import engine as stack_engine
 from api.domain.access.sessions import stack_tenant_id
@@ -153,9 +155,15 @@ def check_menu(session: Session, tenant_id: uuid.UUID) -> str:
             *active, ~exists().where(ItemAllergen.menu_item_id == MenuItem.id)
         )
     )
+    # What the agent does with a dish without allergens, by the switch (#1133).
+    said = (
+        "the agent says it has none"
+        if settings.allergen_answers
+        else "the agent names no allergen at all, an allergy is a kitchen note"
+    )
     return (
         f"{dishes} active dishes in {categories} categories, {unknown} without "
-        "allergen information (allowed: the agent says it has none)"
+        f"allergen information (allowed: {said})"
     )
 
 

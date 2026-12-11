@@ -339,6 +339,25 @@ def test_the_scripted_stand_in_is_refused_unless_it_is_the_reference(
     assert run.model == ra.STAND_IN
 
 
+def test_a_run_with_the_allergen_answers_needs_a_suite_of_its_own(
+    tmp_path: Path,
+) -> None:
+    """#1133: the full suites' charts follow the production default (off)."""
+    path = tmp_path / "eval_history.csv"
+    on = report(allergen_answers=True)
+    with pytest.raises(ra.RecordError, match="allergen answers on"):
+        ra.record_report(on, "cases", path=path)
+    ra.record_report(on, "allergen-answers", path=path)
+    ra.record_report(report(allergen_answers=False), "cases", path=path)
+    # A report from before the switch was recorded (no key) still records.
+    ra.record_report(report(run_at="2026-10-15T22:30:00+00:00"), "cases", path=path)
+    assert [r.suite for r in ra.read_eval_history(path)] == [
+        "allergen-answers",
+        "cases",
+        "cases",
+    ]
+
+
 def test_a_tagged_run_needs_a_suite_of_its_own(tmp_path: Path) -> None:
     path = tmp_path / "eval_history.csv"
     tagged = report(tags=["reservierung"])

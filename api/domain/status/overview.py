@@ -45,8 +45,9 @@ class MenuStatus:
     items: int
     # Register prices the team has not answered (T-4.9).
     price_differences: int
-    # Active dishes without one confirmed allergen: the agent says "no
-    # information" for them (CLAUDE.md §9).
+    # Active dishes without one confirmed allergen: with the allergen answers
+    # on the agent says "no information" for them (CLAUDE.md §9); off, the
+    # default, it names no allergen for any dish (#1133).
     without_allergen_information: int
 
 

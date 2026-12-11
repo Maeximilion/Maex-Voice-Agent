@@ -43,8 +43,9 @@ def pytest_configure(config):
     )
     config.addinivalue_line(
         "markers",
-        "allergen_notes: runs with the production default `allergen_answers` "
-        "off (kitchen notes only); every other test keeps the allergen answers",
+        "allergen_answers: runs with `allergen_answers` on, the allergen answers "
+        "a later switch brings back; every other test runs the production "
+        "default, kitchen notes only (#1133)",
     )
 
 
@@ -97,12 +98,12 @@ def _gui_signed_in(request):
 
 @pytest.fixture(autouse=True)
 def _allergen_answers(request, monkeypatch):
-    """The allergen answers stay switched on in the tests written for them,
-    so they keep guarding the path a later switch brings back (Maxi,
-    01.12.2026); the marker `allergen_notes` runs the production default."""
+    """Every test runs the production default, kitchen notes only (Maxi,
+    01.12.2026). The tests written for the allergen answers carry the marker
+    `allergen_answers` and keep guarding the path a later switch brings back."""
     from api.config import settings
 
-    on = request.node.get_closest_marker("allergen_notes") is None
+    on = request.node.get_closest_marker("allergen_answers") is not None
     monkeypatch.setattr(settings, "allergen_answers", on)
 
 

@@ -741,7 +741,8 @@ as every other request (the token is checked before the body's error is, also fo
 - `alarms`: what the monitor pushed to `ops` in the last 24 hours, one line per kind with its last
   time and count (`audit_log` `monitor.alarm`); it repeats one that still holds every hour or day.
 - `menu.without_allergen_information`: active dishes without one confirmed allergen value, for
-  which the agent says "no information".
+  which the agent says "no information" with `ALLERGEN_ANSWERS` on; off, the default, it names no
+  allergen for any dish (#1133).
 - No restaurant in the stack yet: `not_found` with the words of `NO_RESTAURANT`.
 - Measured: p95 13.4 ms with local DB (20 rounds, busy day of the test).
 

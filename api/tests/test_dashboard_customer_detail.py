@@ -606,6 +606,8 @@ def test_the_detail_page_shows_the_week_and_no_token(
         assert expected in text, expected
     assert len(re.findall(r'data-label="Business day"', text)) == 7
     assert "80 dishes, 3 price differences to the register, 5 dishes without" in text
+    # True in both allergen modes: the dashboard cannot see a stack's switch (#1133).
+    assert "The agent names no allergen for such a dish." in text
     assert 'href="/"' in text
     assert TOKEN_A not in text
     for path in ("/", "/customers/rows"):

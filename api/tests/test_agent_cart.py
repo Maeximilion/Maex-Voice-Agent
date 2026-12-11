@@ -1102,6 +1102,7 @@ def asks_the_scope_again(state, said):
     return allergy_after_another_dish(state, said)
 
 
+@pytest.mark.allergen_answers
 def test_the_scope_question_asked_twice_keeps_the_order(session, tenant_id, state):
     """Review of #1084: the scope question left the peanut unexplained for the
     next turn, so asking it again handed the call to the team with the order
@@ -1146,6 +1147,7 @@ def paraphrases_the_scope(state, said):
     return allergy_after_another_dish(state, said)
 
 
+@pytest.mark.allergen_answers
 def test_a_refused_scope_question_is_asked_on_the_retry(session, tenant_id, state):
     """Review of #1084: the retry of a refused sentence sees the state and the
     hint, not the search. The hint asked the scope question only for a

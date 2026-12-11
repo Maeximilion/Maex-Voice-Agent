@@ -1421,6 +1421,7 @@ def test_allergie_ohne_antwort_bleibt_offen(session, tenant, antwort):
     assert _notes(session, order) == ["WICHTIG !!! Allergie: Erdnüsse"]
 
 
+@pytest.mark.allergen_answers
 def test_zwei_allergien_ohne_zutat_werden_nacheinander_gefragt(session, tenant):
     """Codex PR #139, P1: zwei Gerichte mit Allergie ohne Zutat in einem Satz -
     jede Frage bleibt offen, jede Antwort gehoert zu ihrem Gericht."""
@@ -1444,6 +1445,7 @@ def test_zwei_allergien_ohne_zutat_werden_nacheinander_gefragt(session, tenant):
     ]
 
 
+@pytest.mark.allergen_answers
 def test_allergie_und_auswahl_nacheinander(session, tenant):
     """Codex PR #139, P1: ein mehrdeutiges Gericht und eine Allergie ohne Zutat
     in einem Satz - erst die Allergie, dann die Auswahl, nie beide Fragen
@@ -1525,6 +1527,7 @@ def test_allergie_bleibt_wenn_die_wahl_neu_gesucht_wird(session, tenant):
     assert order.note is None
 
 
+@pytest.mark.allergen_answers
 def test_mehrdeutig_mit_allergie_erst_die_wahl(session, tenant):
     """Review PR #139: mehrdeutiges Gericht mit Allergie ohne Zutat - erst die Wahl,
     dann "Wogegen?", nie beides zugleich."""
@@ -1543,6 +1546,7 @@ def test_mehrdeutig_mit_allergie_erst_die_wahl(session, tenant):
     _goes_to_the_team(session, turns)
 
 
+@pytest.mark.allergen_answers
 def test_mehrdeutig_mit_allergie_und_zutat_fragt_einmal(session, tenant):
     _, turns = _bestellung(
         session, tenant, "Eine Suppe mit Erdnussallergie und die 23.", "Nummer 12."
@@ -2061,6 +2065,7 @@ def test_out_of_scope_in_the_opening_sentence_stays_a_callback(
     assert orders(session) == []
 
 
+@pytest.mark.allergen_answers
 def test_an_allergy_alone_in_the_opening_hears_the_core_sentence(session, tenant):
     """Before #798 the stand-in asked for a number to call back. An allergy
     turn hears only the core's sentences now, and the allergy stays with the
@@ -2073,6 +2078,7 @@ def test_an_allergy_alone_in_the_opening_hears_the_core_sentence(session, tenant
     assert orders(session) == []
 
 
+@pytest.mark.allergen_answers
 @pytest.mark.parametrize(
     "lines",
     [
@@ -2095,6 +2101,7 @@ def test_allergy_that_reaches_no_position_is_not_lost(session, tenant, lines):
     assert orders(session) == []
 
 
+@pytest.mark.allergen_answers
 def test_an_allergy_question_the_model_talks_past_goes_to_the_team(session, tenant):
     """The stand-in answers it without a look at the menu, as a real model did
     in a full run (PR #445): the guest hears the core's offer to look a dish
@@ -2109,6 +2116,7 @@ def test_an_allergy_question_the_model_talks_past_goes_to_the_team(session, tena
     assert orders(session) == []
 
 
+@pytest.mark.allergen_answers
 def test_an_allergy_question_with_the_guests_allergy_hears_core_sentences(
     session, tenant
 ):
@@ -2124,6 +2132,7 @@ def test_an_allergy_question_with_the_guests_allergy_hears_core_sentences(
     assert orders(session) == []
 
 
+@pytest.mark.allergen_answers
 def test_allergy_on_a_sold_out_dish_is_no_order(session, tenant):
     session.execute(
         update(MenuItem)
@@ -2143,6 +2152,7 @@ def test_allergy_on_a_sold_out_dish_is_no_order(session, tenant):
     assert orders(session) == []
 
 
+@pytest.mark.allergen_answers
 def test_allergy_on_an_ambiguous_dish_is_no_order(session, tenant):
     """Codex PR #178: "Suppe" is two dishes. The choice can still be rejected,
     and the allergy would go with it - so it is not noted yet. The allergy turn
