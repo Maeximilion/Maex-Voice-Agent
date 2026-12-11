@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.7
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.8
 
 ---
 
@@ -183,6 +183,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.8 · 11.12.2026:** #1120: a note may not order a priced option; every read-back asks for the confirmation and jup is a yes; the notes prompt puts every excluded ingredient on the kitchen note; privacy notice line 19 (Maxi)
 - **v3.2.7 · 11.12.2026:** #1133: allergen texts by the switch, eval reports record it, tests run the production default, blank bool switches start off
 - **v3.2.6 · 11.12.2026:** #1158 V1, A2, E1, E3: no Claude key for voice in production, superuser check on the /health pool, https-only uptime push without redirects, volume copies follow the dump retention
 - **v3.2.5 · 11.12.2026:** #1128: the lock-wait test reads the statement_timeout Postgres held at the cancel instead of timing the turn
