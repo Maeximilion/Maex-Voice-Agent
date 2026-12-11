@@ -95,7 +95,7 @@ An independent review of the exact head commit by the other model gates every me
 The rules live in `docs/21_REVIEW_AUTOMATION.md` "Working rules in force" (reviewer and bot identity, follow-up scope, manual review, "Repeated findings become rules", "Review comment format", "Evaluate feedback before changing code", "Review loop limits") and `docs/22_LANGUAGE_AND_PERFORMANCE.md` "Review signals for both reviewers". Read the applying sections by range before reviewing a PR as the independent reviewer or answering a review outside `/ship` (step 3 there reads them).
 
 ### Slash Commands (`.claude/commands/`)
-`/start` · `/task T-x.y` · `/done` close out · `/ship <PR>` CI and review to the merge · `/fix-bug "…"` red test first · `/eval` · `/gate Gx` close gate, README, version · `/project` the only board writer · `/handover` to a new session · `/chain` several tasks, lane sessions, one PR at a time each · `/orchestrator` its successor: the same round with a local head and the `orchestrator` mod as clock (`chain.md` stays until one clean round). After `/done` opens or updates its PR, the session goes on with `/ship` itself (`done.md` "Automatic handoff").
+`/start` · `/task T-x.y` · `/done` close out · `/ship <PR>` CI and review to the merge · `/fix-bug "…"` red test first · `/eval` · `/gate Gx` close gate, README, version · `/project` the only board writer · `/handover` to a new session · `/orchestrator` several tasks, lane sessions, one PR at a time each, with a local head and the `orchestrator` mod as clock. After `/done` opens or updates its PR, the session goes on with `/ship` itself (`done.md` "Automatic handoff").
 
 ### Model Routing
 Start on the model you expect to need: `/start` recommends model and effort, `/task` checks both against the table before reading anything else and asks the user to switch on a mismatch (only the user can).
@@ -168,7 +168,7 @@ Ask closed questions (yes/no or A/B/C with marked recommendation), **one per int
 A finding is a claim to check against the code before any change; a severity label is no proof. Confirmed: fix with a test; wrong or outdated: answer in its thread with evidence. Every commit that moves the head, a merge from `main` too, needs a new review. `/ponytail-review` and `/security-review` run in `/done` step 1; the security audit only at the triggers of `docs/09_OPERATIONS_LEGAL.md` section 5.
 
 ### Session End
-**Hand over before compression**: measure with `python3 scripts/session_usage.py context` before each large step, at `/done` and after a merge; at 300k tokens before a large step, or 450k at any clean point, finish the step, push and run `/handover` ("When a block is due"). A chain or an Orchestrator round skips both (`chain.md` section 4, `orchestrator.md` section 5).
+**Hand over before compression**: measure with `python3 scripts/session_usage.py context` before each large step, at `/done` and after a merge; at 300k tokens before a large step, or 450k at any clean point, finish the step, push and run `/handover` ("When a block is due"). An Orchestrator round skips both (`orchestrator.md` section 5).
 
 ### Cache-friendly sessions
 
