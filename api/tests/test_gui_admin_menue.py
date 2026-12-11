@@ -329,7 +329,21 @@ def test_in_notes_mode_the_page_says_an_allergy_goes_to_the_kitchen(
     assert "Allergene nennt die KI nicht" in page
     assert "als Hinweis für die Küche" in page
     assert "Bei keinem Gericht ist ein Allergen hinterlegt." in page
+    assert "Die KI nennt ohnehin bei keinem Gericht Allergene" in page
     assert "gibt dazu keine Auskunft" not in page
+
+
+def test_in_notes_mode_the_allergy_sentence_stands_without_all_missing(
+    client, db, tenant_id
+):
+    """One dish with an allergen: no "Bei keinem Gericht" line, the sentence
+    on allergies stays."""
+    dish(db, tenant_id, "1", "Suppe", 450)
+    dish(db, tenant_id, "2", "Pizza", 900, allergens=["A"])
+    page = unescape(client.get(PAGE).text)
+
+    assert "Bei keinem Gericht ist ein Allergen hinterlegt" not in page
+    assert "Allergene nennt die KI nicht" in page
 
 
 @pytest.mark.allergen_answers
