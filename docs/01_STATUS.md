@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.11
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.12
 
 ---
 
@@ -190,6 +190,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.12 · 11.12.2026:** #1186: the scripted stand-in drops its read-back on an `out_of_zone` refusal at the yes too, so a later yes books the pickup it offers; eval case `lieferung_0034`, new case key `zone_off_after`
 - **v3.3.11 · 11.12.2026:** Dependency: pyinstaller-hooks-contrib 2026.11 for the print bridge build (#1202)
 - **v3.3.10 · 11.12.2026:** Dependency: types-pyyaml 6.0.12.20261206 (#1204)
 - **v3.3.9 · 11.12.2026:** #1186: confirm reads the hours of the order's service (closed special days included), the delivery zone and the chosen options again; a closed service, a zone gone or an option gone since the read-back refuses the yes with the draft's sentence

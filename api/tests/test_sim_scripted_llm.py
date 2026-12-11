@@ -512,14 +512,15 @@ def test_below_the_minimum_asks_for_more_dishes():
 
 @pytest.mark.parametrize(
     ("hint", "kept"),
-    # The domain's conflict drops the read-back; the core's own refusal (no yes
+    # The domain's conflict or out_of_zone (#1186) drops the read-back; the core's own refusal (no yes
     # heard) keeps the draft that still waits for one (#1185).
     [(None, None), ("no yes from the guest", "order-1")],
 )
-def test_a_refused_confirm_drops_the_read_back_only_for_good(hint, kept):
+@pytest.mark.parametrize("code", ["conflict", "out_of_zone"])
+def test_a_refused_confirm_drops_the_read_back_only_for_good(code, hint, kept):
     script = PickupScript()
     script.readback_for = "order-1"
-    script.on_order_refused("confirm", "conflict", hint)
+    script.on_order_refused("confirm", code, hint)
     assert script.readback_for == kept
 
 

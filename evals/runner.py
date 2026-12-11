@@ -329,6 +329,19 @@ def run_case(
             {int(day): minutes for day, minutes in case.get("notices", {}).items()},
         )
         seen_turns = TurnCuts(llm.recording)
+
+        def on_turn(turn: Turn) -> None:
+            seen_turns.take(turn)
+            # The team takes the delivery zone away in the middle of the call
+            # (#1186): after this customer line, so the yes finds it gone.
+            if turn.line == case.get("zone_off_after"):
+                session.execute(
+                    update(DeliveryZone)
+                    .where(DeliveryZone.tenant_id == tenant.id)
+                    .values(active=False)
+                )
+                session.commit()
+
         call, turns = replay(
             session,
             case,
@@ -336,7 +349,7 @@ def run_case(
             now=now,
             llm=llm,
             hear=hear,
-            on_turn=seen_turns.take,
+            on_turn=on_turn,
         )
         result.readback = heard_readback(turns)
         repeated = _repeat_confirm(session, case, call, tenant, llm, now)

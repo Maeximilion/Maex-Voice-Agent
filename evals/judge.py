@@ -148,6 +148,9 @@ def validate_case(case: dict[str, Any], source: str) -> None:
     sold_out = case.get("sold_out", [])
     if not isinstance(sold_out, list) or not all(isinstance(n, str) for n in sold_out):
         raise CaseError(f"{source}: sold_out ist eine Liste von Kartennummern")
+    zone_off = case.get("zone_off_after")
+    if zone_off is not None and not isinstance(zone_off, int):
+        raise CaseError(f"{source}: zone_off_after is a customer line number")
     tools = case["expected"].get("tools", [])
     if not isinstance(tools, list) or not all(_valid_tool(t) for t in tools):
         raise CaseError(
