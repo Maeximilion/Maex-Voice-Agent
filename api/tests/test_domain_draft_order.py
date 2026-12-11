@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from api.core.errors import (
     Closed,
     Conflict,
+    DishGone,
     InvalidInput,
     NotFound,
     ServiceUnavailable,
@@ -257,7 +258,7 @@ def test_going_back_to_an_earlier_draft_checks_it_again(session, tenant_id, call
     )
     session.commit()
 
-    with pytest.raises(Conflict) as err:
+    with pytest.raises(DishGone) as err:
         draft_order(session, two, now=NOW + timedelta(minutes=2))
 
     # The refusal names the dish, so the conversation core drops it (#1184).
