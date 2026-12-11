@@ -226,7 +226,7 @@ A task is complete when **all** of these are true:
 
 ## 9. Never Do This
 
-- Give allergen information not maintained as a DB value, and with `ALLERGEN_ANSWERS` off (the production default since 01.12.2026) none at all: an allergy becomes a kitchen note on the dish (`docs/05_DIALOG_PROMPTS.md` "Allergie")
+- Give allergen information that is not maintained as a DB value; with `ALLERGEN_ANSWERS` off (the production default since 01.12.2026) give none at all: an allergy becomes a kitchen note on the dish (`docs/05_DIALOG_PROMPTS.md` "Allergie")
 - Process real call recordings before legal check in `docs/09_OPERATIONS_LEGAL.md` is ticked
 - Put domain logic in `tools/` or `gui/` instead of `domain/`
 - Use a provider name outside `telephony/`
