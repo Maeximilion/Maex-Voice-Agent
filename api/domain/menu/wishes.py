@@ -1383,7 +1383,7 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
     tokens, words = _tokens(text)
     named = _allergy_words(words)
     if named:
-        plain = _clean(_FILLER_CLAUSE.sub(" ", text).strip())
+        plain = _clean(_without_fillers(text).strip())
         plain_tokens, plain_words = _tokens(plain)
         plain_named = _allergy_words(plain_words)
         # Kept as said when the filler's "kein" made an allergy word
@@ -1401,11 +1401,36 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
 # Only a clause of its own: "keine Ahnung ob das geht" and "keine Idee
 # Knoblauch" are read as before.
 # shortcut: closed list; add a word when the call log shows a filler on a note.
-_FILLER_CLAUSE = re.compile(
-    r"(?:^|(?<=[,.;!?]))\s*kein(?:e|en)?\s+(?:blasse[nr]?\s+)?"
-    r"(?:ahnung|plan|schimmer|sorge|sorgen|problem)\s*(?:[,.;!?]+|$)",
+_FILLER = re.compile(
+    r"\bkein(?:e|en)?\s+(?:blasse[nr]?\s+)?"
+    r"(?:ahnung|plan|schimmer|sorge|sorgen|problem)\b",
     re.IGNORECASE,
 )
+_MARKS = ",.;!?"
+
+
+def _without_fillers(text: str) -> str:
+    """`text` without each `_FILLER` that stands between marks or the ends of
+    the text, and the marks behind it. The bounds are checked here, not in the
+    pattern, which would start with a repetition (CodeQL py/polynomial-redos)."""
+    kept: list[str] = []
+    at = 0
+    for found in _FILLER.finditer(text):
+        before, after = found.start(), found.end()
+        while before and text[before - 1].isspace():
+            before -= 1
+        while after < len(text) and text[after].isspace():
+            after += 1
+        if (before and text[before - 1] not in _MARKS) or (
+            after < len(text) and text[after] not in _MARKS
+        ):
+            continue
+        while after < len(text) and text[after] in _MARKS:
+            after += 1
+        kept.append(text[at : found.start()])
+        at = after
+    kept.append(text[at:])
+    return " ".join(kept)
 
 
 def kitchen_note(removal: str | None, allergy: str) -> str:
