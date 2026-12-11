@@ -11,6 +11,7 @@ import httpx
 import pytest
 
 from api.dashboard import review
+from api.domain.menu import importer
 from evals.menu_intake import score
 from scripts import menu_extract
 
@@ -107,10 +108,9 @@ def test_pages_become_the_csv_set_the_review_loads(tmp_path):
     ]
     written = "".join(p.read_text(encoding="utf-8") for p in out.iterdir())
     assert "A,C" not in written and "allergen" not in written
-    assert (out / "item_aliases.csv").read_text(encoding="utf-8").splitlines() == [
-        "number;alias",
-        "12;Pho mit Rind",
-    ]
+    # Phone names are not printed: the model's aliases never reach a file (#1174).
+    assert not (out / "item_aliases.csv").exists()
+    assert "Pho mit Rind" not in written
     assert "alle Currys | Fleisch | mit Ente | 2,00" in (out / "rules.txt").read_text(
         encoding="utf-8"
     )
@@ -252,3 +252,127 @@ def test_the_score_matches_as_the_search_does_and_counts_rows_to_delete():
     assert (found["found"], found["invented"], found["wrong_price"]) == (2, [], [])
     assert (found["without_number"], found["repeated_number"]) == (1, 1)
     assert found["no_edit_share"] == 1.0
+
+
+def _example(prompt: str) -> dict:
+    """The JSON shape the prompt shows the model: its one line that is JSON."""
+    lines = [line for line in prompt.splitlines() if line.startswith('{"rows"')]
+    assert len(lines) == 1
+    return json.loads(lines[0])
+
+
+def _strings(value) -> list[str]:
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    if isinstance(value, list):
+        return [s for v in value for s in _strings(v)]
+    return []
+
+
+def test_the_extraction_reads_prompt_v2(tmp_path):
+    meta = menu_extract.extract(
+        _pages(tmp_path, 1),
+        tmp_path / "out",
+        base_url="http://model/v1",
+        model="qwen",
+        client=_model([json.dumps({"rows": []})], []),
+    )
+
+    assert menu_extract.PROMPT.name == meta["prompt"] == "menu_intake_v2.md"
+
+
+def test_the_prompt_example_holds_no_dish_rule_or_price_to_copy():
+    """v1's example rule ("alle Currys ... mit Ente 2,00") came back as if
+    printed (#1174 run of 08.12.2026). Every value of v2's example is a
+    placeholder, and none of them is a price the script would keep."""
+    shape = _example(menu_extract.PROMPT.read_text(encoding="utf-8"))
+    values = _strings(shape)
+
+    assert values and all(v.startswith("<") and v.endswith(">") for v in values)
+    assert all(menu_extract.price(v) is None for v in values)
+    assert shape["rules"] and "aliases" not in shape["rows"][0]
+
+
+# A page as prompt v2 asks for it: the base size is the default option of its
+# required group with 0,00, the other size its difference; an extra stays
+# optional without a default; a rule printed for many dishes.
+V2_PAGE = {
+    "rows": [
+        {
+            "number": "47",
+            "name": "Rotes Curry",
+            "category": "Currys",
+            "price": "11,50",
+            "description": "",
+            "unreadable": False,
+            "aliases": ["das rote Curry"],
+            "options": [
+                {
+                    "group": "Größe",
+                    "option": "klein",
+                    "price_delta": "0,00",
+                    "default": True,
+                    "required": True,
+                },
+                {
+                    "group": "Größe",
+                    "option": "groß",
+                    "price_delta": "3,00",
+                    "default": False,
+                    "required": True,
+                },
+                {
+                    "group": "Extras",
+                    "option": "Tofu",
+                    "price_delta": "1,50",
+                    "default": False,
+                    "required": False,
+                },
+            ],
+        }
+    ],
+    "rules": [],
+}
+
+
+def _imported(tmp_path: Path, page: dict) -> tuple[review.Draft, importer.Plan]:
+    out = tmp_path / "out"
+    menu_extract.extract(
+        _pages(tmp_path, 1),
+        out,
+        base_url="http://model/v1",
+        model="qwen",
+        client=_model([json.dumps(page)], []),
+    )
+    written = {p.name: p.read_text(encoding="utf-8") for p in out.glob("*.csv")}
+    draft = review.loaded(written, pages=1)
+    return draft, importer.parse(review.files(draft))
+
+
+def test_sizes_as_v2_asks_pass_the_importers_one_default_rule(tmp_path):
+    draft, plan = _imported(tmp_path, V2_PAGE)
+
+    assert plan.errors == []
+    sizes = [o for o in plan.options["47"] if o.group_name == "Größe"]
+    assert [(o.option_name, o.price_delta_cents, o.is_default) for o in sizes] == [
+        ("klein", 0, True),
+        ("groß", 300, False),
+    ]
+    # Nothing the model read arrives confirmed, and no guessed phone name.
+    assert not any(i.price_ok for i in draft.items)
+    assert not any(o.price_ok for o in draft.options)
+    assert [i.aliases for i in draft.items] == [""]
+    assert review.unconfirmed(draft) == 4
+
+
+def test_sizes_as_v1_asked_fail_the_one_default_rule(tmp_path):
+    """The v1 shape: the base size only as `price`, so the required size group
+    has no default and the dry run refuses it."""
+    v1 = json.loads(json.dumps(V2_PAGE))
+    v1["rows"][0]["options"] = v1["rows"][0]["options"][1:]
+
+    _, plan = _imported(tmp_path, v1)
+
+    assert any("genau einen Default, hat 0" in e for e in plan.errors)

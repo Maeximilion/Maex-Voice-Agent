@@ -12,13 +12,16 @@ The pages are the sanitised PNGs the dashboard's review offers to save (or
 photos as JPEG/PNG), in page order. Settings by environment:
 MENU_VISION_BASE_URL (default http://127.0.0.1:8080/v1), MENU_VISION_MODEL,
 MENU_VISION_API_KEY (only where the server wants one). The prompt is
-`prompts/menu_intake_v1.md`.
+`prompts/menu_intake_v2.md` (#1174: v1 asked for guessed phone names, left the
+base size out of its size group and showed a rule the model copied).
 
 Writes into --out: menu_items.csv (with the review's extra columns `page` and
-`unreadable`), item_options.csv, item_aliases.csv, rules.txt (extras printed
-once for many dishes, for the review's "one option for many dishes") and
-meta.json (model, seconds and tokens per page). Never an allergen file: the
-model's answer is read field by field and anything else is dropped. A price
+`unreadable`), item_options.csv, rules.txt (extras printed once for many
+dishes, for the review's "one option for many dishes") and meta.json (model,
+prompt, seconds and tokens per page). Never an allergen or alias file: the
+model's answer is read field by field and anything else is dropped; a phone
+name is not printed, so a model's alias is a guess and the operator types
+aliases in the review. A price
 the docs/14 form does not take stays empty and the row is marked unreadable.
 
 Exit code: 0 written, 1 a page that is no image or a model that does not
@@ -40,7 +43,7 @@ from typing import Any
 
 import httpx
 
-PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "menu_intake_v1.md"
+PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "menu_intake_v2.md"
 KINDS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 # The form the importer reads (docs/14 "6,90"); "9.50" is the same price
 # written with a dot, nothing else is turned into one.
@@ -134,7 +137,6 @@ class Collected:
     def __init__(self) -> None:
         self.items: list[tuple[str, ...]] = []
         self.options: list[tuple[str, ...]] = []
-        self.aliases: list[tuple[str, str]] = []
         self.rules: list[str] = []
 
     def add(self, page: int, answer: dict[str, Any]) -> None:
@@ -155,10 +157,6 @@ class Collected:
                     "ja" if unreadable else "nein",
                 )
             )
-            aliases = row.get("aliases")
-            for alias in aliases if isinstance(aliases, list) else []:
-                if _text(alias):
-                    self.aliases.append((number, _text(alias)))
             options = row.get("options")
             for option in options if isinstance(options, list) else []:
                 if isinstance(option, dict):
@@ -216,7 +214,6 @@ class Collected:
                 ),
                 self.options,
             ),
-            "item_aliases.csv": table(("number", "alias"), self.aliases),
             "rules.txt": "".join(f"{line}\n" for line in self.rules),
         }
 
