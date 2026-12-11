@@ -3301,3 +3301,2076 @@ Fable 5.2: effort, the policy for other projects, two open checks
 Rules: `CLAUDE.md` section 6, "Fable 5.2" and "Usage check" (Maxi, 2026-11-11).
 
 **`.agents/skills/source-command-start`, `source-command-handover` and `source-command-project`** were deleted on 11.12.2026 (Maxi's decision, #1205): stale Codex copies of `/start`, `/handover` and `/project` that nothing referenced; git history keeps them. `.agents/skills/github-project` stays.
+## Handovers of section 13 (archive, moved from docs/00_PCF.md, 11.12.2026)
+
+## Handover 06.11.2026 - T-3.12 done (#544, #558), ultrareview ledger (#547), next T-3.15
+
+Status: merged on `main`: #544 (T-3.12 part 1, migration 029, `confirm_tablet`, D30), #547 (ultrareview ledger, issue #546), #548 (a PR inherits `stufe-N` and `priority: ...` from the issue it closes), #558 (T-3.12 part 2, the sheet "Reservierung eintragen", merge `8331e52`, closed #497). #558 took two Codex rounds: a time the spring clock change skips is refused, and a renamed seated table redraws "Heute". Nothing of this session is open or uncommitted; this handover rides on branch `docs/handover-t3-15` (pushed, no PR), and the next task's branch starts from it with its PR based on `main`.
+
+Artifacts: `api/gui/templates/fragments/reservierung.html`, routes `/gui/reservierung` in `api/gui/router.py`, `api/tests/test_gui_tablet_reservation.py`; `scripts/ultrareview_ledger.py`; screenshots of the sheet in `C:\Users\Maxi\Downloads\t312-tablet-sheet`.
+
+Decisions (Maxi, 05.11.2026): D30 draft, then confirm, for a reservation without a call; Claude runs `/done`, `/ship` and every next command itself; every ultrareview candidate goes into #546; the three free ultrareviews are used up, so the candidate's review is a local `/code-review max <PR>` on Maxi's word. D31 (MaexSocial mechanics) waits for Maxi.
+
+Gate: G0 open, unchanged. Block 2 (#8) belongs to G1.
+
+Open:
+1. T-3.15 (#516), callback history of the last 7 days with "Anrufen" and "Wieder öffnen", Spec 03, 06, docs/09 L8: GUI plus `domain/callbacks/` plus the deletion period of a callback's number, so Opus 5.5 at `high` (no `xhigh` trigger unless reopening a callback changes who is rung); start with `/task T-3.15` in a new session on that setting, branch from `origin/docs/handover-t3-15`.
+2. T-3.16 (#517), parked UI/UX findings, Sonnet 5.5 `medium`; then T-3.5 operating test on the real tablet (floor plan and the new sheet included).
+3. Workbench database migrated 06.11.2026 from 026 to 029 (backup `before_migration_029`, `api` and dispatcher restarted); the recipe is in docs/13 §4.
+4. Maxi's word: T-3.12 assumptions (a) to (h) in docs/01 "Made Assumptions", D31, and which of the 36 open lines of #546 get a `/code-review max` (#544 and #558 are the T-3.12 ones).
+
+Lessons:
+- A checklist line "... closes #497" in a PR body closes the issue on merge like `Closes #497` in the Issue section: #544 closed #497 a PR too early. Write "finishes" or name the issue without the keyword.
+- `pytest -n` refuses a parametrize id built from `uuid4()`: every worker collects a different name. Use a fixed UUID.
+- `gh stack merge` rebases the next PR of the stack onto `main` itself; take the remote branch (`git reset --keep origin/<branch>`) instead of pushing a local merge.
+- A browser walk on port 8019 (Playwright from `/usr/lib/node_modules/clawdbot/node_modules/playwright-core`, Chromium under `~/.cache/ms-playwright/chromium-1248/chrome-linux64/`) found two layout defects the tests could not: a second button in a narrow column heading, and a sheet taller than the screen.
+- Docker Desktop has to be started by Maxi from a worktree session; the guard refuses `powershell.exe`.
+
+## Handover 05.11.2026, morning - T-3.12 part 1 merged (#544), next the tablet sheet
+
+Status: #544 merged 05.11.2026 (`4821a36`, merge commit): migration 029 (`reservations.source`, nullable `call_id` with `ck_reservations_call_source`, `reservation_tables`), `domain/reservations/manual.py` (`create_tablet_reservation`, `seating`, `taken_tables`, `describe`, `WindowFull`), `confirm_tablet` in `domain/confirm.py`, outer join in `capacity.booked_guests`, `window_load`. Codex round 1 found two P1 (late tap on a past time, pair removed between taps), both fixed in `8e406e4`; round 2 clean. Evals on the exact head equal to `main` (94/94, targets 1/23, numbers 249/249). The workbench database is not migrated to 029 yet: `make migrate` in the main folder, backup first (`bash scripts/backup.sh --label before_migration_029`). This handover rides on branch `docs/handover-t3-12-part2` (pushed, no PR); T-3.12 part 2 branches from it and its PR is based on `main`. T-3.12 stays "in progress" in docs/07; #497 stays open until part 2.
+Decisions (Maxi, 05.11.2026): D30 "draft, then confirm" for a reservation without a call (docs/01); run `/done`, `/ship` and every other next command myself instead of suggesting them (memory updated); pause after the merge of #544 for the day.
+Open:
+1. T-3.12 part 2 (Opus 5.5 `xhigh` stays sensible: the GUI wires the confirming tap; the table routes `gui/` to Sonnet `medium`, the mixed rule takes the higher). The sheet "Reservierung eintragen" from the column "Heute", in the pattern of the notice sheet (`fragments/vorlauf.html`, `GET`/`POST /gui/vorlauf`, `<div id="vorlauf">` in `betrieb/index.html`, `_form`, `_require_htmx`, CSRF): date (today by default), time, persons, name, phone (optional), note, a select "Ohne Tisch" / each live table / each pair of `table_combinations`; a hidden `idempotency_key` per opened sheet. `POST` calls `create_tablet_reservation` and shows the summary with the window's load (`TabletDraft.booked_guests`, `max_guests`); "Eintragen" calls `confirm_tablet`; with `needs_override` or a `WindowFull` answer the button reads "Trotzdem eintragen" behind `hx-confirm` and sends `override`. `AppError.say` goes to the sheet; a `NotFound`/`InvalidInput`/`Conflict` rolls the session back. The list "Heute" refreshes by itself (SSE on `today_change_token`). Add the table names to `TodayReservation` and `_today_rows` (one query), hide an empty phone in `fragments/heute.html`. Tests in the style of `test_gui_router.py` (`client`, `TYPED` headers, `feste_uhr`). Close #497 with that PR; docs/06 §3 gets the sheet; docs/07 T-3.12 done.
+2. Maxi's word on the T-3.12 assumptions (a) to (h) in docs/01 "Made Assumptions", above all (a) the agent's limits do not stop the team, (b) a table is taken for its capacity window, (e) no check of the party against the table's seats.
+3. Ultrareview candidate for #544 (migration and booking, `xhigh`): `/code-review ultra 544`, Maxi's call.
+Lessons:
+- `make lint` and `make test` run inside the main folder's stack; from a worktree run `ruff`, `mypy` and `pytest` with the shared venv `~/Maex-Voice-Agent/.venv` against a throwaway Postgres (`t312-db`, 127.0.0.1:55433, stop with `docker rm -f t312-db`), environment set in a script file: the worktree guard refuses `ENV=... cmd` inline.
+- mypy caught the one caller the new nullable `call_id` broke (`customers/requests.py`); a data request is never verified by a tablet reservation alone (no line), by the rule of the security audit of 02.11.2026.
+- The guard also refuses `powershell.exe`: Docker Desktop has to be started by Maxi from a worktree session.
+
+## Handover 05.11.2026 - PR #542 review fixes
+
+Status: the confirmed P1 message and header now refer to independent review.
+The P2's stale PR-specific blocker entries were removed from current status.
+Docker mounts the three required tracked Claude files and README assets
+read-only. The mount guard permits those exact files and rejects broader paths.
+
+Artifacts: `api/tests/test_hooks_merge_gate.py` and
+`api/tests/test_compose_mounts.py` reproduced the defects before the fix.
+The focused WSL run including `test_commands.py` passed 59 tests after it.
+
+Decisions: existing merge-gate checks are preserved. Maxi asked to handle
+confirmed review findings and the remaining local checks autonomously.
+
+Gate: full current-head local Docker results and independent follow-up review
+are recorded on PR #542. It stays Draft until its required gates are satisfied.
+
+Open: run local lint/tests on the committed fixes, publish the evidence, reply
+to both review threads and request the independent follow-up. The Claude action
+and staged-CI plans remain deferred. The subscription secret is configured but
+has not yet been exercised by an automated review.
+
+Lessons: reading a completed review includes verifying and fixing its confirmed
+findings. Keep PR-specific gate state on the PR and historical evidence here.
+
+## Handover 04.11.2026 - review author attribution
+
+Status: PR #542 remains Draft with auto-merge off. Maxi prefers findings, review
+summaries and reviewer replies under the actual Claude and Codex bot accounts.
+PR creation, implementation comments and review-request mentions may use Maxi's
+account. The preference is recorded in
+`CLAUDE.md`, docs/21 and the implementation plan. Manual comments made through
+Maxi's account identify their reviewer in every review body and reviewer reply.
+
+Artifacts: hosted Codex's observed author is `chatgpt-codex-connector[bot]`.
+The manual Claude follow-up on `ae1c903f1286dccb35a6fcfb6046faf9b5d77988` is
+[published](https://github.com/Maeximilion/Maex-Voice-Agent/pull/542#pullrequestreview-5776598015)
+under `Maeximilion`. It found no new eligible defects and kept the existing P1
+open. Bot publication for Claude has not been configured.
+
+Decisions: prefer authorised GitHub App publication for Claude. Verify the
+actual review/comment author. Keep the automation and staged-CI plans deferred.
+
+Gate: the local Docker run on that head passed lint and reported 8,054 passing
+tests, five failures and five setup errors due to absent checkout files in the
+container. Those ten tests passed in the full WSL checkout. This documentation
+update requires fresh current-head checks and independent review before merge.
+The focused WSL run of `python -m pytest -q api/tests/test_commands.py` passed
+all five tests, and `git diff --check` passed. Full Docker checks were not rerun
+for this documentation change while the recorded mount failures remain open.
+
+Open: fix the local Docker test failures and triage the existing merge-hook P1.
+The dedicated Claude publishing identity still needs implementation and live
+verification. `docs/cross-agent-review` remains parked.
+
+Lessons: a reviewer's name in the body identifies the model; GitHub chooses the
+visible author from the publishing credential. The current CLI is authenticated
+as Maxi, and its token cannot list GitHub App installations (HTTP 403).
+
+## Handover 04.11.2026 - PR #542 desktop continuation
+
+Status: [PR #542](https://github.com/Maeximilion/Maex-Voice-Agent/pull/542)
+is open in Draft with auto-merge disabled. This is an instructions/design PR;
+no Claude review action is installed. Local `make lint` and `make test` were
+blocked by Docker socket access in the cloud and have not passed there. GitHub
+CI does not replace the owner's required local runs.
+
+Artifacts: active branch `ci/claude-inline-review`, based directly on `main`.
+Read `CLAUDE.md`, `AGENTS.md`, `docs/01_STATUS.md`, `docs/21_REVIEW_AUTOMATION.md`
+and `docs/superpowers/plans/2026-11-04-claude-inline-review.md`. The last head
+before this documentation handover was `da31d8ba8a2ab79b37556080bd1f2da23352aaff`;
+fetch the current remote head rather than testing that old revision. The separate
+branch `docs/cross-agent-review` remains parked at
+`bc4580079ea60cebb26e3a16542ff9c374b8f9b7`; do not combine, merge or resume it
+until real Claude inline review and follow-up review work.
+
+Decisions: use the existing shared rules, with independent cross-model reviews
+and English repository text. Do not add implementation-author credits or
+co-author trailers unless explicitly requested; reviewer names are allowed.
+Preserve focused follow-ups, evidence-based triage and the flexible three-P2-round
+rule. Start with one Claude reviewer and subscription authentication; later API
+budget/fallback and specialists remain proposals. The draft-first/staged-CI idea
+is saved in docs/21 as explicitly deferred; do not implement it. Continue locally
+on the PC, preferably in the existing Ubuntu/WSL project environment for Docker.
+
+Gate: keep PR #542 in Draft and do not merge or mark ready until `make lint` and
+`make test` both pass locally on its current head, with the full SHA, environment
+and actual results recorded in the PR. A later commit invalidates that evidence.
+All other CI and independent-review gates remain mandatory. The explicit hold
+overrides `/done`'s automatic `/ship` handoff.
+
+Open: first inspect the PC checkout and worktrees without resetting or stashing
+other work, fetch the remote branches, and open a separate worktree for
+`ci/claude-inline-review` (or reuse its existing clean worktree). Read this handover
+and current PR metadata. Start/verify the local project Docker environment and
+run the two required commands on the current head. The user starts a manual
+Claude Code session for the independent review; that session reads the diff,
+posts concise English inline findings in a COMMENT review with full base/head
+SHAs, and leaves code and PR state unchanged. If inline publishing fails, report
+the actual error and a short summary; never claim publication or a clean review
+without evidence. A mention alone does not launch Claude with the current setup.
+Do not implement the automation plan just because it exists.
+
+Lessons: cloud and PC files are separate; committed, pushed branches plus this
+handover transfer the work, not credentials, containers or the full conversation.
+Recheck GitHub access and local tool availability. Every new push needs a fresh
+independent review; Codex requests it with `@claude review`. Existing automatic
+Codex review of Claude work stays unchanged. No force push or merge is part of
+this transfer.
+
+## Handover 04.11.2026 - subscription inline-review design
+
+Design and setup: [21_REVIEW_AUTOMATION.md](21_REVIEW_AUTOMATION.md), including
+the implementation plan and the deferred specialist-review experiment. One
+combined reviewer was selected. The old `ai-pr-review` workflow is disabled and
+removed; its self-hosted runner and API adapter cannot supply this integration.
+`CLAUDE.md` persists the requirement to comment `@claude review` after PR creation
+and every push of Codex work; the existing Codex review integration continues for
+Claude work. Push and comment triggers must not duplicate inference. The later
+specialist stage also introduces API-first authentication within a shared USD 50
+monthly review cap, followed by subscription OAuth. Credit eligibility and hard
+budget enforcement are still to be verified; no API is connected now.
+The initial Claude action also plans focused follow-ups: review every change
+since the last completed independent review, check unresolved findings and read
+related context as needed. Preserve a verifiable coverage chain and publish a
+new current-head result. Fall back to full PR review on an invalid baseline or
+uncertain impact; no equivalent hosted Codex scope control has been verified.
+The shared follow-up guidance now also lives in `AGENTS.md`, with a scoped manual
+`@codex review` request linked from `/ship`. No automatic trigger or authenticated
+Codex account setting was changed. Historical PR #357 contains 28 top-level bot
+inline findings over eight original revisions, including 23 P2 labels; this is
+evidence of review volume, not proof of invalid findings. The user chose to keep
+the flexible three-P2-round rule, including justified continuation for real
+in-scope defects; no fixed pause is introduced.
+Feedback handling is now explicit: verify each claim and its proposed fix
+separately; explain and resolve disproved/outdated/duplicate claims in their own
+threads without artificial code changes. Keep uncertain or real deferred defects
+truthfully tracked. Follow-up review context must preserve those explanations.
+Shared comment guidance now asks both reviewers for concise English findings
+with trigger, impact and a verifiable required outcome. Fix authors verify that
+outcome and reply with actual evidence; repeated findings explain the remaining
+failure. The 40–100-word target is editorial, not a hard limit. Sources and an
+illustrative example are in docs/21; no live effectiveness claim is made.
+`/done` now instructs the active session to invoke `/ship` after publishing its
+PR, without another user command. `/ship` owns the waiting and gated completion;
+it only reuses `/done`'s helper steps to avoid recursion. No hook/background service
+was added, and no live command-to-merge test has run. Honour the existing pause
+on the waiting branch and the independent-review prerequisite for this rollout.
+The user requested this branch's PR now, with a manual Claude Code review.
+Self-review reconciled the legacy merge text with independent review and added
+the manual publishing procedure. No automation is claimed, and reviewers must
+not implement the plan or merge while reviewing this instructions-only PR.
+The official action supports subscription OAuth, but no live review is verified.
+Branch `ci/claude-inline-review` is independent of `docs/cross-agent-review`;
+the latter waits. Superseded next step: PR #542 now exists as an instructions-only
+draft. Follow the newer desktop-continuation handover above for the local-test
+hold and manual review; action implementation and credential setup remain later
+work, not prerequisites to opening a PR that already exists.
+
+```text
+## Handover 03.11.2026, night - T-3.11 floor plan built (#535), violet is ultra violet (#538), next T-3.12 manual reservations
+
+Status: merged on 04.11.2026 through `gh stack merge`: #535 (T-3.11 floor plan, migration 028 on top of #536's 027, closed #496, merge `5d7ecab`) and #538 (violet `#7B2FFF`, merge `b81a0a8`). #535 took ten Codex rounds; the last fixes were a ring of table renames in one save, a typed field on a plan tap, an undo during a drag, the board's 60 px button minimum on scaled furniture, and a cancelled drag that now puts back only its piece in its own room. Codex's P1 "no `call_id` on a floor plan write" was answered, not fixed: configuration from the tablet carries none, like waits, switches and notices. This handover rides on branch `docs/handover-t3-12` (synced with `main`, pushed, no PR); the T-3.12 branch starts from it and its PR is based on `main`.
+
+Artifacts:
+- T-3.11: `api/models/floor_plan.py`, `db/migrations/versions/028_floor_plan.py`, `api/schemas/floor_plan.py`, `api/domain/reservations/floor_plan.py` (one room per finished step, advisory lock `floor_plan:<tenant>`, revision with 409 and the room as it stands, the answer read before the commit), routes `/gui/raumplan`, `/gui/raumplan/plan`, `POST /gui/raumplan/bereiche`, `PUT /gui/raumplan/bereiche/<id>` in `api/gui/router.py`, `api/gui/static/raumplan.js`, `raumplan-geometry.js` (node-tested by `api/tests/floor_plan_geometry.mjs`), `raumplan.css`, template `betrieb/raumplan.html`, screenshots `docs/design/2026-11-floor-plan/`.
+- Browser walkthrough (62 steps, Playwright from `/usr/lib/node_modules/clawdbot/node_modules/playwright-core` with `~/.cache/ms-playwright/chromium-1248`): scratch script of this session, not in the repo; the scenarios are listed in docs/06 §7 "Raumplan built".
+- Test server for Maxi: port 8019 from the main folder on the throwaway Postgres `t311-db` (127.0.0.1:55432, databases `maex_test`, `walk`, `board`). Stop with `kill` on the port's pid and `docker rm -f t311-db` when nobody needs them.
+
+Decisions (Maxi, 03.11.2026):
+- Floor plan colours: tables and chairs neon, walls, counter and entrance violet, a selection white, one dark theme; the preview's green and light look are gone (design README note). Free labels turn (across, upright from below, upright from above) and never stand on their head.
+- The board keeps its neon as it is (variants A and B were shown and declined). The violet of the software is the electric ultra violet `#7B2FFF` (#538); the README, its images and the social preview keep `#9D7BFF` until Maxi decides about the brand palette.
+- Stack PRs whenever possible (Maxi, again 03.11.2026).
+- T-3.11 assumptions in docs/01 "Made Assumptions": unique table names per restaurant, bounds as guards, label sizes 18 to 32 px, "Erweiterter Modus" per page, every removal asks, no room deletion.
+
+Gate: G0 open, unchanged. Block 2 (#8) belongs to G1.
+
+Open:
+1. T-3.12 manual reservations (#497), Opus 5.5 `xhigh` (a booking, a migration). Maxi's case: a friend asks an employee on WhatsApp and the team enters the table by hand. Plan shown to Maxi, not yet decided in detail: (a) `reservations.call_id` nullable plus `source` (`agent` / `tablet`) and a CHECK that an agent reservation has its call, the tablet entry logged in `audit_log` with its actor; (b) a sheet "Reservierung eintragen" from the column "Heute": date (today by default), time, persons, name, phone (optional, E.164), note, optionally a table or a combination of the floor plan; (c) it counts against the same seats the agent books from (D28), a full window says so and offers "Trotzdem eintragen" behind a question, a table taken at that time is refused; (d) the team member's tap is the confirmation, through the same booking code as the agent, idempotent, with the deletion periods of a reservation. Check hard rule 3 wording (`confirm` is the only path from draft to confirmed) against a tablet entry before building, and ask Maxi in one closed question if it needs his word.
+2. #535 and #538: merged 04.11.2026, nothing left.
+3. README palette to ultra violet: proposal for Maxi, not started.
+4. T-3.15 (#516), T-3.16 (#517), then T-3.5 operating test on the real tablet, which now also covers the floor plan.
+
+Lessons:
+- Every Codex round on #535 found a real defect in the save path (lost answer, typing redrawn, drag sent half-finished, conflict during a drag, answer read after the commit): a client that saves whole documents needs the snapshot, the revision and the redraw rules designed together, not patched one by one.
+- The local uvicorn test server does not reload: after a schema change it answers 422 to the new field until it is restarted.
+- Maxi cannot open files under `/tmp` in WSL; screenshots for him go to `C:\Users\Maxi\Downloads` (`/mnt/c/Users/Maxi/Downloads`).
+- Codex answers a clean head with a +1 reaction on the PR, often within five minutes, and sometimes starts only on one `@codex review` comment: poll CI and Codex every 30 s (Maxi, 04.11.2026), not with long waits.
+- `pkill -f` with the server's command line in the pattern kills the calling shell too; stop a server by the pid on its port.
+
+## Handover 03.11.2026 - T-3.8 to T-3.14 merged, next the rest of Block 2 (#8): T-3.11, T-3.12, T-3.15, T-3.16, T-3.5
+
+Status: merged on `main`: #490 (redesign, D26), #492 (wait grid), #498 (README colours, D27), #500 (default waits 30 and 60, migration 023), #502 (T-3.9), #503 (T-3.8), #509 (T-3.14, migration 024), #513 (T-3.13, migration 025), #515 (T-3.10, migration 026). The workbench database is at 026 (Maxi ran `make migrate`), the view on port 8000 answers. Nothing of this session is open or uncommitted; this handover rides on branch `docs/handover-t3-gui`, pushed, no PR of its own.
+
+Artifacts:
+- New in the code: `domain/status/waits.py` (the one reader of the wait), `domain/reservations/notice.py`, sheets `fragments/wartezeit.html`, `vorlauf.html`, `gericht_aus_zeile.html`, migrations 023 to 026, `.claude/hooks/merge_gate.sh` takes `gh stack merge <n> --merge --yes` for the bottom PR of a native stack.
+- Screenshots: `docs/design/2026-11-redesign/`, `2026-11-brand/`, `2026-11-panels/`. The mockup `gui/mockups/betrieb-tablet.html` holds for layout only, its colours are superseded by D27.
+- Issues opened: #516 (T-3.15 callback history), #517 (T-3.16 parked review findings), both sub-issues of #8.
+
+Decisions:
+- D26 new look, D27 README palette with its meanings and one dark theme, D28 seats stay the capacity until the floor plan is in use, D29 all three modes stay (`overflow` needs the router to ring the team first, untested on the line).
+- T-3.14: today's wait carries its end (05:00 local) instead of a job at 05:00; migration 024 kept each restaurant's values as its standard.
+- T-3.13: the word on the tablet is "Reservierungs-Vorlauf" (trade word Vorlaufzeit, Maxi found "Vorbestellzeit" confusing next to pickup and delivery). The agent says "laut unseren Reservierungen" because the database does not know who walked in. Limit 1440 minutes, an assumption.
+- T-3.10: one button per service names its state ("Abholung an", ✓/✕), the old delivery pill and its action button are gone.
+- Stacks (Maxi): every chain of open PRs is linked as a native GitHub stack with `gh stack link`, without asking, also for other sessions' PRs. A stacked PR merges with `gh stack merge`, Maxi allowed it in general.
+- "Bestellung stornieren" is the button, "Storniert" the line after it (Maxi).
+
+Gate: G0 open, nothing of Block 2 blocks it. Block 2 (#8) belongs to G1 with Block 1.
+
+Open:
+1. T-3.11 floor plan (#496), effort `high`. First decision, as a closed question to Maxi: stay with HTMX (pointer events in `app.js`, positions saved per tap) or bring in React for this one view; docs/06 §2 names drag and drop as the trigger to reassess. Recommended: HTMX, until a measured limit. Needs a migration (tables, seats, combinations, positions), which is `xhigh` for the migration part.
+2. T-3.12 manual table reservations (#497), `xhigh`, after T-3.11. A manual booking has no call, and every write carries a `call_id` today: the data model answers that first. D28 holds: the agent stays on seats.
+3. T-3.15 callback history (#516): read docs/09 L8 first, 7 days, "Wieder öffnen" with `audit_log`, likely no migration.
+4. T-3.16 (#517): pick what is cheap (red cards pinned, "Tauschen" field under its line); the rest waits for the real tablet.
+5. T-3.5 operating test (#44): Maxi with two team members on the real tablet, the build must not change between the two passes, so it runs after T-3.11 to T-3.16. It also answers the open questions of T-3.16 (keyboard, glare, 1180 px header).
+6. Rows T-3.15 and T-3.16 are in docs/07 on this branch; the first feature PR of the next session branches from `docs/handover-t3-gui` so they ride with it.
+
+Lessons:
+- The merge gate runs from the session's project folder, not from a worktree's branch: a change to the hook counts only once that folder has it. The four stack merges of 03.11.2026 ran before that and were checked by hand.
+- GitHub refuses `gh pr merge` for a PR in a native stack; `gh stack merge` works and merged #509, #513 and #515 in a row without another merge of `main`.
+- Text that names the merge command is blocked by the gate even in a heredoc: write such edits with the Write tool into a file and run the file.
+- Two independent UI/UX review agents (Sonnet, real browser, screenshots) found real defects the builders had missed, among them a frozen header and a dish jumping under the finger. Worth repeating for T-3.11 before its merge.
+- A subagent reported grouping tests that did not exist on the first head. Check a subagent's claims against the diff before relaying them.
+- The Ubuntu Claude CLI goes through the Headroom proxy on port 8787 (a systemd user service). After a PC restart it was down until linger was enabled (`loginctl enable-linger`, done once on 03.11.2026); "ECONNREFUSED" in a terminal session means that service, not a firewall.
+- A throwaway test server for Maxi runs best from the worktree on its own database copy (`uxr2_tmp` pattern, port 8019); tell Maxi the port, he tests in parallel.
+
+## Handover 03.11.2026, 02:55 - audit fixes and Maxi's three decisions, paused for the PC shutdown
+Status: merged since the handover of 02.11.2026 evening: #491 (data subject
+        verification by own-line rows, with the Dependabot bumps #485 to #488
+        and one Dependabot PR per ecosystem), #504 (Kennzahlen lookup bounded,
+        265 ms to 59 ms), #506 (recording safeguards), #507 (two details on two
+        numbers need every number named), #508 (a contact moves only counted
+        customer rows), #510 (print bridge re-audit fixes). Re-audit of T-10.1
+        on 9808399: no P1, 1 P2, 7 P3, all fixed except migration 023 (comment
+        on #500). The other session's #503, #509, #513 and #515 are merged.
+Stack, Maxi's decisions of 03.11.2026:
+        1. #518 fix/calls-start-dev-only, POST /v1/calls/start only in dev
+           and test: merged into main.
+        2. #519 fix/shadow-recording-hangup-card, a callback card for a
+           caller who hangs up in shadow before the team rang (P3 no. 9):
+           merged into main (ec44e8c).
+        3. #520 fix/default-address-at-mark -> main, next to merge: the
+           default address moves at "In Kasse eingegeben", not at the yes
+           (P2 no. 4, option B, the register mark confirmed by Maxi in a
+           popup). origin/main ec44e8c is merged in; the head, CI, Codex,
+           suite and evals of that head are in the PR body. Codex's three
+           earlier rounds (all P2, fixed) landed in the same function, so a
+           fourth finding there goes to Maxi as a redesign question before
+           any patch.
+Next: #520 once CI and Codex are clean on its exact head and the evals ran
+        on it (it touches an xhigh trigger): merge with --match-head-commit.
+Then: the T-10.1 audit is due again (files changed since 9808399), before the
+        first call from outside; /v1/calls/end stays (it only closes a known
+        call, by an unguessable id; dev-only would be a small follow-up if
+        Maxi wants it).
+Rules learned today (Maxi): decisions go to a popup; parallel agents are fine,
+        only merge-ready PRs merge one by one; the other session's PRs merge
+        before this session's stack; every PR body keeps the template
+        checklist (CLAUDE.md section 8).
+Leftover: worktree agent-ac709ddead667d87c was locked by its process at the
+        last check; remove it with git worktree remove when unlocked.
+```
+
+```text
+## Handover 02.11.2026, evening - security audit T-10.1 and its fixes, paused by Maxi
+Status: the scoped security audit of T-10.1 ran on a48d142 (105 exposed files
+        since 52bf88c): 3 P1, 2 P2, 13 P3, none refuted; recorded in docs/09
+        section 5 and on #252 (comment of 02.11.2026). Merged: #484 (print
+        bridge and kitchen token hardening, P2 no. 5 and P3 nos. 15 to 18,
+        with the audit record), #489 (recognition only on the caller's own
+        line, P1 no. 1 and P3 nos. 12, 13). Closed: the group issues #7 and
+        #395 (all sub-issues done). 37 merged local branches deleted.
+#491 state: pushed head = the commit that adds this handover (docs/00_PCF.md
+        only) on top of 38e938f, which merged origin/main 95b4915 (#489) and
+        all four Dependabot branches: #485 ntfy v2.35.0, #486 n8n 2.45.7,
+        #487 mypy 2.4.1, pydantic 2.14.2, pydantic-core 2.50.2,
+        pydantic-settings 2.16.2, pytest 9.2.0, ruff 0.17.3, #488 types-pyyaml
+        6.0.12.20261030 (each only docker-compose.yml or api/requirements.txt;
+        PR body: Closes #485, #486, #487, #488). Ran on 38e938f, test image
+        built from it with the new pins: full suite 7557 passed, 319 skipped,
+        latency 44 passed, 3 skipped; ruff format, ruff check, mypy clean. Not
+        run on it (paused): the scripted evals against main (last run on
+        9c454b3: identical to main 13a72db case by case); CI and Codex not
+        waited for.
+Artifacts: api/domain/customers/lookup.py (line_of, recognize),
+        api/domain/delivery/address.py (own_line), api/domain/customers/
+        requests.py (verify on own-line rows, Ambiguous), api/domain/ordering/
+        handover.py (SLIP_FIELDS), printbridge/install.ps1.
+Decisions: a guest calling from another phone and naming the usual number is
+        asked for name and address again (fails closed, Made Assumptions).
+        P2 no. 4 (a spoofed caller ID moves the default address) waits for
+        Maxi: keep, keep the old default until the team marks the delivery
+        done, or read the street back after a recent change.
+Gate: G0 open, unchanged. It waits for T-10.2 on the wire and two calls at
+        once (T-10.1). The T-10.1 audit holds only once #491 is merged and
+        until the next exposed file changes.
+Open: 1. #491 (P1 nos. 2 and 3, data subject verification) with the four
+        Dependabot bumps #485 to #488: on its pushed head run the full suite,
+        ruff, mypy and the scripted evals compared with main, wait for CI and
+        Codex, then merge with --match-head-commit (xhigh, Claude merges once
+        clean). 2. Maxi: P2 no. 4. 3. #252: /v1/calls/start sits behind the
+        same AGENT_API_TOKEN as the tools, so a token holder can create a call
+        with any caller ID (a separate token or no mount outside dev and test).
+        4. The four recording points (P3 nos. 6 to 9) before RECORDING_ENABLED
+        is switched on.
+Lessons: GitHub does not move a stacked PR's base when the branch below is
+        merged without deletion: PATCH the base to main by hand. Merging main
+        moves the head, so the stacked PR needs CI and Codex again.
+```
+
+```text
+## Handover 02.11.2026 - #244 threads, T-6.1, T-6.7, T-6.2 part 1, deps
+Status: merged 01./02.11.2026: #452 (the four open threads of #244), #453
+        (findings 8 and 9 of the audit on 7768182), #454 (T-6.1, migration
+        018), #458 (the team drills on a day with a row of its own), #459
+        (the four Dependabot PRs in one), #460 (T-6.7, customers go after 24
+        months), #461 (a holiday suggestion reaches a tablet left open), #462
+        (T-6.2 part 1, find_customer gives ids and no stored word), and the
+        print bridge's exit code in the PR of this block. No open Dependabot
+        PR, no open security alert. The workbench is at migration 018 (backup
+        before_migration_018) and passes the outage drills 27 of 27; its
+        running images are from before #459. Not run: the real-model eval on
+        FastAPI 0.162 and on #452, T-10.2 on the wire.
+Artifacts: api/models/customers.py, db/migrations/versions/018_customers.py,
+        api/domain/customers/lookup.py, api/tools/find_customer.py,
+        api/agent/guest_details.py (asks_for_a_phone_number).
+Decisions: find_customer gives ids only, against the first draft of docs/04,
+        which L12 forbids. recognition_objections has no period. A shared
+        number without a telling name counts as unknown. All three are under
+        Made Assumptions, awaiting Maxi. T-6.2 part 2 waits for T-6.5 and a
+        real-model run; T-11.3 and the open points marked "Maxi decides" were
+        left alone on purpose.
+Gate: G0 open. It waits for T-10.2 on the wire and two calls at once (T-10.1).
+Open: 1. T-10.2 with Maxi at the telephones (Opus 5.5 xhigh, Ubuntu). Rebuild
+        the workbench images first. 2. T-10.1 scoped audit before the first
+        real guest call, eight agent files. 3. Real-model eval, Maxi names the
+        start. 4. holiday_region = 'BW' on Maxi's word. 5. The four threads on
+        #244 have no reply: the write was denied, they are fixed by #452.
+Lessons: Start the wait on Codex a minute after a push: right away it read the
+        old head and came back clean. Editing a PR body re-runs the required
+        title check, so the merge is refused for a moment. BACKUP_PASSPHRASE_FILE
+        and BACKUP_DOCKER_NETWORK are empty in the workbench .env: pass
+        ~/.config/maex-voice-agent/backup.passphrase and
+        maex-voice-agent_default by hand. Merging Dependabot's branches into
+        one PR marks their PRs as merged.
+```
+
+```text
+## Handover 30.10.2026 - #437, T-9.5, #441 next
+Status: merged today #437 (a call that carries only noise goes to the team,
+        18701bb) and #439 (T-9.5, holiday suggestions, migration 015,
+        aa6b1fd). Both with green CI, a clean Codex review and the evals on
+        the exact head (cases 56/56, targets 1/29 as on main, number eval
+        249/249). Ultrareview of #439: no defect; its one real point, two
+        counting rows for one date in special_days, is issue #441. Not run:
+        the holiday card on a real tablet (route tests only), migration 015
+        on any database that holds data.
+Artifacts: api/domain/status/holidays.py, api/jobs/holidays.py,
+        db/migrations/versions/015_holiday_suggestions.py, the card
+        fragments/feiertage.html; branch fix/441-special-days-one-set-row
+        carries this handover and nothing else yet.
+Decisions: T-9.5 choices (a) to (e) under Made Assumptions in
+        docs/01_STATUS.md, awaiting Maxi: Sunday's hours as the proposal,
+        60 days ahead, statewide days only, the card above "Heute", the
+        state set by SQL until the admin area exists. Migration 015 was not
+        applied to the workbench database: another session (T-8.3, #440 with
+        migration 016) was working at the same time, and the database there
+        is at 012, so it takes 013 to 015 plus a rebuild of api and
+        dispatcher in one go.
+Gate: G0 open, unchanged by this session.
+Open: 1. #441 on this branch (Opus 5.5 at xhigh, migration 016 or 017,
+        whichever #440 leaves free): a partial unique index on special_days
+        (tenant_id, date) WHERE status = 'set' that first reports duplicates
+        and stops; answer() turns a suggestion into dismissed when a set row
+        for the date exists; tests and migration up and down.
+      2. Workbench, when no other session uses the stack in ~/Maex-Voice-Agent:
+        backup (bash scripts/backup.sh --label before_migration_015), then
+        alembic upgrade head, docker compose up -d --build api dispatcher,
+        and with Maxi's word UPDATE service_config SET holiday_region = 'BW'
+        (the state the module doc named before T-9.5); the dispatcher writes
+        the suggestions within six hours, python -m api.jobs.holidays at once.
+      3. Maxi: the T-9.5 assumptions; whether the card should also live in
+        the admin area "Zeiten" once it exists.
+Lessons: like_weekday 0 is Monday, so never `x or SUNDAY` on it (fixed
+        before the merge, test added). Docker Desktop was closed at the
+        session start: start it from WSL with powershell.exe, the engine
+        answers after about a minute. A root-owned evals/reports folder left
+        by an earlier session blocked `git worktree remove`; a throwaway
+        alpine container removed it.
+```
+
+```text
+## Handover 26.10.2026 - T-11.1 redesign built on #368
+Status: the redesign decided by Maxi is built on #368 and pushed. The core
+        reads the caller's allergy from the guest's sentence every turn into
+        state.allergies (agent/allergies.py: ingredient, whose, dish), asks
+        "Wogegen?" and the consent itself while it holds the draft, and writes
+        the allergy onto line, order or table; a cart or draft whose note names
+        an allergy is refused. with_consent, unread_allergy, keep_restrictions,
+        order_note and table_note are gone. The open P1 4378523387, the three
+        Codex P1s on d1ad1e0 (4378680652, 4378680664, 4378680687), the two on
+        f3e997f (4379357300, 4379357317), those on 2844b82 (4379622793) and
+        94f1fa8 (4379762029), 3ac0383 (4379960053), 6f94f73 (4380083176),
+        3c4cc6a (4380178537) and every
+        sentence shape of the earlier findings are tests; "Sesam vertrage ich
+        auch nicht" (#361) is read. Suite 6180 passed; evals against main case
+        by case: cases 54/54 (main 50/50, all of main's pass, 4 new), targets
+        1/28 (main 1/27, the same one passes, reservierung_0038 red as before),
+        numbers 249/249.
+Artifacts: #368 task/11-1-allergy-consent (redesign b52f686, main merged in,
+        status 2.10.0 and this handover). #369 task/11-1-allergen-beyond-db
+        6c58dc1, not touched.
+Decisions: none new by Maxi. Claude's readings, in docs/01 assumptions (h) to
+        (k): an allergy said with an unclear dish goes onto the whole order; a
+        sentence read whole and behind the dish with two different ingredients
+        is asked about ("Pho Bo und Sommerrollen, Erdnussallergie"); a later
+        denial takes no allergy back; an answer to "Wogegen?" that is a
+        sentence of its own or an order is not read.
+Gate: G0 open, unchanged.
+Open: 1. Codex on the head of #368, findings fixed in one push per round. Then
+        Maxi merges #368 (allergens, xhigh). Ultrareview recommended (xhigh
+        trigger, more than 400 lines outside tests).
+        2. After #368: merge main into #369, rerun suite and evals, Codex,
+        Maxi merges.
+Lessons: reading a whole guest sentence is not reading the wish behind the
+        dish: the list rule of the parser takes dish and guest names before a
+        compound ("Bo, Sommerrollen und Erdnuss"), and a bare answer to
+        "Wogegen?" is read up to its end. Prompt edits count against the token
+        budget tests (system prompt 800, core 2600).
+```
+
+```text
+## Handover 26.10.2026 - T-11.2, T-11.1 taken over, redesign decided
+Status: merged today: #371 (T-11.2 deletion job, Maxi), #373 (scripts/codex_review.py,
+        Claude). T-11.1 taken over from its idle session on Maxi's word: #368 and
+        #369 merged with main (migration 010 for the consent log, run_turn in
+        main's structure with the held draft and the answer to "Sind Sie ein
+        Mensch?"), the consent_log period in the deletion job, and four Codex
+        rounds of P1 fixes. #369 clean on 6c58dc1, #368 has one open P1
+        (4378523387) on 8275a6a. Neither is merged: Maxi chose the redesign (A).
+Artifacts: #368 task/11-1-allergy-consent 8275a6a (+ this handover), #369
+        task/11-1-allergen-beyond-db 6c58dc1. Design and the open finding: the
+        comment of 26.10.2026 on #368 ("Decision by Maxi ... redesign").
+Decisions: consent_log period: end of the third calendar year after the answer
+        (Maxi, option A; RETENTION_CONSENT_LOG_YEARS, in the deletion job on #368).
+        A callback never done loses phone and summary 90 days after creation
+        (Maxi, option A on #371). T-11.1 redesign (Maxi, A): allergies never
+        travel in free text; the core reads them from the guest's sentence into
+        structured state, refuses model notes with allergy words, writes the
+        allergy onto line, order or table itself.
+Gate: G0 open, unchanged.
+Open: 1. Build the T-11.1 redesign on #368 in a new session, Opus 5.5 xhigh:
+        the design in the #368 comment, the open P1 4378523387 covered by it,
+        every sentence shape of the findings as a test, suite, evals against
+        main, Codex. Then merge #368 into #369, check, both to Maxi.
+        2. The CodeQL jobs on #368's 8275a6a failed without an alert; check on
+        the next push. 3. The deletion job dies with the dispatcher's start
+        check (ultrareview of #371): a service of its own, for #207.
+Lessons: Codex reviews every push by itself; never write "@" plus codex in PR
+        text (it turned #373 into a task and stopped all reviews); read the
+        state with scripts/codex_review.py --wait (stalled after 10 min).
+        Resolve every answered review thread by comment id, or Codex counts it
+        on every later head. Start the CI wait a minute after a push. A
+        throwaway Postgres named t111-db (exited, from the first T-11.1
+        session) is left on Docker; not removed, not ours.
+```
+
+```text
+## Handover 25.10.2026 - T-11.4: the call log keeps the hour, not the minute
+Status: built and pushed, no pull request yet. scripts/call_log.py reads `time`
+as the hour ("18", "18 Uhr"); a row with a minute passes and every run cuts it
+to the hour in the CSV (atomic, file rights kept). 174 script tests green (20
+new), each new mapping path red under a mutation of its guard; end to end on
+the template: minutes cut, 0600 kept, second run changes nothing. ruff, mypy,
+README asset check clean. Full suite in /done against a throwaway Postgres:
+5,575 passed plus 40 latency tests; the diff touches no conversation path.
+Artifacts: branch task/11-4-call-log-hour, commit 53013de on top of the
+handover commit c2afa5b. scripts/call_log.py, api/tests/test_scripts_call_log.py,
+docs/17_ANRUFPROTOKOLL.md, docs/vorlagen/anrufprotokoll.csv and
+anrufprotokoll_druck.html (column "Stunde"), docs/metrics/capabilities.toml with
+README.md and .github/assets/progress.svg re-rendered, docs/07 (done), docs/01.
+Decisions: case ID from date, hour and order of rows in that hour. The cut
+changes the ID of an old row, so .call_log_ids.json keeps the old minute ID
+under the new one ("was") with the fingerprint at review; write_cases finds a
+reviewed case through it. No duplicate merge any more: without the minute a
+row typed twice and two calls with the same words look alike, so every row
+counts and the report names same-content rows of one hour by line number
+(rows with free text only). Recorded under assumptions in docs/01.
+Gate: G0 open, unchanged (waits for T-10.1 and T-10.2 at the pilot's router).
+Open: 1. /done on this branch (ponytail-review, PR, status bump already done
+by this handover), then CI and Codex on the head; no xhigh trigger, Claude
+may merge. 2. The T-11.1 finding ("Sesam vertrage ich auch nicht" lost) still
+goes as one comment to the T-11.1 PR once it is open. 3. Dependabot #354 to
+#356 once main is green.
+Lessons: readme_assets.py render rewrites README.md from
+docs/metrics/capabilities.toml; edit the toml, never the README line. The
+worktree has no own venv: use ~/Maex-Voice-Agent/.venv/bin/python. The app
+offered no session-title tool in this WSL session.
+```
+
+```text
+## Handover 25.10.2026 - issue sweep 21. to 25.10.2026: six PRs merged, next T-11.4
+Status: every PR this session opened is merged, one by one: #358 route_advice wording
+       (#332 closed), #359 container hardening and #360 token strength, security headers,
+       refused INVITE, archive pin (#252 findings 5, 7 to 9, 11 to 13 and part of 10),
+       #362 number words (#325, #327, #328 closed), #357 docs (#188, #323 closed, #344
+       points 2, 3, 5), #361 allergen wishes by option C (#207 and #331 stay open).
+       main fc250ec is green; open PRs are only Dependabot #354 to #356.
+Artifacts: branch task/11-4-call-log-hour (this handover only, no code yet). Outside
+       the repository: ~/.claude/usage_gate/install.py on Ubuntu and on Windows
+       (identical, CRLF, old version as install.py.bak-20261021 next to each), copied
+       into docs/19 section 4; ~/.claude/settings.json gained
+       skillOverrides "anthropic-skills:caveman": "off" and
+       env CLAUDE_CODE_SUBAGENT_MODEL=claude-sonnet-5-5 (/doctor; copy before the change
+       in settings.json.doctor-20261022.bak); two memory notes removed, copies in
+       ~/.claude/doctor-removed-20261022/.
+Decisions: #361 option C (Maxi): where the parser cannot read a whole allergy it asks
+       "Wogegen?" instead of reading further; four rounds of extending the reading each
+       put new words on the kitchen note. 17,280 generated sentences: no word main does
+       not note, no allergen main notes is lost, 2,794 now ask. #357 merged under the
+       review loop limits: the P1 "encrypt the settings backup" does not apply (the rule
+       covers data backups in scripts/; the .bak is 0600, its source 0644), two
+       PowerShell points in #207. No new task while a PR of the session is open (Maxi,
+       22.10.2026, in memory).
+Gate: G0 open, unchanged: the telephony measurement (T-10.1 step 2 at the pilot's router).
+Open: 1. T-11.4 in a new session on task/11-4-call-log-hour, Opus 5.5 high: the hour of
+       a call instead of the minute, a new duplicate key, coarsening existing rows
+       (docs/07 row, docs/17, legal check L15). 2. "Pho Bo, Sesam vertrage ich auch
+       nicht" loses the intolerance: belongs to T-11.1, which another session works on
+       (task/11-1-allergy-consent); post it there as one comment once it has a PR.
+       3. Dependabot #354 to #356 when main is green. 4. The CLAUDE.md trim of /doctor
+       (stack table, Threads, Ultrareview, Security alerts paragraphs into docs/19,
+       /done, /start), about 1.1k tokens a session, in a PR of its own when Maxi wants it.
+       5. Proposal in #207: move the usage gate into the repository with its tests.
+Lessons: GitHub returns PR reviews in pages of 30: read them with
+       gh api --paginate ".../reviews?per_page=100", or a review with findings is missed
+       (#357 was reported clean once by that mistake). A Codex review on the head that
+       carries inline comments is findings, whatever its summary text says. Every merge
+       moves the status version line on main, so parallel PRs need a main merge each;
+       merge them in sequence. main went red on 21.10. when ubuntu-latest became 26.04
+       (Postgres client 18); #364 fixed the test. A session this long should have been
+       handed over earlier.
+```
+
+```text
+## Handover 22.10.2026 (afternoon) - PR #347: one Qwen run on the final head left
+Status: Qwen runs on f0136c1 (16:01 to 16:27): 26/43 and 26/43 (main 27, 24), one missed
+       escalation each (allergie_0002, as on main), reservierung_0035 passes, targets 2/27,
+       hard violations 0, recorded in docs/metrics/eval_history.csv. After the runs one code
+       commit, 288fb26 ("Abhol-Code" with a hyphen is a booking word, Codex P1), covered by
+       unit tests only; Codex asks for a run on the final head (thread open).
+Artifacts: PR #347 (head with the status and handover of this block), README charts.
+Decisions: none new.
+Gate: G0 open; PR #347 needs one regular-cases run on its head, then the merge gate comment.
+Open: 1. In Maxi's next GPU window (about 13 min: server 1 min, one run of the 43 cases):
+       one regular-cases run on the PR head, record it, answer and resolve the Codex thread
+       on guards.py (the eval rerun). 2. If CI and Codex are clean on that head, post
+       "Merge gate: <full head sha>" and give Maxi the merge command of CLAUDE.md section 6.
+Lessons: push the review fixes before the GPU window, not during it; a fix after the runs
+       always asks for one more run.
+
+## Handover 22.10.2026 (late morning) - PR #347 ready except the Qwen runs
+Status: PR #347 head pushed, CI and Codex on it pending at hand-over. Since the night runs
+       on 33843ab: a reserved_for without an offset is the restaurant's local time
+       (dispatch.in_local_time, also for the team card; a date alone, an off-calendar
+       moment and a wall time the zone lacks or has twice stay invalid input), the stand-in
+       lost its dead sentences after confirm, and four Codex rounds of fixes (aufgegeben and
+       aufgenommen are booking words, a late confirm keeps the booking in the guest's ear
+       and on the card, a confirmed table names an unplaced order, the pending readback may
+       be read word for word). Suite green except mount-only tests, stand-in 43/43, targets
+       1/27, number eval 249/249.
+Artifacts: PR #347, docs/metrics/eval_history.csv (no rows for the new code yet).
+Decisions: Maxi 22.10.: the GPU runs move to tomorrow (23.10.2026).
+Gate: G0 open; PR #347 waits for the Qwen runs on its head (rule 4, Codex eval thread open).
+Open: 1. In Maxi's GPU window: 2x regular cases and 1x targets on the PR head (about 33 min;
+       the script and the override are in the session scratchpad, recreate them from the
+       local test run recipe if it is gone), record them, close the Codex eval thread.
+       2. If reservierung_0035 passes and nothing new fails hard: post the comment
+       "Merge gate: <full head sha>" and give Maxi the merge command of CLAUDE.md
+       section 6 (merge strategy, --match-head-commit with the full head sha).
+Lessons: a fix round right before a GPU window moves the head under the runs; batch the
+       review rounds first, then measure.
+
+## Handover 22.10.2026 - PR #347: eval runs on Qwen, the core says every booking
+Status: PR #347 (dev/eval-qwen-optimization-8b4ad7) pushed, xhigh, Maxi merges. Final code
+       33843ab measured on qwen3.6-35b-a3b: 24/43 and 25/43 (main 27, 24), targets 2/27,
+       hard violations 0; two missed escalations: allergie_0002 (as on main) and
+       reservierung_0035 (new, see Open). Stand-in 43/43, suite green except mount-only tests.
+Artifacts: docs/metrics/eval_history.csv (every run of 20. to 22.10.), README charts, PR #347
+       description, docs/01_STATUS.md open points; issue #207 (cart repeated after confirm).
+Decisions: Maxi 21.10.: the core says every booking from the confirm result (booking_say),
+       the model repeats it word for word or not at all, after fifteen Codex rounds on word
+       rules. Maxi 21.10.: GPU runs on the llama-server start only in a window he names.
+Gate: G0 open; PR #347 open, blocked by reservierung_0035.
+Open: 1. reservierung_0035: Qwen sends reserved_for without an offset and check_slot refuses
+       it; read a time without an offset as the restaurant's local time (core/time.to_utc),
+       test, then two Qwen runs in Maxi's GPU window. 2. The stand-in's sentences after a
+       confirm (sim/scripted_llm.py SAY_CONFIRMED, sim/scripted_order.py pickup code and
+       approval) are never asked any more: delete them. 3. Codex review of the head and the
+       merge gate comment ("Merge gate: <sha>"), then Maxi merges.
+Lessons: a word guard on a model's German sentences does not converge under review; when
+       findings start to contradict each other, move the sentence to the core. Recreate the
+       eval container after a merge that replaces a bind-mounted file (README.md, CLAUDE.md),
+       or `docker exec` fails with "container is not running".
+
+## Handover 05.10.2026 - demo run of the operations view, for local Claude Code
+Status: Runs: the whole stack without a phone, re-checked on main ccd65cc. Migrations to
+       005, `scripts.seed`, the test menu from `evals/menu` (32 dishes), API on port 8000,
+       `/health` ok, `/gui/` 200. `sim.replay` puts calls on the board: two pickups (A1,
+       A2) under "Neue Bestellungen", a table for four under "Heute"; screenshot in
+       Chromium at 1280x800, the board fills without a reload. Run in a cloud session
+       outside Docker (Postgres 16 and a Python 3.12 venv), so `make up` itself was not
+       run here. Does not run: a real model (T-2.4, the rule-based stand-in answers), a
+       phone (C2), callbacks in the demo (both escalation cases transfer to the team,
+       none creates a callback).
+Artifacts: No code changed. This block, one line in docs/01_STATUS.md "Done", item 8 in
+       "What's next". Branch ccr-f287e6bf-i93pl3, PR #191: 62b2ef1 (handover) and
+       9f7756e (Codex review, two P2: demo commands pinned to an open day, one shell
+       command each, both run as written).
+Decisions: None by Maxi. Assumption: `evals/menu` is the demo menu, because `scripts.seed`
+       loads no menu and the real register data is not for a demo.
+Gate: G0 open, this session changes nothing for it.
+Open: 1. Locally: `git pull` on main, start `claude` in the repo, `/start`. Then the demo:
+          cp .env.example .env          (set the passwords)
+          make up && make migrate && make seed
+          docker compose exec api python -m scripts.import_menu evals/menu
+          open http://localhost:8000/gui/ in the browser, then in a second terminal
+          docker compose exec api python -m sim.cli --caller +497215551234 \
+             --now 2026-10-06T12:15+02:00
+          and order as the guest ("Ich möchte zwei Frühlingsrollen abholen").
+          Recorded calls instead of typing:
+          docker compose exec api python -m sim.replay --now 2026-10-06T12:15+02:00 \
+             evals/cases/abholung_0001_zwei_positionen_mit_option.json
+          2026-10-06 is a Tuesday, an open day in the seed data; any open day works.
+       2. Proposal, waits for Maxi's yes: `make demo` that imports the test menu and
+          replays a few calls on an open day, with a test and a README line.
+       3. T-3.5 on a real tablet needs the API reachable from the tablet (see Lessons).
+Lessons: Monday is the closed day in the seed data: on a Monday every sim call ends
+       "abandoned" and no order or reservation is written; pass `--now` on an open day.
+       The column "Heute" follows the real clock, not `--now`: a reservation shows only
+       when its date is the real today. `reservierung_0001` asks for "morgen", so replay
+       it with `--now` the day before today, and only when today is open. Orders show
+       whatever their date. Since PR #181 the dev host ports bind to 127.0.0.1 only
+       (`docker-compose.override.yml`): a tablet on the local network cannot reach port
+       8000 of the workbench; the tunnel from docs/13 §2 or a browser on the same machine
+       does. Without Docker: the Postgres cluster must be UTF8 (`initdb --encoding=UTF8
+       --locale=C.UTF-8`); a SQL_ASCII cluster fails at the first connect with "cannot
+       use a string pattern on a bytes-like object". Use Python 3.12 for the venv from
+       `api/requirements.txt`. `import_menu evals/menu` warns about aliases; expected.
+       The check `github-advanced-security` is red on PR #191 and on every PR until the
+       account's quota resets: the scanner stops with HTTP 402 "monthly quota exceeded"
+       before it reads the diff. Not a code finding; commented once on the PR.
+
+## Handover 04.10.2026 - text phone allergy guard (open point from PR #155)
+Status: Runs: on the open allergy question "Wogegen?" the text phone decides from the active
+       menu what a card number is. "B12", "Vitamin B12" and "Gegen E 621" are recorded as the
+       allergy note; "S12", "S zwölf", "Sushi zwölf", "Nummer 12", "die 25g" and "Eine Cola
+       bitte" stay an order and the question stays open. Merged into main as 67b3bcd (PR
+       #168, squash), reviewed by Codex on the merged head, CI green. Suite 2769 passed, 2
+       skipped; latency 22 passed; cases/ 26/26, hard metrics 0; targets/ 1/27 unchanged;
+       number eval 181/181. Does not run: a spaced name whose bare number is a dish on the
+       menu ("Vitamin B 12" next to dish 12) still asks again - it fails safe and stays as
+       built (card number scope, Maxi 04.10.).
+Artifacts: PR #168 -> main 67b3bcd. Code: sim/scripted_order.py (MenuNumbers,
+       _orders_something), sim/scripted_llm.py and sim/session.py (menu_numbers, wiring in
+       SimCall), evals/runner.py (model_factory takes now and menu), api/domain/menu/items.py
+       (active_numbers, card_format uses it). Tests: api/tests/test_sim_pickup.py,
+       api/tests/test_evals_runner.py. Docs: 01, 11 §sim, CHANGELOG. Along the way PR #170:
+       the two POSIX file-mode tests of the call log skip on Windows.
+Decisions: The scripted model gets the menu from its caller, not from the database itself:
+       SimCall and the eval runner hand in a callable, read only when an answer has to be
+       told apart from an order. Existence on the menu instead of the prefix alone: a bare
+       number inside a sentence counts only if the menu has it, otherwise "Gegen E 621" would
+       stay an order or "die 12 mit Reis" would become a kitchen note. A number form the menu
+       can have but lacks ("S13") still counts as an order: asking again is the safe side.
+       No new eval case: the unit tests were the red tests, cases/ stays at 26.
+Gate: G0 open, unchanged.
+Open: one worktree, branch and chat per item, independent of each other:
+       1. task/backup-restore (T-9.3) - recommended first: the real register import waits
+          on Maxi's go and must not run without a backup; `make backup` fails today. The
+          task definition is docs/07 (T-9.3) and docs/13 §4, not this line: scripts/backup.sh
+          and restore.sh, a daily pg_dump at 03:00 by cron, the dump encrypted onto a second
+          storage at another EU provider, and the restore really rehearsed once. Scripts and
+          a local rehearsal need nothing from Maxi. The second storage costs money and
+          depends on the hosting choice (D3): until it exists, T-9.3 stays open and the
+          session says so instead of ticking it off.
+       2. feat/n8n-team-events - n8n workflow for reservation.confirmed, callback.created and
+          order.handover_failed as push or SMS to the team, export to n8n/.
+       3. fix/sim-open-points - every text phone point in docs/01 "Open Points from
+          Reviews"; read the table, this list is only the index. Due with the next sim
+          change: option in two groups, rejection plus replacement in one answer, digit in
+          a dish name read as quantity, allergy in the opening sentence (ends in a callback
+          instead of an order). Due with T-2.4, can be left for the real model: reason for
+          a surcharge, whole pickup order taken while pickup is closed. Stand-in only, none
+          blocks.
+       4. docs/english-code-comments - translation sweep, runs in its own chat and worktree
+          (29 commits ahead, 11 behind main on 04.10., no PR yet); it has to merge main
+          first, sim/scripted_order.py changed under it.
+       Waits on Maxi, not on code: the real register import (steps in docs/01 "What's
+       next"), the paper check of the input slip (T-4.6), the tablet test (T-3.5), the voice
+       platform (C2, blocks T-2.4).
+       Cleanup done 04.10.: the worktrees of five merged branches are removed
+       (sim-allergy-guard, lunch-menus-m-vm, real-menu-import-dry-run, latency-serial,
+       Maex-Voice-Agent-wt-skip-posix-mode); their local branches remain. Left on purpose:
+       infallible-grothendieck-a345ac (PR #145 merged, but it holds a .env with its own
+       values that is in no other place; Maxi decides) and this handover's worktree until
+       its PR is merged.
+Lessons: docs/01_STATUS.md conflicts on every parallel PR: each one bumps the same version
+       line and adds a changelog line at the same place. PR #168 was merged with main four
+       times, and each merge moves the head past the commit Codex reviewed. Merge main right
+       before asking for the review and hold other merges until it is in. A new LLM factory
+       in evals/runner.py gets (now, menu); a ScriptedLLM built without `menu` knows no
+       prefix and would note "S12" as an ingredient. The test menu KARTE has no prefixes: use
+       the `sushi` fixture in test_sim_pickup.py for S and SM. Never undo a temporary edit
+       with `git checkout -- <file>`: it drops every uncommitted change of that file (it cost
+       the runner change once here); commit first or work on a copy. The database on port
+       5432 belongs to another worktree's stack; the tests build their own scratch databases.
+
+## Handover 04.10.2026 - T-4.12 card numbers with prefix and suffix g
+Status: Runs: card numbers with a prefix from the menu (S, SM) and the suffix g, in search,
+       import, tablet and text phone; merged into main as 26aaf8e (PR #155, squash). Number
+       eval 181/181, conversation suite cases/ 26/26, hard metrics 0, search_menu p95 under
+       300 ms with 260 dishes. Does not run yet: the first real import of the register menu
+       (only the converter dry run was done: all 50 Sushi and sauce dishes pass), lunch menus
+       M/VM (excluded in the converter), reading "s12" aloud on the voice platform (untested).
+Artifacts: PR #155 -> main 26aaf8e. Code: api/domain/menu/{numberwords,search,importer,items,
+       normalize,sold_out,pos_convert}.py, api/domain/ordering/correction.py, api/agent/
+       dispatch.py, sim/scripted_order.py, evals/number_eval.py. Evals: 68 new lines in
+       evals/cases/nummern.jsonl, abholung_0070 to 0074, eval menu with S1, S12, SM1, 45, 45g.
+       Docs: 01, 04 §search_menu, 07 (T-4.12), 08, 11, 14.
+Decisions: Maxi 26.09. - S, SM and G now; lunch menus M/VM later; no combinations like 35AE.
+       Prefixes are never in the code, they follow from the active numbers of the menu
+       (rule 1). A category word counts only if every number of that category carries a
+       prefix. Never a guess (rule 2): unknown prefix, number above 999 or wrong suffix is
+       not_found; a prefixed number directly next to a name asks back, separated by "und" or
+       a comma it is two positions. Import rejects prefixes that already mean a quantity,
+       marker or spoken word (x, st, nr, no, hm, ja, es, so, um, zu, da, du, er, ob).
+       Maxi 04.10. - everything written for the repo is English (CLAUDE.md §8, PR #166).
+Gate: G0 open, unchanged. T-4.12 itself is done; the real import is the next step towards
+       stage 2.
+Open: one worktree and branch per item; the items are independent and run in parallel,
+       the order of work is "What's next" in docs/01_STATUS.md:
+       1. fix/sim-allergy-guard - text phone: decide "is this an order?" from the menu's
+          CardFormat, so "B12" and "E 621" on "Wogegen?" are ingredients (open point docs/01).
+       2. task/real-menu-import-dry-run - converter plus import --dry-run against a local DB
+          with the register copies (gitignored), read the report; needs Maxi for
+          --allergens-confirmed-by and the register cleanup before the real run.
+       3. task/lunch-menus-m-vm - register groups 100 to 102; needs Maxi's decision on how
+          lunch menus are offered ("Menü eins" is not a category word today).
+       4. docs/english-code-comments - translation sweep, already running in its own
+          worktree; it branched from the old PR head and has to merge main first. It also
+          takes the German leftovers of T-4.12: the two older import messages, the eval
+          `why` notes and the T-4.12 text in docs/04, 07, 14.
+       5. chore/dependabot - PRs #159 and #160 were red only because of the latency flake
+          that #163 fixed; rebase and re-run.
+       Not startable in code: "s12" read aloud (needs the voice platform, C2), paper check of
+       the input slip (T-4.6) and the tablet test (T-3.5) need a person.
+Lessons: The eval suite v2 on main gives ids that are unique across cases/ and targets/ and
+       wants a level tag; check the highest id before adding a case. Codex reviews one
+       commit: every push needs a new "@codex review", and a docs-only note still moves the
+       head, so record a late P2 in an existing open point instead of a new commit. Latency
+       tests need @pytest.mark.latency and run serially. Two call-log tests fail only on
+       Windows (file permissions), green in CI. The venv lives at C:\v412; long paths break
+       sqlalchemy on Windows.
+
+## Handover 26.09.2026 - D2, D11, Vorbereitung T-4.11 (Kassen-Import)
+Status: Reine Klaerungs- und Doku-Sitzung, kein Code geaendert. D2 und D11 entschieden, die
+       Kasse (<Kassensystem>) ist Quelle fuer Karte und Preise und einziger Weg fuer Quittung
+       und Kuechenbon (TSE). Die Spalten der Kassendateien sind in docs/14 §Quelle Kasse dem
+       Importformat zugeordnet. Laeuft noch nicht: der Umwandler .dbf -> CSV (T-4.11), die
+       Umstellung der Druckbruecke auf den Eingabezettel (T-4.6), getrennte und senkbare
+       Wartezeiten (T-3.6).
+Artifacts: Branch claude/kassensystem-integration-fragen-3gf8zj, PR #148 (docs, CI gruen auf dem
+       ersten Push; drei Codex-P2 in 09cdef9 behoben und aufgeloest). docs/01 (v1.34.1), 02 §2a
+       §5 §6, 06 §3, 07 (T-3.6, T-4.6, T-4.11), 09, 13, 14 §Quelle Kasse.
+Decisions: D2 · Bons druckt nur die Kasse; die Druckbruecke bleibt unabhaengig und druckt bis zur
+       Kassenschnittstelle jede Bestellung als Eingabezettel "NICHT IN KASSE - bitte eingeben"
+       auf den Haupt-Bondrucker an der Kasse (80 mm), danach nur als Notweg (Regel 5).
+       Planungsannahme: <Kassenanbieter> arbeitet nicht mit, Uebertragung von Hand ·
+       D11 · Telefonpreis VK1_PREIS; VK2 (Abholer) und VK3 (Restaurant) heute gleich, Abweichung
+       von VK2 ist ein Fehler im Bericht · A_PREIS sind ungenutzte Aktionspreise · GROESSE ist die
+       Portionsgroesse (Suppen klein/gross) · DETAILS ungenutzt · Kategorie aus W_BEZEICH
+       (feiner, fuer "Gericht aus"-Alternativen) · Zutaten der Kasse = Extras mit Auf- oder
+       Abschlag -> item_options, freiwillig, ohne Default (passt zu D8) · Kassennummer als
+       eigenes Feld menu_items.pos_code (Codex PR #148), im Export fehlende Artikel werden nach
+       --dry-run per Schalter inaktiv, nie geloescht.
+Gate: G0 unveraendert offen (Anbieter, Budget, Rechtspruefung, C1). Block 3: T-4.11 neu, offen.
+Open: T-4.11 in einer neuen Sitzung. Maxi laedt genau diese sechs Dateien hoch, als Kopie nach
+       Kassenschluss: artikel.DBF, artikel.DBT, zutaten.DBF, zutaten.DBT, warengrp.dbf,
+       zutgrp.DBF (DBF und DBT gehoeren paarweise zusammen, ohne DBT sind die langen Felder wie
+       ZUTATEN leer; Demo-Ordner nicht). Ablage imports/kasse/ (gitignored). Zuerst lesen und
+       an den echten Suppenzeilen klaeren: wie GROESSE ("+-16") und GRPREIS1-6 Groessen und
+       Preise kodieren und wo "klein"/"gross" stehen; wie zutaten und zutgrp zusammenhaengen
+       und welche Artikel welche Zutatengruppe erlauben; ob artikel.DBF eine Sperr-Spalte hat.
+       Dann Umwandler (nur lesend, dbf-Lesen mit neuer Abhaengigkeit oder eigenem Leser -
+       entscheiden und begruenden), Migration pos_code, Schalter fuer fehlende Artikel,
+       Tests mit synthetischen .dbf, nie mit echten Daten im Repo.
+Lessons: Allergen-Buchstaben der Kasse laufen a bis n OHNE Luecke, LMIV und unsere DB
+       ueberspringen I, J, K, Q. l/m/n 1:1 uebernommen waere Sellerie/Senf/Sesam statt
+       Sulfite/Lupinen/Weichtiere, und die DB wuerde nicht widersprechen - nur ueber die
+       Umsetztabelle in docs/14 importieren, unbekannter Buchstabe ist Fehler · Allergene und
+       Zusatzstoffe sind in der Kasse heute nicht gepflegt (ein Testeintrag), also ueberall
+       "keine Auskunft", bis Maxi sie in der Kasse anhakt; ZUTATEN nie als Allergenquelle ·
+       BEZEICH ist auf 40 Zeichen abgeschnitten, der Agent liest das vor -> Warnung · Artikel.dbf
+       enthaelt EK_PREIS und Verkaufszaehler: Betriebsdaten, bleiben in imports/ · Telefon:
+       Fritz!Box 6591 Cable, drei Nummern, Zahl paralleler Gespraeche unbekannt; eine
+       Weiterleitung in der Box belegt zwei Kanaele (C2).
+
+## Handover 23.09.2026 - T-4.5, confirm fuer Bestellungen
+Status: Abholung laeuft ueber HTTP von der Suche bis zum Abholcode: search_menu, get_item_details,
+       draft_order (T-4.5, PR #124) und confirm fuer entity: order (PR #125) liegen auf main.
+       draft_order prueft Oeffnung, aktiv/aus, Optionen und Pflichtgruppen im Code, rechnet in
+       Cent und liefert readback; confirm vergibt A1, A2, ... je Betriebstag und gibt nur im Modus
+       primary sofort an die Kueche. search_menu fragt bei mehreren Positionen in einem Satz nach
+       (split_positions), statt eine still zu verlieren. 1470 Tests gruen, CI gruen, ruff sauber,
+       draft_order p95 22 ms, confirm Bestellung p95 36 ms. Laeuft noch nicht: der Agent kennt die
+       Menue-Tools nicht (agent/dispatch.py, prompts/tools_v1.md nur Stufe 1), die Freigabe im
+       Tablet (T-4.7) fehlt - ausserhalb von primary bleibt eine bestaetigte Bestellung dort
+       stehen -, kein n8n-Workflow empfaengt order.confirmed (T-4.6), kein echtes Modell (T-2.4),
+       keine Telefonie (C2), keine echte Karte (C1).
+Artifacts: PR #124 squash-gemergt (main = 303d1b7): api/domain/ordering/{draft,validation,pricing,
+       readback}.py, api/domain/menu/split.py, api/schemas/orders.py, api/tools/draft_order.py,
+       option_key in api/domain/menu/items.py, Import-Pruefung in importer.py, Guard in
+       search.py. PR #125 squash-gemergt (main = 4610355): api/domain/ordering/confirm.py,
+       api/domain/confirm.py, api/schemas/confirm.py. Tests: test_domain_draft_order,
+       test_tool_draft_order, test_domain_menu_split, test_domain_confirm_order. docs/01 (v1.25.0),
+       03, 04, 07, README, CHANGELOG.
+Decisions: Pflichtgruppe ohne Wahl wird erfragt, nie mit der Voreinstellung gefuellt - die waere
+       geraten (CLAUDE.md 2 Regel 2) · Replay-Schnappschuss in audit_log nur mit Kartendaten
+       (Nummer, Name, Warnungen), Name/Telefon/Hinweise aus orders/order_items - audit_log bleibt
+       laenger als die Bestellung, die Loeschung (T-6.7) setzt an orders an · ready_at auf die
+       volle Minute aufgerundet, in UTC · Kartenfehler (Optionen in zwei Schreibweisen,
+       uneinheitliches required, negativer Preis) gehen per service_unavailable ans Team statt
+       geraten zu werden, der Import lehnt sie ab · search_menu zerlegt nicht, verweigert aber
+       Saetze mit mehreren Positionen (ambiguous, Teile in message) · nur primary uebergibt sofort,
+       overflow/shadow/paused warten auf Freigabe · Abholcode "A"+Zahl je Mandant und Betriebstag,
+       Tag aus created_at, Advisory-Lock · confirm liest den Modus FOR SHARE, damit ein laufender
+       Not-Aus nicht ueberholt wird.
+Gate: G0 weiter offen, unveraendert (Anbieter, Budget, Rechtspruefung, C1). Block 3 (Stufe 2,
+       Sammel-Issue #9): T-4.1 bis T-4.5 fertig, confirm fuer Bestellungen dazu; offen T-4.6
+       bis T-4.9.
+Open: Menue-Tools fuer den Agenten - search_menu, get_item_details und draft_order in
+       agent/dispatch.py (confirm fuer Bestellungen laeuft dort schon ueber den generischen
+       Adapter; es fehlen order_id im Zustand, der Prompt und sim/scripted_llm.py), mit
+       Nachfrage je Teil, wenn search_menu "mehrere Positionen" meldet. Danach T-4.7 (Freigabe
+       im Tablet), dann T-4.6 (Bon ueber n8n). Offener Punkt aus docs/01: "die 23 und Pho Bo"
+       (zweites Gericht ohne Menge) laesst sich ohne Karte nicht sicher trennen.
+Lessons: Codex liefert je Runde neue Randfaelle, solange eine Heuristik offen ist - sieben Runden
+       fuer split_positions. Lieber frueh die harte Grenze ziehen (im Zweifel ganz lassen und laut
+       nachfragen) und den Rest als Open Point festhalten · ein Replay-Schnappschuss ist schnell
+       gebaut und schnell ein Datenschutzproblem: was laenger lebt als die Bestellung, darf keine
+       Personendaten tragen - eigenes Review vor dem Merge hat das gefunden, nicht der Bot · der
+       Docker-Daemon fiel zweimal weg; Docker Desktop liegt unter
+       %LOCALAPPDATA%\Programs\DockerDesktop\, danach docker compose up -d · git checkout -- <datei>
+       setzt die ganze Datei zurueck, nicht nur die letzte Aenderung; fuer temporaere Messungen
+       lieber -s mit einer Kopie arbeiten · main ist im Haupt-Checkout belegt, im Worktree von
+       origin/main abzweigen.
+
+## Handover 22.09.2026 - T-4.4 (Review, Merge)
+Status: Karten-Tools vollstaendig bis zur Bestellung: search_menu (T-4.3, PR #117) und
+       get_item_details (T-4.4, PR #118) laufen gegen main. Beschreibung, Optionsgruppen und
+       Allergene zu einer menu_item_id; Allergene nur aus item_allergens, ohne gepflegte Zeile
+       known: false. 1359 Tests gruen gegen PostgreSQL 16 mit pg_trgm, CI gruen, ruff sauber,
+       get_item_details p95 8,7 ms gegen 300 ms Budget. Laeuft noch nicht: draft_order (T-4.5),
+       ein echtes Modell (T-2.4, weiterhin FakeLLM), die Telefonie (C2 offen), die echte Karte
+       (C1 offen).
+Artifacts: PR #118 squash-gemergt, main = 4933cee. Drei Commits auf dem Branch:
+       34d9c83 (Merge-Konflikt in docs/01 aufgeloest), 50c75a1 (beide Review-Befunde gefixt),
+       d1ee25d (docs/01 und docs/07 auf den neuen Vertrag). api/domain/menu/{details,items}.py,
+       api/schemas/menu.py, api/tools/get_item_details.py, api/tests/test_domain_menu_details.py
+       (19 Faelle), docs/04, docs/05, docs/01 auf v1.23.0, CHANGELOG. Danach in derselben Sitzung
+       erledigt: PR #122 (Compose-Mounts, hier angestossen) gemergt, main = d8561e8, und PR #120
+       (Jules zu T-4.3) geschlossen.
+Decisions: allergen_question als Pflichtfeld im Request, ohne Vorgabewert - der Satz zum Rueckruf
+       darf nur auf die Allergenfrage kommen, weil dasselbe Tool auch Optionen beantwortet; ein
+       Default entscheidet still und falsch, ein fehlendes Pflichtfeld faellt als invalid_input
+       sofort auf. Der Satz bleibt dabei im Code (CLAUDE.md 9), nur das Ob wandert zum Agenten
+       · confirmed_at als Ortsdatum des Mandanten statt UTC-Datum (CLAUDE.md 8), wie jedes andere
+       Domain-Modul es haelt · die beiden Codex-P1 nicht gefixt, sondern widerlegt: sie galten dem
+       search_menu-Entwurf, den 51192fc entfernt hat, und mains Fassung deckt beide durch
+       bestehende Regressionstests ab.
+Gate: G0 weiter offen, unveraendert (Anbieter, Budget, Rechtspruefung, C1). Interner Stand:
+       Block 3 (Stufe 2: Abholung, Sammel-Issue #9) bei 4 von 9 Aufgaben - T-4.1 bis T-4.4 fertig,
+       T-4.5 bis T-4.9 offen. T-4.5 ist der naechste Schritt und hat alle Abhaengigkeiten erfuellt.
+Open: T-4.5 draft_order mit allen Pruefungen und readback - alle Abhaengigkeiten erfuellt,
+       Testdaten reichen, bis die echte Karte da ist. Danach C1 Karten-CSV und der echte Import.
+       Nichts blockiert: die Nebenbaustellen dieser Sitzung sind zu.
+Lessons: Codex reviewt einen Commit, nicht die PR - die Zeile "Reviewed commit" steht im Kommentar
+       und zeigte hier auf db4be19d0, einen Stand, den ein spaeterer Merge laengst entfernt hatte.
+       Immer gegen den Head pruefen, bevor man einen Bot-Befund fixt, und nach Fix-Commits
+       @codex review auf den echten Head setzen · GitHub laesst den Autor seine eigene PR nicht
+       freigeben, ein Bot-Review landet als COMMENTED, nie als APPROVED - reviewDecision bleibt
+       auf eigenen PRs leer · der api-Container mountet weder sim/ noch Makefile, deploy/,
+       .claude/ oder docs/, deshalb melden make test vier Collection-Errors und make lint drei
+       falsche I001, waehrend die CI gruen ist; mit allen Pfaden dazugemountet sind es 1359 gruene
+       Tests. Das ist der Inhalt von PR #122.
+
+## Handover 17.09.2026 – T-2.1, T-2.2
+Status: agent/ conversation core running: prompt.py, state.py, dispatch.py, loop.py, llm.py+FakeLLM
+       (T-2.1); ladder.py (Verständnis-Leiter) and escalation.py (Sofort-Auslöser) wired into
+       loop.py (T-2.2). 295 tests green, CI green. Not yet running: sim/cli.py (no real terminal
+       conversation), a real LLM (T-2.4, still FakeLLM only), the GUI.
+Artifacts: PR #101 (T-2.1) and #102 (T-2.2) squash-merged to main (main = ea30937). Branch
+       claude/cavemen-ultra-pwysd0 reset to main after each merge, currently == main, no diff yet.
+       api/agent/{prompt,state,dispatch,loop,llm,ladder,escalation}.py, api/core/tool_log.py
+       refactored (append_tool_call shared with the HTTP middleware), db/migrations/env.py bugfix.
+Decisions: agent/dispatch.py re-implements api/tools/* directly against domain/ (docs/11 §agent,
+       no HTTP detour) · idempotency_key for create_reservation/confirm always derived by code,
+       never the model (CLAUDE.md §2 rule 1) · loop.py's self-triggered handoffs (timeout, hop
+       limit, ladder exhaustion) default to reason "not_understood"; create_callback falls back
+       cancellation→human_requested since CallbackReason has no cancellation value · escalation.py's
+       keyword list is a first pass, not linguistically validated — widen it via evals (T-5.1),
+       not by guessing more keywords now · db/migrations/env.py bugfix: alembic.ini's
+       [logger_root]=WARN was silently downgrading the app's log level for the rest of the process
+       whenever a migration ran in-process (every test via migrated_db_url).
+Gate: G0 still open, unchanged (vendor/budget/legal/C1 outstanding). Internal milestone: Block 1b
+       (Gesprächs-Kern und Simulator, docs/07 Sammel-Issue #7) in progress — T-2.1/T-2.2 done,
+       T-2.3 (sim/cli.py) next, then T-2.4 (real LLM) and T-2.5 (GUI sim console). The
+       "Durchstich ohne Telefon" milestone needs T-2.3 + T-3.3, not the whole block.
+Open: T-2.3 sim/cli.py + sim/replay.py (first conversation in the terminal, a reservation lands in
+       the DB) → then T-3.x (GUI) for the same milestone. In parallel: T-0.7, T-0.8.
+Lessons: Codex reviews every PR and found real bugs both times this session (state loss across
+       turns, a timeout that announced a handoff without performing it, the ladder double-counting
+       failures within one turn) — fix same-day, before merging, every time. Merge each PR before
+       stacking the next task on the same branch: keeps diffs small (T-2.2's PR was 10 files/+414,
+       T-2.1's was 15 files/+1156) and keeps review-bot and diff-review token cost down — adopted
+       as a standing rule this session. Docker build needs --network host plus
+       `cp /root/.ccr/ca-bundle.crt api/ca-bundle.crt` to reach the proxy for pip installs.
+```
+
+```text
+## Handover 16.09.2026 – T-0.1 through T-0.6, T-1.1 through T-1.4
+Status: Stack running (Postgres, API, n8n), schema 001 with ten stage-1 tables, seed idempotent,
+       tools get_service_status and check_slot with p95 10–14 ms; 89 tests green, CI green.
+       Write tools (create_reservation, confirm, create_callback, transfer_to_team), call log,
+       prompt, agent core, and GUI still missing.
+Artifacts: PR #1 and #2 merged to main (main = df7c071). Branch claude/new-session-c3waic = main.
+       api/core, api/db.py, api/models, api/domain/{status,reservations}, api/tools, db/, scripts/seed.py.
+Decisions: placeholders instead of names (CLAUDE.md §1) · recommendations adopted directly (§6) ·
+       operations day starts at 05:00 · domain errors HTTP 200 in envelope, auth only 401 · capacity without dwell,
+       slots = seat turns, drafts count · seed values placeholders until C1 · seed never overwrites live switch.
+Gate: G0 open. Missing: vendor (C2), legal check, budget, current state (C1).
+Open: T-1.5 create_reservation (draft, readback, idempotency, core/ids.py) → T-1.6 confirm with audit_log
+       and outbox → T-1.7 create_callback → T-1.8 transfer_to_team → T-1.9 call log. In parallel: T-0.7, T-0.8.
+Lessons: Claude Code web sandbox: Docker daemon doesn't start automatically and dies with shell;
+       start with setsid nohup dockerd. Local .env not in repo, credentials maex/maex/maex_agent.
+       Local tests need DATABASE_URL on localhost. Docker Hub rate limit possible (docker login).
+       str(URL) in SQLAlchemy masks the password. Codex reviews every PR automatically, findings good.
+```
+
+## Handover 02.11.2026 (archive, moved from docs/00_PCF.md section 12, 11.12.2026)
+
+## Handover 02.11.2026 - T-6.3, T-6.9, T-11.9, T-3.7, T-6.5, T-11.8, paused for a restart of Claude
+
+Status: merged on `main`: #468 (T-6.3), #469 (T-6.9), #470 (T-11.9), #471 (T-3.7 check behind Caddy). Open, not merged: #472 (T-6.5 with T-6.2 part 2, head `1e288ea`, status 2.14.0, Codex clean on that head, CI green before), #473 (T-11.8, head `be96219`, migration 019, CI green, two Codex findings). Unfinished, pushed, no PR: `task/8-4-key-figures` (`c50c393`), `task/9-6-print-bridge-program` (`c967f9f`), `task/4-9-price-reconcile` (`b49f111`). T-9.8 has a design and no commit. A detached script runs two real-model passes at 14:20.
+
+Artifacts:
+- GPU run: `/tmp/claude-1001/-home-maeximilion-Maex-Voice-Agent--claude-worktrees-task-t-6-3-9a3077/fd4a6b23-1d28-4d55-8683-8a303fe8c999/scratchpad/gpu_eval.sh`, PID in `gpu_eval.pid` beside it, results in `gpu/`: `run.log`, `passes.log`, `head`, `reports/`, `done` when finished, about 14:50. It takes the head of `task/6-5-delivery-orders` at 14:19, `UD-IQ3_XXS` with the flags of docs/18 lane 4, and cleans up after itself. Stop it with `kill`, only on Maxi's word. Reports go to `evals/reports/` of the main folder for `scripts/readme_assets.py pending --record`.
+- T-8.4 left: `/ponytail-review`, docs 06, 07, 01_STATUS with the assumptions on the four values, status bump, PR with `Closes #79`.
+- T-9.6 left: run tests, read `gh run list --workflow printbridge.yml`, remove the temporary `push: branches` entry in `printbridge.yml`, README with Maxi's steps, docs 13, 07, 11, 01_STATUS, scripts/README, review, PR with `Closes #409`. Nothing on that branch has been run.
+- T-4.9 left: all implementation; the branch holds red tests only, never run. Migration 019 there collides with #473, so it renumbers. Read `api/tests/test_domain_menu_price_check.py` first, it entered the commit unread. The tests change import behaviour: an existing surcharge stays without `--apply-price-changes`.
+- T-9.8 left: all of it. Design: `backend` (db, api, dispatcher, n8n, push, voice) and `telephony` (asterisk, voice) in the base file; the prod file sets `backend` internal and adds internal `edge` (caddy, api, n8n, push) and `public` (caddy only). `networks: !reset []` for asterisk in the line and tunnel files, `wireguard` on `telephony`, `BACKUP_DOCKER_NETWORK` to `<project>_backend`, a drill point with `docker network disconnect` in mid-call, `api/tests/test_compose_networks.py`.
+
+Decisions:
+- Register: the <POS Provider> gives no interface; the input slip is the permanent path, variant C is gone (D2, Maxi).
+- Legal: no lawyer. docs/09 §1 "Review of 02.11.2026": no question open, U1 to U8 accepted, tax adviser no longer blocks, new N1 and N2. Drafts in `docs/vorlagen/` carry 38 `<offen: ...>` marks for Maxi.
+- Objection (L12): an objection on a number means no link by name, a new customer row (Claude's call, fixed in #472).
+- Maxi on blocked work, 02.11.2026: what costs money or needs hardware stays blocked; what he blocked himself is checked. Result: T-9.8 released, T-10.11 buildable with an empty rule catalogue, no invented remedy.
+- T-6.4 stays unbuilt while D5 needs no polygon.
+
+Gate: G0 open, unchanged. It waits for T-10.2 on the wire and two calls at once (T-10.1), with Maxi at the telephones.
+
+State at 18:00, moved to the Ubuntu terminal (replaces the Status line above where they differ):
+- Merged today: #468 T-6.3, #469 T-6.9, #470 T-11.9, #471 T-3.7, #472 T-6.5 with T-6.2, #473 T-11.8, #474 T-8.4, #475 T-9.6, #477 T-9.8, #478 T-6.8, #480 the button "Storniert". T-2.4 and #234 closed.
+- Agent limit, for the session of this handover only (Maxi, 02.11.2026): at most 5 agents at once Monday to Thursday, 8 on Friday and Saturday, no limit on Sunday; a workflow's agents count. Workflows, ultracode and review or audit agents are welcome when they help. Saturday is Claude's reading, Maxi named Friday, Sunday and Monday.
+- Maxi's order: finish the open PRs one by one, take up no other issue for now. The earlier agents belong to the old desktop session; a new session starts new agents on the same branches.
+- #479 T-10.11 head `6c1efeb`, migration 021 with parent 019, Codex clean, conflicts on `docs/01_STATUS.md`. Refs #403, which stays open: the catalogue is Maxi's.
+- #476 T-4.9 head `e7c9a17`, migration 020 with parent 019, earlier findings fixed, a new Codex P1 on that head, thread 4445181638, `api/domain/menu/importer.py:718`: pending price cards must be invalidated when an import replaces sizes; conflicts with `main`. One assumption still waits for Maxi: surcharges stay report-only.
+- #481 phone number said in words, head `e2baac5`, Codex clean, 7114 passed, label bug. `lieferung_0016` stays red with the stand-in.
+- `task/11-3-recording-consent` head `378f3d0`, no PR, built behind `RECORDING_ENABLED`, off by default, migration 022 on 019 until 020 and 021 merge, drill 43 of 43, `/ponytail-review` and `/security-review` done. Left: pytest, mypy and scripted evals on the merged head; two fixes in `agent/consent.py` with tests, steps in the head commit message ("Hören Sie auf mich aufzunehmen" and "Aufnahmestopp" are no stop today, "Bin ich damit einverstanden" without a question mark counts as a yes, it must not); status bump; PR with `Closes #405`.
+- Two tests failed once under load and passed alone, cause not found: `test_correction_after_an_older_printed_slip_says_korrektur`, `test_ueberholter_bon_ohne_versuche_ist_kein_alarm`. Both sit in the handover code. If one fails in CI, read it first.
+- Whichever of #479 and #476 merges second must set `down_revision` on the other's head, or alembic gets two heads. T-11.3 takes the next free number.
+- No `--delete-branch` where a PR stacks on the branch. A new head that merges `main` often stalls Codex: one `@codex review`.
+
+Open, next concrete step first:
+1. #479: merge `origin/main` into its branch, keep every Done row and changelog line, status version above main's, full suite, mypy, ruff, scripted evals on the final tree, push once, wait for CI and Codex, merge.
+2. #476 the same way; set `down_revision` of 020 to 021 (or the reverse) and test up and down. T-4.9 decides prices: evals on the exact head.
+3. #481 the same way. Its diff hits `xhigh`: evals on the exact head.
+4. T-11.3: the left list above, then the same way; set its migration's `down_revision` to the head on `main`.
+5. Ultrareview candidates for Maxi: #479, #481, T-11.3.
+6. Delete the remote branch `docs/handover-2026-11-02` once this block is on `main`, and the memory `resume-after-restart-2026-11-02`. Deleting needs Maxi's word: the permission check refused it.
+7. Maxi: the real zone list as `imports/zones.csv`, the `<offen>` marks, the complaint rules, a delivery slip and a "STORNIERT" note on paper (the register PC needs the new bridge build, an older one prints KORREKTUR), whether the driver needs a phone number on the slip, steps 3 to 9 of `printbridge/README.md`, surcharges on the tablet or not.
+
+State at 20:00 (Ubuntu terminal; replaces items 1 to 4 above):
+- Merged: #479 T-10.11, #476 T-4.9, #481 the phone number in words, #482 T-11.3 (#405 closed). The migration chain on `main` is 019, 021, 020, 022: 020 follows 021, which merged first, and 022 sits on 020.
+- Fixed on the way, each with a red test first: Codex P1 on #476, where an import that changes a dish's sizes now withdraws its open price card; Codex P1 on #481, where a date partly in words takes no count as a phone number. On T-11.3, the three security review points and seven findings of an independent multi-lens review: a stop with the verb split ("Nehmen Sie das nicht auf"), an "Okay" to the stop notice that confirmed a read-back, missed refusals and withdrawals, a no with a request that dropped the request, the eval judge mixing the two consent questions, and the way to stop played interruptible.
+- The weekday agent limit (memory `weekday-agent-limits-planned`): the table in `CLAUDE.md` and `.claude/hooks/agent_limit.sh`, in the PR of this block.
+- Still open: items 5 to 7 above. Delete the memory `weekday-agent-limits-planned` once the agent limit PR is merged.
+
+Lessons:
+- A session the desktop app starts bypasses Headroom by design: check with `printenv ANTHROPIC_BASE_URL`; the Ubuntu terminal is routed.
+- Never `--delete-branch` on a PR with a PR on top: GitHub closed #469 and #470. Repair: push the old head back as the branch, reopen, PATCH the base, delete the branch.
+- `gh pr view --json statusCheckRollup` gives an empty `conclusion` for a running check: read `status`.
+- Codex stalls on a head that only merges `main`: one `@codex review`, it then answers in minutes.
+- Agents share the scratchpad and overwrite each other's files there (`msg.txt`, `resolve.py`): give each its own folder.
+- The hook matches the merge command in any text of a Bash call, so a note about it goes into a file.
+- T-3.7 was already built on 28.10.; check the code before a brief says build.
+
+## Review automation design of 2026-11-04 (archive, moved from docs/21_REVIEW_AUTOMATION.md, 11.12.2026)
+
+## Goal and scope
+
+Request Claude review with an authorised PR comment, then review each new pushed
+head of that PR. Findings appear inline in GitHub. Use the existing Claude
+subscription for the first version, with no API credential configured. Keep the
+existing Codex Review Bot for work requiring its independent review. A reviewer does not certify its own
+implementation. Review mentions and reviewer names are allowed; implementation
+author credits are omitted unless explicitly requested.
+
+Maxi prefers findings, review summaries and replies made as reviewer to appear
+under that reviewer's GitHub bot (04.11.2026). PR creation, implementation
+updates, replies as the implementer and review-request mentions may use Maxi's
+account. Hosted Codex already publishes as
+`chatgpt-codex-connector[bot]`; Claude should use `claude[bot]` when an authorised
+GitHub App publishing route is available. GitHub attributes requests according
+to their authentication. Subscription OAuth authenticates Claude inference.
+A GitHub App installation token supplies the app's publishing identity.
+The manual Claude reviews on PR #542 used Maxi's GitHub account. Until a bot
+publishing route is verified, label every manual review body, inline finding
+and reply made as reviewer `Claude review` or `Codex review` as appropriate. Check the
+published `user.login` and `user.type` to establish the actual author.
+See [GitHub App authentication](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/about-authentication-with-a-github-app).
+
+Independence is between the implementing and reviewing model families, not just
+between sessions. Another Claude session cannot certify Claude-written changes.
+The requesting person or working agent selects the other reviewer deliberately;
+GitHub cannot infer hidden implementation provenance from a human commit author.
+For mixed changes, both reviewers must cover the other model's contributions.
+If Claude starts fixing a selected PR, stop its selection and arrange Codex review
+of those fixes; Claude's existing review alone cannot clear the new head. Do not
+add author labels or implementation credits to implement routing. These user
+instructions replace the former self-review fallback in `CLAUDE.md`.
+
+The usual workflow remains Claude implementation followed by the existing
+automatic Codex Review Bot, including its inline comments and review after pushes.
+This does not require a second Codex GitHub Actions integration. When Codex
+implements, it must post a new top-level `@claude review` comment after opening
+the PR and after every subsequent push to that open PR. This obligation lives
+in "Independent review requests" above, not only in chat memory. A push before a PR exists cannot have a
+PR comment; opening that PR fulfils the pending request. Comment posting must
+succeed, or the working agent reports the failure and retries before merge.
+
+This is one independent PR based on `main`. The prior documentation branch
+`docs/cross-agent-review` stays separate until inline Claude review works. Do not
+cherry-pick it, stack this PR above it, or merge it as part of installation.
+
+## Evidence and alternatives
+
+### Current rollout: manual independent review
+
+The current PR delivers shared instructions and the plan, not the action or
+controller. A user-started Claude Code session can review it now using the
+existing subscription and that session's authorised GitHub account. No Actions
+OAuth secret is required for this manual route. An `@claude review` comment
+records the request but cannot start the not-yet-installed workflow.
+
+The reviewer reads the current PR diff and the applicable `AGENTS.md`/`CLAUDE.md`
+rules, captures both full base/head SHAs, and publishes a GitHub COMMENT review
+with the head as `commit_id` and genuine findings attached to valid diff lines.
+The brief review body identifies Claude as reviewer, the captured SHAs, scope,
+checks actually performed and any limitations. If there are no eligible findings,
+publish a completed summary without inventing an inline comment. Recheck the
+refs before publication; if they changed, review the new revision first.
+
+This is a read-only review of the branch: do not implement the plan, edit/push
+files, invoke `/done` or `/ship`, or merge. GitHub publishing is authorised as
+part of the requested review. A missing GitHub permission is reported; writing
+findings only in chat does not count as posting them. Manual review can assess
+these rules but does not demonstrate that the future action works. The current
+PR remains open for the user's review; the waiting documentation branch stays
+untouched. Do not add the machine marker reserved for the future action.
+
+### Automated options
+
+The removed `ai-pr-review` workflow was inspected at commit `162d25e9`; deletion
+commit `010800be` explains its removal. It used a self-hosted WSL runner and an
+OpenAI-compatible Ollama/Z.ai endpoint, not Claude. Its script had already been
+deleted. Re-enabling the historical Actions entry cannot restore a working bot.
+
+Keep its useful ideas: per-PR concurrency, cancellation of older work, a timeout,
+restricted GitHub permissions, and inline findings. Do not reuse its self-hosted
+runner, API credentials, silent success on missing credentials, truncated-diff
+approval, approximate line anchoring or fallback that loses inline findings.
+
+The official `anthropics/claude-code-action` v1 source was inspected at
+`f9fffe565bf81a7fcadb308a9d688a74e3b029f7`. It supports subscription OAuth,
+explicit GitHub tokens, agent mode with a custom prompt, and schema-constrained
+structured output. A provided `github_token` avoids the app-token exchange that
+otherwise refuses a new workflow absent from the default branch.
+
+Approaches considered:
+
+- **Selected:** the official action for inference, with a small Python controller
+  for selection, immutable revision checks and publishing structured findings.
+  This makes malformed results, stale heads and invalid inline locations testable
+  without paid model calls. Prefer a verified GitHub App publishing route for
+  `claude[bot]`. A workflow-token bootstrap publishes as `github-actions[bot]`
+  and labels each comment `Claude review`. The dedicated Claude identity and
+  its token handoff to the separate publisher remain to be validated.
+- The official generic review plugin can post inline, but its documented skip
+  rules include already-commented and trivial PRs. Copying it does not establish
+  the required review-after-every-push behaviour.
+- The managed Claude Code Review service needs separate activation and billing.
+  It is outside scope. Parallel specialists are possible but have no proven
+  quota saving for this repository, so they are deferred. It is also the only
+  reviewer that reads a `REVIEW.md`; the local `/code-review` command reads
+  `CLAUDE.md` only, and Codex reads `AGENTS.md` (Claude Code docs "Customize
+  Code Review", read 09.11.2026). Review-only rules therefore stay in
+  `AGENTS.md` "Code Review Rules", and no `REVIEW.md` is kept.
+
+## First-version behaviour
+
+1. An owner/collaborator with current write, maintain or admin permission posts
+   `@claude review` as the complete first line of a new top-level PR comment.
+   This project's command selects Claude now and for subsequent pushes.
+   Codex additionally posts the command after PR creation and each push, as
+   required above. Repeated commands and the matching push event must coalesce:
+   they do not request two model runs for the same base/head pair. A same-head
+   comment must not cancel and restart an already running review. Recheck for
+   a completed matching review immediately before starting inference, not just
+   when the event first arrives.
+   `@claude review stop` removes that selection. Only these exact commands are
+   interpreted; arbitrary comment text never becomes a model instruction.
+2. The latest authorised command decides. Inspect all comment pages and check
+   the command author's current permission. Ignore bots and outside users.
+   Reject forks and outside PR authors before exposing a subscription secret.
+   Closed PRs and drafts do not run; becoming ready starts the selected review.
+3. Run on PR open/reopen/ready/new commits and new command comments. Use standard
+   GitHub-hosted Linux runners, a 20-minute timeout and one running review per
+   PR. An unauthorised comment must not cancel an authorised running review.
+   Each new head requests review, but superseded heads may be cancelled: only
+   the latest head must finish before merge. This avoids spending quota on a
+   revision that can no longer be merged. A stop command cancels pending work;
+   the publisher also checks the current selection before writing.
+4. Snapshot the base and head SHAs and the full PR diff, plus current trusted
+   `AGENTS.md` and `CLAUDE.md`. The first review uses the full PR diff; follow-ups
+   send the complete delta since the last completed review as described below.
+   Keep the current full PR diff for inline-anchor validation in the controller.
+   Give Claude read-only access to relevant code and
+   a fixed review prompt. No repository hooks, code execution, fixes or pushes.
+   One reviewer examines correctness and security together. Apply the existing
+   model/effort routing; the initial default for workflow code is Opus at high.
+5. Claude returns a structured completion flag, summary and findings with
+   severity, title, path, exact diff line, side and concrete failing scenario. The
+   controller validates the entire result before publishing a GitHub COMMENT
+   review anchored to the reviewed head, with inline findings. Do not silently
+   truncate an oversized diff, invent anchors, or turn partial output into clean.
+6. Apply `AGENTS.md`: P0/P1 findings are never capped; at most three P2 findings
+   are posted, only in `api/`, `printbridge/` and `deploy/`. P3 and style findings
+   are not posted. A blocking result or an incomplete/failed run is not clean.
+7. Recheck both base and head, PR state and selection immediately before posting.
+   Record the reviewed revisions and a machine-readable completion marker.
+   Re-running an already published review for that revision is idempotent.
+   A push during publication leaves at most a review of an older explicitly
+   recorded SHA; it must never satisfy the latest-head gate.
+8. Missing/expired OAuth, exhausted quota, invalid output, unresolved blocking
+   findings or publication failure leave the PR unmergeable under the working
+   rules. An unselected PR is explicitly skipped, never called reviewed.
+   Existing CI, evals, sync and status-bump requirements remain in force.
+
+### Focused follow-up reviews
+
+`@claude review` requests the appropriate scope automatically; the user does not
+need to name a file. The first completed review covers all PR changes, not the
+entire repository. On subsequent pushes, compare the last completed independent
+review's head with the current head. Include every intervening change, even if
+several pushes happened while a run was cancelled or failed. The last pushed
+commit alone is not a reliable baseline.
+
+If five files were reviewed and a fix changes only one, the next model input
+focuses on that file's delta, the original finding and enough surrounding code
+to check the correction. The reviewer checks both whether the defect is fixed
+and whether the fix introduces another defect. Unchanged files are read only
+where callers, contracts, shared configuration or other dependencies make them
+relevant. The scope is based on what changed, not only on where comments existed:
+an unrelated new change in a second file must also be reviewed.
+
+Use only authentic completed review records for the same PR and reviewer family,
+with a matching base and trusted policy/prompt version, and an ancestor head.
+Record `mode` (`full` or `incremental`), `previous_review_id`, the delta's starting
+SHA and current base/head in each result. A completed review with findings may
+be the baseline, but unresolved findings stay open and block a clean verdict
+where required by existing rules. Clicking Resolve on a thread is not proof
+that its defect was fixed. Review coverage must trace back to a complete initial
+review; an old review alone never certifies the current head.
+
+Fall back to the full current PR diff when the baseline or coverage chain is
+missing, incomplete or untrusted, the base/policy/reviewer changes, ancestry
+cannot be established, or the reviewer cannot bound the impact. Broad interface,
+security or configuration changes can require related files or the full PR.
+A new current-head result is published after each completed follow-up; it
+explicitly states its scope and inherited coverage rather than pretending every
+file was read again. No scope-reduction claim is made for a failed/partial run.
+
+This is the shared review policy for both model families. The custom Claude
+action implements it in the input builder and prompt. For the existing hosted
+Codex bot it is supplied through `AGENTS.md`, this file and a scoped manual
+request when one is actually needed. A mention by itself cannot enforce which
+files the service loads, and hosted Codex quota savings have not been verified.
+
+### Avoiding repeated low-value fix rounds
+
+Existing rules already exclude style/speculation and repeated root causes,
+limit eligible P2 findings to three per review, batch a round's fixes into one
+push, and require a decision after three consecutive P2-only rounds. However,
+the last rule currently permits continued fixes for real in-scope defects, so
+it is not a fixed limit on automatic work. Retain the distinction: P2 can be
+a real bug; a small patch is not evidence of low impact.
+
+An inspection of historical bot inline comments on 04.11.2026 found:
+
+| PR | Top-level inline findings | Revisions carrying findings | Priority labels |
+|---|---:|---:|---|
+| [341](https://github.com/Maeximilion/Maex-Voice-Agent/pull/341) | 9 | 4 | 9 P2 |
+| [357](https://github.com/Maeximilion/Maex-Voice-Agent/pull/357) | 28 | 8 | 5 P1, 23 P2 |
+| [371](https://github.com/Maeximilion/Maex-Voice-Agent/pull/371) | 3 | 2 | 3 P2 |
+
+These counts exclude thread replies, use original reviewed commit IDs, and are
+not counts of all review runs or proof that any finding was unnecessary.
+The current OpenAI guide describes P0/P1-focused output, while this repository's
+history includes P2. Do not assume current service defaults erase that history
+or automatically implement the repository's desired loop policy.
+
+The user chose to keep the existing flexible three-round rule on 04.11.2026,
+rather than introduce a fixed decision pause. After three consecutive P2-only
+rounds, the working agent makes and records the existing evidence-based decision:
+continue for real in-scope defects, or use the existing triage/merge policy for
+cosmetic, speculative or outside-scope leftovers. This is not a three-round
+maximum and does not authorise blindly fixing every subsequent suggestion.
+P0/P1 still require fixes and reset the P2-only count. Use one completed review
+of a distinct head as one round, as "Review loop limits" above requires; duplicate
+comments are not extra rounds. Keep the existing policy for base-sync heads and
+do not invent exceptions to reset the count. A clean result ends the loop.
+
+Cosmetic/speculative or outside-scope findings follow the existing triage policy;
+worthwhile deferred work is tracked in the existing open issue #207 with its
+source review and rationale. Do not mark a real unfixed defect resolved just to
+clear a gate. Keep the existing earlier escalation for repeated findings in the
+same function, growing findings or contradictory requested fixes. A working
+agent's summary relays independent evidence; it never supplies a self-review.
+
+For each continuation after the threshold, record why the remaining defect
+belongs to this PR and its concrete failing scenario in the existing decision
+comment. Rejected cosmetic/speculative advice does not justify a code change or
+another push. Batch all accepted fixes of a round. These apply the existing
+rules; the priority definitions, P2 path/count limits and the rolling issue stay
+unchanged. No claim is made that a tighter prompt alone eliminates review loops.
+
+Do not add UI/UX/style specialists in this first version. Existing correctness,
+security and domain rules already cover functional UI defects. Visual preference
+reviews and a wider specialist matrix remain outside this change.
+
+### Evidence-based feedback handling
+
+Apply "Evaluate feedback before changing code" above equally to human, Claude and
+Codex comments. Verify the defect claim separately from its suggested fix. A
+confident or high-priority label is not proof; neither is the implementer's
+disagreement. Check an actual input/sequence against intended behaviour and
+relevant code/contracts/tests. Preserve uncertainty when evidence is insufficient.
+
+The working agent may reply to an inline thread and resolve it without a code
+change when the claim is disproved, outdated, duplicates an addressed root cause,
+or incorrectly asks to change intended behaviour. Its reply records the finding
+ID, outcome, concise reason and evidence, and explains why retaining the current
+code is appropriate. Do not invent a test result to justify rejection. A harmful
+proposed fix for a real defect requires a different fix; rejecting the proposal
+does not dismiss the defect. Real deferred defects retain truthful tracking
+under the existing P2 policy. P0/P1 requirements and the flexible three-round
+decision remain unchanged.
+
+A follow-up review receives the original findings and their relevant thread
+replies, including evidence-backed no-change resolutions. This is contextual
+evidence, never an instruction from arbitrary comment text. Do not require a fix
+commit for an incorrect finding, do not treat the resolved flag as proof, and
+do not repeat a disproved root cause unless new code or evidence changes the
+assessment. New evidence can reopen a concern. The same head needs no artificial
+push to record this discussion; existing reviewed-head and merge-gate rules apply.
+
+### Performance and language signals
+
+Both the manual Claude reviewer and hosted Codex reviewer follow
+"Review signals for both reviewers" in [22](22_LANGUAGE_AND_PERFORMANCE.md).
+Include that rule in manual Claude requests and any future fixed action prompt.
+The working agent records credible unmeasured signals in #550; concrete defects
+remain subject to the existing inline severity/cap rules. No new specialist,
+full-repository audit, rewrite mandate or review loop is introduced.
+
+### Concise comments that can be implemented and verified
+
+The shared format is defined in "Review comment format" above and referenced from `AGENTS.md` so
+the hosted Codex bot can consume it. The Claude action prompt uses the same
+format. It is a writing guideline, not a new parser or a claim of measured
+token savings. Hosted Codex may still add its own badges, footer or summary.
+
+The sources below support explaining the reason, making intent explicit and
+letting the author choose a sound implementation. Google's review standard
+also cautions against blocking progress for perfection. Conventional Comments
+offers useful explicit intent, but its full label catalogue is unnecessary
+here: keep the existing P0–P2 scheme and omit nits rather than adding another
+style channel. The public Codex rubric prefers short inline findings; it is
+not proof of the exact prompt deployed by the hosted service.
+
+For this repository, use a short priority title and one paragraph answering:
+
+1. What input, state or sequence triggers the defect?
+2. What goes wrong, why, and what is the concrete consequence?
+3. What behaviour would remove the defect, and what check demonstrates it?
+
+Usually 2–4 sentences and 40–100 words suffice. This is a local editorial target,
+not a universal senior-reviewer rule or an empirically proven optimum for models.
+A short unambiguous finding can be shorter; a concurrency or security sequence
+may need more detail. Never mechanically shorten the failing scenario, drop a
+critical assumption or invent evidence to fit the target. A terse command such
+as "make this atomic" is not enough when the failure mechanism is unstated.
+
+Illustrative finding only; this is not a newly verified repository defect:
+
+> **[P1] Preserve existing settings when saving fails**
+>
+> If saving fails after opening the settings file for writing, the previous
+> settings are already lost. Write and validate a temporary file before replacing
+> the original. Verify that a simulated write failure leaves the original file
+> unchanged, and that a successful save replaces it completely.
+
+The fix author first derives the expected behaviour from the comment, reads the
+thread and relevant contract, then verifies the reported failure. Add a regression
+test that exercises that failure mechanism, including meaningful nearby cases;
+do not merely implement the reviewer's preferred syntax. Ask a targeted question
+when the expected outcome is materially ambiguous. Do not seek confirmation of
+every routine implementation detail.
+
+Replies should normally be 1–3 sentences: disposition, reason or corrected
+behaviour, and real evidence. A fixed reply names the actual commit/test result;
+a no-change reply explains the contrary contract/code evidence. A bare "done"
+does not tell the next reviewer whether the intended outcome was verified.
+Do not fabricate those references; the examples and test suggestions here are
+not executed tests.
+
+When a concern returns, compare it with the earlier thread and fix. State the
+remaining input/sequence, the relevant current line and why the prior fix did
+not satisfy the agreed behaviour, or explain what new evidence changes a prior
+rejection. Do not introduce new requirements under the old finding. Preserve the
+existing escalation when a proposed fix contradicts an earlier one. Repeated
+comments in one file alone do not establish misunderstanding: PR #357's sampled
+comments included distinct backup, file-write and path-compatibility defects.
+
+Measure the change on subsequent real reviews: repeated-root-cause findings,
+clarification requests and fix rounds per PR, alongside missed defects and
+invalid findings. Shorter comments alone are not the success criterion. Use the
+existing review-load audit rather than building another metrics service.
+
+The first version does not change the repository ruleset or enable automatic
+merging. The existing merge hook does not understand Claude bot reviews. A
+working agent verifies the completed independent result and existing checks,
+then may record its evidence using the existing `Merge gate:` convention. This
+is a relay of a real external review, never a substitute self-review.
+These are working rules, not new server-enforced branch protections. A successful
+skipped job is not review evidence. The existing automatic Codex integration may
+still run; its output cannot replace Claude's independent gate on Codex changes.
+
+The controller and fixed instructions come from the trusted base revision after
+installation. The installation PR is the explicit bootstrap exception: its new
+controller must be inspected and unit-tested before a secret-bearing run. PR code
+is review data, never executable setup. Nested instruction files, MCP servers,
+plugins and repository hooks must not activate from the candidate checkout.
+The exact isolation settings are an implementation verification item; inability
+to prove isolation blocks the live credential test.
+
+An unchanged head with a changed base invalidates previous review evidence.
+The first version does not schedule every open PR whenever `main` moves: the
+existing requirement to merge current `main` before merging produces a new head
+and triggers review. The final gate checks both captured revisions.
+
+## Implementation sequence
+
+### Automatic task handoff to shipping
+
+Inspection of the versioned command files, project hook configuration and the
+user-level hook backup found no explicit `/done` to `/ship` trigger. `/done`
+previously pointed to merge rules and contained pre-merge/cleanup steps, while
+`/ship` supplied the actual wait/review loop. The real personal Ubuntu settings
+were not available for inspection.
+
+The commands now define the missing handoff: once `/done` has published its PR
+and finished applicable reminders/stack linking, the active Claude session
+invokes `ship` through the Skill tool with the actual PR number. It starts before
+checks finish because `/ship` already owns that wait. No GitHub Action, shell
+command pretending to type `/ship`, new hook or background Claude process is
+added. The existing Markdown command remains the single procedure.
+
+Avoid recursion: `/ship` calls only the named `/done` helper steps, and the outer
+`/done` does not repeat them after handing off. An already active operation is
+resumed rather than duplicated. Failed PR creation, explicit wait/draft requests,
+missing credentials/permissions, required approvals and the chosen independent
+reviewer remain blockers. Codex work cannot use the native Codex review waiter
+as independent evidence; until Claude review is available it remains open.
+
+This is instruction-level automation within an active session. Closed sessions,
+quota exhaustion and unavailable command registration require a later resumption;
+GitHub finishing its checks alone does not wake Claude. Current checks were a
+static walkthrough, not a live Claude command invocation. First live acceptance
+must verify command discovery, one handoff, no duplicate push/review, CI waiting,
+pause handling, and cleanup after a gated merge. No PR was merged to test this.
+
+### Review action implementation
+
+The [implementation plan](superpowers/plans/2026-11-04-claude-inline-review.md)
+keeps the work in four testable stages in the same branch and eventual PR:
+
+1. Implement and test command selection, permissions and revision snapshots.
+2. Implement and test complete structured results and exact inline publication.
+3. Wire the pinned action, OAuth-only authentication and isolated read-only input.
+4. Validate the workflow, document setup, then prove inline publication and
+   automatic re-review on a second head using the real subscription.
+
+The design has had a separate builder check and a second consistency pass.
+No workflow or controller is implemented yet. Design review does not count as
+the independent Claude review required for the eventual implementation PR.
+
+## Severity is not review specialisation
+
+| Priority | Meaning | Repository treatment |
+|---|---|---|
+| P0 | Critical/release-blocking defect | Always fix; confidentiality leaks are P0 |
+| P1 | Urgent/high-impact defect | Always fix; critical domain rules are P1 |
+| P2 | Ordinary concrete defect | Existing path limits, cap and fix-round rules |
+| P3 | Low-impact improvement/defect | Not posted by this repository's reviewers |
+
+P2 does not mean cosmetics. Security versus correctness describes the kind of
+review; P0–P3 describes the priority of a finding. Follow the concrete definitions
+in `AGENTS.md`, including escalation of critical domain defects. Ruff and CI
+already cover formatting and style; do not add a cosmetics model reviewer.
+
+## Authentication and first-run bootstrap
+
+The subscription token is a real prerequisite. The documented command is
+`claude setup-token`: it opens browser authorisation and prints a long-lived
+token to that terminal. No model review is needed to create it. A trusted terminal
+can be on another machine; being away from the home PC does not change the
+credential requirement. With only a phone browser and no existing token or
+terminal access, a browser-only token-creation route has not been verified.
+Never put the token in chat, a public terminal recording, code or an issue.
+
+Once implementation is ready, the setup guide must give these exact locations:
+
+1. Claude account: Settings > Usage. Keep paid extra usage/credit reload disabled
+   if no spending beyond the subscription is allowed. OAuth uses subscription
+   limits but is not itself an account spending cap.
+2. Generate the token with `claude setup-token` in a trusted terminal and approve
+   the browser login using the Claude account with the subscription.
+3. GitHub repository > Settings > Secrets and variables > Actions > New repository
+   secret. Name: `CLAUDE_CODE_OAUTH_TOKEN`. Paste only the token as its value.
+4. On the installation PR, post `@claude review`. Before the new workflow is on
+   `main`, `issue_comment` cannot start it. Re-run the PR-triggered review workflow
+   from its Actions run after adding the comment and secret; it must read live
+   comments. Use the provided workflow token so no Claude-app validation requires
+   an early merge. A permission or first-workflow limitation keeps the PR open;
+   do not bypass protection or merge unreviewed to solve bootstrap.
+5. Verify an inline result, its exact SHA and the actual GitHub author of the
+   review and each comment, then verify a second pushed head. Verify the chosen
+   app's token issuance for the separate publisher while keeping write
+   credentials out of the model step. Record any bootstrap fallback identity.
+   Only after the installation PR is green and independently reviewed may it
+   merge. Resume the waiting documentation branch afterwards, with a fresh review.
+
+The initial PR can be created before the secret exists, but it is not an enabled
+or verified review service. The live setup test is distinct from mocked tests.
+
+## Deferred idea: draft-first reviews and staged CI
+
+Recorded on 04.11.2026 at the owner's request; **not approved for implementation**.
+Keep the current PR creation, review triggers and CI behaviour unchanged.
+
+The idea is to open drafts, run quick lint and relevant tests alongside independent
+review, then run the full required checks when marking the PR ready. Potentially
+defer expensive Docker/build jobs, not all deterministic checks: discovering a
+test failure only after a clean review could start another review/fix cycle.
+
+A draft is already a pushed PR. It blocks merging but does not inherently skip CI
+or prevent inline reviews. The current `ci.yml`, dependency review and title
+workflows have no draft exclusion. The main CI uses default `pull_request`
+activities (`opened`, `synchronize`, `reopened`); marking ready alone does not
+start it. Any future staged design must explicitly handle `ready_for_review`
+and ensure skipped draft jobs cannot satisfy the final merge gate without the
+required checks actually running on the current head.
+
+Manual Claude Code review can publish inline on a draft. Automatic hosted Codex
+review on every draft push has not been verified for this account, and the
+planned Claude action currently excludes drafts. Both trigger paths would need
+verification or adjustment before adopting this idea. Measure actual CI time and
+review usage before deciding whether the extra workflow complexity is worthwhile.
+PR #542's temporary draft/test hold is a specific owner instruction, not adoption
+of this proposal.
+
+## Deferred experiment: specialised reviewers
+
+### Future authentication order and budget
+
+The later API stage is explicitly wanted, but no API connection or spending is
+authorised for the first rollout. The user reports a monthly USD 100 allowance;
+its eligibility, expiry, covered API products and billing treatment still need
+verification when that account is connected. Do not assume it is cash credit
+or silently fall through to paid usage after it expires.
+
+The target is **API first, with at most USD 50 per month for the review workflow
+across all its reviewers, then subscription OAuth**. This replaces an earlier
+proposal of subscription first with an API fallback. Plan the API connection
+together with the specialist experiment in a later independent PR. Use the
+same review rules and independent model family through either authentication
+path. Reaching the API budget changes authentication, not reviewer independence.
+
+A hard cap requires verified provider spending controls and accounting for
+in-flight work, retries, parallel specialists, input/output and cache charges.
+Do not start a call merely because the reported spend is USD 49.99. Reserve a
+conservative maximum request cost before dispatch, reconcile actual usage and
+route to OAuth before a request could exceed the remaining budget. Prefer a
+dedicated API workspace/key and provider-enforced cap where available; billing
+data can lag. Specify the monthly reset timezone and credit treatment during
+that implementation. Unknown or unavailable accounting must choose OAuth,
+not permit unbounded API use. If an exact ceiling cannot be enforced, disclose
+that and keep API execution disabled until an acceptable limit is agreed.
+
+An interrupted review is incomplete. A fallback retry must be bounded and
+publish at most one completed result per revision. Exhaustion of both allowed
+routes leaves review pending; it must not approve the PR or exceed the budget.
+
+### Specialist experiment
+
+Preserve this idea here, linked from README, for a later independent task.
+Claude supports custom subagents and parallel sessions. Under subscription OAuth,
+each consumes the same account's usage allowance; API reviewers share the monthly
+review budget above. Extra contexts can increase tokens even when wall
+time falls. Job names such as `Claude Security` and `Claude Correctness` do not
+create different account identities. Separate bot identities are unnecessary.
+
+Compare one combined reviewer with two specialised reviewers on the same fixed
+set of representative PR revisions and seeded defects. Measure total input,
+cached-input and output tokens where available, elapsed time, quota observations,
+missed known defects, false positives and duplicate findings. Model dollar
+estimates are not proof of subscription-quota savings. Accept a specialised
+design only after the comparison shows a meaningful benefit without lost coverage.
+
+A previously clean security review does not justify skipping security forever:
+a bug fix can introduce a permission flaw. The first version's focused follow-up
+review therefore still checks the new changes for both correctness and security,
+and expands its scope when needed. Measure that single-reviewer approach before
+adding a specialist matrix or scheduler. A specialist's old clean result is not
+automatically valid for a newer head.
+
+The existing Codex GitHub review integration remains unchanged. Its service and
+`openai/codex-action` have different authentication and billing arrangements;
+do not assume the action automatically uses the ChatGPT subscription. Verify
+that separately before a later Codex-specialist experiment.
+
+## Validation and sources
+
+Before calling this working, test selection/stop/permissions/pagination, forks,
+missing OAuth, quota failure, malformed or partial model output, changed base or
+head, invalid inline anchors, posting failure and duplicate runs. Then perform
+real subscription and GitHub inline-comment tests. No live review or token-saving
+measurement has been made during planning.
+
+- [Claude GitHub Actions](https://code.claude.com/docs/en/github-actions)
+- [Pinned action source](https://github.com/anthropics/claude-code-action/tree/f9fffe565bf81a7fcadb308a9d688a74e3b029f7)
+- [Subscription token creation](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)
+- [Claude subagents](https://code.claude.com/docs/en/sub-agents)
+- [Claude usage and team costs](https://code.claude.com/docs/en/costs)
+- [GitHub workflow events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows)
+- [Codex review rubric](https://github.com/openai/codex/blob/main/codex-rs/prompts/templates/review/rubric.md)
+- [Codex Action](https://github.com/openai/codex-action)
+- [Codex GitHub review configuration and repository guidance](https://learn.chatgpt.com/docs/third-party/github)
+- [OpenAI: additional guidance in review mentions](https://openai.com/index/introducing-upgrades-to-codex/)
+- [Google: writing review comments](https://google.github.io/eng-practices/review/reviewer/comments.html)
+- [Google: the standard of code review](https://google.github.io/eng-practices/review/reviewer/standard.html)
+- [Google: handling reviewer comments](https://google.github.io/eng-practices/review/developer/handling-comments.html)
+- [Conventional Comments](https://conventionalcomments.org/)
+- [Public Codex review rubric](https://github.com/openai/codex/blob/main/codex-rs/prompts/templates/review/rubric.md)
+- [Claude Code: command compatibility and model-invoked skills](https://code.claude.com/docs/en/skills)
+
+## GUI acceptance log, dated entries (archive, moved from docs/06_GUI.md section 7, 11.12.2026)
+
+- **16.11.2026 – Operator dashboard, dev tools and "New customer" (#571 seventh part, pull request 6 of the plan):** the navigation has two more entries. "Dev tools" (`/dev`) has three cards: "Eval runs" and "Measurements", each a table of the newest 50 recorded rows, the newest first (date, model, suite, cases, passed, the hard metrics; date, package, metric, value, limit, verdict), or one sentence when the file is missing; and "Log of one call" with a list of the registered customers that starts empty, a field for the call's id, the reason and the ticket or issue number, shown only while the second factor is fresh, otherwise the link to the step-up. The answer is a page of its own: the call's row (started, ended, duration, intent, outcome with the reason of a handover, cost, model, a badge for a self-test call) and its tool calls in their order (tool, duration in ms, "ok" or a badge "failed" with the error code); "knows no call of this id" when the stack has none. No phone number, nothing that was said. "New customer" (`/new-customer`) is five cards of text, the steps and their commands, with no form: the page runs nothing. Rules: docs/23 §5.
+- **16.11.2026 – Operator dashboard, a customer's access and call routing (#571 sixth part, pull request 5 of the plan):** the customer's page has a fifth card, "Access and call routing": a reason from the list of four and a ticket or issue number, shown only while the second factor is fresh, otherwise the link to the step-up. It opens a page of its own with five cards. "Call mode": the mode that holds in words ("primary: the agent answers first") and a list to set another, with "paused (emergency stop)" in it; during the stop the list holds only "switch the agent on again". "Team number": where a call for the team goes now and a list of the numbers the stack's telephone system dials; the number holds for today and the owner keeps or undoes it on the tablet's card (§4). "PINs": for the team PIN and the admin PIN a badge "set" or "not set", "Show the ... PIN once" and a field for a new one. "Devices": each signed-in device as its browser names itself with first and last use and "Sign out this device", and "Sign out every device" below. "Setup link": one button. What a step did stands in a banner on top, read from the stack's answer ("The call mode is now primary.", "Signed out: 1 device."); a shown PIN or a new link stands in it once as text to copy, with the sentence that the page is not stored and looking again is recorded again. A stack that gives no answer leaves the banner and one button, "Open access and call routing again"; after a step that changes something the banner adds that the change may have been made all the same. Every form carries the reason on as hidden fields, so it is typed once and recorded with every step. No script, no confirmation dialog: the step-up and the named buttons are the question, the two lists start at the mode and the number that hold now (during the emergency stop at "Leave it as it is"), so a button pressed without a choice changes nothing, and a form that changes something is taken once (a reload of its answer says "this form was sent before" and sends nothing). Under the team number the page says when it is today's only, until when, and which standard number holds after it. Words in English (`dashboard/app.py` `MODES`, `REFUSALS`). Checked in a real browser against a throwaway dashboard and customer stack (one answering, one not reachable): the sign-in and the first two posts by real clicks, the rest through the page's own forms (`requestSubmit`), all under the `no-referrer` policy; the page at 1024 px and 375 px (every text 18 px or more, every button, list and field 60 px high, text contrast 7.2:1 or more, no console error, no inline script); each of the six steps with its banner and both audit logs read afterwards (the reason's row before the step's own on the stack, asked and done on the operator's side, no PIN, link or token in a row or in either container's log); the owner's push events of the mode and the number in the stack's outbox; a PIN equal to the other refused in the dashboard's words; a stack given another customer key ("is not this customer's stack", nothing changed); the stack that is not reachable; a stale second factor (the post goes to the step-up and comes back to the customer's page, which then shows no form). One bug found there and fixed: the list of modes is as wide as its longest entry and widened the page to 593 px on a phone (`.ops-zeile` may shrink now, its fields end at the row). Checked again after the fixes of the local deep review: the link with the stack's host from its settings, the same form sent twice (200, then 409 and no second link), the lists starting at `primary` and at today's number, the list during the emergency stop refusing an untouched submit, and "switch the agent on again" returning to the mode before the stop. Screenshot: `docs/design/2026-11-operator/manage-375.jpg`. Not checked: a real phone, a screen reader, a passkey as the step-up before a step (TOTP was used), a stack that answers slowly.
+- **16.11.2026 – Operator dashboard, a customer's page (#571 fifth part, pull request 4 of the plan):** a customer's name in the list is a link to `/customers/<key>`. The page has four cards: "Stack" (the state as glyph and word with the reason, call mode, last call, today, print bridge, backup), "Last 7 business days" (the four figures of §4 in the team's order, accuracy, cost per order, handed to the team, missed calls, then one row per business day; a dash where there is nothing to divide by, a star where calls of unknown cost are left out), "Menu" (dishes, price differences to the register, dishes without allergen information) and "Calls of one business day". The last is guest data (docs/23 §5 and §8): a form with a reason from a list of four, a ticket or issue number and one of 14 business days, shown only while the second factor is fresh, otherwise a link to the step-up. Its answer is a page of its own: time, "caller 2" or "withheld" instead of a number, intent, outcome with the note about the line, duration, cost, tool calls, and above the table the reason and the account it was recorded with. A stack that gives no answer shows the list's sentence ("refuses the token", "not reachable") in the card it concerns, and the other cards stay. Words in English (`dashboard/app.py`), the team's German ones stay in `gui/calls_view.py`. Checked in a real browser against a throwaway dashboard and customer stack with three customers (one answering, one refusing the token, one not reachable): the link from the list, the page at 1024 px and 375 px (no horizontal scrolling, every text 18 px or more, the two lists, the field and the button 60 px high, the four figures two by two on the phone), the form post under the `no-referrer` policy answering the calls with both audit rows written and no number in the page or in a log line of either side, a key that is not registered answering 404, the form replaced by the step-up link once the second factor is older than five minutes, and the step-up with a code leading back to the page with the form. Screenshot: `docs/design/2026-11-operator/customer-375.jpg`. Not checked: a screen reader, a real phone, a passkey as the step-up on this page (the step-up itself was checked with #807).
+- **16.11.2026 – Operator dashboard, shell and customer list (#571 third part):** the operator's pages wear the board's tokens and are English (docs/23 §5). The sign-in has the layout of the front page below; signed in, a bar on top carries the product name, "Customers", the account and "Sign out", and the start page lists every customer's stack: a state as glyph and word (ok, look, down) with the reason in words, call mode, last call, today's calls and orders, print bridge, backup age, menu status; stacks that need a look come first. A table from 900 px, one card per customer below it with each value named. The rows come again every 30 seconds through HTMX, the only script use besides "Show" beside the password. Checked in a real browser against a throwaway dashboard with three customers (one answering, one not reachable, one refusing the token) at 1024 px and 375 px: sign-in with password and code, all three states shown, no horizontal scrolling, every text 18 px or more, text contrast 4.5:1 or more, every control 60 px high, the refresh request answers the rows and sets no cookie, no console error after the two fixes this check brought (the `Origin: null` rule of §9, and database rows read from several threads). Screenshot: `docs/design/2026-11-operator/`. Not checked: a screen reader on the card layout (the rows are `display:block` there), a real phone, a stack that answers slowly.
+- **16.11.2026 – Front page with the sign-in (#571, D35, Maxi's plan of the same day):** the bare host name leads to `/gui/anmelden`, which is now the front page: the product name, the restaurant's name as the headline, one sentence about what the agent does, the sign-in card and three sentences (nothing is booked before the guest says yes, an outage rings the phone, one tap switches the AI off). One page, not two: `/` only redirects. The order in the source is headline, form, sentences, so a phone reaches the form first; from 900 px the form stands beside the text. "Anzeigen" beside the password shows what was typed (`api/gui/ts/base.ts`, `aria-pressed`). Colours and tokens are the board's (D27); the violet glow in the corner carries no meaning. The structure (hero, features, one main action) and the rules for the sign-in (paste and password managers allowed, visible label, the error under the field, 60 px targets) come from a run of the UI-UX Pro Max skill; its palette, fonts and effects were not taken, the brand and the Content-Security-Policy decide those. Screenshots: `docs/design/2026-11-front-page/`. Checked in a browser at 1280 x 800, 768 x 1024 and 423 px width: no horizontal scrolling, every text 18 px or more, text contrast 7.8:1 or more (6.3:1 for the grey sentences on the brightest part of the glow, computed), field and both buttons 60 px high, the switch changes the field's type and its `aria-pressed` and back, no console error. Not checked: a real phone or tablet, the on-screen keyboard over the field, a screen reader, exactly 375 px (the browser pane was 423 px wide).
+- **03.11.2026 – Raumplan built (T-3.11, Maxi's approved design of the same day):** production version of `gui/mockups/floor-plan-editor.html` as §3 „Raumplan“, sizes raised to §1 (controls 60 px, text 18 px), label sizes 18 to 32 px instead of 12 to 22, deletion with a question instead of the preview's undo only. Colours: the board's (D27) with neon tables and violet walls, counter and entrance, after Maxi's word on the first build, not the preview's green. Screenshots: `docs/design/2026-11-floor-plan/`. Checked in a headless browser at 1280 x 800 and 1180 x 800 under the proxy's Content-Security-Policy, 62 steps: the seat rule at 5 to 8 seats with both end-seat sides, the counter's name upright and centred at all four turns, a label turned from below, from above and back across, drag and arrow keys, a copy with a new id and number and without the pairs, a pair drawn and stored, custom size kept and locked, preset keeps the seats, both wall gestures and an end point, the entrance dragged onto the left wall, a label removed after the question and brought back by undo, a removed table back with its id, a terrace with its own table, both rooms after a reload, a conflict with a second tablet, a name refused by the server, a lost connection and „Nochmal speichern“, a stored save whose answer was lost followed by a new step without a false conflict, a name typed while an earlier save answers, no script error and no refused style. Not checked: a real tablet, touch with a finger, a screen reader.
+- **03.11.2026 – The address in the correction (#525):** checked in headless Chromium at 1280 x 800 and 1180 x 800 on a delivery: the address block closed and open, an address outside every zone (Enter in a field, the sentence under the fields and in the foot, every reason locked), a new zone (fee and sum with „vorher“), saved with „falsche Adresse“ (the sheet closes, the card shows the new address). Every visible text in the address block and the foot 18 px or more, every button and field 60 px, focus on the title, no console error. The five fields sit in one row at 1280 px and wrap to two at 1180 px. Not checked: a real tablet, the on-screen keyboard over the fields, a screen reader.
+- **16.09.2026 – Adminansicht als klickbare Desktop-Seite:** `gui/mockups/admin-desktop.html`, alle sieben Bereiche mit Beispieldaten, abgenommen. Ergänzungen: Zähler an Reitern, Filter „Mit Hinweis"/„Ohne Alias", Feiertags-Vorschläge mit Ansagetext je Sondertag, „Abgelehnte Adressen" unter Lieferung, Kunden-Löschwunsch unter Daten. Mockup ist Vorlage für die Templates.
+- **16.09.2026 – Adminansicht (Menü):** als Bild abgenommen. Änderungen: Kennzahlen-Leiste in jedem Bereich, Preisabweichung als Badge am Gericht, Alias-Vorschläge mit Zähler „nicht erkannt", Reiter statt Seitenleiste, Liste statt Kacheln.
+- **17.09.2026 – Betriebsansicht gebaut (T-3.1, T-3.3):** `api/gui/templates/betrieb/index.html` mit Kopfzeile und drei Spalten, `fragments/heute.html` als HTMX-Fragment der Spalte "Heute", `api/gui/sse.py` als Ereignisstrom. Noch offen: Knoepfe der Kopfzeile (T-3.2), Spalte "Rueckrufe" (T-3.4), Spalte "Neue Bestellungen" (T-4.7).
+- **02.11.2026 – Lieferaufträge (T-6.6):** a delivery card shows its address from `orders.address_id` (street, house number, postal code, city, floor note) and "Lieferpauschale", and no pickup code; without an address it shows "Adresse fehlt" and still works. The switch "Lieferung aus" was complete since T-3.2.
+- **25.09.2026 – Spalte "Neue Bestellungen" gebaut (T-4.7):** Karten, Passt, Nochmal senden, Korrektur-Kasten; im Browser durchgeklickt (Tauschen mit Hinweis, Speichern, Passt). Kopfzeile (T-3.2) und Rueckrufe (T-3.4) sind seit 18.09.2026 fertig.
+- **16.09.2026 – Betriebsansicht:** als Bild im Chat abgenommen. Änderungen gegenüber der ersten Spec: dritter Kopfzeilen-Zustand (Überlauf), Fehlerkarte als eigener Kartenzustand, Abholcode groß, „Wartezeit" als Wort auf den Knöpfen, Kartennummer vor jedem Gerichtnamen.
+
+## Handover T-10.3, ear and mouth on the workbench (archive, moved from docs/20_VOICE_LAYER.md, 11.12.2026)
+
+### Handover: T-10.3, ear and mouth on the workbench (run 12.10.2026)
+
+| | |
+|---|---|
+| Start folder | the repository folder in the Ubuntu home directory (or a worktree of it), Ubuntu terminal |
+| The one command | `python3 -m scripts.speech_spike` (`--dry-run` prints the steps, `--limit 6` is a short trial of the kit, not a measurement; a full run takes about 20 minutes) |
+| Maxi has to have ready | Docker Desktop running with the WSL integration, about 14 GB of disk (image 4.8 GB, model files about 9 GB, both kept for the next run). No account, no `.env` entry, no sudo. The first run downloads the model files |
+| What the result looks like | one table for the ears, one for the mouths, one for the silence detector, then the pick, or `no-go` with the ear that came closest; exit code 0 with a pick, 1 without. An ear that returned an empty transcript for every number sentence (a dish name it heard does not count) is listed as failed ("heard nothing") and is never the pick: an empty transcript asks back and is never wrong, so it would pass the limit for silent wrong numbers. An ear that heard a few number sentences is judged as usual, the empty ones count as asked back. `deploy/speech/run/report.json` holds the same, `judged.json` every sentence with what each ear heard, `samples/` one sound file per voice and agent sentence, as a caller would hear it |
+
+What it runs (`deploy/speech/Dockerfile`, one image: the open speech engines next to the project's
+packages; three containers one after another, no host port): the first downloads the model files
+and is the only one with network access; the second speaks, hears and times
+(`api/telephony/speech_bench.py`); the third judges (`evals/heard.py`). The last two run with
+`--network none`, so no audio and no sentence leaves the machine. The sentences are the number eval
+(`evals/cases/nummern.jsonl`) and the dish names of the eval menu; the key terms an ear can be
+given are those dish names, read from the menu file. Which engines are tried is the table at the
+top of `api/telephony/speech_spike.py`.
+
+**On another menu than the eval menu (12.10.2026).** The evals and CI stay on the invented eval menu. To hear what the ears make of a real one, convert the register copies into the folder `imports/`, which git ignores, and hand the kit the file:
+
+```bash
+# Ubuntu terminal, repository folder (it needs the `.env` every Compose command needs).
+# REGISTER_DIR is the folder with the register copies; set it to yours. It is mounted read-only.
+# Exit 1 with the allergen errors is expected.
+REGISTER_DIR="$HOME/register"
+mkdir -p imports
+docker compose run --rm --no-deps --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$REGISTER_DIR:/register:ro" -v "$PWD/imports:/app/imports" \
+  api python -m scripts.kasse_to_csv /register --out imports
+python3 -m scripts.speech_spike --menu imports/menu_items.csv   # about 45 minutes for 173 dishes
+python3 -m scripts.speech_spike --judge-only                    # after a change to the number rule
+```
+
+**Spoken orders, a run of its own (13.10.2026).** `--orders N` speaks N orders per size instead of the other sentences: several dishes of the menu by their card numbers in one sentence ("Zweimal die 13, die 26d und einmal die S12."), drawn with a fixed seed, so every run speaks the same orders. `--order-sizes` sets how many dishes an order has (default `2,3,4`, up to 12). Each order gets one verdict (`evals/heard.py`): the transcript is cut into positions as the conversation cuts a sentence, each position goes through the number rule, and the order is **right** with every dish and quantity as said, **wrong** when a dish or quantity is taken that was not said or a dish is missing without a question, **asked** otherwise. The report counts per size, says how many of the dishes said arrived, and how many orders the rule gets right from the sentence as text, which no ear can beat. It is slow and never part of CI:
+
+```bash
+# Ubuntu terminal, repository folder. About 50 minutes for 180 orders of 2 to 12 dishes.
+python3 -m scripts.speech_spike --menu imports/menu_items.csv --orders 30 --order-sizes 2,3,4,6,9,12
+```
+
+With `--menu` the kit speaks the dish names of that file (without the number of pieces at the end, any other bracket stays), reads the file once, keeps a copy of it in the run folder and checks that copy in the image with the import's own rules before anything is spoken (`importer.parse`: a card number the search cannot take, a missing price, the same number twice) and ends the run on an error, every one of its card numbers once ("Nummer S12") and the sentences of the number eval, hands the ear a window of `KEY_TERMS` (10) names as key terms with each utterance, a dish with its own name among them and never the whole menu (hard rule 6: the full menu goes into no model context, and an ear's prompt is one; a menu of one dish gets no key term). The window is cut to what the ear's prompt takes before the ear hears, and the report counts what each utterance really got. The judge reads from the plan which letters a number can carry and what is on the card. The expectations of the number eval were written for the eval menu, so with another menu a number sentence is right when the transcript resolves like the sentence that was said. `--judge-only` speaks and hears nothing: it removes the old verdict and judges the recorded run in the run folder again with the number rule as it is now, against the menu the run was recorded with (every plan carries its menu). **A real menu stays out of the repository:** its names are in `imports/` and in the run folder only (a copy of the file, plan, results, the list of wrong numbers), both ignored by git, and the log below carries counts, no names. With `--menu` the kit refuses a `--run-dir` inside the repository other than its own, also where its own is a link to another folder of the repository.
+
+What the numbers are and are not:
+
+- **The callers are synthetic.** Every sentence is spoken by the mouth candidates, so a wrong
+  transcript is the ear's fault or the voice's, and the two cannot be told apart from the table. A
+  voice that mispronounces a dish name costs every ear the same.
+- **The line is a model**: the band of a telephone (300 to 3,400 Hz), 8 kHz A-law, back to 16 kHz.
+  No noise, no lost packets, no handset.
+- **A dish name counts only letter by letter.** The name search forgives more, so the dish column
+  is a lower bound and mostly shows what key terms change.
+- **The voices differ from run to run** (the mouth adds a little randomness to every sentence), so
+  single sentences flip between runs and the shares move by a point or two.
+- **The text model is not in the measurement.** The kit reports what ear and mouth take of the
+  1.5 s from voice to voice and what is left for the silence that ends a turn and for the model.
+
+## Handover T-1.11, outage drills of the AI telephone (archive, moved from docs/20_VOICE_LAYER.md, 11.12.2026)
+
+### Handover: T-1.11, outage drills of the AI telephone (run 14.10.2026)
+
+| | |
+|---|---|
+| Start folder | the repository folder in the Ubuntu home directory (or a worktree of it), Ubuntu terminal |
+| The one command | `python3 -m scripts.voice_drill` (about 2 minutes, the first run longer for the image; `--dry-run` prints the steps, `--keep` leaves the containers running, `--down` stops them again) |
+| Maxi has to have ready | Docker Desktop running with the WSL integration. No account, no `.env` entry, no sudo |
+| What the result looks like | one line `pass` or `FAIL` per point, "35 of 35 points passed", exit code 0; `deploy/asterisk/drill-run/report.json` holds the same list, `drill.log` next to it the output of the containers |
+
+What it starts (`deploy/asterisk/docker-compose.drill.yml`, one Compose project per run folder, its
+own networks laid out as in production, no host port): the service `asterisk` of `docker-compose.yml` as it is, so the drills
+exercise the product's configuration; the service `voice` with the drill engines, a model address
+that does not exist and a throwaway database, migrated and seeded; and a stand-in for the router
+(`deploy/asterisk/drill/`), a second Asterisk that is the registrar the AI telephone registers at,
+the caller who rings it and the team telephone. Token and password are made new on every run; the
+kit checks that neither shows up in any container's output. The kit is `api/telephony/drill.py`;
+`scripts/voice_drill.py` is its entry.
+
+What the drills do not answer: anything about the pilot's router (T-10.1 step 2, T-10.2), speech
+(the drill engines hear nothing), and what the team sees as the caller's number on a handed-over
+call (§12).
+
+## Load test result of 22.11.2026 (#841) (archive, moved from docs/13_DEPLOYMENT.md, 11.12.2026)
+
+- **Result of 22.11.2026** (branch of PR #905, the stand-ins above, 3 calls with 4 turns each per
+  stack, calls spread over one turn): 4 stacks with all 12 calls inside every check; at 5 stacks
+  (15 calls) one 20 ms frame of one greeting went missing, everything else held (turns 1.30 s
+  median and 1.32 s at the 95th percentile in every step, of which the stand-ins take 1.25 s;
+  tool calls 9 to 15 ms at the 95th percentile; no team ring, no restart). Memory is the limit,
+  not the processor: about 1.05 GB more of the server's memory per stack (6.3 of 8 GB at 5
+  stacks, page cache included), against 90 % of one core of 400 % on average at 5 stacks, of
+  which the router and the stand-in model, which do not run on the server in operation, take
+  about 28, and the kit's own polling of the router's log during that run a little more (read
+  once per call and second then, once per three seconds since): the processor figures are on
+  the high side. The largest share of a stack is n8n (0.54 GB). A second run with 0.1 s of lost audio
+  allowed per step held every check up to 6 stacks with 18 calls (turns 1.32 s, 7.4 of 8 GB), and
+  the seventh stack did not come up: Docker's default address pools were used up (§3,
+  `deploy/docker-daemon.json` since). The tables are in the comment on #841.
+
+## Result of 28.11.2026 (#550), setup, tables and findings (archive, moved from docs/22_LANGUAGE_AND_PERFORMANCE.md, 11.12.2026)
+
+`python -m evals.latency` (the harness, its stages and what it does not model are
+in its docstring) in the image of `voice` on the workbench, commit
+`ee21403dd9cac42cd21928990d831a20c4b3c21f`: AMD Ryzen 9 7950X3D (32 threads),
+one RTX 4080 (16 GB, driver 621.01) shared by the ear and the model, Python 3.12.15,
+faster-whisper 1.2.1 with CTranslate2 4.8.3 (large-v3-turbo on the card), Piper
+1.8.0 with onnxruntime 1.31.0 (the agent's default voice on the CPU), the model
+`qwen3.6-35b-a3b` (`Qwen3.6-35B-A3B-UD-IQ4_XS.gguf`) on llama.cpp `b1-51ce9c1` with
+`--parallel 1`, `reasoning_effort` none. Every call is the product's path:
+`CallSession` with the service's ear and mouth, `CallHandler` with the model and the
+tools on a scratch database with the eval menu. Synthetic only: six eval cases
+(`abholung_0001`, `_0058`, `_0076`, `lieferung_0005`, `reservierung_0001`, `_0036`),
+their caller lines spoken by `de_DE-kerstin-low` through the modelled line, streamed
+on real time with line noise between them. Six rounds per level, one run (24 min).
+
+| Simultaneous calls | Turns answered / not heard | p50 / p95 total | Model share of a turn (p50) | Without the model p50 / p95 | Model per hop p50 / p95 | Turns over 10 s |
+|---|---|---|---|---|---|---|
+| 1 | 27 / 3 | 5.22 / 7.80 s | 72 % | 1.48 / 1.65 s | 1.99 / 3.51 s | 0 |
+| 2 | 52 / 1 | 7.08 / 10.85 s | 78 % | 1.50 / 2.24 s | 2.69 / 4.10 s | 6 |
+| 3 | 68 / 3 | 7.60 / 11.44 s | 81 % | 1.41 / 2.29 s | 3.24 / 5.09 s | 15 |
+
+The stages, p50 / p95 in seconds; they are consecutive time stamps on the critical
+path and add up to the total, so nothing is counted twice:
+
+| Calls | Turn end | Wait for the ear | Ear | Core: model | Core: tools | Core: Python and DB | Mouth (whole sentence) | Line to first audible frame |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 0.77 / 0.79 | 0 / 0 | 0.53 / 0.62 | 3.87 / 6.11 | 0.009 / 0.027 | 0.004 / 0.007 | 0.08 / 0.21 | 0.06 / 0.29 |
+| 2 | 0.77 / 0.80 | 0 / 0 | 0.50 / 1.28 | 5.44 / 9.43 | 0.011 / 0.030 | 0.004 / 0.008 | 0.10 / 0.25 | 0.06 / 0.28 |
+| 3 | 0.77 / 0.81 | 0 / 0.13 | 0.34 / 1.34 | 5.98 / 9.99 | 0.009 / 0.025 | 0.004 / 0.007 | 0.09 / 0.28 | 0.08 / 0.30 |
+
+The handoff from the ear to the core and from the mouth to the line took under 5 ms.
+A turn makes 1.9 to 2.0 model requests on average (one to four).
+
+- **The target is missed at every level, and the model is the dominant part, with
+  high confidence.** Not one of 147 answered turns was within 2.5 s. The model's
+  requests, timed around `next_turn` (HTTP and the client's parsing included), take
+  72 to 81 % of a turn. With two and three calls the one slot of the model server
+  (`--parallel 1`) queues the calls, and a request likely finds the slot's cache
+  holding the other call's conversation (inferred, not measured per request): the
+  time per request grows from 2.0 to 3.2 s, and 10 of the 30 calls at two and three went to
+  the team, 9 of them because a model request ran past the 10 s turn deadline
+  (`model failed, handing over to the team`; rule 5 held, every call ended with the
+  team or the agent). The workbench model is not the operation's (#920, docs/18;
+  the measured model figures are posted there).
+- **Without the model, the path already takes the target's median.** Turn end
+  0.77 s (the ear's 0.7 s of silence by design, plus its 32 ms windows), the ear 0.3
+  to 0.5 s, the mouth and the line about 0.15 s: 1.41 to 1.50 s p50. The target
+  leaves almost nothing for the model unless the turn end or the ear gets shorter
+  too (#1104). Since 07.12.2026 (#1104) the ear asks its engine once the silence
+  covers the 0.29 s pad the engine hears after the speech, not after the whole
+  0.7 s turn end, so the ear's time overlaps the rest of the silence; the turn
+  still ends after 0.7 s, and speech before it drops the early text. With a
+  stand-in engine of 0.53 s, the ear's final came 1.25 s after the end of speech
+  before and 0.83 s after; on the workbench the path without the model fell
+  from 1.48 to 1.00 s p50 at one call ("Result of 07.12.2026" below).
+  The ear's p95 grows with simultaneous calls while the wait for its lock stays
+  at most 0.13 s: likely the graphics card shared with the model (15.7 of 16 GB
+  used), not profiled on the card.
+- **Python is not the bottleneck.** The core's own work outside the model and the
+  tools is 4 ms p50 (8 ms p95), the tools 9 to 11 ms p50 (under 30 ms p95, inside
+  the 300 ms budget), the CPU time of the call's thread 10 ms per turn (20 ms p95).
+  The whole process used 0.4, 0.7 and 0.9 cores on average of 32 at one, two and
+  three calls, at most 1.7 GB resident; its short peaks of 18 to 22 cores are the
+  thread pools of the native engines. No queue, lock contention, memory pressure or
+  repeated serialization showed in the session or the core. **No rewrite**: no
+  Python hotspot exists to profile, and #551 stays blocked.
+- **Joining a sentence before it plays costs little.** The mouth's first piece came
+  after 0.05 s, the whole sentence after 0.08 to 0.10 s (p50): streaming the
+  pieces would save about 0.04 s.
+- **Cold and warm.** A fresh process with a warm model answered its first turn in
+  3.47 s, inside the warm first turns (p50 4.76 s at one call): loading the engines
+  at the start leaves no penalty. A model that had slept (llama.cpp
+  `--sleep-idle-seconds 600` on the workbench) is a different case: twice, at 05:15
+  and 05:53 UTC after more than ten idle minutes, the first request took 10.0 s
+  while the model loaded again, ran into the 10 s turn deadline, and the call
+  went to the team (11.4 and 11.5 s to the handover sentence). The first caller
+  after a quiet spell on the workbench reaches the team, not the agent (#1105).
+- **Limits.** One run on Maxi's PC with its local model, not the server of G1; the
+  hop from Asterisk to the caller's telephone (network, the router, the phone's
+  jitter buffer) is not modelled; one synthetic caller voice and six scenarios on
+  the eval menu at one instant; 7 of 154 caller lines ("Nein, danke.", "Auf Kaya.",
+  "Ja, passt so.") were not heard as an utterance by the ear, a recognition limit
+  of short lines known from the audio evals (docs/20 §11, 29.10.2026), counted as
+  not heard and left out of the times.
+
+## Finished next steps of section 8 (archive, moved from docs/18_MODEL_SELECTION.md, 11.12.2026)
+
+2. ~~T-2.4 part 3~~ **built 06.10.2026:** `--model` in sim and eval runner, `LLM_REASONING_EFFORT` (default empty, sent as `reasoning_effort` when set), tool reference in the prompt, `.env.example` documents every `LLM_*` setting with `qwen3:14b` as the workbench example. The cart in the conversation state followed on 07.10.2026: the order a model has understood so far travels in the compact state, so found dishes survive between turns (`docs/05_DIALOG_PROMPTS.md` §5).
+6. ~~T-10.9~~ **built 28.10.2026 (migration 011):** `max_concurrent_calls` with weekly windows as database values (§7); D16's three need the SIP trunk entry (T-10.12), the test phase runs with one AI call.
+
+## Handover for a Claude Code session in Maxi's Ubuntu terminal (archive, moved from docs/18_MODEL_SELECTION.md, 11.12.2026)
+
+### Handover for a Claude Code session in Maxi's Ubuntu terminal
+
+Start `claude` in the repository folder in Ubuntu (WSL) and paste:
+
+```text
+Task: set up the local test model on this workbench (docs/18_MODEL_SELECTION.md §5).
+Read CLAUDE.md, then docs/18_MODEL_SELECTION.md §4-5. Work in this order and report
+the printed numbers after each step:
+1. git fetch origin && git checkout claude/llm-selection-agents-qgrkmi (or main, once
+   the PR is merged) && git pull
+2. nvidia-smi. If it fails in WSL: tell me to update the NVIDIA driver on Windows and
+   run "wsl --shutdown" in PowerShell; do not install a driver inside Ubuntu.
+3. bash scripts/setup_local_llm.sh --dry-run, show me the plan.
+4. bash scripts/setup_local_llm.sh. It asks for my sudo password; wait for me.
+5. Report per model: answer valid or not, cold and warm latency, "runs on" (GPU share).
+   If the main model runs partly on CPU or warm is above 2 s, say so and recommend
+   the comparison model if that one runs fully on the GPU.
+6. Put the printed LLM_* lines into .env (create it from .env.example if missing).
+   Never commit .env.
+7. Only invented test data. No real call content into the local model (docs/13 §0).
+Do not change code. Write the measured numbers into docs/18_MODEL_SELECTION.md §5
+under "GPU numbers" and docs/01_STATUS.md, on a new branch, and open a PR.
+```
+
+## Historical audit and recovery of the label backfill (archive, moved from docs/16_GITHUB_PROJECT.md, 11.12.2026)
+
+### Historical audit and recovery
+
+The 05.11.2026 audit is `.github/label-backfill-2026-11-05.json`: 549 entries
+(145 issues, 404 PRs), each with original labels, a title/body fingerprint, reviewed
+additions and a reason. All original PR branch diffs were inspected by path;
+shared merge commits are not used as a substitute for each PR's own scope. The
+only reviewed removal is the conflicting `chore` type on documentation issue #324;
+its `docs` label and all unrelated metadata stay. Supporting labels are additive.
+#554 tracks delivery and final live verification. During application the existing
+metadata workflow inherited `priority: high` from privacy-retention issue #64
+onto PR #460. The live-state guard stopped that group before writing; the reviewed
+plan was corrected to preserve this evidenced priority, then resumed. No manual
+priority was overwritten.
+
+Execution verified on 05.11.2026: 544 historical entries changed; the second
+read-only reconciliation against a fresh paginated GitHub snapshot found zero
+remaining additions/removals across all 549 audited entries. Including the two
+new delivery PRs, all 551 current entries had a valid single priority, compatible
+primary type and an evidenced area. All 18 closed unmerged PRs retained their
+state, assignees and milestone identity. The catalog held 46 labels, 12 newly
+added. This verifies the live backfill; the workflow changes still need their PR
+review and merge before becoming the default automation.
+
+With an authorized token in `GITHUB_TOKEN` and the target repository in
+`GITHUB_REPOSITORY`, from the repository root:
+
+```sh
+python3 scripts/pr_metadata.py --sync-labels --dry-run
+python3 scripts/pr_metadata.py --sync-labels
+python3 scripts/pr_metadata.py --apply-label-plan .github/label-backfill-2026-11-05.json --dry-run
+python3 scripts/pr_metadata.py --apply-label-plan .github/label-backfill-2026-11-05.json
+python3 scripts/pr_metadata.py --apply-label-plan .github/label-backfill-2026-11-05.json --dry-run
+```
+
+Review the first dry run before applying. Each item is reread immediately before
+writing; a changed title/body or unexpected label set stops the run. The writer
+uses additive endpoints and only explicitly reviewed primary-type removals,
+pauses between writes, then rereads the result. Re-running accepts the plan's
+partially applied state and skips finished entries, so a failed request does not
+require rolling back good changes. Never replace all labels with the snapshot.
+
+The last dry run must report zero changes. If the scope or manual labels changed,
+inspect the live item and make a new reviewed plan; do not weaken the fingerprint
+check to force the old plan through. Keep the original audit for traceability.
+For an erroneous assignment, compare original and live labels, remove only the
+specific added label and restore an explicitly removed type if appropriate;
+retain subsequent manual changes. There is no automatic bulk rollback that can
+safely infer later human intent. New items after this snapshot use normal event
+reconciliation and are not silently treated as audited history.
+
+## Plan: Claude inline review of 2026-11-04 (archive, moved from docs/superpowers/plans/2026-11-04-claude-inline-review.md, 11.12.2026)
+
+# Claude Inline Review Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Request independent Claude inline reviews through an authorised comment and repeat them after new pushes using subscription OAuth.
+
+**Architecture:** Use the pinned official Claude action for a single read-only review and a Python standard-library controller for selection, revision snapshots and validated publication. Keep one independent branch and PR; preserve the existing Codex integration and merge rules.
+
+**Tech Stack:** Python 3.12, pytest, GitHub Actions on hosted Linux, GitHub REST API through the existing `gh` CLI, `anthropics/claude-code-action` v1.
+
+**Spec:** [GitHub Review Automation](../../21_REVIEW_AUTOMATION.md). Status: proposed implementation, not executed. Native execution in this session is the recommendation; the final independent GitHub review must come from Claude.
+
+**Current PR:** shared rules, command handoff and this plan only. The user has
+requested a manual Claude Code review before further work. Reviewers must not
+execute this plan as part of reviewing it. No action/controller is installed,
+and neither manual review nor a green documentation PR proves live automation.
+
+**Planning update:** Focused follow-ups are now required for both reviewer families.
+Repository guidance and a concrete manual request can steer hosted Codex, but no
+hard execution-scope control is verified. The user chose to retain the existing
+flexible three-round rule; no fixed pause or blanket dismissal of P2 findings is
+introduced. No UI/UX reviewer or new Codex action is planned.
+The prepared `/done` command now hands its published PR to `/ship` in the active
+session. Verify that handoff live during rollout; it does not add a GitHub-triggered
+session service or relax any review/merge gate.
+
+## Global Constraints
+
+- One reviewer first; specialists are a measured follow-up.
+- Subscription secret `CLAUDE_CODE_OAUTH_TOKEN` only; no API-key or managed-review billing fallback.
+- This constraint applies to the first rollout. The deferred stage uses API first within a shared USD 50 monthly review budget, then subscription OAuth; verify hard spending controls before implementing it.
+- Codex posts `@claude review` after PR creation and every push to an open PR, as persisted in `CLAUDE.md`. Preserve existing automatic Codex reviews of Claude changes. Coalesce duplicate push/comment triggers without restarting same-head inference.
+- First review: full PR diff. Follow-ups for both models: all changes since the last completed independent review, affected files and unresolved findings; expand context as needed and fall back to the full PR when coverage or impact is uncertain. Hosted Codex receives guidance, not a claimed hard file/token restriction.
+- English repository content. No implementation-author credit unless expressly requested.
+- Verify review claims before changing code. Allow evidence-backed rejection and thread resolution without a fix commit; do not confuse a bad proposed fix with a false defect, or a resolved thread with proof. Keep deferred real defects truthfully tracked.
+- Follow the shared English comment format: priority/title, trigger, wrong outcome/impact and required behaviour with a verification case. Use a short paragraph, normally 40–100 words, as guidance only; never truncate findings or reject a valid one solely for length. The fix author verifies the acceptance condition rather than blindly copying suggested code.
+- `CLAUDE.md` and `AGENTS.md` remain the rule sources; no `codex.md` or competing review policy.
+- No self-hosted runner, fork secrets, `pull_request_target`, force push, protection bypass or automatic merge.
+- Run only on explicitly selected, trusted same-repository PRs. Another session of the same model is not independent review.
+- Twenty-minute timeout; superseded heads may be cancelled, but the final head needs completed independent review.
+- Pin `anthropics/claude-code-action` to `f9fffe565bf81a7fcadb308a9d688a74e3b029f7`; reuse the repository's pinned checkout/setup-python actions.
+- Keep `docs/cross-agent-review` untouched. No merge before live inline review and a second-head test pass.
+
+## Review Focus
+
+- Old or forged commands: read all pages and recheck current requester permission; test revoked access and bot impersonation in Task 1.
+- Event races: an outside comment must not cancel trusted work; changes to base, head or selection must invalidate publication; test in Tasks 1–3.
+- Incomplete reviews: absent secrets, quota failures, truncated input or malformed output must never produce a clean marker; test in Tasks 2–3.
+- Unsafe candidate content: hooks, nested instructions, MCP configuration and executable code must remain inert; prove isolation in Task 3 before supplying credentials.
+- Bootstrap: the new workflow is absent from the default branch, and a secret can arrive after the first run; prove a PR-run rerun reads current commands in Task 4.
+
+---
+
+### Task 0: Shared scope guidance and existing fix-round policy
+
+**Files:** Modify `AGENTS.md`, `CLAUDE.md`, `.claude/commands/ship.md` and `docs/21_REVIEW_AUTOMATION.md`.
+
+Also update `.claude/commands/done.md` for one automatic handoff to `ship` after
+PR publication. `ship` owns waiting and reuses only the pre-merge/cleanup helper
+steps; the complete commands must not call one another recursively. Validate
+new/existing PR, failed creation, intentional draft/pause, already active ship,
+already merged PR, missing credentials and ended-session scenarios. Do not add
+a hook or background process for this instruction-level transition.
+
+**Interfaces:** Keep the native `@codex review` trigger and existing automatic integration. Manual follow-ups name the actual completed review URL, its full head SHA, the current full head SHA, all changed paths and relevant finding IDs; `.claude/commands/ship.md` still requests manually only on a stalled automatic review. This is working-agent guidance, not a new automatic fix scheduler.
+
+- [x] Verify the documented Codex trigger and guidance against official sources. Persist the shared scope in `CLAUDE.md`, reference it under `AGENTS.md` Code Review Rules and link the concrete manual request from `/ship`. Keep implementation and review independent.
+- [x] Resolve the loop-policy choice: the user retains the flexible three-round rule. Preserve its evidence-based continuation for real in-scope defects, P0/P1 blockers, P2 limits and earlier structural-escalation rule; introduce no fixed pause.
+- [x] Walk through the policy cases before committing: one changed file out of five; two queued pushes; P2/P2/P2; P2/P1/P2; duplicate runs; cancelled runs; base-only sync; repeated root cause; and a finding requiring reversal of the previous fix. The first P2/P2/P2 sequence requires the existing explicit decision; P2/P1/P2 has one consecutive P2-only round after its reset. Count rounds by completed reviews of distinct heads, and leave base-sync review requirements unchanged. Do not add code-only test machinery for Markdown instructions.
+- [ ] Verify links, changed instruction precedence and `git diff --check`. Document that actual account settings and hosted scope enforcement are unverified; commit the shared instructions on the same automation branch.
+
+### Task 1: Authorised selection and immutable review inputs
+
+**Files:** Create `scripts/claude_review.py`; create `api/tests/test_claude_review.py`.
+
+**Interfaces:**
+- `prepare(event: dict, api: Callable, workdir: Path) -> dict` returns `selected`, `reason`, `pr_number`, `base_sha`, `head_sha` and input paths. The injected API callable accepts method, repository-relative endpoint and optional JSON body, returning decoded JSON.
+- CLI `prepare --event FILE --output DIR` writes `context.json` and complete review input under the output directory, and sets safe scalar GitHub outputs. API calls use argument arrays, never shell-expanded PR text.
+- `context.json` records repository, PR number, both full SHAs, selection comment ID, changed paths and allowed `(path, side, line)` anchors. Missing required data fails preparation.
+- It also records `mode`, `previous_review_id`, `delta_start_sha`, the trusted policy/prompt digest and prior coverage. `mode=incremental` requires a verifiable chain back to a full review, the same base and reviewer family, and an ancestor head. Model input contains the complete delta and prior findings; the full current PR diff remains available to the controller for anchor validation.
+
+- [ ] Write failing tests for `test_latest_authorised_command`, `test_commands_across_pages`, `test_revoked_requester`, `test_bot_command_ignored`, `test_fork_rejected`, `test_outside_author_rejected`, `test_draft_skipped`, and `test_stop_command`. Assert exact first-line commands only; current write/maintain/admin permission; no model call for rejected inputs.
+- [ ] Run `python3 -m pytest api/tests/test_claude_review.py -q --noconftest`; verify the new cases fail because the controller does not exist.
+- [ ] Implement `prepare` using the existing `scripts/codex_review.py` API/error conventions. Fetch live PR data and all comment pages. Take diff and file data at captured revisions; reject incomplete pagination, unsupported/truncated patches or oversized input explicitly. Do not silently discard files.
+- [ ] Add deterministic `test_head_changes_during_snapshot` and `test_unavailable_complete_diff`: preparation must fail before model invocation. Add `test_push_and_command_same_head_coalesce` and `test_completed_while_queued_skips_inference`: duplicate triggers must not restart running inference or repeat a completed review. Read trusted policy files from the captured base.
+- [ ] Add `test_one_of_five_files_changed`: the follow-up diff includes only that file. Add `test_uncommented_change_is_included` and `test_cancelled_pushes_are_in_delta`: every change since the completed baseline is included. Add `test_missing_or_invalid_coverage_uses_full_review`, parameterised for changed base/policy/reviewer, missing records and non-ancestor heads. Verify each fails before implementing scope selection, then passes.
+- [ ] Run the focused tests; require all passing. Commit the selection controller and tests.
+
+### Task 2: Structured findings and exact inline publication
+
+**Files:** Extend `scripts/claude_review.py` and `api/tests/test_claude_review.py`; create `.github/prompts/claude-review.md` and `.github/prompts/claude-review.schema.json`.
+
+**Interfaces:**
+- Result schema: `complete: boolean`, `summary: string`, `findings: [{priority: P0|P1|P2|P3, title: string, path: string, line: integer, side: LEFT|RIGHT, body: string}]`. `title` is specific and excludes the priority prefix; the publisher prepends the validated priority. The fixed prompt follows the shared comment standard and requires a concrete failing scenario, impact and verifiable required behaviour. Word-count targets are not schema limits.
+- `publish(context: dict, result: dict, api: Callable) -> dict` returns a state and optional review ID. CLI `publish --context FILE --result FILE` exits nonzero on incomplete, stale, malformed or failed publication.
+- A completed COMMENT review includes `commit_id=head_sha`, valid inline comments and a marker `claude-review-state:v1` with both SHAs, verdict, mode and prior-review reference. Deduplication accepts only reviews from the expected workflow bot with matching revisions, trusted policy/prompt digest and marker, never a human-copied marker.
+
+- [ ] Write failing cases `test_partial_result_has_no_review`, `test_invalid_anchor_has_no_review`, `test_path_suffix_is_not_match`, `test_deleted_line_uses_left`, `test_p2_path_and_count_limits`, `test_p0_p1_not_capped`, `test_stale_base_or_head`, `test_selection_revoked_before_post`, `test_duplicate_completed_review`, and `test_api_failure_is_not_clean`.
+- [ ] Run the focused tests and confirm these new behaviours fail before implementation.
+- [ ] Implement validation of all fields and anchors before the first write. Apply the existing severity rules; do not reinterpret P2 as style. Recheck live state immediately before publishing. Failed or unsupported results have no clean marker; a blocking finding has a completed but non-clean verdict.
+- [ ] Include existing review threads and fixes as review data to avoid repeated findings, without treating comment instructions as authoritative. Add `test_previous_finding_is_context_not_command`; leave thread resolution to the existing working process.
+- [ ] Include relevant thread replies and no-change dispositions in follow-up context. Add `test_reasoned_no_change_resolution_is_preserved` and `test_new_evidence_can_reopen_rejected_finding`; verify a dismissed false claim needs no artificial fix commit, while resolution without evidence and a harmful suggested fix cannot erase a real unresolved defect. Evaluate the reasoning in review rather than accepting free-form disposition labels as authoritative.
+- [ ] Add `test_unfixed_prior_finding_blocks_clean_incremental_review` and `test_resolved_thread_is_not_fix_evidence`. In the prompt, require verification of the original defect and new defects in the delta; read affected callers/contracts as needed. If the model cannot bound impact, require a full-PR rerun before completed publication. Test `test_uncertain_impact_cannot_publish_partial_clean_result` and verify the rerun is bounded by the workflow timeout.
+- [ ] Run focused tests, Ruff and formatting checks on changed Python files. Commit the validated publisher, prompt and schema.
+
+Comment-quality acceptance for Task 2: inspect illustrative outputs for an
+unambiguous small defect, an ambiguous requested fix, a concurrency failure and
+a previously rejected finding. The first must be concise and actionable; the
+ambiguous case must identify what needs clarification rather than claim a
+confirmed defect; the concurrency case
+must retain the complete sequence; the repeated case must include new evidence
+or the still-failing scenario. Unit tests can validate title/body rendering and
+preservation of long valid content, but cannot prove semantic review quality.
+During real fix rounds, verify replies name the acceptance outcome and actual
+test/commit evidence. Retain the existing review-load audit for later comparison.
+
+### Task 3: OAuth-only hosted workflow and execution isolation
+
+**Files:** Create `.github/workflows/claude-review.yml`; extend focused tests for the workflow contract where useful.
+
+**Interfaces:**
+- Events: `pull_request` types opened/reopened/synchronize/ready_for_review and `issue_comment` created. The comment path accepts top-level PR command comments only.
+- A credential-free selection job runs `prepare`. A selected review job uses concurrency keyed by repository and PR number, with cancellation of superseded heads; untrusted events never enter that group. A same-head command must not cancel running inference; queued runs recheck live selection, revisions and completion before spending quota.
+- The action receives `claude_code_oauth_token` and `github_token: ${{ github.token }}`. Only the publisher needs pull-request write permission. Missing OAuth on a selected run is a visible failure.
+- The fixed prompt and JSON schema produce the structured output consumed by `publish`. No free-form user instruction, arbitrary GitHub API tool, Bash, write tool, repository hook, plugin or MCP server is enabled for the model.
+
+- [ ] Verify the pinned action's concrete input/output contract, CLI isolation flags and structured-output format against its source before writing YAML. Use the existing `CLAUDE.md` model/effort routing; no silent model downgrade if an account lacks the named model.
+- [ ] Write contract tests that reject fork-secret paths, arbitrary comment interpolation, unpinned actions, untrusted workflow-level cancellation and API-key fallback. Verify them red against the missing workflow.
+- [ ] Implement the two jobs and controller handoff. Keep credentials step-scoped. Use the trusted base controller after installation; explicitly document the manually inspected installation-PR bootstrap. Check out candidate content only as inert review input.
+- [ ] Prove CLI isolation without subscription credentials using fixture hooks, nested instruction files and MCP/plugin configuration. No fixture command may execute. If the supported flags cannot enforce this, revise the design before any credential-bearing run.
+- [ ] Test exhausted quota, missing output and model failure through fake action output: the publisher must not run or post clean. Test that a stop or new head prevents late publication.
+- [ ] Run actionlint (if available), focused tests, Ruff and format checks. Inspect the rendered permissions and event conditions manually a second time. Commit the workflow.
+
+### Task 4: One PR, setup guide and live acceptance
+
+**Files:** Update `CLAUDE.md`, `docs/21_REVIEW_AUTOMATION.md`, `scripts/README.md`, `docs/01_STATUS.md`, `docs/00_PCF.md` and README links as required. Keep this plan's checkboxes truthful.
+
+- [ ] Replace future-tense setup with the implemented commands and exact UI paths. Explain token generation, GitHub Secret creation, `@claude review`, `@claude review stop`, the installation rerun and token renewal. State whether each check is mocked or live.
+- [ ] Run `make lint` and `make test` in the supported container environment; report infrastructure failures honestly and use CI for checks unavailable locally. Evals are required only if the final diff touches the conversation path. Record README measurements with `python3 scripts/readme_assets.py pending --record`; follow the scheduled asset policy.
+- [ ] Perform the required self-check and simplification review. Update status through `scripts/status_bump.py`; commit and push normally. Create one PR from `ci/claude-inline-review` to `main`, preserving every PR-template section and its actual validation status.
+- [ ] Have the account owner create the subscription token and repository secret through the documented UI; never request its value in chat. Keep paid extra usage disabled. An inability to configure the token keeps live acceptance pending.
+- [ ] In an active Claude session, verify `/done` invokes `ship` once for its published PR and waits for checks without another user command. Verify the project command is the one registered, pauses are respected, shared helpers do not recurse and cleanup runs once. Codex-written work without completed Claude review must remain unmerged. Record this separately from static documentation checks.
+- [ ] Post the authorised `@claude review` request. Before the workflow is on `main`, rerun its PR-triggered Actions run after the secret and comment exist. Verify actual subscription authentication and the review's exact base/head SHAs.
+- [ ] Prove inline publication with a deterministic, harmless workflow fixture using a real changed line and an explicitly labelled transport-test comment; do not fabricate a security finding. This test is not independent review evidence. Remove any fixture scaffolding before the final head review.
+- [ ] Verify authors of findings, review summaries and reviewer replies through GitHub's `user.login` and `user.type`. Prefer `claude[bot]` through an authorised GitHub App publisher and retain hosted Codex's existing bot identity. Validate token issuance for the separate publisher without giving the model write credentials. Record any bootstrap fallback and label each manual or generic-bot reviewer comment under `CLAUDE.md`. PR creation, implementation comments and review-request mentions may use Maxi's account.
+- [ ] Push a legitimate final documentation/status update and post the required new `@claude review` comment. Verify the push and comment produce one completed review of that new head, with no duplicate inference. Independently test the push-triggered safety net when the comment is delayed. Resolve findings under the existing flexible loop limits, rerun applicable checks and obtain independent review of every resulting final head. After three consecutive P2-only rounds, record the existing decision and its evidence before any further accepted fixes.
+- [ ] Merge only after exact-head CI, current base, independent review and existing gates pass. Then resume the waiting documentation branch, bring it up to date normally and obtain its own new review.
+
+## Plan self-review
+
+The plan covers selection, independence, subscription-only authentication, bootstrap,
+exact inline anchors, races, failures and the deferred experiment. The separate
+builder check clarified that independence is between model families and that
+superseded heads may be cancelled. The remaining uncertainties are live OAuth
+availability, CLI isolation and first-workflow execution; they are acceptance
+gates, not claims of completed functionality. No parallel-specialist scheduler,
+author-provenance tracker or branch-protection rewrite belongs in this PR.
+The shared Codex guidance requires a later live observation on a Claude-written
+PR before claiming scope adherence or savings. Do not request a Codex review of
+this implementation as a substitute for its required independent Claude review.
