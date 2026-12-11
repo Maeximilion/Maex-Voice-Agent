@@ -110,7 +110,7 @@ def _say_paused(
 
 def _say_closed(opening: datetime | None, now: datetime, zone: ZoneInfo) -> str:
     if opening is None:
-        return "Wir haben derzeit geschlossen."
+        return "Wir haben gerade zu."
     local_now = now.astimezone(zone)
     local_open = opening.astimezone(zone)
     days_ahead = (local_open.date() - local_now.date()).days

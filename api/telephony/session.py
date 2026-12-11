@@ -424,7 +424,9 @@ class CallSession:
             # ear does not hear this caller (docs/20 §4).
             self._unheard += 1
             if self._unheard >= UNHEARD_LIMIT:
-                self._voice_failed()
+                # The caller speaks and nothing comes through: the line, as
+                # far as anyone on it can tell, and the core says so (#1131).
+                self._voice_failed(bad_line=True)
             else:
                 self._wait_for_the_caller(at)
             return
@@ -797,10 +799,11 @@ class CallSession:
                 # unless it turns out to be noise.
                 self._silence_held = due
 
-    def _voice_failed(self) -> None:
+    def _voice_failed(self, *, bad_line: bool = False) -> None:
         """Ear or mouth failed, or the line does not say what it played: once,
         the core is told, and it sends the call to the team. What was queued
-        is dropped, the caller hears the outage sentence next."""
+        is dropped, the caller hears the outage sentence next. `bad_line`: the
+        ear made nothing of the caller's speech (`UNHEARD_LIMIT`)."""
         if self._failed:
             return
         self._failed = True
@@ -818,7 +821,9 @@ class CallSession:
                 # call, and the dialplan rings the team.
                 logger.exception("what was queued could not be dropped")
         self._failure_told = True
-        self._turn(lambda: self._events.on_voice_failure(self.session_id))
+        self._turn(
+            lambda: self._events.on_voice_failure(self.session_id, bad_line=bad_line)
+        )
         if not self.over and self._ending is not None and not self._outstanding:
             # A transfer that waited for a sentence the flush above dropped:
             # nothing reports the end of that sentence any more, and the
