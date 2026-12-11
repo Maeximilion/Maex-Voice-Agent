@@ -2302,9 +2302,15 @@ def test_jup_and_hat_gestimmt_confirm():
     """Maxi, #1120 (d), and the natural answer to "Hat alles gestimmt?"."""
     assert is_yes("Jup")
     assert is_yes("Ja, hat alles gestimmt")
-    assert is_yes("Hat gestimmt")
+    assert is_yes("Jo, hat gestimmt")
     assert not is_yes("Nein, hat nicht gestimmt")
     assert not is_yes("Hat alles gestimmt?")
+    # Its mark lost, the word order still asks (Codex review of #1196, P1);
+    # "Hat (alles) gestimmt" alone is the question as much as the answer.
+    assert not is_yes("Hat das alles gestimmt")
+    assert not is_yes("Hat es gestimmt")
+    assert not is_yes("Hat alles gestimmt")
+    assert not is_yes("Hat gestimmt")
 
 
 @pytest.mark.parametrize(

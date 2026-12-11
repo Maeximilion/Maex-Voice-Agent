@@ -149,7 +149,7 @@ _WORD = re.compile(r"[a-zäöüß]+")
 _VERB_SUBJECT = frozenset(
     {
         (verb, subject)
-        for verb in ("ist", "stimmt", "passt")
+        for verb in ("ist", "stimmt", "passt", "hat")
         for subject in ("das", "es")
     }
     | {("ist", "alles")}
@@ -210,12 +210,13 @@ def asks(lowered: str) -> bool:
 
 
 def _opens_with_ist(words: list[str]) -> bool:
-    """ "Ist ..." as the first word of its clause, an assent or a thanks in
-    front not counted: the verb without a subject before it."""
+    """ "Ist ..." or "Hat ..." as the first word of its clause, an assent or a
+    thanks in front not counted: the verb without a subject before it. "Hat
+    alles gestimmt" asks as much as it answers (Codex review of #1196)."""
     at = 0
     while at < len(words) and (words[at] in _YES or words[at] in _OUTSIDE_THE_CLAUSE):
         at += 1
-    return at < len(words) and words[at] == "ist"
+    return at < len(words) and words[at] in ("ist", "hat")
 
 
 def _verb_first(words: list[str]) -> bool:
