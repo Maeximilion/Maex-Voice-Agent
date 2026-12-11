@@ -598,3 +598,59 @@ def test_a_status_with_a_flag_missing_is_not_kept(data):
     apply_tool_result(state, "get_service_status", ToolResult(ok=True, data=data))
 
     assert state.service is None
+
+
+GONE = str(uuid.uuid4())
+LEFT = str(uuid.uuid4())
+
+
+@pytest.mark.parametrize("name", ["confirm", "draft_order"])
+def test_a_dish_refused_as_gone_leaves_the_cart_and_counts_as_sold_out(name):
+    """#1184: the domain refuses a dish that went out after the guest chose it
+    and names it. The core drops its lines from the order and marks it sold
+    out, so a model that sends the same order again is stopped by the cart
+    guard instead of getting the same refusal a second time."""
+    state = make_state(stage="readback_pending", intent="pickup", order_id=uuid.uuid4())
+    state.seen_items = {GONE: {"sold_out": False}, LEFT: {"sold_out": False}}
+    state.cart = [
+        {"menu_item_id": GONE, "quantity": 2},
+        {"menu_item_id": LEFT, "quantity": 1},
+        {"menu_item_id": GONE, "quantity": 1, "note": "scharf"},
+    ]
+
+    apply_tool_result(
+        state,
+        name,
+        ToolResult(
+            ok=False,
+            error_code="conflict",
+            say="... leider aus.",
+            data={"menu_item_id": GONE},
+        ),
+    )
+
+    assert state.cart == [{"menu_item_id": LEFT, "quantity": 1}]
+    assert state.seen_items[GONE]["sold_out"] is True
+    assert state.seen_items[LEFT]["sold_out"] is False
+    assert state.order_id is None
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        # A conflict that names no dish: a switch off, a cancel on the tablet.
+        ToolResult(ok=False, error_code="conflict", say="... geschlossen."),
+        # The core's own refusal: never about the menu.
+        ToolResult(ok=False, error_code="conflict", hint="Abgelehnt: kein Ja."),
+    ],
+)
+def test_a_refusal_that_names_no_dish_keeps_the_cart(refused):
+    """Only a refusal that names the gone dish changes the order."""
+    state = make_state()
+    state.seen_items = {GONE: {"sold_out": False}}
+    state.cart = [{"menu_item_id": GONE, "quantity": 2}]
+
+    apply_tool_result(state, "confirm", refused)
+
+    assert state.cart == [{"menu_item_id": GONE, "quantity": 2}]
+    assert state.seen_items[GONE]["sold_out"] is False

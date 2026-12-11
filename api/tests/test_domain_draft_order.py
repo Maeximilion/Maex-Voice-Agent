@@ -257,8 +257,11 @@ def test_going_back_to_an_earlier_draft_checks_it_again(session, tenant_id, call
     )
     session.commit()
 
-    with pytest.raises(Conflict):
+    with pytest.raises(Conflict) as err:
         draft_order(session, two, now=NOW + timedelta(minutes=2))
+
+    # The refusal names the dish, so the conversation core drops it (#1184).
+    assert err.value.menu_item_id == item(session, tenant_id, "23")
 
 
 def test_going_back_is_a_new_draft_and_its_retry_replays_it(

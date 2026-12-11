@@ -451,6 +451,8 @@ def test_a_dish_sold_out_after_the_read_back_refuses_the_yes(
     # The guest hears which dish is gone, that nothing is ordered yet, and a
     # question on: the order without it, or something else.
     assert err.value.say == _gone_say(SAY_SOLD_OUT, "Pho Bo")
+    # And names the dish, so the conversation core drops it (#1184).
+    assert err.value.menu_item_id == item(session, tenant_id, "13")
     _refused_untouched(session, order_id)
 
 
@@ -487,6 +489,7 @@ def test_a_dish_deactivated_after_the_read_back_refuses_the_yes(
 
     # Not "today": the dish is gone for good.
     assert err.value.say == _gone_say(SAY_OFF_MENU, "Frühlingsrollen")
+    assert err.value.menu_item_id == item(session, tenant_id, "23")
     _refused_untouched(session, order_id)
 
 

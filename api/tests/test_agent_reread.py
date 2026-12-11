@@ -19,7 +19,13 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.orm import Session
 
 from api.agent.dispatch import ToolResult
-from api.agent.guards import HINT_CONFIRM, begin_turn, note_said, reread_on_yes
+from api.agent.guards import (
+    HINT_CART_SOLD_OUT,
+    HINT_CONFIRM,
+    begin_turn,
+    note_said,
+    reread_on_yes,
+)
 from api.agent.ladder import UnderstandingLadder
 from api.agent.llm import LLMTurn, ToolCall
 from api.agent.loop import (
@@ -1111,6 +1117,32 @@ def test_an_order_refused_at_its_yes_leaves_the_heard_table_open(
     assert session.get(Reservation, reservation_id).status == "draft"
     assert said[1] == SAY_TABLE_NOT_BOOKED
     assert TABLE_ON_CARD in _handover_card(session, state)
+
+
+def test_a_dish_gone_at_the_yes_is_not_drafted_again(session, state, order, tenant_id):
+    """#1184: the dish went out between the read-back and the yes. The domain
+    refuses and names it; a model that sends the same order again is stopped
+    by the core, so the guest does not hear the refusal twice and no second
+    draft reaches the domain."""
+    read_to_the_guest(session, state, order)
+    refused = state.order_id
+    _dish_23(session, tenant_id, sold_out_until=NOW + timedelta(hours=3))
+
+    turn(session, state, "Ja.", Model(order.confirm(refused)))
+
+    assert state.order_id is None and state.cart == []
+    drafted = session.scalar(select(func.count()).select_from(Order))
+    draft = order.calls[-1]
+    again = Model(
+        LLMTurn(tool_call=draft, cart=draft.args["items"]),
+        say="Die 23 ist heute leider aus. Möchten Sie etwas anderes?",
+    )
+
+    turn(session, state, "Dann nochmal dasselbe.", again)
+
+    assert json.loads(again.inputs[-1])["hint"] == HINT_CART_SOLD_OUT
+    assert session.scalar(select(func.count()).select_from(Order)) == drafted
+    assert state.order_id is None and state.cart == []
 
 
 def test_a_handover_after_an_order_took_a_heard_tables_place_names_the_table(

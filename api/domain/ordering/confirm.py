@@ -22,7 +22,13 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from api.core.errors import SAY_ON_FAILURE, SAY_TO_THE_TEAM, Conflict, NotFound
+from api.core.errors import (
+    SAY_ON_FAILURE,
+    SAY_TO_THE_TEAM,
+    Conflict,
+    DishGone,
+    NotFound,
+)
 from api.core.time import business_day, business_day_bounds_utc, tz, utcnow
 from api.domain.customers.contact import note_order
 from api.domain.menu.items import is_sold_out
@@ -132,12 +138,10 @@ def confirm_order(
             ),
         )
 
-    gone = _gone_dish_say(session, order, now or utcnow())
-    if gone is not None:
-        # A dish went sold out or off the menu between the read-back and the
-        # yes (#1126). A conflict like the switches above: the guest hears
-        # which dish is gone and the draft is dropped (`state._refused_for_good`).
-        raise Conflict("dish unavailable since the draft", say=gone)
+    # A dish went sold out or off the menu between the read-back and the yes
+    # (#1126). A conflict like the switches above: the guest hears which dish
+    # is gone and the draft is dropped (`state._refused_for_good`).
+    _refuse_a_gone_dish(session, order, now or utcnow())
 
     # The mode that holds now, a window of `call_mode_windows` included (T-8.1).
     mode = mode_at(session, tenant, config, now).mode
@@ -175,9 +179,9 @@ def confirm_order(
     return _answer(order)
 
 
-def _gone_dish_say(session: Session, order: Order, now: datetime) -> str | None:
-    """What the guest hears about the first dish of the order that is sold out
-    or off the menu now, or None. Read from the menu rows at the yes, never
+def _refuse_a_gone_dish(session: Session, order: Order, now: datetime) -> None:
+    """Raises `DishGone` for the first dish of the order that is sold out or
+    off the menu now, with what the guest hears about it. Read from the menu rows at the yes, never
     from the draft (CLAUDE.md §2 rule 1). No row lock: a "Gericht aus" that
     commits after this read counts as after the yes, which the team sees on
     the ticket. The dish is named as it was read back (`current_labels`), not
@@ -200,8 +204,11 @@ def _gone_dish_say(session: Session, order: Order, now: datetime) -> str | None:
         # with other options go with it.
         rest = any(other.id != dish.id for other in dishes)
         ask = ASK_WITHOUT.format(name=name) if rest else ASK_OTHER_DISH
-        return f"{gone} {SAY_NOT_PLACED} {ask}"
-    return None
+        raise DishGone(
+            "dish unavailable since the draft",
+            say=f"{gone} {SAY_NOT_PLACED} {ask}",
+            menu_item_id=dish.id,
+        )
 
 
 def _waits_for(order: Order, mode: str, config: ServiceConfig) -> str | None:

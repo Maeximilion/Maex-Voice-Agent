@@ -641,6 +641,10 @@ def apply_tool_result(
         _drop_readback(state, name)
         state.intent = intent
     if not result.ok:
+        if name in ("confirm", "draft_order") and (
+            gone := result.data.get("menu_item_id")
+        ):
+            _dish_gone(state, str(gone))
         return
     status = result.data.get("status", "draft")
     if name in ("create_reservation", "draft_order") and status != "draft":
@@ -714,6 +718,17 @@ def apply_tool_result(
         state.transferred = True
         state.stage = "transferred"
         state.transfer_to = result.data.get("transfer_to")
+
+
+def _dish_gone(state: ConversationState, item_id: str) -> None:
+    """The domain refused a dish that went sold out or off the menu after the
+    guest chose it (#1184). It leaves the order the core keeps, all its lines,
+    and counts as sold out from now on: the same order sent again is stopped
+    by `guards.take_cart`, and the guest does not hear the refusal twice. A
+    later search that finds it back in stock writes it anew (`_note_search`)."""
+    state.cart = [line for line in state.cart if line["menu_item_id"] != item_id]
+    if item_id in state.seen_items:
+        state.seen_items[item_id]["sold_out"] = True
 
 
 def _note_of(args: dict[str, Any] | None) -> str | None:

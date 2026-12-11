@@ -19,7 +19,7 @@ from api.core.errors import (
     SAY_TO_THE_TEAM,
     BelowMinimum,
     Closed,
-    Conflict,
+    DishGone,
     InvalidInput,
     NotFound,
     ServiceUnavailable,
@@ -186,8 +186,10 @@ def validated_lines(
     for wanted in items:
         item = menu[wanted.menu_item_id]
         if is_sold_out(item, now):
-            raise Conflict(
-                "Gericht ausverkauft", say=SAY_SOLD_OUT.format(name=item.name)
+            raise DishGone(
+                "Gericht ausverkauft",
+                say=SAY_SOLD_OUT.format(name=item.name),
+                menu_item_id=item.id,
             )
         lines.append(
             Line(
