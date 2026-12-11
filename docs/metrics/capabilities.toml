@@ -164,7 +164,7 @@ tasks = ["T-6.1", "T-6.2", "T-6.3", "T-6.5"]
 
 [[capability]]
 area = "Privacy by design"
-works = '''A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and a question about allergens beyond the maintained values goes to the team before `confirm` (legal check L13, L17)'''
+works = '''A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named, and with the default `ALLERGEN_ANSWERS` off the agent states no allergen: an allergen or ingredient question becomes the dish's kitchen note too; with `ALLERGEN_ANSWERS=true` a question beyond the maintained values goes to the team before `confirm` (legal check L13, L17)'''
 missing = '''A caller's allergy reaches the kitchen as a highlighted note the model writes, never without it once named. Still missing: the handover to the team before `confirm` when the guest asks beyond the maintained allergen values (L17)'''
 tasks = ["T-11.1"]
 

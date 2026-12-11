@@ -570,7 +570,27 @@ def test_the_operator_site_is_its_host_its_secret_and_the_dashboard_alone():
         f'Content-Security-Policy "{OPS_CSP}"',
     ):
         assert header in code, header
-    assert "max_size 256KB" in code
+    # Every path keeps the 256 KB cap but the upload of a menu file (#572):
+    # the two matchers are the same pattern, once negated.
+    menu = re.search(r"@menu_file path_regexp (\S+)", code)
+    other = re.search(r"@not_menu_file not path_regexp (\S+)", code)
+    assert menu and other and menu.group(1) == other.group(1)
+    assert code.count("request_body") == 2
+    assert re.search(r"request_body @menu_file \{\s*max_size 20MiB\s*\}", code)
+    assert re.search(r"request_body @not_menu_file \{\s*max_size 256KB\s*\}", code)
+    upload = re.compile(menu.group(1))
+    intake = "/customers/alpha-1/intakes/0b6f3e4c-1d2a-4f5b-9c8d-7e6f5a4b3c2d"
+    assert upload.search(f"{intake}/files")
+    for path in (
+        intake,
+        f"{intake}/delete",
+        f"{intake}/files/x",
+        f"{intake}/files?x=1/files",
+        "/customers/alpha/intakes",
+        "/login",
+        f"/x{intake}/files/",
+    ):
+        assert not upload.search(path), path
     # No admin, no file server, no listing, no trusted forwarders.
     for absent in ("{$", "{env.", "file_server", "browse", "admin", "trusted_proxies"):
         assert absent not in code, absent
@@ -623,7 +643,14 @@ def test_the_operator_stack_publishes_nothing_and_has_no_way_out():
     layout = _load(REPO_ROOT / "deploy" / "docker-compose.operator.yml")
     services = _services(layout)
     assert layout["name"] == new_stack.OPERATOR_PROJECT
-    assert set(services) == {"db", "dashboard", "push", "push-chown"}
+    assert set(services) == {
+        "db",
+        "dashboard",
+        "push",
+        "push-chown",
+        "sanitiser",
+        "intakes-chown",
+    }
     assert all("ports" not in s and "expose" not in s for s in services.values())
     assert layout["networks"] == {
         "backend": {"internal": True},
@@ -635,7 +662,10 @@ def test_the_operator_stack_publishes_nothing_and_has_no_way_out():
     assert dashboard["environment"]["ENV"] == "prod"
     assert dashboard["user"] != "root" and dashboard["read_only"] is True
     assert dashboard["cap_drop"] == ["ALL"] and "cap_add" not in dashboard
-    assert all(str(v).endswith(":ro") for v in dashboard["volumes"])
+    # Read-only but for the menu uploads it writes (#572, docs/23 §9).
+    assert [v for v in dashboard["volumes"] if not str(v).endswith(":ro")] == [
+        "intakes:/intakes"
+    ]
     # Uvicorn trusts no forwarded header; the dashboard reads it behind the secret.
     assert "--no-proxy-headers" in dashboard["command"]
     assert dashboard["command"][dashboard["command"].index("--port") + 1] == "8002"
@@ -658,6 +688,18 @@ def test_the_operator_stack_publishes_nothing_and_has_no_way_out():
     assert environment["OPERATOR_DATABASE_URL"].startswith("${DATABASE_URL:?")
     assert not {"OWNER_DATABASE_URL", "POSTGRES_PASSWORD"} & set(environment)
     assert "env_file" not in dashboard
+    # #572 decision 1: the sanitiser has no network at all, a read-only root,
+    # no capability and its own limits, and sees only the intake volume.
+    sanitiser = services["sanitiser"]
+    assert sanitiser["network_mode"] == "none" and "networks" not in sanitiser
+    assert sanitiser["read_only"] is True and sanitiser["cap_drop"] == ["ALL"]
+    assert "cap_add" not in sanitiser and sanitiser["user"] == dashboard["user"]
+    assert sanitiser["security_opt"] == ["no-new-privileges:true"]
+    assert sanitiser["volumes"] == ["intakes:/intakes"]
+    assert sanitiser["pids_limit"] == 16 and sanitiser["cpus"] == 1.0
+    # #827 F7: one child of 1 GiB address space, the service and its pages.
+    assert sanitiser["mem_limit"] == "1280m"
+    assert services["intakes-chown"]["network_mode"] == "none"
 
 
 def test_provisioning_registers_the_customer_with_the_operator(tmp_path, monkeypatch):

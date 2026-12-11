@@ -6,6 +6,8 @@ repository, so the start page cannot claim more than the docs do:
 
 - `docs/metrics/eval_history.csv`: one dated row per eval run on a real model
 - `docs/metrics/voice_history.csv`: one dated row per voice layer measurement
+- `docs/metrics/latency_history.csv`: one dated row per quantity of a voice-to-voice
+  latency run (`evals.latency`, docs/22)
 - `docs/07_WORKPACKAGES.md`: task status, read for progress and the call flow
 - `docs/01_STATUS.md`: stage and gates; `README.md`: version; `api/tests`: test count
 - `docs/metrics/capabilities.toml`: the README's "What works" and "Not yet working"
@@ -61,6 +63,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / ".github" / "assets"
 EVAL_HISTORY = ROOT / "docs" / "metrics" / "eval_history.csv"
 VOICE_HISTORY = ROOT / "docs" / "metrics" / "voice_history.csv"
+LATENCY_HISTORY = ROOT / "docs" / "metrics" / "latency_history.csv"
 WORKPACKAGES = ROOT / "docs" / "07_WORKPACKAGES.md"
 STATUS = ROOT / "docs" / "01_STATUS.md"
 README = ROOT / "README.md"
@@ -367,6 +370,19 @@ class VoiceRow:
     # As written in the CSV, so "2.0 %" stays "2.0 %" next to a limit of "2 %".
     shown: str = ""
     run_at: str = ""
+
+
+@dataclass
+class LatencyRow:
+    date: date
+    commit: str
+    calls: int
+    quantity: str
+    p50: float
+    p95: float
+    target_p50: float | None = None
+    target_p95: float | None = None
+    note: str = ""
 
 
 def unique(
@@ -759,6 +775,7 @@ class Facts:
     tests: int
     runs: list[EvalRun]
     voice: list[VoiceRow]
+    latency: list[LatencyRow] = field(default_factory=list)
 
     @property
     def states(self) -> dict[str, str]:
@@ -792,7 +809,29 @@ def gather() -> Facts:
         tests=count_tests(),
         runs=read_eval_history(),
         voice=read_voice_history(),
+        latency=read_latency_history(),
     )
+
+
+def read_latency_history(path: Path = LATENCY_HISTORY) -> list[LatencyRow]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8", newline="") as fh:
+        out = [
+            LatencyRow(
+                date=date.fromisoformat(r["date"]),
+                commit=r["commit"],
+                calls=int(r["calls"]),
+                quantity=r["quantity"],
+                p50=float(r["p50"]),
+                p95=float(r["p95"]),
+                target_p50=_float(r.get("target_p50")),
+                target_p95=_float(r.get("target_p95")),
+                note=r.get("note", ""),
+            )
+            for r in csv.DictReader(fh)
+        ]
+    return sorted(out, key=lambda row: row.date)
 
 
 # -------------------------------------------------------------------------- drawing
@@ -2300,6 +2339,101 @@ def asset_voice_bench(facts: Facts) -> str:
     return document(width, height, "Voice layer measurements", desc, "\n".join(parts))
 
 
+def asset_latency_trend(facts: Facts) -> str:
+    """Voice to voice at one call, run by run: a bullet bar per run and quantity,
+    the median as the bar, the 95th percentile as a tick, the target as a line.
+    Every value is written beside its bar, so nothing rests on color alone."""
+    rows = [r for r in facts.latency if r.calls == 1]
+    quantities = list(dict.fromkeys(r.quantity for r in rows))
+    dates = sorted({r.date for r in rows})
+    width, left, right = 1200, 300, 860
+    top, group_gap, row_h = 140, 44, 40
+    height = top + len(quantities) * (group_gap + len(dates) * row_h) + 110
+    scale_max = max([r.p95 for r in rows] + [1.0])
+    scale_max = float(math.ceil(scale_max / 2) * 2)
+
+    def x(seconds: float) -> float:
+        return left + (right - left) * seconds / scale_max
+
+    parts = [dot_grid(width, height)]
+    parts.append(
+        slip(
+            40,
+            40,
+            1120,
+            height - 80,
+            "Voice to voice · one call · seconds",
+            de(dates[-1] if dates else None),
+        )
+    )
+    if not rows:
+        parts.append(text(64, 140, "No latency run recorded yet.", 20, "muted"))
+    axis_bottom = height - 96
+    for tick in range(0, int(scale_max) + 1, 2):
+        tx = x(tick)
+        parts.append(
+            f'<line x1="{f(tx)}" y1="{top - 24}" x2="{f(tx)}" y2="{f(axis_bottom)}" stroke="{TOKENS["grid"]}"/>'
+        )
+        parts.append(
+            text(tx, axis_bottom + 22, f"{tick} s", 13, "muted", anchor="middle")
+        )
+    y = top
+    for quantity in quantities:
+        parts.append(text(64, y, quantity, 16, "ink", weight=700))
+        group = {r.date: r for r in rows if r.quantity == quantity}
+        targets = [r for r in group.values() if r.target_p50 is not None]
+        first_row = y + 14
+        for d in dates:
+            row = group.get(d)
+            y += row_h
+            parts.append(text(64, y, d.strftime("%d %b %Y"), 14, "muted"))
+            if row is None:
+                continue
+            latest = d == dates[-1]
+            fill = TOKENS["neon"] if latest else TOKENS["plum"]
+            parts.append(
+                f'<rect x="{left}" y="{f(y - 15)}" width="{f(x(row.p50) - left)}" height="18" rx="4" fill="{fill}"/>'
+            )
+            parts.append(
+                f'<line x1="{f(x(row.p95))}" y1="{f(y - 21)}" x2="{f(x(row.p95))}" y2="{f(y + 9)}" stroke="{TOKENS["violet"]}" stroke-width="3"/>'
+            )
+            parts.append(
+                text(
+                    1136,
+                    y,
+                    f"p50 {row.p50:.2f} · p95 {row.p95:.2f}",
+                    15,
+                    "ink" if latest else "muted",
+                    anchor="end",
+                    weight=700 if latest else 400,
+                )
+            )
+        if targets:
+            goal = targets[-1].target_p50
+            assert goal is not None
+            gx = x(goal)
+            parts.append(
+                f'<line x1="{f(gx)}" y1="{f(first_row)}" x2="{f(gx)}" y2="{f(y + 12)}" stroke="{TOKENS["ink"]}" stroke-width="2" stroke-dasharray="5 5"/>'
+            )
+            parts.append(
+                text(gx + 8, first_row + 4, f"target p50 {goal:g} s", 13, "ink")
+            )
+        y += group_gap
+    parts.append(
+        text(
+            64,
+            height - 52,
+            "bar: median (p50) · violet tick: 95th percentile (p95) · newest run lit",
+            13,
+            "muted",
+        )
+    )
+    desc = "Voice-to-voice latency at one call, per run: " + "; ".join(
+        f"{de(r.date)} {r.quantity} p50 {r.p50:.2f} s, p95 {r.p95:.2f} s" for r in rows
+    )
+    return document(width, height, "Voice latency per run", desc, "\n".join(parts))
+
+
 # ------------------------------------------------------------------- rules, divider
 
 
@@ -2746,6 +2880,7 @@ def build(facts: Facts) -> dict[str, str]:
         "progress.svg": asset_progress(facts),
         "roadmap.svg": asset_roadmap(facts),
         "voice-bench.svg": asset_voice_bench(facts),
+        "latency-trend.svg": asset_latency_trend(facts),
         "rules.svg": asset_rules(),
         "divider.svg": asset_divider(),
         "social-preview.svg": asset_social(),

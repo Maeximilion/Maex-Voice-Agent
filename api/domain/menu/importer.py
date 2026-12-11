@@ -318,6 +318,15 @@ def _rows(plan: Plan, name: str, text: str | None) -> list[tuple[int, dict[str, 
         row = {k: (v or "").strip() for k, v in raw.items() if k is not None}
         if not any(row.values()):
             continue
+        if any("\ufffd" in v for v in row.values()):
+            # A file read as UTF-8 that was not (an Excel "CSV" in
+            # Windows-1252): its umlauts are lost, the dish would be stored
+            # and spoken with a replacement character (#572 PR 2).
+            plan.errors.append(
+                f"{name} line {index}: a character could not be read, save "
+                "the file as UTF-8"
+            )
+            continue
         if any("\x00" in v for v in row.values()):
             # Postgres text cannot hold NUL (a register export may pad with
             # it). Named here with file and line; the database would only say
@@ -584,6 +593,8 @@ def apply(
     allow_large_deactivation: bool = False,
     dry_run: bool = False,
     now: datetime | None = None,
+    actor: str = ACTOR_IMPORT,
+    reason: Mapping[str, str] | None = None,
 ) -> Report:
     """Bring the database in line with the plan. With dry_run everything is sent
     to the database and rolled back at the end.
@@ -596,6 +607,10 @@ def apply(
     Errors by phase: whatever is raised before the commit means nothing was
     stored. The commit itself raises CommitOutcomeUnknownError, or
     CommitInterruptedError on Ctrl-C.
+
+    actor and reason go into the audit row: the operator's account, and the
+    reason's category and reference under the keys every ops audit row uses,
+    when the import comes over the ops API (#572 PR 2).
     """
     if not plan.ok:
         raise ValueError("Plan mit Fehlern wird nicht eingespielt")
@@ -609,7 +624,11 @@ def apply(
     )
     rows = list(
         session.scalars(
-            select(MenuItem).where(MenuItem.tenant_id == tenant_id).with_for_update()
+            select(MenuItem)
+            .where(MenuItem.tenant_id == tenant_id)
+            # NO KEY UPDATE: still one importer at a time, but an order line
+            # that references a dish (FOR KEY SHARE) is not held up (#572 PR 2).
+            .with_for_update(key_share=True)
         )
     )
     # In the form of the search (lower case, without leading zeros): a dish
@@ -731,7 +750,7 @@ def apply(
         session.add(
             AuditLog(
                 tenant_id=tenant_id,
-                actor=ACTOR_IMPORT,
+                actor=actor,
                 action=ACTION_IMPORTED,
                 entity="menu",
                 payload={
@@ -748,7 +767,8 @@ def apply(
                     "price_changes_applied": apply_price_changes,
                     "items_deactivated": report.items_deactivated,
                     "allergens_changed": report.allergens_changed,
-                },
+                }
+                | dict(reason or {}),
             )
         )
     # Every row goes to the database here, in a dry run too. The script's

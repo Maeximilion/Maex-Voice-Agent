@@ -529,6 +529,13 @@ details.dish-group:not([open]) > summary{border-bottom-color:var(--line)}
 .ops-zeile input{font:inherit;color:inherit;background:var(--surface-2);border:2px solid var(--line-strong);border-radius:var(--r-sm);padding:var(--s2) var(--s3);min-height:var(--tap)}
 .ops-zeile button,.ops-liste button{min-height:var(--tap)}
 .ops-geheim{user-select:all;font-size:var(--fs-body)}
+/* Menu intake (#572): the sanitised pages as a grid of thumbnails, each a link
+   to the full page; the list of refusals reads as warnings. */
+.ops-seiten{display:grid;grid-template-columns:repeat(auto-fill,minmax(10rem,1fr));gap:var(--s3);list-style:none;margin:0;padding:0}
+.ops-seiten a{display:grid;gap:var(--s1);color:inherit}
+.ops-seiten img{width:100%;height:auto;aspect-ratio:1 / 1.414;object-fit:contain;background:var(--surface-2);border:2px solid var(--line);border-radius:var(--r-sm)}
+.ops-zeile input[type=file]{min-width:0}
+.ops-abgelehnt{margin:0;color:var(--danger)}
 /* Cards from 1100 px down: the customer list and the eval table need that much width as rows. */
 @media (max-width:1099px){
   .ops-liste thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -560,3 +567,15 @@ details.dish-group:not([open]) > summary{border-bottom-color:var(--line)}
    names the order, and the full card shows the name on a tap. */
 .order.compact summary .name{flex:1 1 0;min-width:0}
 .order.compact summary button{margin-left:auto}
+/* Menu review (#572 PR 3): a page image beside its rows, stacked on narrow screens. */
+.review-seite{margin-top:var(--s4)}
+.review-teile{display:grid;gap:var(--s4)}
+@media (min-width:1100px){.review-teile{grid-template-columns:minmax(18rem,2fr) 3fr;align-items:start}.review-bild{position:sticky;top:var(--s3)}}
+.review-bild{margin:0}
+.review-bild img{width:100%;height:auto;background:var(--surface-2);border:2px solid var(--line);border-radius:var(--r-sm)}
+.review-scroll{overflow-x:auto}
+.review-tabelle input:not([type=checkbox]){width:100%;min-width:5rem;min-height:2.75rem}
+.review-preis{font-variant-numeric:tabular-nums;text-align:right}
+.review-haken{display:flex;gap:var(--s1);align-items:center;min-height:2.75rem;white-space:nowrap}
+.review-auffaellig{background:var(--warn-bg)}
+.review-warn{margin:0;color:var(--warn);font-weight:600}

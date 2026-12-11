@@ -233,3 +233,55 @@ class OperatorPush(Base):
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_error: Mapped[str | None] = mapped_column(Text)
+
+
+class MenuIntake(Base):
+    """One customer's batch of menu pictures and PDFs (#572, docs/23 §9). The
+    files live on the operator stack's private volume, one folder named by
+    this id (`dashboard/intakes.py`); `deleted_at` says they are gone."""
+
+    __tablename__ = "menu_intakes"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    customer_key: Mapped[str] = mapped_column(
+        ForeignKey("operator_customers.key", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    created_by: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    # An upload or a look at the intake; 14 days after the last one it goes.
+    touched_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The review's rows (`dashboard/review.py`, op009); None before the first save.
+    draft: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+
+
+class MenuIntakeFile(Base):
+    """One uploaded file: its random id is its name on the volume, the
+    uploaded name is never kept. Its pages or refusal are the sanitiser's."""
+
+    __tablename__ = "menu_intake_files"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('jpeg', 'png', 'pdf')", name="ck_menu_intake_files_kind"
+        ),
+        CheckConstraint(
+            "size_bytes > 0 AND size_bytes <= 20971520",
+            name="ck_menu_intake_files_size",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    intake_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("menu_intakes.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    added_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

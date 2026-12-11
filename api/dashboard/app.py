@@ -29,7 +29,9 @@ names it and nothing else. A change of the operator's own factors names
 account has a passkey (D37).
 """
 
+import hashlib
 import hmac
+import json
 import logging
 import re
 import secrets
@@ -65,9 +67,19 @@ from api.core.logging import (
 )
 from api.core.origin import same_origin
 from api.core.tokens import LOCAL_ENVS
-from api.dashboard import access, customers, passkeys, push, results, totp
+from api.dashboard import (
+    access,
+    customers,
+    intakes,
+    passkeys,
+    push,
+    results,
+    review,
+    totp,
+)
 from api.dashboard.config import settings
 from api.dashboard.db import engine, get_db
+from api.dashboard.models import MenuIntake
 
 configure_logging(settings.log_level)
 logger = get_logger("api.dashboard.app")
@@ -232,7 +244,9 @@ async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
     # and the TOTP secrets, so a flaw here must not get a superuser.
     refuse_a_superuser_role(settings.env, engine, "OPERATOR_DATABASE_URL")
     sender = push.start()
+    pruner = intakes.start()
     yield
+    pruner.set()
     if sender is not None:
         sender.set()
 
@@ -282,7 +296,11 @@ def _percent(value: int | None) -> str:
 
 
 def _euro(cents: int | None) -> str:
-    return DASH if cents is None else f"{cents // 100}.{cents % 100:02d} EUR"
+    if cents is None:
+        return DASH
+    # Integer arithmetic on the amount, the sign apart: -50 is -0.50, not -1.50.
+    sign, cents = ("-" if cents < 0 else ""), abs(cents)
+    return f"{sign}{cents // 100}.{cents % 100:02d} EUR"
 
 
 def _duration(seconds: int | None) -> str:
@@ -983,8 +1001,327 @@ def customer_page(
         # This page's own sentences only: a link must not make it say that a
         # factor changed.
         "note": NOTES[note] if note in CUSTOMER_NOTES else None,
+        "intakes": intakes.live(db, stack.key),
+        "kept_days": intakes.KEEP.days,
     }
     return _page(request, "customer.html", context)
+
+
+# --- menu intake (#572 PR 1, docs/23 §9) --------------------------------------
+
+
+def _intake(db: Session, key: str, intake_id: str) -> MenuIntake:
+    found = intakes.find(db, key, intake_id)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such intake")
+    return found
+
+
+@app.post("/customers/{key}/intakes", response_class=HTMLResponse)
+def intake_open(
+    request: Request,
+    key: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    _checked(request, form)
+    stack = _stack(db, key)
+    intake = intakes.create(db, stack.key, operator.name, now())
+    return RedirectResponse(
+        f"/customers/{stack.key}/intakes/{intake.id}", status_code=303
+    )
+
+
+@app.get("/customers/{key}/intakes/{intake_id}", response_class=HTMLResponse)
+def intake_page(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    intake = _intake(db, key, intake_id)
+    intakes.touch(db, intake, now())
+    found = intakes.files(db, intake)
+    context = {
+        "operator": operator,
+        "key": key,
+        "intake": intake,
+        "files": found,
+        "pages": sum(f.pages or 0 for f in found),
+        "waiting": any(f.pages is None and f.refused is None for f in found),
+        "max_files": intakes.MAX_FILES,
+        "max_pages": intakes.MAX_PAGES,
+        "max_mb": intakes.MAX_BYTES // (1024 * 1024),
+        "kept_days": intakes.KEEP.days,
+    }
+    return _page(request, "intake.html", context)
+
+
+@app.post("/customers/{key}/intakes/{intake_id}/files")
+async def intake_upload(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """One file as the raw request body (`api/gui/ts/intake.ts`), streamed to
+    the volume with its cap: no multipart parser and no copy in memory or /tmp.
+    The CSRF token travels as a header, as the operations view sends it."""
+    _checked(request, {"csrf_token": request.headers.get("x-csrf-token", "")})
+    intake = _intake(db, key, intake_id)
+    # Back to the pool while a slow body streams; `admit` reads the row again.
+    db.close()
+    declared = request.headers.get("content-length", "")
+    try:
+        if declared.isdecimal() and int(declared) > intakes.MAX_BYTES:
+            raise intakes.Refused(
+                f"larger than {intakes.MAX_BYTES // (1024 * 1024)} MB", 413
+            )
+        file_id, part, found, size = await intakes.receive(request.stream(), intake)
+        intakes.admit(db, intake, file_id, part, found, size, operator.name, now())
+    except intakes.Refused as refused:
+        return JSONResponse(
+            {"refused": refused.reason}, status_code=refused.status, headers=NO_STORE
+        )
+    return JSONResponse({"file": str(file_id)}, status_code=201, headers=NO_STORE)
+
+
+@app.get("/customers/{key}/intakes/{intake_id}/pages/{file_id}/{number}")
+def intake_page_image(
+    key: str,
+    intake_id: str,
+    file_id: str,
+    number: int,
+    _: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """A sanitised page, shown inline as exactly a PNG; no route reads `in/`."""
+    found = intakes.page(db, _intake(db, key, intake_id), file_id, number)
+    if found is None:
+        raise HTTPException(status_code=404, detail="No such page")
+    return Response(
+        found,
+        media_type="image/png",
+        headers={
+            **NO_STORE,
+            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@app.post("/customers/{key}/intakes/{intake_id}/delete", response_class=HTMLResponse)
+def intake_remove(
+    request: Request,
+    key: str,
+    intake_id: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    _checked(request, form)
+    intake = _intake(db, key, intake_id)
+    intakes.remove(db, intake, operator.name, now(), "removed by the operator")
+    # The stored key, not the path's: the same text, known to the database.
+    return RedirectResponse(f"/customers/{intake.customer_key}", status_code=303)
+
+
+# --- menu review (#572 PR 3) ------------------------------------------------
+REVIEW_UNCONFIRMED = "Confirm every price against its page first: {n} still open."
+REVIEW_PROBLEMS = "Fix the problems marked on the rows first, then check again."
+REVIEW_EMPTY = "The review has no dishes: add or load rows first."
+REVIEW_WAITING = "A file of this intake is still being sanitised: load the set once every page is there, or the rows sit beside the wrong pages."
+
+
+def _review_context(
+    operator: access.Operator,
+    key: str,
+    intake: MenuIntake,
+    pages: list[tuple[uuid.UUID, int]],
+    draft: review.Draft,
+    form: dict[str, str],
+) -> dict[str, Any]:
+    """The review page: each page with its rows, rows without a page last."""
+    context = _menu_context(operator, key, form)
+    context["files"] = review.files(draft)
+    found = review.check(draft)
+    rows: list[list[tuple[int, review.Item]]] = [[] for _ in range(len(pages) + 1)]
+    for index, item in enumerate(draft.items):
+        known = 0 < item.page <= len(pages)
+        rows[item.page - 1 if known else -1].append((index, item))
+    groups = [
+        {"ordinal": n, "file": f, "number": p, "rows": rows[n - 1]}
+        for n, (f, p) in enumerate(pages, start=1)
+    ] + [{"ordinal": review.NO_PAGE, "file": None, "number": 0, "rows": rows[-1]}]
+    return context | {
+        "intake": intake,
+        "groups": groups,
+        "draft": draft,
+        "warned": found,
+        "unconfirmed": review.unconfirmed(draft),
+        "imported": False,
+    }
+
+
+def _pages(db: Session, intake: MenuIntake) -> list[tuple[uuid.UUID, int]]:
+    """The intake's sanitised pages in the order the intake page shows them:
+    a row's page ordinal and the extraction's `page` column count this way."""
+    return [
+        (f.id, n)
+        for f in intakes.files(db, intake)
+        for n in range(1, (f.pages or 0) + 1)
+    ]
+
+
+def _store(db: Session, intake: MenuIntake, draft: review.Draft) -> None:
+    """The rows onto the intake under its row lock: a removal that committed
+    meanwhile (which clears the draft) is never undone by a late save."""
+    locked = intakes.lock_row(db, intake.id)
+    if locked is None or locked.deleted_at is not None:
+        db.rollback()
+        raise HTTPException(status_code=404, detail="No such intake")
+    locked.draft = draft.as_json()
+    locked.touched_at = now()
+    db.commit()
+
+
+@app.get("/customers/{key}/intakes/{intake_id}/review", response_class=HTMLResponse)
+def review_page(
+    request: Request,
+    key: str,
+    intake_id: str,
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    intake = _intake(db, key, intake_id)
+    intakes.touch(db, intake, now())
+    pages = _pages(db, intake)
+    draft = review.from_json(intake.draft)
+    context = _review_context(operator, intake.customer_key, intake, pages, draft, {})
+    return _page(request, "review.html", context)
+
+
+@app.post("/customers/{key}/intakes/{intake_id}/review", response_class=HTMLResponse)
+def review_save(
+    request: Request,
+    key: str,
+    intake_id: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Save the rows, and with them one of: add a row to a page (`add:<n>`),
+    add an option row, load a CSV set (replaces the rows), or spread an option
+    over many dishes. Nothing reaches the customer's stack here."""
+    _checked(request, form)
+    intake = _intake(db, key, intake_id)
+    pages = _pages(db, intake)
+    draft = review.from_form(form, len(pages))
+    action = form.get("action", "save")
+    said = None
+    if action.startswith("add:"):
+        if len(draft.items) < review.MAX_ITEMS:
+            draft.items.append(review.Item(page=review.ordinal(action[4:], len(pages))))
+    elif action == "add_option":
+        if len(draft.options) < review.MAX_OPTIONS:
+            draft.options.append(review.Option())
+    elif action == "load":
+        # The load form carries no rows: a refused set keeps the saved ones.
+        draft = review.from_json(intake.draft)
+        sent, _ = _menu_set(form)
+        told: list[str] = []
+        if review.MENU_FILE not in sent:
+            said = ("danger", MENU_EMPTY)
+        elif any(
+            f.pages is None and f.refused is None for f in intakes.files(db, intake)
+        ):
+            said = ("danger", REVIEW_WAITING)
+        else:
+            try:
+                draft = review.loaded(sent, len(pages), told)
+            except ValueError as refused:
+                said = ("danger", str(refused))
+            else:
+                said = (
+                    "warn" if told else "ok",
+                    " ".join(
+                        [
+                            f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
+                            *told,
+                        ]
+                    ),
+                )
+    elif action == "spread":
+        added = review.spread(
+            draft,
+            form.get("spread_target", ""),
+            form.get("spread_group", ""),
+            form.get("spread_option", ""),
+            form.get("spread_delta", ""),
+        )
+        said = ("ok" if added else "warn", f"{added} option rows added.")
+    elif action != "save":
+        raise HTTPException(status_code=404, detail="No such step")
+    _store(db, intake, draft)
+    context = _review_context(operator, intake.customer_key, intake, pages, draft, form)
+    context["said"] = said
+    return _page(request, "review.html", context)
+
+
+@app.post(
+    "/customers/{key}/intakes/{intake_id}/review/import", response_class=HTMLResponse
+)
+def review_import(
+    request: Request,
+    key: str,
+    intake_id: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_operator),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Check (dry run) or import the reviewed rows through the menu import of
+    PR 2: the same reason, fingerprint and one-time token. Every price must be
+    confirmed before the import; a successful import deletes the intake's
+    files and rows at once. The rows are saved before the step-up is asked
+    for, so a second factor that ran out loses no edit (the browser comes
+    back to the review); every other dangerous action keeps `require_step_up`."""
+    _checked(request, form)
+    intake = _intake(db, key, intake_id)
+    stack = _stack(db, intake.customer_key)
+    pages = _pages(db, intake)
+    draft = review.from_form(form, len(pages))
+    _store(db, intake, draft)
+    if not operator.fresh(now()):
+        raise _to_step_up(request, form)
+    context = _review_context(operator, stack.key, intake, pages, draft, form)
+    if form.get("action") == "import" and context["unconfirmed"]:
+        context["said"] = (
+            "danger",
+            REVIEW_UNCONFIRMED.format(n=context["unconfirmed"]),
+        )
+        return _page(request, "review.html", context, 409)
+    if not draft.items:
+        # An empty import changes nothing but would delete the uploaded pages.
+        context["said"] = ("danger", REVIEW_EMPTY)
+        return _page(request, "review.html", context, 409)
+    if form.get("action") == "import" and context["warned"].errors:
+        # The review's own checks (a price or surcharge not in the docs/14
+        # form) block too: the importer would read an empty surcharge as 0.
+        context["said"] = ("danger", REVIEW_PROBLEMS)
+        return _page(request, "review.html", context, 409)
+    status = _import_set(db, operator, stack, form, context)
+    found = context["found"]
+    if found is not None:
+        # The stack sends its warnings twice, once in the report.
+        told = found.report.warnings if found.report else found.warnings
+        context["warned"] = review.check(draft, found.errors, told)
+    if found is not None and found.report and not found.report.dry_run:
+        intakes.remove(db, intake, operator.name, now(), "imported")
+        context["imported"] = True
+    return _page(request, "review.html", context, status)
 
 
 @app.post("/customers/{key}/calls", response_class=HTMLResponse)
@@ -1328,3 +1665,180 @@ def customer_manage(
             db, holder, _form_token(stack.key), now()
         ).hex()
     return _page(request, "manage.html", context)
+
+
+# The menu import (#572 PR 2): a ready CSV set of docs/14, checked by a dry run
+# on the customer's stack, then imported from the page that showed the check.
+MENU_CHANGED = "The files or switches changed since the check. Check them again."
+MENU_EMPTY = "Nothing was sent: menu_items.csv is required."
+
+
+def _menu_token(key: str, fingerprint: str) -> str:
+    """The page's token holds for the set its check covered, nothing else."""
+    return f"menu:{key}:{fingerprint}"
+
+
+def _menu_set(form: dict[str, str]) -> tuple[dict[str, str], dict[str, bool]]:
+    """The files the form holds (an empty field is a file not given) and the
+    two switches, as the stack takes them."""
+    files = {
+        # A byte order mark of a spreadsheet export is no part of the header,
+        # and a browser sends a text field's line breaks as CRLF: the script
+        # reads them as LF, so a quoted multi-line cell is stored the same.
+        name: form[name]
+        .removeprefix("\ufeff")
+        .replace("\r\n", "\n")
+        .replace("\r", "\n")
+        for name in customers.MENU_FILES
+        if form.get(name, "").strip()
+    }
+    switches = {
+        "apply_price_changes": form.get("apply_price_changes") == "on",
+        "deactivate_missing": form.get("deactivate_missing") == "on",
+    }
+    return files, switches
+
+
+def _fingerprint(files: dict[str, str], switches: dict[str, bool]) -> str:
+    """What a check covered: the import is taken only for the same set."""
+    text = json.dumps([files, switches], sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _menu_context(
+    operator: access.Operator, key: str, form: dict[str, str]
+) -> dict[str, Any]:
+    files, switches = _menu_set(form)
+    return {
+        "operator": operator,
+        "key": key,
+        "reasons": ops_reason.MENU_REASONS,
+        "category": form.get("reason", ""),
+        "reference": form.get("reference", ""),
+        "files": files,
+        "file_names": customers.MENU_FILES,
+        "switches": switches,
+        "found": None,
+        "said": None,
+        "once": "",
+        "checked": "",
+    }
+
+
+@app.get("/customers/{key}/menu", response_class=HTMLResponse)
+def menu_page(
+    request: Request,
+    key: str,
+    operator: access.Operator = Depends(require_step_up),
+    db: Session = Depends(get_db),
+) -> Response:
+    """The empty form: nothing is asked of the stack yet."""
+    stack = _stack(db, key)
+    return _page(request, "menu.html", _menu_context(operator, stack.key, {}))
+
+
+@app.post("/customers/{key}/menu", response_class=HTMLResponse)
+def menu_import(
+    request: Request,
+    key: str,
+    form: dict[str, str] = Depends(_form),
+    operator: access.Operator = Depends(require_step_up),
+    db: Session = Depends(get_db),
+) -> Response:
+    """A dry run (`check`) or the import (`import`) of the set the form holds.
+    Both are in the operator's audit before the stack is asked, with what came
+    of it in a second row; the stack writes its own `menu.imported` row with
+    the account and reason. The import is taken once (the page's token, as the
+    manage page) and only for the set its check covered: the token is bound to
+    the set's fingerprint (`checked`), so a set edited after the check is
+    checked again, never imported unseen."""
+    _checked(request, form)
+    stack = _stack(db, key)
+    context = _menu_context(operator, stack.key, form)
+    status = _import_set(db, operator, stack, form, context)
+    return _page(request, "menu.html", context, status)
+
+
+def _import_set(
+    db: Session,
+    operator: access.Operator,
+    stack: customers.Stack,
+    form: dict[str, str],
+    context: dict[str, Any],
+) -> int:
+    """The check or import of the set in `context` (the menu page's and the
+    intake review's), its outcome written into `context`; the page's status."""
+    files, switches = context["files"], context["switches"]
+    action = form.get("action", "")
+    if action not in ("check", "import"):
+        raise HTTPException(status_code=404, detail="No such step")
+    reason = ops_reason.reason(
+        context["category"], context["reference"], ops_reason.MENU_REASONS
+    )
+    if reason is None:
+        context["said"] = ("danger", "Choose a reason and give a ticket number.")
+        return 400
+    if customers.MENU_FILES[0] not in files:
+        context["said"] = ("danger", MENU_EMPTY)
+        return 400
+    dry_run = action == "check"
+    fingerprint = _fingerprint(files, switches)
+    if not dry_run:
+        if form.get("checked", "") != fingerprint:
+            context["said"] = ("danger", MENU_CHANGED)
+            return 409
+        try:
+            sent = bytes.fromhex(form.get("once", ""))
+        except ValueError:
+            sent = b""
+        holder = passkeys.for_session(operator.session_id)
+        if (
+            not sent
+            or passkeys.take(
+                db, holder, _menu_token(stack.key, fingerprint), now(), sent
+            )
+            is None
+        ):
+            context["said"] = ("danger", SENT_BEFORE)
+            return 409
+    detail = {
+        "reason": context["category"],
+        "reference": reason.partition(" ")[2],
+        "dry_run": dry_run,
+        "files": sorted(files),
+    } | switches
+    access.audit(
+        db, operator.name, "customer.menu_import_asked", detail, target=stack.key
+    )
+    db.commit()
+    found = customers.import_menu(
+        stack, files, dry_run=dry_run, actor=operator.name, reason=reason, **switches
+    )
+    if isinstance(found, str):
+        unclear = not dry_run and found not in customers.NOTHING_DONE
+        outcome = "unclear" if unclear else "not_done"
+        said = f"{stack.key} {found}."
+        if unclear:
+            said += " It is unknown whether the import was stored: run a check with the same files."
+        context["said"] = ("danger", said)
+    else:
+        outcome = "done" if found.report else "unclear" if found.unclear else "not_done"
+        context["found"] = found
+        if found.report and dry_run:
+            context["checked"] = fingerprint
+            context["once"] = passkeys.issue(
+                db,
+                passkeys.for_session(operator.session_id),
+                _menu_token(stack.key, fingerprint),
+                now(),
+            ).hex()
+    problem = found if isinstance(found, str) else found.problem
+    access.audit(
+        db,
+        operator.name,
+        f"customer.menu_import_{outcome}",
+        detail | ({"problem": problem} if problem else {}),
+        target=stack.key,
+    )
+    db.commit()
+    return 200

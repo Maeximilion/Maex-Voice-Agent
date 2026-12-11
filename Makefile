@@ -1,4 +1,4 @@
-.PHONY: up down logs migrate seed test lint fmt eval eval-targets eval-nummern eval-voice eval-record readme-assets readme-check backup lock
+.PHONY: up down logs migrate seed test lint fmt eval eval-targets eval-nummern eval-voice eval-record readme-assets readme-check backup lock lock-sanitiser
 
 up:       ## Container starten
 	docker compose up -d --build
@@ -19,7 +19,7 @@ test:     ## The whole checkout and ENV=test, as CI runs it: repository checks r
 	docker compose run --rm -e ENV=test -v "$(CURDIR):/app" api pytest -q -p no:cacheprovider
 
 lint:
-	docker compose exec api ruff check api scripts evals printbridge sim db
+	docker compose exec api ruff check api scripts evals printbridge sim db deploy/sanitiser
 	docker compose exec api mypy
 
 fmt:
@@ -75,7 +75,11 @@ backup:
 # Rebuilds api/requirements.txt (exact versions with hashes) from api/requirements.in,
 # in the base image of api/Dockerfile: the pins are for Linux and Python 3.12.
 # Existing pins stay; ARGS="--upgrade-package jinja2" moves one, ARGS=--upgrade all.
+LOCK_DIR ?= api
 lock:     ## Lock file from api/requirements.in, optional ARGS=--upgrade
 	MSYS_NO_PATHCONV=1 docker run --rm --user "$$(id -u):$$(id -g)" -e HOME=/tmp \
-		-v "$(CURDIR)/api:/work" -w /work python:3.12-slim sh -c \
+		-v "$(CURDIR)/$(LOCK_DIR):/work" -w /work python:3.12-slim sh -c \
 		"pip install --quiet --user --no-warn-script-location pip-tools==7.6.2 && python -m piptools compile --quiet --generate-hashes --strip-extras --output-file=requirements.txt $(ARGS) requirements.in"
+
+lock-sanitiser:  ## Lock file of the upload sanitiser's image (deploy/sanitiser)
+	$(MAKE) lock LOCK_DIR=deploy/sanitiser

@@ -79,7 +79,7 @@ Built means: it runs on the workbench and in CI with invented test data. Nothing
 - `make migrate` creates the stage-1 tables and the stage-2 tables for menu and orders (Alembic in `db/`, models in `api/models/`), `make seed` fills stage 1 idempotently with test config
 - Call log without recording per `docs/17_ANRUFPROTOKOLL.md`: `python -m scripts.call_log imports/anrufprotokoll.csv` prints the C1 baseline (volume, intent mix, outcomes, peak hours), `--cases <dir>` writes eval case skeletons without real customer sentences, `--retention-days N --delete` enforces the deletion period; keeps only the hour of a call and cuts a minute in older rows; rejects files with phone numbers, e-mail, street addresses or a person's allergy
 - The deletion job of `docs/03_DATA_MODEL.md` "Löschkonzept" runs in the dispatcher once an hour: caller numbers after 90 days, guest details on orders, reservations and callbacks after 90 days, a caller's allergy note the night after the order, outbox payloads after 7 days (unsent 30), the audit log after 12 months, a consent answer at the end of the third calendar year after its year; every period a setting, one log line per pass
-- Menu import from CSV per `docs/14_MENU_IMPORT_FORMAT.md`: `python -m scripts.import_menu imports/ --dry-run` checks and reports, without `--dry-run` it loads; idempotent, price changes only with `--apply-price-changes`, dishes missing from the file inactive only with `--deactivate-missing`. The CSVs live in `imports/`, which is git-ignored. From the register: `python -m scripts.kasse_to_csv imports/kasse --out imports` turns copies of the register `.dbf` files into these CSVs (docs/14 §Quelle Kasse)
+- Menu import from CSV per `docs/14_MENU_IMPORT_FORMAT.md`: on a customer's server through the operator dashboard (the customer's menu page: check first, then import the checked set); on the workbench `python -m scripts.import_menu imports/ --dry-run` checks and reports, without `--dry-run` it loads; idempotent, price changes only with `--apply-price-changes`, dishes missing from the file inactive only with `--deactivate-missing`. The CSVs live in `imports/`, which is git-ignored. From the register: `python -m scripts.kasse_to_csv imports/kasse --out imports` turns copies of the register `.dbf` files into these CSVs (docs/14 §Quelle Kasse)
 - Reservation flows end-to-end, every tool latency-tested against 300 ms budget: `POST /v1/tools/get_service_status` answers from DB whether and what's available (hours, special days, wait times, mode); `POST /v1/tools/check_slot` checks a request against capacity and hours, offers up to two alternatives; `POST /v1/tools/create_reservation` creates draft with read-aloud text; `POST /v1/tools/confirm` makes it final, logs it, puts event for cold path in outbox
 - Kitchen ticket (T-4.6): the print bridge (`printbridge/`, stdlib only) runs on a machine in the restaurant, fetches confirmed orders over HTTPS from `POST /v1/kitchen/claim` and prints them as ESC/POS on the receipt printer, over the network (TCP 9100) or the Windows print queue (USB). Nothing needs to be opened in the restaurant's router. The tablet card turns red at once on a print error or when no ticket was fetched for 60 s, and back to normal once it prints; a lost acknowledgement never prints a second slip, an outdated revision never prints after a newer one. Setup: `printbridge/README.md`, server side `KITCHEN_BRIDGE_TOKEN` and `KITCHEN_BRIDGE_TENANT_ID` (one bridge per restaurant)
 - Dispatcher (`api/events/`) drains outbox to n8n (all events except the kitchen ticket): separate process (`python -m api.jobs.cold_path`, also runs the kitchen-ticket watchdog), one POST per event with event-id as idempotency key, backoff 5 s / 30 s / 2 min / 10 min, then `failed` with alarm in log
@@ -149,6 +149,22 @@ How the images stay current: a full eval run on a real model records itself (`ma
 
 </details>
 
+<details>
+<summary>Latency: what one turn costs, and how it got shorter</summary>
+
+<p align="center">
+  <img src=".github/assets/latency-trend.svg" width="100%" alt="Voice-to-voice latency at one call, one row per run: the whole turn from the end of the caller's speech to the first audible answer, the same without the model, and the model per request, each as the median with the 95th percentile and the target. Numbers in docs/metrics/latency_history.csv.">
+</p>
+
+How the voice path is being made faster, in the order it happened. The numbers are in the image, every run with its date and commit in [`docs/metrics/latency_history.csv`](docs/metrics/latency_history.csv), the stages and limits in [`docs/22_LANGUAGE_AND_PERFORMANCE.md`](docs/22_LANGUAGE_AND_PERFORMANCE.md).
+
+- **Model choice by measurement (29.10. and 23.11.2026, `docs/18_MODEL_SELECTION.md`).** Every candidate model runs the same eval suites on the workbench; correctness decides first, the time per model turn second.
+- **Measure the whole path, stage by stage (28.11.2026, #550).** A harness (`python -m evals.latency`) sends synthetic callers through the product's own path: the ear, the core with the model and the tools, the mouth and the modelled line, on real time and with several calls at once. It stamps every stage on the critical path, so the stages add up to the turn and nothing is counted twice. It showed that the model takes most of a turn while Python and the database take milliseconds: no rewrite in another language (#551 stays blocked), the work goes where the time is.
+- **Overlap instead of waiting (07.12.2026, #1104).** The ear used to wait for the whole silence that ends a turn before it started to transcribe. Now it starts as soon as the silence covers the audio its engine needs and transcribes while the rest of the silence runs; the turn ends at the same moment as before, so no caller is cut off sooner. The path without the model got shorter at every load, as the second run shows.
+- **Still open, and named.** The target is missed while the model takes most of a turn. The next levers: a faster model on the server of G1 (#920), the ear on a graphics card of its own, and a model that is awake when the first call after a quiet spell arrives (#1105).
+
+</details>
+
 <p align="center"><img src=".github/assets/divider.svg" width="100%" alt=""></p>
 
 ## Quick start
@@ -187,7 +203,7 @@ python3 -m venv .venv && source .venv/bin/activate
 pip install -r api/requirements.txt
 export DATABASE_URL=postgresql+psycopg://maex:maex@localhost:5432/maex_agent
 pytest -q
-ruff check api scripts evals printbridge sim db && ruff format --check api scripts evals printbridge sim db && mypy
+ruff check api scripts evals printbridge sim db deploy/sanitiser && ruff format --check api scripts evals printbridge sim db deploy/sanitiser && mypy
 ```
 
 </details>
@@ -195,7 +211,7 @@ ruff check api scripts evals printbridge sim db && ruff format --check api scrip
 <details>
 <summary>Dependencies and the lock file</summary>
 
-`api/requirements.in` lists what the project needs, as version ranges, and is the file edited by hand. `api/requirements.txt` is compiled from it (`make lock`, pip-tools in the `python:3.12-slim` image) and pins every package, the indirect ones included, to one version with hashes; the image build and CI install it with `--require-hashes`, so both run the same versions. To add or bump a dependency, edit `requirements.in`, run `make lock`, commit both files; `make lock ARGS="--upgrade-package <name>"` moves one pin inside its range, `ARGS=--upgrade` all of them. The compiled file is for Linux and Python 3.12 (containers, CI, server). A venv on a Windows host cannot install it (checked 12.10.2026: `uvloop` is pinned and has no Windows build, and `tzdata` and `colorama`, which Windows needs, are missing, which hash mode refuses); use `pip install -r api/requirements.in` there, or the container.
+`api/requirements.in` lists what the project needs, as version ranges, and is the file edited by hand. `api/requirements.txt` is compiled from it (`make lock`, pip-tools in the `python:3.12-slim` image) and pins every package, the indirect ones included, to one version with hashes; the image build and CI install it with `--require-hashes`, so both run the same versions. To add or bump a dependency, edit `requirements.in`, run `make lock`, commit both files; `make lock ARGS="--upgrade-package <name>"` moves one pin inside its range, `ARGS=--upgrade` all of them. The upload sanitiser's image has a lock of its own, `deploy/sanitiser/requirements.in` compiled to its `requirements.txt` the same way with `make lock-sanitiser` (#572). The compiled file is for Linux and Python 3.12 (containers, CI, server). A venv on a Windows host cannot install it (checked 12.10.2026: `uvloop` is pinned and has no Windows build, and `tzdata` and `colorama`, which Windows needs, are missing, which hash mode refuses); use `pip install -r api/requirements.in` there, or the container.
 
 </details>
 
@@ -339,6 +355,7 @@ Workflow, branch names, commit format, and labels are in [CONTRIBUTING.md](CONTR
 - `make eval` measures the rule-based stand-in model (`sim/scripted_llm.py`); tokens and cost per case are empty there. `make eval MODEL=<name>` runs the same cases on a model of the server in `LLM_BASE_URL` (or a `claude-*` model with `ANTHROPIC_API_KEY`) and fills them, with the model turn time (p50 / p95). The cost per case stays empty when `MODEL` names another model than `LLM_MODEL`: the prices in `.env` are not its own. The first model to pass the cases suite is Claude Haiku 5.5 with effort `low` (72/107, no hard violation, 23.11.2026, `docs/18_MODEL_SELECTION.md` §8); none passes the targets yet, and the prompt work is open (issue #37).
 - Behind a TLS-terminating proxy, `pip install` in image build fails with `CERTIFICATE_VERIFY_FAILED`. Fix: place the proxy's CA cert as `api/ca-bundle.crt` (in `.gitignore`), the build auto-includes it.
 - The README images are SVG files with their own midnight background, so they look the same in GitHub's light and dark theme. The call flow reveals its rows one after another in browsers that run CSS animation; where motion is reduced, the whole picture shows at once. The social preview (`.github/assets/social-preview.png`) has to be uploaded by hand in the repository settings, the API cannot set it.
+- Menu extraction from a menu intake's pages runs only on the workbench GPU as a CLI step (`scripts/menu_extract.py`), never on the server; its accuracy is measured against a typed truth of the menu with `evals/menu_intake/score.py` (first numbers on #1174, below the proposed bar).
 
 ## License and contact
 

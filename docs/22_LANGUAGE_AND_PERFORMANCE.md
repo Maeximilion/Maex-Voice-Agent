@@ -129,7 +129,8 @@ A turn makes 1.9 to 2.0 model requests on average (one to four).
   0.7 s turn end, so the ear's time overlaps the rest of the silence; the turn
   still ends after 0.7 s, and speech before it drops the early text. With a
   stand-in engine of 0.53 s, the ear's final came 1.25 s after the end of speech
-  before and 0.83 s after; the run of `evals.latency` on the workbench is owed.
+  before and 0.83 s after; on the workbench the path without the model fell
+  from 1.48 to 1.00 s p50 at one call ("Result of 07.12.2026" below).
   The ear's p95 grows with simultaneous calls while the wait for its lock stays
   at most 0.13 s: likely the graphics card shared with the model (15.7 of 16 GB
   used), not profiled on the card.
@@ -159,6 +160,34 @@ A turn makes 1.9 to 2.0 model requests on average (one to four).
   "Ja, passt so.") were not heard as an utterance by the ear, a recognition limit
   of short lines known from the audio evals (docs/20 §11, 29.10.2026), counted as
   not heard and left out of the times.
+
+### Result of 07.12.2026 (#1104)
+
+The same call (`--calls 1,2,3 --rounds 6`, six caller lines) after the ear began to ask its
+engine during the turn end (#1161): commit `855516ed`, the same machine, card, model and
+engines as on 28.11.2026, 24 min, one run. Another session's throwaway Compose stack ran beside
+it (load average 3.6 to 4.7 of 32 threads, no graphics card use). A wrapper around the unchanged
+harness counted the ear's early engine requests; every figure is on #1104.
+
+| Calls | Turn end | Wait for the ear | Ear | Handoff | Total | Without the model |
+|---|---|---|---|---|---|---|
+| 1 | 0.35 / 0.38 | 0 / 0 | 0.47 / 0.59 | 0.001 / 0.054 | 4.35 / 6.43 s | 1.00 / 1.21 s |
+| 2 | 0.34 / 0.38 | 0 / 0 | 0.43 / 1.12 | 0.001 / 0.28 | 5.61 / 9.07 s | 1.00 / 1.69 s |
+| 3 | 0.35 / 0.38 | 0 / 0.39 | 0.40 / 1.35 | 0.003 / 0.14 | 6.81 / 11.29 s | 1.05 / 1.99 s |
+
+- **The path without the model is 0.4 to 0.5 s shorter at the median** (1.48 to 1.00 s at one
+  call), as the stand-in predicted: from the end of speech to the core's turn 0.78 to 0.80 s p50
+  at every level, about 1.30 s before. "Turn end" now ends when the ear asks its engine; the turn
+  still ends after 0.7 s, so an ear that is done sooner waits in "Handoff".
+- **The target is still missed**, by the model: its share of a turn 77 to 83 % (p50), 1.80 / 2.75 s
+  per request at one call; 7 of 18 calls at three went to the team at the turn deadline, none at
+  one and two. Not heard, as on 28.11.2026: 3, 7 and 6 short caller lines.
+- **No engine request in vain.** All 147 utterances were asked early and the early text was used:
+  one engine request per utterance, as before. The synthetic caller never pauses 0.3 to 0.7 s
+  inside a line, so the cost of a real caller's hesitations is not measured here; one such pause
+  costs one more ear request (0.40 to 0.47 s of the card at p50) and the lock wait it puts before
+  another call's request. The ear's engine time was 3.0, 5.5 and 7.2 % of each level's wall time;
+  the card as a whole (model and ear) averaged 19 % utilisation, 15.9 of 16 GB at most.
 
 Rerun it on the workbench (the speech kit's model files, the model on port 8080):
 
