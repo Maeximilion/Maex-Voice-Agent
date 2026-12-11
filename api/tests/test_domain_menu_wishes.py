@@ -1579,13 +1579,19 @@ def test_a_filler_next_to_a_denied_allergy_leaves_nothing_to_note(said):
     [
         "Laktose vertrage ich, kein Problem, aber Nüsse nicht",
         "Gluten vertrage ich, keine Sorge, nur keine Erdnüsse",
+        # Codex PR #1228 (P1): another allergy word that stays does not let
+        # the intolerance drop off the note.
+        "Ich habe eine Erdnussallergie. Laktose vertrage ich, kein Problem, "
+        "aber Nüsse nicht",
     ],
 )
 def test_a_filler_that_carries_the_allergy_word_stays(said):
     """Deep review sweep: here the "kein" of the filler makes "vertrage" an
     allergy word; without it the intolerance said behind would become a plain
-    note. The text is then read as said, an allergy as before."""
-    assert wish_of(said, BEILAGE).kind == "allergy"
+    note or be left out. The text is then read as said, as before."""
+    wish = wish_of(said, BEILAGE)
+    assert wish.kind == "allergy"
+    assert wish.text != "WICHTIG !!! Allergie: Erdnuss"
 
 
 def test_a_filler_before_another_persons_allergy_stays_off_the_note():

@@ -1386,9 +1386,10 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
         plain = _clean(_FILLER_CLAUSE.sub(" ", text).strip())
         plain_tokens, plain_words = _tokens(plain)
         plain_named = _allergy_words(plain_words)
-        # Kept as said when the filler's "kein" made the allergy word
-        # ("Laktose vertrage ich, kein Problem, aber Nuesse nicht").
-        if plain_named:
+        # Kept as said when the filler's "kein" made an allergy word
+        # ("Laktose vertrage ich, kein Problem, aber Nuesse nicht"), also next
+        # to another one that stays (Codex PR #1228).
+        if len(plain_named) == len(named):
             text, tokens, words, named = plain, plain_tokens, plain_words, plain_named
         return _with_allergy(text, tokens, words, named, groups)
     return _classify(text, groups)
