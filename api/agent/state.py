@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 from api.agent.dispatch import ToolResult
 from api.agent.guest_details import (
     clean_name,
+    counts_said,
     e164,
     name_said,
     names_a_phone_number,
@@ -148,6 +149,14 @@ class ConversationState(BaseModel):
     # Each word with how often the guest said it in one sentence at most.
     said_words: dict[str, int] = Field(default_factory=dict)
     said_numbers: set[str] = Field(default_factory=set)
+    # The numbers the guest said that may be a party size (`counts_said`):
+    # a party size a model writes is taken only when it stands in there
+    # (#1183). A yes says no number: it may answer another question in the
+    # same sentence of the agent (Codex PR #1198, P1); the model asks for the
+    # number in the guest's own words, as for a name.
+    # shortcut: any count of the call counts (a time, the size before a
+    # correction); the read-back names the size, the guest's no is the net.
+    said_counts: set[int] = Field(default_factory=set)
     # The sentence that ended the last turn asked for the guest's number
     # (`guards.note_said`): the answer needs no word for what its digits are.
     asked_for_phone: bool = False
@@ -401,7 +410,22 @@ def _said_by_the_guest(state: ConversationState, slot: str, value: Any) -> bool:
         return name_said(value, state.said_words)
     if slot == "phone":
         return number_known(value, state.caller_phone, state.said_numbers)
+    if slot == "party_size":
+        return party_size_said(state, value) is True
     return True
+
+
+def party_size_said(state: ConversationState, size: Any) -> bool | None:
+    """Whether a party size is one the guest said in this call, read as the
+    tool's validation reads it (4, 4.0, "04"; #1183, rule 2). None for a value
+    that is no number at all: the validation names that one."""
+    try:
+        return _COUNT.validate_python(size) in state.said_counts
+    except ValidationError:
+        return None
+
+
+_COUNT: TypeAdapter[int] = TypeAdapter(int)
 
 
 _ORDER_WISHES: tuple[str, ...] = ("pickup", "delivery")
@@ -434,6 +458,7 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
             state.said_numbers.add(number)
             _number_set(state, number)
             state.slots["phone"] = number
+    state.said_counts.update(counts_said(guest_text))
     return bool(numbers)
 
 
