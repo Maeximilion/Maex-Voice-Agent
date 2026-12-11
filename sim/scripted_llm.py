@@ -114,7 +114,18 @@ ORDER_WORD = ("bestell",)
 RESERVATION_WORDS = ("tisch", "reserv", "platz", "personen")
 SUMMARY_OUT_OF_SCOPE = "Anliegen außerhalb dessen, was die KI selbst kann."
 
-YES = ("ja", "genau", "passt", "richtig", "stimmt", "gerne", "jawohl", "okay", "ok", "jup")
+YES = (
+    "ja",
+    "genau",
+    "passt",
+    "richtig",
+    "stimmt",
+    "gerne",
+    "jawohl",
+    "okay",
+    "ok",
+    "jup",
+)
 NO = ("nein", "nicht", "falsch", "doch nicht", "anders")
 ACKNOWLEDGED = ("gut", "klar", "in ordnung")
 
