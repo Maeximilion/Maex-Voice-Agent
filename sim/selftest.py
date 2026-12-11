@@ -11,7 +11,8 @@ line per check, in this order, and the run stops at the first that fails:
 2. database: reachable, and at the head migration of this checkout.
 3. configuration: the stack's tenant, its `service_config` and opening hours.
 4. menu: active dishes, with how many have no allergen information (allowed:
-   the agent then says it has none, docs/05).
+   with `ALLERGEN_ANSWERS` on the agent then says it has none, docs/05; off,
+   the default, it names no allergen at all, #1133).
 5. reservation: a simulated call through the agent with the scripted stand-in
    model books a table: draft, the yes, `confirm`, then the tablet's day list
    and its event stream see it. It is a test call (`calls.is_test`): no outbox
