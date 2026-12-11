@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.9
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.10
 
 ---
 
@@ -185,6 +185,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.2.10 · 11.12.2026:** #1120: a note may not order a priced option; every read-back asks for the confirmation and jup is a yes; the notes prompt puts every excluded ingredient on the kitchen note; privacy notice line 19 (Maxi)
 - **v3.2.9 · 11.12.2026:** Orchestrator mod: a fresh 5-hour window that get_usage leaves out counts as unused from now
 - **v3.2.8 · 11.12.2026:** Orchestrator: night blackout, shift report on return, a queue on the plan issue and drain with notice (Maxi, 2026-12-11)
 - **v3.2.7 · 11.12.2026:** #1133: allergen texts by the switch, eval reports record it, tests run the production default, blank bool switches start off
