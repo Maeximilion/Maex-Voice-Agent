@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.20
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.21
 
 ---
 
@@ -139,6 +139,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 11.12.2026 | **Orchestrator round 1: five findings of the security audit #1158.** D2: `callback.created` carries `callback_id`, `call_id` and `reason` only, the n8n export reads nothing else; number and card text stay on the tablet. V3: the Asterisk image is built with libsrtp (`res_srtp` runs, the image check names it), for a trunk that encrypts its media (T-10.12). D3: the duplicate cards migration 047 closed count their retention period from their creation (`jobs/retention.py`), on a stack that ran 047 late too; no new migration, nothing to run on the workbench. A1: `/health` asks the database at most once in 5 seconds per engine, what it says is unchanged. C3 was already done by #1196. V2 and C2 stay open (Maxi's). |
 | 11.12.2026 | **Orchestrator round 1: register reader, items 3 and 4 of #1079.** `api/domain/menu/pos_dbf.py` reads a memo pointer of only NUL bytes (and spaces), as MS Access writes an empty one, as no memo, as Harbour does; a NUL next to a digit stays an unreadable pointer. Every message, comment and docstring of the file is English now, the row prefix `row N: FIELD:` included (an AST compare with strings blanked shows `_pointer` as the only code change). The real register copies of 26.09.2026 read the same before and after (four tables, 0 NUL-only pointers, counts only). Items 1 and 2 of #1079 stay open. |
 | 11.12.2026 | **Workbench: n8n 3.5.6 and migration 048 (#1060).** The workbench (Ubuntu checkout at `88237e2c`) runs n8n 3.5.6 after an encrypted copy of its volume (`backups/volume_maex-voice-agent_n8ndata_20261211T154820Z.tar.gz.gpg`, the way back), with `team_events.json` imported; its n8n has no owner, credentials or push token yet, so delivery waits for Maxi (#1182). The database went from 047 to 048 (`eval_runs`) after a backup, deleted once `alembic_version` and `/health` were checked. `n8n/README.md` now names `/healthz` as the readiness signal of an instance without a published workflow. |
 | 11.12.2026 | **Orchestrator round 1: the review ledger #1170 is done.** #1169's deep review ran before its merge (ticked, max). #1178 (#1110, a dish behind a wish) got its `/code-review max` on `main` afterwards, and the fix its own: six finder angles each, every candidate run through the dispatcher path against `main` (542 sentences), a gap sweep. Fixed with red tests first: a dish whose own name holds „mit" made the next dish a wish of a plain pizza („Pizza mit Salami und Pilzen" booked the 62), the third ingredient of a removal list was booked as a dish, a further wish or a closing phrase after a full stop asked, „300g" read as a card number, „die 35a Bun Cha" booked the 35b, a card letter said apart was lost, a dish behind „zusätzlich", „ne", a pause or a dash stayed in the note, a dish in the wish of an unclear dish was never asked about, and a dish named twice slipped past the same-dish check. A broader join and count rule was tried and taken back because it booked dishes `main` asks about. Evals as on `main`. Left open with triggers: `docs/24_OPEN_REVIEW_POINTS.md`; Claude's choice on asking for a later word of a name: decisions issue #1182. |
@@ -184,6 +185,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.21 · 11.12.2026:** Five findings of the security audit #1158 (D2, V3, D3, A1; C3 done by #1196)
 - **v3.3.20 · 11.12.2026:** Register reader: an all-NUL memo pointer is empty, English messages (#1079 items 3 and 4)
 - **v3.3.19 · 11.12.2026:** Workbench on n8n 3.5.6 and migration 048 (#1060); n8n/README.md names /healthz as the readiness signal without a published workflow
 - **v3.3.18 · 11.12.2026:** #1170: the deep reviews of #1178 and of its fix ran; the menu search keeps every ingredient of a removal list in the note, books the dish after a dish whose name holds mit when they make another name of the card, reads closing phrases, weights and card letters said apart, and asks for a dish behind more lead words, pauses and an unclear dish

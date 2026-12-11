@@ -73,6 +73,10 @@ logger = get_logger("api.jobs.retention")
 ALLERGY = HEALTH_NOTE
 
 UNSENT_EXPIRED = "payload removed after {days} days unsent, never sent"
+# `done_by` of the duplicate open cards migration 047 closed with `done_at =
+# now()`: nobody marked them done, so their period counts from the creation
+# (#1158 D3), on a stack that ran 047 late too.
+MIGRATION_CLOSED = "migration:047"
 _ALLERGY_RE = HEALTH_NOTE_RE
 
 
@@ -105,7 +109,10 @@ def purge(session: Session, now: datetime) -> dict[str, int]:
             .where(
                 # From "done"; a callback never done from its creation
                 # (Maxi, 26.10.2026): nobody calls back after the period.
-                func.coalesce(Callback.done_at, Callback.created_at)
+                case(
+                    (Callback.done_by == MIGRATION_CLOSED, Callback.created_at),
+                    else_=func.coalesce(Callback.done_at, Callback.created_at),
+                )
                 < now - timedelta(days=settings.retention_callback_days),
                 or_(Callback.phone != "", Callback.summary != ""),
             )

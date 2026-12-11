@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from api.config import Settings, settings
 from api.domain.calls import recordings
-from api.jobs.retention import purge
+from api.jobs.retention import MIGRATION_CLOSED, purge
 from api.models import (
     Address,
     AuditLog,
@@ -30,6 +30,7 @@ from api.models import (
     Reservation,
     Tenant,
 )
+from api.tests.test_commands import REPO_ROOT as ROOT
 from api.tests.test_domain_draft_order import _tenant, item
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -552,6 +553,30 @@ def test_callback_loses_phone_and_summary_90_days_after_done(session, tenant_id)
     # Done 89 days ago: the period counts from "done", not from the creation.
     assert _fresh(session, young).phone == "+497215551234"
     assert counts["callbacks"] == 1
+
+
+def test_a_duplicate_closed_by_migration_047_counts_from_its_creation(
+    session, tenant_id
+):
+    """#1158 D3: migration 047 closed duplicate open cards with `done_at =
+    now()`; nobody marked them done, so their period runs from the creation, on
+    a stack that ran 047 late too. A team's "Erledigt" still restarts it."""
+    closed = _callback(session, tenant_id, done_at=NOW - 1 * DAY)
+    closed.created_at, closed.done_by = NOW - 91 * DAY, MIGRATION_CLOSED
+    by_team = _callback(session, tenant_id, done_at=NOW - 1 * DAY)
+    by_team.created_at, by_team.done_by = NOW - 91 * DAY, "team"
+    session.commit()
+
+    counts = purge(session, NOW)
+
+    assert _fresh(session, closed).phone == ""
+    assert _fresh(session, by_team).phone == "+497215551234"
+    assert counts["callbacks"] == 1
+
+
+def test_the_migration_mark_is_the_one_047_writes():
+    text = (ROOT / "db/migrations/versions/047_callbacks_open_per_call.py").read_text()
+    assert f'CLOSED_BY = "{MIGRATION_CLOSED}"' in text
 
 
 def test_open_callback_loses_phone_and_summary_90_days_after_creation(

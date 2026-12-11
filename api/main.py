@@ -7,6 +7,7 @@ deshalb darf nie ein Stacktrace nach außen gelangen.
 
 from collections.abc import AsyncIterator, Generator
 from contextlib import asynccontextmanager
+from time import monotonic
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -86,11 +87,16 @@ def health_db() -> Generator[Session]:
         yield session
 
 
-@app.get("/health")
-def health(session: Session = Depends(health_db)) -> JSONResponse:
-    """The off-site uptime check and the container's healthcheck read this,
-    and nothing else would see a dead customer database (docs/02 section 5,
-    #1130): 503 when it does not answer."""
+# /health is public (deploy/Caddyfile): a probe's answer holds this long, so
+# anonymous requests do not each cost a database round trip (#1158 A1). Far
+# below the healthcheck's 15 s and the uptime check's minute.
+HEALTH_PROBE_SECONDS = 5.0
+# The last probe: its database (a new engine probes at once), when, and whether
+# it answered.
+_health_seen: list[tuple[object, float, bool]] = []
+
+
+def _database_answers(session: Session) -> bool:
     try:
         session.execute(text("select 1"))
     except Exception as exc:  # noqa: BLE001 - any failure is a database that is down
@@ -98,6 +104,21 @@ def health(session: Session = Depends(health_db)) -> JSONResponse:
             "health: the database does not answer",
             extra={"extra": {"error": error_text(exc)}},
         )
+        return False
+    return True
+
+
+@app.get("/health")
+def health(session: Session = Depends(health_db)) -> JSONResponse:
+    """The off-site uptime check and the container's healthcheck read this,
+    and nothing else would see a dead customer database (docs/02 section 5,
+    #1130): 503 when it does not answer."""
+    bind, now = session.get_bind(), monotonic()
+    seen = _health_seen[-1] if _health_seen else None
+    if seen is None or seen[0] is not bind or now - seen[1] >= HEALTH_PROBE_SECONDS:
+        seen = (bind, now, _database_answers(session))
+        _health_seen[:] = [seen]
+    if not seen[2]:
         return JSONResponse(
             {"status": "database_down", "env": settings.env}, status_code=503
         )

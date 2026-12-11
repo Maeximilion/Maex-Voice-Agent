@@ -127,3 +127,37 @@ def test_health_is_down_without_its_database():
 
     assert r.status_code == 503
     assert r.json()["status"] == "database_down"
+
+
+def test_health_asks_the_database_once_in_a_few_seconds(monkeypatch):
+    """#1158 A1: /health is public, so each anonymous request cost a database
+    round trip. The probe's answer holds `HEALTH_PROBE_SECONDS`, then the next
+    request asks again; what /health says is unchanged."""
+    from sqlalchemy import create_engine, event
+    from sqlalchemy.orm import Session
+
+    import api.main as main
+    from api.config import settings as config
+
+    probes = []
+    own = create_engine(config.database_url)
+    event.listen(own, "before_cursor_execute", lambda *args: probes.append(1))
+    clock = [1000.0]
+    monkeypatch.setattr(main, "monotonic", lambda: clock[0])
+
+    def own_database():
+        with Session(own) as session:
+            yield session
+
+    app.dependency_overrides[main.health_db] = own_database
+    try:
+        first, second = client.get("/health"), client.get("/health")
+        clock[0] += main.HEALTH_PROBE_SECONDS
+        third = client.get("/health")
+    finally:
+        app.dependency_overrides.pop(main.health_db)
+        own.dispose()
+
+    assert [r.status_code for r in (first, second, third)] == [200, 200, 200]
+    assert first.json() == second.json() == {"status": "ok", "env": config.env}
+    assert len(probes) == 2
