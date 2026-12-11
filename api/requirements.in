@@ -1,5 +1,5 @@
 fastapi==0.165.*
-uvicorn[standard]==0.55.*
+uvicorn[standard]==0.56.*
 jinja2==3.*
 pydantic==2.*
 pydantic-settings==2.*
