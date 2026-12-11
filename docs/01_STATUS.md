@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.2
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.3
 
 ---
 
@@ -189,11 +189,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-<<<<<<< HEAD
-- **v3.3.2 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
-=======
+- **v3.3.3 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
 - **v3.3.2 · 11.12.2026:** #1142: Dependabot PRs get a risk-tiered dependency qualification report; the merge gate checks it is current and GO, majors of runtime images come as their own PRs
->>>>>>> origin/main
 - **v3.3.1 · 11.12.2026:** #1183: a table takes only a party size the guest said (a number standing alone as one word, zu zweit to zu zwoelf, eine Person or allein for one; a yes says no number); deep review fixed 10 findings, Codex 2 P1
 - **v3.3.0 · 11.12.2026:** Orchestrator: plan profiles; on Ultra the round paces by a daily budget of the weekly limit, with Ultra mode, lanes 4 and 5, burn log and usage gate feed (#1193)
 - **v3.2.12 · 11.12.2026:** Orchestrator item 9: the core refuses a late read-back (a closing question where draft_order is due), keyed on the state
