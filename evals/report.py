@@ -84,6 +84,11 @@ class RunReport:
     # The switch changes what the agent says about allergens (#1133): a report
     # says which mode it measured, and only compares with a run of the same.
     allergen_answers: bool = field(default_factory=lambda: settings.allergen_answers)
+    # Which code and which cases the numbers belong to (docs/24: two reports could
+    # not be told apart). `git_sha` is what the caller passed, `picked` is true when
+    # the caller handed in its own cases instead of the folder filtered by `tags`.
+    git_sha: str | None = None
+    picked: bool = False
 
     @property
     def total(self) -> int:
@@ -203,6 +208,8 @@ class RunReport:
             "model": self.model,
             "tags": self.tags,
             "allergen_answers": self.allergen_answers,
+            "git_sha": self.git_sha,
+            "picked": self.picked,
             "total": self.total,
             "passed": self.passed,
             "accuracy": self.accuracy,
