@@ -327,14 +327,12 @@ def test_mehreres_hintereinander_wird_wiederholt_und_aufgenommen(
     )
 
     text = said(turns)
-    if gesagt.startswith("Die"):
-        assert "Nummer 23, Nummer 24 und Nummer 13" in text
-    else:
-        # Der Name, wie er auf der Karte steht, nicht wie der Gast ihn sagte.
-        assert (
-            "Nummer 23 Frühlingsrollen (4 Stück), Nummer 24 Sommerrollen mit "
-            "Garnelen und Nummer 13 Pho Bo"
-        ) in text
+    # The name as the menu has it, not as the guest said it, and a number
+    # with its dish (#1131).
+    assert (
+        "die 23, Frühlingsrollen (4 Stück), die 24, Sommerrollen mit "
+        "Garnelen und die 13, Pho Bo"
+    ) in text
     [order] = orders(session)
     assert order.status == "confirmed"
     assert [p[0] for p in positions(session, order)] == ["23", "24", "13"]
@@ -410,7 +408,7 @@ def test_gericht_im_ersten_satz_geht_nicht_verloren(session, tenant):
 
     first = " ".join(turns[0].say)
     assert first.startswith("Guten Tag, hier ist der KI-Assistent")
-    assert "Nummer 23" in first
+    assert "die 23, Frühlingsrollen" in first
     assert "Was möchten Sie bestellen?" not in first
     [order] = orders(session)
     assert order.status == "confirmed"
@@ -543,7 +541,7 @@ def test_abholung_erst_im_zweiten_satz(session, tenant):
         tenant,
         now=NOW,
     )
-    assert "Nummer 23" in " ".join(turns[1].say)
+    assert "die 23, Frühlingsrollen" in " ".join(turns[1].say)
     [order] = orders(session)
     assert [p[0] for p in positions(session, order)] == ["23"]
 
@@ -930,7 +928,7 @@ def _bestellung(session, tenant, *zeilen, consent=None):
 
 def test_hinweis_landet_in_der_bestellung(session, tenant):
     _, turns = _bestellung(session, tenant, "Die 23 ohne Karotten.")
-    assert "Nummer 23, ohne Karotten" in " ".join(turns[1].say)
+    assert "die 23, Frühlingsrollen (4 Stück), ohne Karotten" in " ".join(turns[1].say)
     [order] = orders(session)
     assert order.status == "confirmed"
     assert _notes(session, order) == ["ohne Karotten"]
@@ -1081,7 +1079,7 @@ def test_wunsch_nach_der_wahl_wird_gesagt(
 
 def test_option_nach_der_wahl_wird_wiederholt(session, tenant):
     _, turns = _bestellung(session, tenant, "Ente mit Huhn.", "Die 47.")
-    assert "Nummer 47 Ente knusprig mit Huhn" in " ".join(turns[2].say)
+    assert "die 47, Ente knusprig mit Huhn" in " ".join(turns[2].say)
     [order] = orders(session)
     assert positions(session, order) == [("47", 1, ["Huhn"])]
 
@@ -2720,7 +2718,7 @@ def test_a_why_clause_with_an_order_keeps_the_order(session, priced_reason, said
     the reason is said with it."""
     _, turns = _bestellung(session, priced_reason, "Die 57 mit Rind.", said)
     assert "Der Aufpreis für Rind: Bio-Rind aus der Region." in " ".join(turns[2].say)
-    assert "Nummer 23" in " ".join(turns[2].say)
+    assert "die 23, Frühlingsrollen" in " ".join(turns[2].say)
     [order] = orders(session)
     assert order.status == "confirmed"
     assert positions(session, order) == [("57", 1, ["Rind"]), ("23", 1, [])]

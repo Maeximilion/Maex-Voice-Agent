@@ -28,7 +28,8 @@ from sqlalchemy import create_engine, event, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
-from api.agent.llm import FakeLLM, LLMError, LLMTurn, Usage
+from api.agent.escalation import check
+from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
     SAY_CALLBACK_NUMBER,
@@ -64,6 +65,7 @@ from api.telephony import handler as handler_module
 from api.telephony.adapters.fake import FakeTelephony, load_call
 from api.telephony.handler import (
     FAREWELL,
+    SAY_BAD_LINE,
     SAY_OUTAGE,
     SAY_OUTAGE_FIRST,
     STILL_THERE,
@@ -764,7 +766,7 @@ def test_fake_stops_feeding_turns_once_the_line_is_gone():
         def on_unheard(self, session_id, unheard, *, by_key=False):
             pass
 
-        def on_voice_failure(self, session_id):
+        def on_voice_failure(self, session_id, *, bad_line=False):
             pass
 
         def on_call_ended(self, session_id, speech=None, **_):
@@ -850,7 +852,8 @@ def test_every_hangup_in_the_eval_suite_follows_a_goodbye(session, tenant):
         hung_up += 1
         last = port.actions[-2]
         assert last.kind == "say", path.name
-        assert any(word in (last.value or "") for word in goodbyes), path.name
+        said = (last.value or "").casefold()
+        assert any(word.casefold() in said for word in goodbyes), path.name
     assert hung_up > 0
 
 
@@ -1271,6 +1274,87 @@ def test_a_failing_ear_or_mouth_ends_with_the_outage_sentence_and_the_team(
     assert port.says(sid)[-1] == SAY_OUTAGE
     assert port.transfers(sid) == [TEAM_PHONE]
     assert the_call(session, sid).outcome == "error"
+
+
+def _echo_turn(session, tenant, port, llm):
+    apply(session, tenant.id, menu_plan(), now=NOW)
+    handler = handler_for(session, tenant, port, llm_factory=lambda s: llm)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "die 13")
+    return handler
+
+
+def test_the_early_echo_leaves_the_guest_free_to_speak_on(session, tenant):
+    """Guests name the next number as soon as they hear the echo (#1131),
+    while the model still works: neither the echo nor a plain question behind
+    it may swallow those words as talked over. The guest named the dish
+    themselves, so the echo is no offer that must be heard to its end."""
+    port = FakeTelephony()
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"})),
+            LLMTurn(say="Noch etwas?"),
+        ]
+    )
+    _echo_turn(session, tenant, port, llm)
+
+    says = port.says("s-1")
+    assert "die 13" in says[-2] and says[-1] == "Noch etwas?"
+    # Played once, inside the turn, and not again with the answer.
+    assert sum("die 13" in said for said in says) == 1
+    assert port.interruptible("s-1")[-2:] == says[-2:]
+
+
+def test_a_mouth_that_fails_on_the_early_echo_ends_the_turn(session, tenant):
+    """The echo is spoken inside the turn. If the mouth fails on it, the call
+    goes to the team at once (`on_voice_failure`), and the turn asks the model
+    nothing more for a call that is over (deep review of #1131)."""
+
+    class FailingMouth(FakeTelephony):
+        handler: CallHandler | None = None
+
+        def speak_now(self, session_id: str) -> None:
+            said = self.says(session_id)
+            if said and "die 13" in said[-1] and self.handler is not None:
+                self.handler.on_voice_failure(session_id)
+
+    apply(session, tenant.id, menu_plan(), now=NOW)
+    port = FailingMouth()
+    llm = FakeLLM([LLMTurn(tool_call=ToolCall("search_menu", {"query": "die 13"}))])
+    handler = handler_for(session, tenant, port, llm_factory=lambda s: llm)
+    port.handler = handler
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "die 13")
+
+    assert len(llm.calls) == 1
+    assert port.transfers("s-1") == [TEAM_PHONE]
+    assert port.says("s-1")[-1] == SAY_OUTAGE
+
+
+def test_a_bad_line_is_named_before_the_call_goes_to_the_team(session, tenant):
+    """The ear made nothing of the caller twice (#1131): the caller hears that
+    the line is bad, not of a fault of ours, and the team is rung (rule 5).
+    Calling back later is offered only by the sentence after a team leg nobody
+    answered (`ANNOUNCEMENTS`)."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_voice_failure("s-1", bad_line=True)
+
+    assert port.says("s-1")[-1] == SAY_BAD_LINE
+    assert SAY_OUTAGE not in port.says("s-1")
+    assert "anrufen" not in SAY_BAD_LINE
+    assert port.transfers("s-1") == [TEAM_PHONE]
+
+
+def test_the_bad_line_sentence_trips_no_escalation_of_its_own():
+    """Should the ear hear the agent's own sentence, it reads as no complaint
+    and no illness: "schlecht" counts only with "mir" or "uns" (#1131)."""
+    assert check(SAY_BAD_LINE) is None
+    assert not speaks_of_health(SAY_BAD_LINE)
 
 
 def test_silence_or_a_failure_on_an_unknown_call_goes_to_the_team(session, tenant):

@@ -121,11 +121,12 @@ class CallEvents(Protocol):
         back (#1121)."""
         ...
 
-    def on_voice_failure(self, session_id: str) -> None:
+    def on_voice_failure(self, session_id: str, *, bad_line: bool = False) -> None:
         """The voice layer itself failed on this call: the ear or the mouth
         raised, or the ear makes nothing of the caller's speech. A hosted
         platform used to hide this; with our own layer the core has to send
-        the call to the team (docs/20 §4, CLAUDE.md §2 rule 5)."""
+        the call to the team (docs/20 §4, CLAUDE.md §2 rule 5). `bad_line`:
+        the last, the caller hears that the line is bad (#1131)."""
         ...
 
     def on_call_ended(
