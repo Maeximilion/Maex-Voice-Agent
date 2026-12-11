@@ -14,6 +14,7 @@ from api.domain.confirm import confirm
 from api.domain.ordering import draft_order
 from api.events.types import ORDER_CONFIRMED
 from api.domain.menu.search import SAY_SOLD_OUT
+from api.domain.menu.sold_out import set_sold_out
 from api.models import (
     AuditLog,
     CallModeWindow,
@@ -440,6 +441,27 @@ def test_a_dish_sold_out_after_the_read_back_refuses_the_yes(
     _refused_untouched(session, order_id)
 
 
+def test_the_tablets_tap_in_the_middle_of_a_call_holds_at_the_yes(
+    migrated_db_url, session, tenant_id, call_id
+):
+    """The real switch on another tablet, while the call's session has the
+    dish loaded: the yes reads the row again, not the call's copy."""
+    order_id = _two_dish_draft(session, tenant_id, call_id)
+    dish = session.get(MenuItem, item(session, tenant_id, "13"))
+    assert dish.sold_out_until is None
+    engine = create_engine(migrated_db_url)
+    with Session(engine) as tablet:
+        set_sold_out(tablet, tenant_id, dish.id, True, "Europe/Berlin", now=NOW)
+    engine.dispose()
+
+    with pytest.raises(Conflict) as err:
+        _confirm(session, tenant_id, call_id, order_id, now=NOW)
+
+    session.rollback()
+    assert err.value.say == SAY_SOLD_OUT.format(name="Pho Bo")
+    _refused_untouched(session, order_id)
+
+
 def test_a_dish_deactivated_after_the_read_back_refuses_the_yes(
     session, tenant_id, call_id
 ):
@@ -464,9 +486,7 @@ def test_a_dish_back_on_by_the_yes_confirms(session, tenant_id, call_id):
     )
 
 
-def test_a_confirmed_order_replays_after_its_dish_went_out(
-    session, tenant_id, call_id
-):
+def test_a_confirmed_order_replays_after_its_dish_went_out(session, tenant_id, call_id):
     """The state carries idempotency: a dish sold out after the yes changes no
     answer and sends no second ticket."""
     order_id = _two_dish_draft(session, tenant_id, call_id)
