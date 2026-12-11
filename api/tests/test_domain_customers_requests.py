@@ -19,6 +19,7 @@ from api.domain.customers.contact import note_contact
 from api.domain.customers.personal import thin_payload
 from api.domain.customers.phone import number_or_none
 from api.domain.customers.requests import (
+    ERASED_UNSENT,
     NOTE_MAX,
     SAY_NO_DETAILS,
     Details,
@@ -1744,6 +1745,40 @@ def test_a_replay_after_a_restore_is_the_erasure_again(session, tenant_id):
     assert _stores(session) == erased
     replay_ledger(session, tenant_id, ledger, date(2026, 11, 1))
     assert _stores(session) == erased
+
+
+def test_a_replay_fails_an_event_the_dump_held_pending(session, tenant_id):
+    """#1158 D1: the dump was taken while an event still waited; it was sent and
+    the guest erased afterwards. The replay thins the restored copy and must
+    also take it out of the queue, as the deletion job does: else the dispatcher
+    sends n8n or the print bridge an event without a guest."""
+    _, _, _, _, _, _, events, _ = _everything(session, tenant_id)
+    waiting = events[0]
+    waiting.status = "pending"
+    request = _request(session, tenant_id)
+    session.commit()
+    dump = session.begin_nested()
+    session.execute(
+        update(OutboxEvent)
+        .where(OutboxEvent.id == waiting.id)
+        .values(status="sent", sent_at=NOW)
+    )
+    ledger = erase(session, request, verify(session, tenant_id, MUELLER, ZONE, NOW))
+    dump.rollback()
+    session.expire_all()
+    assert session.get(OutboxEvent, waiting.id).status == "pending"
+
+    replay_ledger(session, tenant_id, ledger, date(2026, 11, 1))
+    session.expire_all()
+    replayed = session.get(OutboxEvent, waiting.id)
+    assert replayed.status == "failed"
+    assert replayed.last_error == ERASED_UNSENT
+    assert not {"customer_name", "phone"} & replayed.payload.keys()
+    # A sent copy keeps its state, and a second replay changes nothing.
+    sent = session.get(OutboxEvent, events[2].id)
+    assert (sent.status, sent.last_error) == ("sent", None)
+    changed = replay_ledger(session, tenant_id, ledger, date(2026, 11, 1))
+    assert changed["outbox thinned"] == 0
 
 
 def test_a_row_stripped_after_the_dump_is_still_named_in_the_ledger(session, tenant_id):

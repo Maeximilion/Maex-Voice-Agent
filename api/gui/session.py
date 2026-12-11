@@ -119,20 +119,11 @@ def csrf_matches(cookie: str | None, sent: str | None) -> bool:
     )
 
 
-# The CSRF cookie before #888 S2: no `__Host-` prefix, so a sibling host could
-# shadow it with a `Domain` cookie of the same name.
-LEGACY_CSRF = "csrf_token"
-
-
 def csrf_ok(request: Request, sent: str | None) -> bool:
-    """The token sent matches the CSRF cookie (`cookie_name("csrf")`).
-
-    shortcut: a page opened before the rename still sends the old cookie's
-    value and is accepted against it, so no tap fails after the deploy; drop
-    the second check once every tablet has reloaded (#888 S2)."""
-    return csrf_matches(request.cookies.get(cookie_name("csrf")), sent) or (
-        csrf_matches(request.cookies.get(LEGACY_CSRF), sent)
-    )
+    """The token sent matches the CSRF cookie (`cookie_name("csrf")`). The old
+    `csrf_token` cookie of #888 S2 counts no more (#1158 G1): a sibling host
+    could set it for the whole domain."""
+    return csrf_matches(request.cookies.get(cookie_name("csrf")), sent)
 
 
 def client_address(request: Request) -> str:

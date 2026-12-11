@@ -702,6 +702,8 @@ The pilot's router and a later trunk provider are named in `.env`, never in the 
 container (a ";" escaped, which would start a comment there) and stops the start when one is
 missing or holds a line break. Asterisk runs without verbose output: it would
 print every dialplan step with its values, the token included (seen in the drill, §11).
+Nothing else opens a door into Asterisk: IAX2, DUNDi and ARI are not loaded, AMI and the HTTP
+server are off (`deploy/asterisk/conf/modules.conf`, `manager.conf`, `http.conf`, #1158 V4).
 
 ---
 

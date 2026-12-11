@@ -18,7 +18,12 @@
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib_pg.sh"
 
-IMAGE=alpine:3.20
+# By digest (the index of alpine:3.24, as deploy/asterisk/image), with no network
+# and only the capabilities tar needs: the container sees n8n's stored
+# credentials (#1158 E2). DAC_OVERRIDE reads and replaces files of any owner;
+# never DAC_READ_SEARCH, which opens host files by handle (#1158 E5).
+IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+RUN=(docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges)
 usage="usage in the head of scripts/volume_backup.sh"
 
 volume_of() { # volume_of <service> <explicit name or empty>
@@ -58,7 +63,8 @@ save() {
     partial="$dir/.partial_$$_$(basename "$final")"
     [ ! -e "$final" ] || die 1 "$final exists already, nothing kept"
     trap 'rm -f "$partial"' EXIT
-    docker run --rm -v "$volume:/d:ro" "$IMAGE" tar -czpf - -C /d . | encrypt_stream >"$partial" ||
+    "${RUN[@]}" --cap-add DAC_OVERRIDE --read-only -v "$volume:/d:ro" "$IMAGE" \
+        tar -czpf - -C /d . | encrypt_stream >"$partial" ||
         die 1 "reading volume $volume failed, nothing kept"
     count="$(entries "$partial")" || die 1 "the copy cannot be read back, nothing kept"
     [ "$count" -gt 1 ] || die 1 "volume $volume is empty, nothing kept"
@@ -78,7 +84,8 @@ restore() {
     count="$(entries "$file")" || die 1 "$file cannot be read with this passphrase, volume left alone"
     # Unpacked next to the old content first: a copy that breaks off midway leaves
     # the volume as it was.
-    gpg_quiet --decrypt "$file" | docker run --rm -i -v "$volume:/d" "$IMAGE" sh -c '
+    gpg_quiet --decrypt "$file" | "${RUN[@]}" -i --cap-add CHOWN --cap-add DAC_OVERRIDE \
+        --cap-add FOWNER -v "$volume:/d" "$IMAGE" sh -c '
         set -e
         rm -rf /d/.incoming && mkdir /d/.incoming
         tar -xzpf - -C /d/.incoming || { rm -rf /d/.incoming; exit 1; }
