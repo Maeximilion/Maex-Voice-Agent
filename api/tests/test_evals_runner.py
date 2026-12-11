@@ -255,6 +255,21 @@ def test_a_run_writes_one_row_to_eval_runs(migrated_db_url, tmp_path):
     assert row.details["cases"][1]["diffs"]
 
 
+def test_the_report_names_its_commit_and_whether_cases_were_picked(
+    migrated_db_url, tmp_path
+):
+    folder = _two_cases(tmp_path / "suite")
+    whole = run(migrated_db_url, folder, tmp_path / "r", git_sha="abc123")
+    assert (whole.to_json()["git_sha"], whole.to_json()["picked"]) == ("abc123", False)
+    picked = run(
+        migrated_db_url,
+        folder,
+        tmp_path / "r2",
+        cases=runner.load_cases(folder, [])[:1],
+    )
+    assert (picked.to_json()["git_sha"], picked.to_json()["picked"]) == (None, True)
+
+
 def test_every_run_adds_its_own_row(migrated_db_url, tmp_path):
     cases = _two_cases(tmp_path / "suite")
     stamps = [datetime(2026, 11, 25, hour, 0, tzinfo=UTC) for hour in (9, 10)]

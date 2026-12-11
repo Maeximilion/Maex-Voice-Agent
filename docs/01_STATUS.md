@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.21
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.22
 
 ---
 
@@ -184,6 +184,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.22 · 11.12.2026:** Eval report carries git_sha and picked (docs/24 row 105 closed)
 - **v3.3.21 · 11.12.2026:** docs: 1119 batch rows F to L, T-6.4 deferred
 - **v3.3.20 · 11.12.2026:** Register reader: an all-NUL memo pointer is empty, English messages (#1079 items 3 and 4)
 - **v3.3.19 · 11.12.2026:** Workbench on n8n 3.5.6 and migration 048 (#1060); n8n/README.md names /healthz as the readiness signal without a published workflow

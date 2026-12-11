@@ -572,6 +572,10 @@ def checked_row(
                 "for example --suite reservations"
             )
         suite = "cases"
+    if report.get("picked") and suite in FULL_SUITES:
+        raise RecordError(
+            f"the run played picked cases: it cannot stand for the full suite {suite!r}"
+        )
     if not SUITE_RE.fullmatch(suite):
         raise RecordError(f"suite {suite!r}: lowercase letters, digits and dashes only")
     if tags and suite in FULL_SUITES:

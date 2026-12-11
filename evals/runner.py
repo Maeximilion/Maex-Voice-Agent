@@ -452,6 +452,7 @@ def run(
     # run over targets/ must never become the baseline of the CI suite.
     report_dir = report_dir or default_report_dir(cases_dir)
     make_llm = model_factory(model)
+    picked = cases is not None
     if cases is None:
         cases = load_cases(cases_dir, tags)
     if not cases:
@@ -479,6 +480,8 @@ def run(
         tags=tags,
         cases=results,
         previous=previous_run(report_dir, model, tags),
+        git_sha=git_sha,
+        picked=picked,
     )
     report.decide()
     write(report, report_dir, stamp)
