@@ -898,6 +898,97 @@ def read_back_reservation(session, state, then_say: str | None = None):
     return session.get(Reservation, state.reservation_id)
 
 
+def test_a_hop_with_a_read_back_shows_no_answered_question(session, state):
+    """#1114: next to a draft's read-back a real model said the question of the
+    last turn again word for word instead of the read-back (3 of 56 hops,
+    28.11.2026). The draft answered that question: the hop after it, and every
+    later hop of the turn, shows no `answered_say`; the first request of the
+    turn still has it as `last_say`."""
+    state.last_say = "Auf welchen Namen darf ich reservieren?"
+    llm = DraftsATable()
+    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
+        state, READBACK_TURN
+    )
+
+    first, hop = (call[1] for call in llm.calls)
+    assert first["last_say"] == "Auf welchen Namen darf ich reservieren?"
+    assert hop["guest_said"] == READBACK_TURN
+    assert "answered_say" not in hop
+    assert "last_say" not in hop
+
+
+def test_a_hop_after_a_refused_draft_keeps_the_answered_question(session, state):
+    """#1114 edge: a draft the tool refused carries no read-back, so the
+    question the guest answered stays in sight on the hop (Codex PR #291)."""
+    state.last_say = "Für wie viele Personen?"
+    llm = FakeLLM(
+        [
+            LLMTurn(
+                tool_call=ToolCall(
+                    "create_reservation",
+                    {"guest_name": "Müller", "phone": "+4972215551234"},
+                )
+            ),
+            LLMTurn(say="Für wie viele Personen?"),
+        ]
+    )
+    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
+        state, "Auf Müller"
+    )
+
+    hop = llm.calls[1][1]
+    assert json.loads(llm.calls[1][2])["ok"] is False
+    assert hop["answered_say"] == "Für wie viele Personen?"
+
+
+def test_a_refused_sentence_after_a_read_back_shows_no_answered_question(
+    session, state
+):
+    """#1114 edge: once the read-back was delivered in the turn, a later hop
+    of the same turn (here the model's false booking sentence sent back,
+    `guards.false_booking`) does not bring the old question back either."""
+    state.last_say = "Auf welchen Namen darf ich reservieren?"
+    llm = DraftsATable(then_say="Ihr Tisch ist reserviert.")
+    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
+        state, READBACK_TURN
+    )
+
+    assert len(llm.calls) >= 3
+    assert json.loads(llm.calls[2][2])["tool"] == "say"
+    assert all("answered_say" not in call[1] for call in llm.calls[1:])
+
+
+def test_a_hop_after_a_dropped_read_back_keeps_the_answered_question(session, state):
+    """#1114 edge (deep review of #1169): a read-back that a later tool of the
+    same turn takes back (`check_slot` supersedes the draft) no longer stands,
+    so the hop after that tool shows the question the guest answered again
+    (Codex PR #291)."""
+    state.last_say = "Auf welchen Namen darf ich reservieren?"
+    table = {
+        "guest_name": "Müller",
+        "phone": "+4972215551234",
+        "party_size": 4,
+        "reserved_for": "2026-09-16T19:00:00+02:00",
+    }
+    slot = {"reserved_for": table["reserved_for"], "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Für wie viele Personen?"),
+        ]
+    )
+    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
+        state, READBACK_TURN
+    )
+
+    assert json.loads(llm.calls[1][2])["data"]["readback"]
+    assert "answered_say" not in llm.calls[1][1]
+    assert json.loads(llm.calls[2][2])["tool"] == "check_slot"
+    assert state.readback is None
+    assert llm.calls[2][1]["answered_say"] == "Auf welchen Namen darf ich reservieren?"
+
+
 def confirming(state, then_say="Was soll ich ändern?"):
     """A model that returns `confirm` with the id from the state, whatever the
     guest said, and speaks afterwards."""

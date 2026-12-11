@@ -22,7 +22,9 @@ from typing import cast
 from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import create_engine, select, text, update
+from psycopg import pq
+from psycopg.errors import QueryCanceled
+from sqlalchemy import create_engine, event, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
@@ -759,7 +761,7 @@ def test_fake_stops_feeding_turns_once_the_line_is_gone():
         def on_talked_over(self, session_id, text):
             pass
 
-        def on_unheard(self, session_id, unheard):
+        def on_unheard(self, session_id, unheard, *, by_key=False):
             pass
 
         def on_voice_failure(self, session_id):
@@ -1743,37 +1745,57 @@ class _LateModel:
 def test_a_tool_waits_on_a_lock_no_longer_than_the_turn_has_left(
     session, tenant, migrated_db_url, bounded_db
 ):
-    """With 9.75 s of a 10 s turn spent on the model, a tool that waits on a
-    lock gives up within the quarter second left, not at the line's 2 s
-    bound, and the guest goes to the team as after a late answer, with the
-    outage sentence (Codex on PR #298, docs/24)."""
+    """With 9 s of a 10 s turn spent on the model, a tool that waits on a
+    lock gives up within the second left, not at the line's 2 s bound, and
+    the guest goes to the team as after a late answer, with the outage
+    sentence (Codex on PR #298, docs/24). Read from the statement_timeout
+    Postgres held when it cancelled, not from a stopwatch: a loaded runner
+    stretches the whole turn (#1128)."""
     clock = Clock()
     model = _LateModel(scripted(session, tenant)(session), clock)
     port = FakeTelephony()
+    bounded = bounded_db(2000)
     handler = handler_for(
         session,
         tenant,
         port,
-        session_factory=bounded_db(2000),
+        session_factory=bounded,
         llm_factory=lambda _s: model,
         clock=clock,
     )
+    in_force: list[int] = []
+    cancelled: list[tuple[str, int]] = []
+
+    def _read_bound(_conn, cursor, *_args):
+        if cursor.connection.info.transaction_status != pq.TransactionStatus.INERROR:
+            row = cursor.connection.execute(
+                "select setting::int from pg_settings where name = 'statement_timeout'"
+            ).fetchone()
+            in_force.append(row[0])
+
+    def _note_cancel(context):
+        if isinstance(context.original_exception, QueryCanceled):
+            cancelled.append((context.statement, in_force[-1]))
+
+    # After `db`'s own listener, which lowers the bound: this one reads it.
+    event.listen(bounded.kw["bind"], "before_cursor_execute", _read_bound)
+    event.listen(bounded.kw["bind"], "handle_error", _note_cancel)
     port.open("s-1", caller_id="+497215551234")
     handler.on_call_started("s-1")
     handler.on_user_turn("s-1", WISH)
     deadline = session.scalar(select(ServiceConfig.turn_deadline_seconds))
-    model.late = deadline - 0.25
+    model.late = deadline - 1.0
 
     holder = create_engine(migrated_db_url)
     with holder.connect() as conn:
         conn.execute(text("lock table reservations in access exclusive mode"))
-        started = time.monotonic()
         handler.on_user_turn("s-1", "Auf den Namen Mueller.")
-        took = time.monotonic() - started
         assert port.says("s-1")[-1] == SAY_ON_FAILURE
         assert port.transfers("s-1") == [TEAM_PHONE]
     holder.dispose()
-    assert took < 1.0
+    [(statement, bound_ms)] = cancelled
+    assert "reservations" in statement
+    assert bound_ms <= 1000
     handler.on_call_ended("s-1")
     assert _logged(session, "s-1").outcome == "transferred"
     assert session.scalars(select(Reservation)).all() == []
@@ -3265,6 +3287,25 @@ def test_a_question_talked_over_is_no_sentence_the_guest_answers(session, tenant
     handler.on_user_turn("s-1", "Ja")
     assert state.stage == "readback_pending" and state.readback_heard
     assert port.says("s-1")[-1] == state.readback
+
+
+def test_keys_typed_into_the_read_back_leave_it_heard(session, tenant):
+    """#1121: keys typed before the read-back began to play report it unheard
+    by key: the read-back still counts. Words said there take it back
+    (rule 3). Neither says anything to the guest."""
+    port = FakeTelephony()
+    handler = _order_read_back(session, tenant, port)
+    state = handler._live["s-1"].state
+    readback = state.readback
+    assert readback and state.readback_heard
+    said = len(port.says("s-1"))
+
+    handler.on_unheard("s-1", readback, by_key=True)
+
+    assert state.readback_heard
+    handler.on_unheard("s-1", readback)
+    assert not state.readback_heard
+    assert len(port.says("s-1")) == said
 
 
 def test_a_cut_on_an_unknown_call_goes_to_the_team(session, tenant):

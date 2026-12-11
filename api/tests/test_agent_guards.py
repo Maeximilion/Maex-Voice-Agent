@@ -526,6 +526,31 @@ def test_a_cut_read_back_is_no_read_back():
     assert state.last_say == READBACK and not state.readback_heard
 
 
+def test_keys_typed_into_a_read_back_leave_it_heard():
+    """#1121, Maxi on #1067 item 7: only spoken words make a read-back count
+    unheard. Keys typed before it played change nothing about it, while the
+    sentence the guest answers moves as for speech."""
+    state, draft_id = drafted()
+    note_said(state, f"Gern. {READBACK}")
+
+    note_unheard(state, READBACK, by_key=True)
+
+    assert state.readback_heard and state.last_say == "Gern."
+    assert refusal(state, begin_turn(state), "Ja", confirm(draft_id)) is None
+
+
+def test_keys_never_make_an_unheard_read_back_heard():
+    """#1121 edge: a key leaves `readback_heard` as it is, also when it is
+    false: a read-back with a question behind it stays none."""
+    state, _ = drafted()
+    note_said(state, f"{READBACK} Möchten Sie noch etwas trinken?")
+    assert not state.readback_heard
+
+    note_unheard(state, "Möchten Sie noch etwas trinken?", by_key=True)
+
+    assert state.last_say == READBACK and not state.readback_heard
+
+
 def test_an_answer_to_an_allergy_question_talked_over_is_kept():
     """L13, #1003: the guest answers the allergy question while it plays and
     cuts it off. The answer is kept for the kitchen like one to a question

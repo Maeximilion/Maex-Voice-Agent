@@ -327,7 +327,9 @@ class _Core:
 
     def on_talked_over(self, session_id: str, text: str) -> None: ...
 
-    def on_unheard(self, session_id: str, unheard: str) -> None: ...
+    def on_unheard(
+        self, session_id: str, unheard: str, *, by_key: bool = False
+    ) -> None: ...
 
     def on_call_ended(
         self,
