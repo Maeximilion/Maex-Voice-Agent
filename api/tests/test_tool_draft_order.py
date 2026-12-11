@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from api.config import settings
 from api.db import get_db
 from api.domain.menu.importer import apply, parse
+from api.domain.ordering import confirm as confirming
 from api.domain.ordering import draft
 from api.main import app
 from api.models import Call, DeliveryZone, MenuItem
@@ -27,6 +28,8 @@ NOW = datetime(2026, 9, 15, 18, 0, tzinfo=ZoneInfo("Europe/Berlin"))
 @pytest.fixture
 def client(migrated_db_url, monkeypatch):
     monkeypatch.setattr(draft, "utcnow", lambda: NOW)
+    # The yes reads the hours too (#1186): at the draft's clock, not the run's.
+    monkeypatch.setattr(confirming, "utcnow", lambda: NOW)
     engine = create_engine(migrated_db_url)
     with Session(engine) as s:
         tenant_id = uuid.UUID(

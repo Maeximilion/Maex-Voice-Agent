@@ -4,7 +4,7 @@ the person is, access, erasure and objection, on the verified person's rows only
 import json
 import uuid
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -52,6 +52,7 @@ from api.models import (
     Customer,
     DataSubjectRequest,
     MenuItem,
+    OpeningHours,
     Order,
     OrderItem,
     OutboxEvent,
@@ -1560,6 +1561,16 @@ def test_the_yes_after_a_refused_erasure_brings_the_kitchen_its_allergy_note(
         update(ServiceConfig)
         .where(ServiceConfig.tenant_id == tenant_id)
         .values(call_mode="primary")
+    )
+    # NOW is a Monday, the seed's rest day, and the yes reads the hours (#1186).
+    session.add(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=NOW.weekday(),
+            opens_at=time(0),
+            closes_at=time(23, 59),
+            service="pickup",
+        )
     )
     _labels(session, tenant_id, draft, [["23", "Pho"]])
     assert _confirm(session, tenant_id, draft, "order").status == "confirmed"

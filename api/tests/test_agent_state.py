@@ -226,6 +226,25 @@ def test_a_draft_the_domain_refuses_to_confirm_leaves_the_state(entity, intent):
     assert f"{entity}_id" not in state.to_prompt_json()
 
 
+def test_a_delivery_whose_zone_went_at_the_yes_leaves_the_state():
+    """#1186: the address left every zone between the read-back and the yes.
+    The domain answers `out_of_zone`, which the call log keeps for #524, and
+    the draft can never be confirmed as it is, like a conflict."""
+    state = make_state(
+        stage="readback_pending", intent="delivery", order_id=uuid.uuid4()
+    )
+
+    apply_tool_result(
+        state,
+        "confirm",
+        ToolResult(ok=False, error_code="out_of_zone", say="Dorthin liefern ..."),
+    )
+
+    assert state.stage == "collecting"
+    assert state.order_id is None
+    assert state.intent == "delivery"
+
+
 @pytest.mark.parametrize("refused", ["order", "table"])
 def test_a_refused_confirm_forgets_the_heard_table_only_when_it_was_refused(refused):
     """#1126 deep review: whatever refuses an order at its yes (a dish gone, a
