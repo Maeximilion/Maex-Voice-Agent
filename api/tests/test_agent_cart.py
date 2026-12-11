@@ -1102,6 +1102,7 @@ def asks_the_scope_again(state, said):
     return allergy_after_another_dish(state, said)
 
 
+@pytest.mark.allergen_answers
 def test_the_scope_question_asked_twice_keeps_the_order(session, tenant_id, state):
     """Review of #1084: the scope question left the peanut unexplained for the
     next turn, so asking it again handed the call to the team with the order
