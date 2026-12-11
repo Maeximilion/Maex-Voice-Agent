@@ -9,7 +9,8 @@
 #   --no-encrypt   plain dump, only for a database without customer data
 #
 # Configuration from the environment or .env: DATABASE_URL, BACKUP_PASSPHRASE_FILE,
-# BACKUP_DIR (default backups/), BACKUP_KEEP_DAYS (default 14, 0 keeps everything),
+# BACKUP_DIR (default backups/), BACKUP_KEEP_DAYS (default 14, 0 keeps everything;
+# the volume copies of scripts/volume_backup.sh in BACKUP_DIR go with the dumps),
 # BACKUP_DOCKER_NETWORK, BACKUP_PG_CLIENT (auto, local, docker).
 #
 # Exit codes: 0 dump written and read back, 1 dump failed and nothing was kept,
@@ -107,5 +108,11 @@ if [ "$keep_days" -gt 0 ]; then
     find "$backup_dir" -maxdepth 1 -type f \
         -name "maex_${PGDATABASE}_????????T??????Z*.dump*" \
         ! -name "maex_${PGDATABASE}_????????T??????Z?*[[:upper:]]*" -mtime "+$keep_days" \
+        -print -delete | sed "s/^/removed, older than $keep_days days: /"
+    # The copies of scripts/volume_backup.sh follow the same period (#1158 E3,
+    # Maxi 2026-12-11: "Same as DB dumps"): n8n's holds guest events. They
+    # have no database in their name, so every copy in the folder counts.
+    find "$backup_dir" -maxdepth 1 -type f \
+        -name "volume_*_????????T??????Z.tar.gz.gpg" -mtime "+$keep_days" \
         -print -delete | sed "s/^/removed, older than $keep_days days: /"
 fi

@@ -763,6 +763,14 @@ def test_retention_removes_old_backups_of_this_database_labelled_or_not(
         "maex_otherdb_20200101T000000Z.dump.gpg",
         "maex_otherdb_20200101T000000Z_before_import.dump.gpg",
         "notes.txt",
+        # An unfinished copy of scripts/volume_backup.sh is its own to remove.
+        ".partial_1_volume_n8ndata_20200101T000000Z.tar.gz.gpg",
+        "volume_n8ndata_20200101T000000Z.tar.gz",
+    ]
+    # Volume copies follow the dumps' period (#1158 E3), whatever the volume.
+    old += [
+        "volume_maex-voice-agent_n8ndata_20200101T000000Z.tar.gz.gpg",
+        "volume_other_20200101T000000Z.tar.gz.gpg",
     ]
     long_ago = time.time() - 30 * 86400
     for filename in [*old, *kept]:
@@ -783,6 +791,37 @@ def test_retention_removes_old_backups_of_this_database_labelled_or_not(
     assert set(kept) <= names
     assert len(names) == len(kept) + 1
     assert all(filename in done.stdout for filename in old)
+
+
+def test_retention_keeps_young_volume_copies_and_everything_at_zero_days(
+    db, backup_dir, passphrase_file
+):
+    """#1158 E3: a copy inside the period stays, and BACKUP_KEEP_DAYS=0
+    keeps every copy as it keeps every dump."""
+    backup_dir.mkdir()
+    young = backup_dir / "volume_n8ndata_20200102T000000Z.tar.gz.gpg"
+    old = backup_dir / "volume_n8ndata_20200101T000000Z.tar.gz.gpg"
+    young.write_bytes(b"young")
+    old.write_bytes(b"old")
+    long_ago = time.time() - 30 * 86400
+    os.utime(old, (long_ago, long_ago))
+    recent = time.time() - 3 * 86400
+    os.utime(young, (recent, recent))
+
+    for days, left in (("0", {young, old}), ("14", {young})):
+        done = _run(
+            "backup.sh",
+            db_url=db,
+            backup_dir=backup_dir,
+            passphrase_file=passphrase_file,
+            BACKUP_KEEP_DAYS=days,
+        )
+        assert done.returncode == 0, done.stderr
+        copies = set(backup_dir.glob("volume_*"))
+        assert copies == left, days
+        # The next run may start in the same second and needs the dump's name.
+        for dump in backup_dir.glob("maex_*"):
+            dump.unlink()
 
 
 def test_two_backups_in_the_same_second_never_share_a_file(
