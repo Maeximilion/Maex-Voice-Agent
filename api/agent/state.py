@@ -215,6 +215,12 @@ class ConversationState(BaseModel):
     # #798): a dish the guest names next is the answer to it. Lasts one turn;
     # a second such turn goes to the team. Never sent.
     allergen_question_open: bool = False
+    # The domain refused a dish of the order as gone and asked the guest for
+    # the order without it or something else (`_dish_gone`, #1184): the
+    # answer may ask for the replacement first (`guards.late_read_back`).
+    # Lasts the next turn the model is asked in (`guards.begin_turn`). Never
+    # sent.
+    gone_dish_asked: bool = False
     # The allergen letters the guest named in the last turn that nothing
     # explained, whatever core sentence ended it: the same letter left open
     # again goes to the team (`guards.left_twice`, deep review of #860).
@@ -625,7 +631,10 @@ def apply_tool_result(
     was als Nächstes versucht wird (Verständnis-Leiter, T-2.2).
 
     Ausnahme: der Gast korrigiert nach dem Vorlesen. Dann ist der vorgelesene
-    Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert."""
+    Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert.
+
+    A second exception: a refusal of `confirm` or `draft_order` that names a
+    dish gone from the menu takes it out of the order (`_dish_gone`, #1184)."""
     # A refused confirm forgets the table heard only when that table was the
     # draft refused: an order's dish gone at its yes leaves it open (#1126).
     if name in _CORRECTING_THE_TABLE or (
@@ -641,6 +650,10 @@ def apply_tool_result(
         _drop_readback(state, name)
         state.intent = intent
     if not result.ok:
+        if name in ("confirm", "draft_order") and (
+            gone := result.data.get("menu_item_id")
+        ):
+            _dish_gone(state, str(gone))
         return
     status = result.data.get("status", "draft")
     if name in ("create_reservation", "draft_order") and status != "draft":
@@ -716,6 +729,19 @@ def apply_tool_result(
         state.transfer_to = result.data.get("transfer_to")
 
 
+def _dish_gone(state: ConversationState, item_id: str) -> None:
+    """The domain refused a dish that went sold out or off the menu after the
+    guest chose it (#1184). It leaves the order the core keeps, all its lines,
+    and counts as gone from now on: the same order sent again, as `cart` or
+    as a draft, is stopped by the core (`guards.take_cart`, `guards.refusal`),
+    and the guest does not hear the refusal twice. A later search that finds
+    it again writes it anew (`_note_search`)."""
+    state.cart = [line for line in state.cart if line["menu_item_id"] != item_id]
+    if item_id in state.seen_items:
+        state.seen_items[item_id]["gone"] = True
+    state.gone_dish_asked = True
+
+
 def _note_of(args: dict[str, Any] | None) -> str | None:
     note = (args or {}).get("note")
     return note if isinstance(note, str) and note.strip() else None
@@ -789,6 +815,7 @@ def _seen(hit: dict[str, Any]) -> dict[str, Any]:
         "number": str(hit.get("number") or ""),
         "name": str(hit.get("name") or ""),
         # As of this search; for `guards.take_cart`, never shown to the model.
+        # A refusal of the domain adds "gone" later (`_dish_gone`).
         "sold_out": bool(hit.get("sold_out")),
         "required": groups(True),
         "optional": groups(False),

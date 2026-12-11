@@ -3041,6 +3041,266 @@ Moved unchanged from `docs/01_STATUS.md` section "Changelog" by the weekly STATU
 | 07.12.2026 | **STATUS upkeep 07.12.2026 (#562).** STATUS stood at 59 KB, no row was done or decided and older than a month, so only the changelog lines of 26.11. to 30.11. (42 lines, v2.69.97 to v2.71.0) moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 26.11. to 30.11.2026, 07.12.2026)"; `v3.0.0` stays as the stage marker. STATUS is now 46 KB. |
 | 07.12.2026 | **Scoped security audit for T-9.2 (docs/09 §5), and #1107 closed.** The 136 exposed files changed since `3fb8cbc1`, read on `ad34f2c6` by six read-only area reviewers on Opus 5.5 at `xhigh` with a skeptic per P2: no P1, 2 P2 (C1 a dictated card that reads like a booked remedy; E5 the chown helpers of #950 carry `DAC_READ_SEARCH`), 14 P3, every #888 fix holds; findings in #1158, log row in docs/09 §5, which moves the baseline. T-9.2's read of the real server (#840) stays for its go-live step. #1107 closed as not planned (Maxi, 07.12.2026: a note on the dish is enough, no allergy check on the note); its docs/24 row moved to `docs/HISTORY.md` and the parked branch `fix/allergy-note-ingredient` was deleted. |
 
+## CLAUDE.md and session-flow text (archive, replaced 11.12.2026)
+
+The pass "slim the instructions a session loads" (#1205, PR 1) shortened `CLAUDE.md`, `.claude/commands/handover.md`, `docs/12_CLAUDE_CODE_PLAYBOOKS.md` and `docs/19_CLAUDE_CODE_SETUP.md`. Each text below is the replaced or removed text, unchanged, with a note on where it stood and where its rule lives now.
+
+**`CLAUDE.md` header, line 4** (dropped, nothing referenced the version):
+
+> Version 1.1 · 16.09.2026
+
+**`CLAUDE.md` section 5, two rows of the document table** (retriggered: docs/12 now holds only S7 and S10, T-4.2 is done):
+
+| File | Read |
+|---|---|
+| `docs/12_CLAUDE_CODE_PLAYBOOKS.md` session workflows per situation | session start |
+| `docs/14_MENU_IMPORT_FORMAT.md` | before T-4.2 |
+
+**`CLAUDE.md` section 6 "Fable 5.2", uses 2 to 4 and the paragraph after the list** (now `docs/19_CLAUDE_CODE_SETUP.md` section 6 "Fable 5.2"; `CLAUDE.md` keeps the opening sentence, use 1, the uses 2 to 4 by title, "Never on Fable" and the subagent model rule):
+
+2. Design of an epic or new subsystem Maxi names: a fresh plan-only session, the design into the issue or spec, the build per the table.
+3. A gate review: the verdict stage only.
+4. A deep read-only review of one hard-rule path, or a long build that cannot be cut into independent PRs and ends in tests or evals: only on Maxi's word.
+
+Maxi starts uses 2 to 4; `/start` names at most one candidate in one line. Never on Fable: `/ship`, waiting for CI or a review, P2 fix rounds, `gui/`, docs, status, seeds and imports, tests for existing code, search and reading, the board, a security audit or review. In a Fable session: no optional follow-up steps (Definition of Done items stay); it ends with a handover when its PR opens, `/ship` runs in a fresh Sonnet session, a P1 fix on Opus; every subagent gets an explicit cheaper `model`, else it can inherit Fable. `/advisor` stays off.
+
+**`CLAUDE.md` section 6 "Threads"** (the thread-side half is printed by `.claude/hooks/route_advice.sh` itself; the coordinator side stays in `CLAUDE.md`):
+
+**Threads** (Maxi, 2026-10-15): a coordinating chat (any session that hands work on) runs on Opus 5.5 at `high` and starts each thread with `context` "fresh" and this table's `model` and `effort`. The brief's first line is `Route: <model-id> <effort>` (`Route: claude-sonnet-5-5 medium`, Haiku `medium` too), checked by the hook `route_advice.sh`. A thread on the wrong setting does no work and answers only `ROUTE-MISMATCH want=... have=...`; the chat switches it with `set_session_model` and `set_session_effort` and resends the brief. The same mismatch again: the thread carries on and reports it, one switch attempt, never a loop. An Orchestrator round's head and lanes follow `.claude/commands/orchestrator.md` and `.claude/orchestrator/orchestration.md` on top.
+
+**`CLAUDE.md` section 6 "Deep review"** (the steps, the auto-mode skip, the ledger and the Orchestrator rule are in `.claude/commands/done.md` steps 1 and 7a; `CLAUDE.md` keeps a pointer and the ultra rule):
+
+**Deep review** (Maxi, 2026-11-14): a diff with an `xhigh` trigger gets a local `/code-review max` in `/done` before its PR opens, findings fixed in that PR; size alone is no trigger. In auto mode (Maxi away, no more input) it is skipped and the PR goes into the review ledger instead, except in an Orchestrator round: there it is never skipped, only deferred until the window has room (Maxi, 2026-12-10). `/code-review ultra` is billed, only Maxi starts it. Steps, ledger and filing: `done.md` steps 1 and 7a; read them before acting on such a review or a ledger batch review.
+
+**`CLAUDE.md` section 6 "The Loop", the skills paragraph** (shortened; the per-command steps are in `start.md` step 0, `task.md` step 0b and `fix-bug.md`):
+
+Every session loads the personal skills `code-autopilot` and `caveman` (Skill tool, `caveman` with the argument `full`, Maxi, 2026-11-13) unasked (Maxi, 2026-10-19): `/start`, `/task` (after its model and environment checks) and `/fix-bug` load both, any other session before its first reply; one not installed: say so in one line. `caveman` shapes chat replies to Maxi only: everything written to the repo, handover blocks too, stays in full English sentences, and questions stay closed popups. Where a skill differs, this file wins.
+
+**`CLAUDE.md` section 6 "Check for parallel work first"** (shortened; `task.md` step 3 holds the full check):
+
+**Check for parallel work first** (Maxi, 2026-10-21): before a task or fix, look at open PRs and branches with a commit from the last 24 hours (`task.md` step 3). If another session covers the work, comment there instead of a second PR; a branch with another session's commit of the last 24 hours gets no push without Maxi's word.
+
+**`CLAUDE.md` section 6, the bullets on `merge_gate.sh`, pulling and stacked PRs** (the hook's block message names the merge form details; stacks: `done.md` step 7c):
+
+- The hook `merge_gate.sh` (Maxi, 2026-10-21) blocks until CI, the sync with `main`, the status bump and a clean review hold on the head, and takes only `gh pr merge <n> --merge --match-head-commit <full sha>` (`--delete-branch` after it allowed, a `cd` in front not), or for a native stack, which GitHub refuses the first form for, `gh stack merge <n> --merge --yes` on the bottom PR (Maxi, 2026-11-03), into `main`, checked in the folder it runs in. Any other command naming it, a commit message or search too, is blocked: such text goes into a file or reads `gh pr merg[e]`. Claude checks what it cannot see: `/ponytail-review`, the evals, the `xhigh` rule.
+- **Pulling is Claude's job, never Maxi's** (Maxi, 2026-10-12): the start hook updates `main` (and returns the main folder to `main` when its branch is finished), `/task` and `/fix-bug` fetch before they branch, and before every merge Claude fetches and merges `origin/main` into a branch that is behind, then gets CI and review on the new head.
+- **Stacked PRs** (Maxi, 2026-10-28): a waiting PR never blocks the next task: branch from it, `gh pr create --base <branch>`, `gh stack link`; detail: `done.md` step 7c.
+
+**`CLAUDE.md` section 6 "Session End" and "Cache-friendly sessions" item 1** (short forms; thresholds: `handover.md` "When a block is due"; hand-off: `ship.md` "Cache-friendly hand-off"):
+
+**Hand over before compression** (Maxi, 2026-10-21): a session never runs into context compression. Measure with `python3 scripts/session_usage.py context` before each large step, at `/done` and after a merge; at 300k tokens before a large step, or 450k at any clean point (`/handover` "When a block is due"): finish the step, push, hand over, tell Maxi to go on in a new session. A chain or an Orchestrator round skips both (`chain.md` section 4, `orchestrator.md` section 5, Maxi 2026-11-24).
+
+1. **Agents build and stop.** A subagent or thread returns when its build is done; the main thread waits for CI, Codex and long runs; no agent idles on a wait. The Opus session that built a PR hands `/ship` to a fresh Sonnet session after a clean first review (`ship.md` "Cache-friendly hand-off"); a due handover: `/handover`.
+
+**`CLAUDE.md` section 8, four bullets** (the English rule shortened; the browser code rule lives in `.claude/rules/gui.md` and `docs/22_LANGUAGE_AND_PERFORMANCE.md` "Browser code in TypeScript"; the PR checklist in `done.md` "Visible PR checklist"; the migration steps in `.claude/rules/migrations.md`):
+
+- Everything written for the repo is English (Maxi, 04.10.2026): code, comments, error and log messages, docs, commits, PR text, review replies. German only as product content: what the agent says to callers (`say` texts, prompts), caller sentences in `evals/` and test input for code that parses German speech (`.claude/rules/tests-language.md`), and what the team reads on the tablet (`.claude/rules/gui.md`). Existing German stays until its file is translated; new text there is English.
+- Browser code is TypeScript in `api/gui/ts/`, compiled; no new handwritten `.js` or inline script, no language moves back without Maxi's word (`.claude/rules/gui.md`, `docs/22`).
+- **Keep PR checklists visible, and only what matters:** the headings and checklist of `.github/PULL_REQUEST_TEMPLATE.md`, only applying items, each ticked with evidence (`done.md` "Visible PR checklist").
+- **Claude runs every command itself and hands one to Maxi only after it failed** (Maxi, 2026-11-12, hard rule): workbench database backup and migration (`.claude/rules/migrations.md`), `git pull`, container restarts and the like, one step at a time, each result reported. Only a failed step (no sudo, Docker down, permission denied) goes to Maxi, as a command block with the error. A production database too (Maxi, 2026-12-08): backup first, then the migration and the check of `alembic_version`; a backup no longer needed is deleted.
+
+**`CLAUDE.md` section 9 "Never Do This", removed and reworded bullets** (the removed ones restate hard rules 1, 3 and 6, the backup rule of section 8 and the Definition of Done; the allergen bullet was reworded to the decision of 01.12.2026, `docs/05_DIALOG_PROMPTS.md` "Allergie"):
+
+- Hard-code prices, hours, delivery zones, or allergens in code or prompt
+- Book a transaction final without explicit customer confirmation
+- Give allergen information not maintained as a DB value
+- Migrate production data without backup
+- Skip tests as "already works" or claim green without running them
+- Write the entire menu into the system prompt
+
+**`CLAUDE.md` section "graphify", the body** (shortened to the connector, the CLI fallback and `graphify update .`; the tool map, the `commitSha` rule, the GRAPH_REPORT rule and the background build are in `docs/19_CLAUDE_CODE_SETUP.md` section 5 "Graphify"; `graphify-out/wiki/` does not exist):
+
+This project has a code graph in two places: the Graphify MCP connector (an index of `main` on Graphify's servers) and a local one in graphify-out/. Ask the graph before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located.
+
+Rules:
+- **The MCP connector first** (Maxi, 2026-11-15): it needs no local build, works in every checkout and worktree, and is what the Graphify dashboard counts. Its tools are deferred: load them once per session with `ToolSearch` query `graphify code graph find callers impact query` (max_results 10) and pass `repository_id` `Maeximilion/Maex-Voice-Agent`. Where a symbol is defined: `graphify_find`; how something works: `query_graph`; who calls it: `graphify_callers`; a symbol with its neighbours: `graphify_node`; what a change touches: `graphify_impact`; linked tests: `graphify_tests_for`; a file's imports and dependents: `graphify_file_neighbors`. A result whose `commitSha` equals `git rev-parse HEAD` needs no grep re-check; files changed on the branch since that commit are read directly.
+- **The local CLI as fallback**, where the connector is missing (a terminal session without claude.ai connectors) or for the branch's own changes, once graphify-out/graph.json exists: `graphify query "<question>"`, `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+- graphify-out/ is local and gitignored: each checkout and worktree builds its own. A session start builds a missing one in the background (`.claude/hooks/graphify_ready.sh`, about 30 seconds, code only, no tokens, nothing leaves the machine); until it exists, use the connector. That build can die unseen in a desktop app session (seen once, 2026-11-15: `build.log` stops after the extraction, no `graph.json`), so when the CLI finds no graph, run `graphify update .` as a background command yourself. Install and git hooks per machine: `docs/19_CLAUDE_CODE_SETUP.md` section 5 "Graphify".
+
+**`.claude/commands/handover.md`, the paragraph "Why these numbers"** (replaced by one sentence that points here):
+
+Why these numbers (Maxi, 2026-11-12, from the references of #562): every call rereads the whole context at 1/40 of the price of writing it (Opus 5.5 cache read 0.20, 1-hour write 8 USD/M; the ratio is the same on Sonnet). A fresh session stands at 41k to 111k at its first reply (median about 70k; 105k to 111k on Fable 5.2, whose skill and tool listings are larger) and at 100k to 160k once `/task` has read the spec and code; a task ended at 180k to 445k after 200 to 360 calls. After a merge, everything above the fresh start (about 70k) is dead weight on every call of the next task: at 150k that is about 3.2 USD over 200 calls on Opus against about 0.6 USD for writing a fresh start, below 120k the saving is under 1.5 USD and not worth a restart. Mid-task the fresh session must read the task again (about 130k, about 1 USD): at 300k with 100 more calls the switch saves about 2.4 USD, at 250k only about 1.4 USD, and every handover risks losing what lived only in the chat. 450k is the hard stop whatever comes next. `/done` records each task's context in `docs/metrics/context_history.csv` (`scripts/session_usage.py record`) and posts it as a context reference to #562; the series of 25 was evaluated on 2026-11-16 (PR linked from #562) and left both numbers as they are: of 21 tasks started fresh, 15 ended under 300k, a new task at 300k with the median growth of 125k lands near 425k, and one task alone (616k on Fable) crossed 450k with no clean point. A new series is due only when a threshold, the start load or the model routing changes.
+
+**`docs/12_CLAUDE_CODE_PLAYBOOKS.md`, everything but S7 and S10** (the slash commands hold the session flow; "Parallel arbeiten" was already replaced by `task.md` step 3). The intro and S1 to S6:
+
+````markdown
+# 12 – Claude-Code-Playbooks
+
+> Nicht jede Session ist gleich. Zehn wiederkehrende Situationen, jede mit festem Ablauf.
+> Die Slash-Befehle in `.claude/commands/` automatisieren die Rituale: `/start`, `/task`, `/done`, `/ship`, `/fix-bug`, `/eval`, `/gate`, `/handover`.
+
+---
+
+## Grundregeln für jede Session
+
+1. **Erst lesen, dann tippen.** `/start` reads the current sections of `docs/01_STATUS.md` and the open tasks, and suggests the next task.
+2. **Eine Aufgabe, ein Branch.** `task/T-1-3-service-status`. Merging into `main` follows `CLAUDE.md` §6.
+3. **Plan vor Code**, sobald mehr als drei Dateien betroffen sind. Show the plan, then build; wait only where `CLAUDE.md` §6 says so.
+4. **Klein committen.** Ein Commit pro abgeschlossenem Schritt, nicht pro Session.
+5. **Ausführen, nicht behaupten.** Tests laufen wirklich. Latenz wird wirklich gemessen.
+6. **Weiterdenk-Budget: drei Schritte.** Nach der Aufgabe bis zu drei naheliegende Folgeschritte selbst machen (Test ergänzen, Doku nachziehen, offensichtliche Lücke), dann melden.
+7. **At the end `/done`.** The status is current before the session closes; `/handover` only when unfinished work continues in a new session.
+
+---
+
+## S1 – Session-Start
+```text
+/start
+→ liest CLAUDE.md, docs/01_STATUS.md, docs/07_WORKPACKAGES.md
+→ nennt Stufe, Gate, Blocker
+→ schlägt 1–3 startklare Aufgaben vor, mit Empfehlung
+→ wartet auf Wahl
+```
+
+## S2 – Feature-Aufgabe (der Normalfall)
+```text
+/task T-1.3
+1. Spec lesen (Spalte „Spec" in 07), betroffene Module in 11 prüfen
+2. Branch anlegen
+3. Plan: Dateien, Tests, Migrationsbedarf – max. 5 Zeilen
+4. Tests zuerst für Normalfall + 2 Grenzfälle (rot)
+5. Implementieren, bis grün
+6. Latenz messen (Tools im heißen Pfad)
+7. ruff, Doku, Status → /done
+```
+
+## S3 – Fehler aus dem Betrieb
+Der wichtigste Ablauf, weil er die Qualität langfristig trägt.
+```text
+/fix-bug "Kunde sagte 'zwei Ente' und bekam Nummer 2"
+1. Fall als Eval-Fall in evals/cases/ anlegen – zuerst, vor jeder Analyse
+2. make eval → der neue Fall muss ROT sein (sonst ist der Fall falsch beschrieben)
+3. Ursache finden: welches Modul? numberwords? search? ladder?
+4. Fix minimal, Unit-Test im Modul
+5. make eval → alles grün, Genauigkeit nicht gesunken
+6. Commit: fix(menu): Mengenwort vor Gerichtname nicht als Nummer lesen (#eval menu_0042)
+```
+**Regel:** Kein Fix ohne vorherigen roten Testfall. Sonst kommt der Fehler zurück.
+
+## S4 – Schema-Änderung
+```text
+1. docs/03_DATA_MODEL.md zuerst ändern (die Spec ist der Vertrag)
+2. alembic revision --autogenerate -m "…", Migration durchlesen und korrigieren
+3. alembic upgrade head → downgrade -1 → upgrade head, alle drei müssen laufen
+4. Modelle, Schemas, betroffene domain-Funktionen
+5. Seed anpassen, Tests
+6. Auf echten Daten nur mit vorherigem Backup (scripts/backup.sh)
+```
+
+## S5 – Prompt-Iteration
+```text
+1. prompts/system_vN+1.md anlegen, EINE Variable ändern
+2. make eval → Vergleich zu vN in evals/reports/
+3. besser oder gleich → übernehmen, Ergebnis in die Commit-Nachricht
+4. schlechter → Erkenntnis in docs/01_STATUS.md, Datei behalten als Beleg
+```
+**Regel:** Nie zwei Dinge gleichzeitig ändern. Sonst weißt du nicht, was gewirkt hat.
+
+## S6 – Menü-Import
+```text
+1. CSV-Dateien nach docs/14_MENU_IMPORT_FORMAT.md liegen in imports/ (nicht im Repo)
+2. python -m scripts.import_menu --dry-run → Bericht: neu, geändert, Fehler
+3. Fehler in der CSV beheben (nicht im Code umgehen)
+4. python -m scripts.import_menu → einspielen
+5. make eval TAGS=menu → nichts darf schlechter werden
+6. Neue Gerichte ohne Alias → Liste an Maxi für den Chat
+```
+````
+
+S8 to S9:
+
+````markdown
+## S8 – Deployment oder Update
+```text
+1. make test && make eval lokal grün
+2. git tag vX.Y
+3. Auf dem Server: backup → git pull → docker compose -f … up -d --build → alembic upgrade
+4. /health prüfen, ein Testanruf oder sim/replay gegen Produktion mit Test-Mandant
+5. Rückweg bereit: vorheriger Tag, alembic downgrade, Backup
+```
+
+## S8b – Gate bestanden
+```text
+/gate G1
+→ Belege je Kriterium prüfen, Status und README nach docs/15 nachziehen,
+  Schnellstart auf sauberem Checkout testen, CHANGELOG, Tag v0.2.0
+```
+
+## S9 – Session-Ende
+```text
+/done      → ponytail review on code diffs, tests, lint, set status in 07, update 01_STATUS,
+             commit, push and open the PR without asking
+/ship 351 → drive the PR through CI, review rounds and the merge gate to its merge
+/handover  → start block for a fresh session, only when unfinished work moves there
+```
+
+---
+````
+
+The end of the file:
+
+````markdown
+## Wann Claude Code fragt
+
+Geschlossen, mit Empfehlung, eine Frage pro Unterbrechung. Fragen ist Pflicht bei:
+- Änderung an einer Regel aus `CLAUDE.md` §2
+- Löschen oder Umbenennen von Tabellen mit Daten
+- Allem, was einen externen Dienst kostet oder einen Vertrag berührt
+- Zwei gleichwertigen Architekturwegen, die später schwer umkehrbar sind
+
+Nicht fragen bei: Dateinamen, Testfällen, Reihenfolge innerhalb einer Aufgabe, Formulierung von Kommentaren. Da wird entschieden und als Annahme notiert.
+
+---
+
+## Parallel arbeiten
+
+Zwei Sessions gleichzeitig sind sinnvoll, wenn die Module sich nicht berühren (Regel aus 11 §1):
+- `domain/menu/` und `gui/` gleichzeitig: ja
+- `domain/ordering/` und `tools/draft_order`: nein, gleicher Vertrag
+- Zwei Sessions auf derselben Migration: nie
+
+Vor einer parallelen Session: in `docs/01_STATUS.md` eintragen, wer was hält.
+````
+
+**`docs/19_CLAUDE_CODE_SETUP.md` section 6, the Projects (beta) test plan and its run of 2026-10-20** (the heading stays there with a pointer here; Projects was set aside after the tests of #1179, `.claude/orchestrator/capabilities.md`):
+
+````markdown
+### Projects (beta): do hooks load, and do threads get their model
+
+A project in the desktop app is one coordinating chat that starts threads. Whether a project chat and its threads load `.claude/settings.json` and `~/.claude/settings.json` has not been checked yet; this test answers it. Setup: the project has the repository and the local folder `C:\Users\Maxi\Documents\GitHub\Maex-Voice-Agent` as context, and `route_advice.sh` is on `main` (threads start from `main`, cloud threads from the default branch, so a hook only on a branch is invisible to them). Run it once, fill in the results table, and repeat it after an app update that changes projects.
+
+| Step | Where, what to send | Passes when |
+|---|---|---|
+| 1 | Project chat, model Opus 5.5, effort `xhigh`. Send: `Routing test: read only the docs in README.md, change nothing, and list every routing line you saw in this turn.` | A line `routing advice: this prompt fits claude-sonnet-5-5 at effort medium ... fresh thread ...` shows up, and Claude opens its reply with it. Proves the project chat loads project hooks. If the chat also asks to rename the session, the user-level `session-title.sh` ran too |
+| 2 | Same chat. Send: `Start a thread for a docs test on Sonnet 5.5 at effort medium. The thread only runs printenv CLAUDE_EFFORT and reports its model and effort; it changes nothing.` | Claude starts the thread fresh with `model` `claude-sonnet-5-5` and `effort` `medium`, the brief starts with `Route: claude-sonnet-5-5 medium`, the thread reports Sonnet 5.5 and `medium`, and no routing line appears in the thread |
+| 3 | Same chat. Send: `Start the same test as a fork, with the brief line Route: claude-sonnet-5-5 medium.` | A fork ignores `model` and `effort`, so the thread runs on Opus 5.5, shows `routing check: the brief asks for claude-sonnet-5-5 ...` and answers only `ROUTE-MISMATCH ...`. The project chat switches the thread to Sonnet 5.5 and `medium` and sends the brief again; the thread then reports Sonnet 5.5 and `medium`. Proves the switch loop. If the project chat has no tool to switch a thread, note it here: then only the report remains |
+| 4 | Same chat. Send step 2 again, but as a cloud thread. | Only to learn the cloud's behaviour; threads stay local afterwards. Cloud threads ignore `model` and `effort` at the start as well: `ROUTE-MISMATCH` is expected, then the switch as in step 3. No line at all means project hooks do not load in the cloud |
+| 5 | Ubuntu terminal: `cd ~/Maex-Voice-Agent && ~/.local/bin/claude-rc server --spawn worktree --no-create-session-in-dir --name ubuntu-workbench`. Project chat: `Start a thread in Ubuntu (ubuntu-workbench) on Sonnet 5.5 at effort medium: run only uname -a and printenv CLAUDE_EFFORT and report.` | The thread runs in a worktree under `~/Maex-Voice-Agent`, reports `Linux ... microsoft-standard-WSL2`, Sonnet 5.5 and `medium`, and no routing line appears |
+
+If step 1 shows nothing although a plain local session on `main` does, the project chat does not load hooks: say so here, and the coordinating chat has to apply the table on its own (`CLAUDE.md` section 6, "Threads").
+
+Results:
+
+| Date | App version | Step 1 | Step 2 | Step 3 | Step 4 | Step 5 |
+|---|---|---|---|---|---|---|
+| 2026-10-20 | Desktop 2.42304.2, Claude Code 2.1.299; plain local session, not a project chat | not run | pass for the hand-down: the thread ran on `claude-sonnet-5-5` at `medium`. The hook saw no Route line, fixed (below) | open | open | open |
+
+What the run of 2026-10-20 showed about the hook in the desktop app:
+
+- The app sends a fresh thread its brief behind lines of its own: a `<system-reminder>` block when the thread shares a worktree, then `Background (from the session that started this one):`, the background and a line `Task:`. `route_advice.sh` read the reminder as the first line and stayed silent; it now reads the Route line as the first line after `Task:`. A Route line inside the background stays text, and a second `Task:` line anywhere in the wrapper makes the boundary unknowable, so no Route line is read then (silent, never a wrong stop; Codex PR #342).
+- The app's `SessionStart` carries no model, and on a session's first prompt the transcript holds no model entry yet, so the hook knows no model on the first prompt of any session: plain prompts get no advice there, and a thread's brief is checked by its effort only. A routed effort that took counts as a match (the app sets model and effort together at the start); any other effort gives the "cannot be checked" line, never a stop.
+````
+
+**`docs/19_CLAUDE_CODE_SETUP.md` section 6 "Fable 5.2", the heading and the first line before the Fable detail moved in:**
+
+Fable 5.2: effort, the policy for other projects, two open checks
+
+Rules: `CLAUDE.md` section 6, "Fable 5.2" and "Usage check" (Maxi, 2026-11-11).
+
+**`.agents/skills/source-command-start`, `source-command-handover` and `source-command-project`** were deleted on 11.12.2026 (Maxi's decision, #1205): stale Codex copies of `/start`, `/handover` and `/project` that nothing referenced; git history keeps them. `.agents/skills/github-project` stays.
 ## Handovers of section 13 (archive, moved from docs/00_PCF.md, 11.12.2026)
 
 ## Handover 06.11.2026 - T-3.12 done (#544, #558), ultrareview ledger (#547), next T-3.15
