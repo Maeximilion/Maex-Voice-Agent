@@ -9,6 +9,8 @@ T-2.4: `ChatCompletionsLLM` is that real model. It counts the tokens it uses
 """
 
 import json
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -16,6 +18,11 @@ import httpx
 from pydantic import BaseModel
 
 from api.config import settings
+
+# What the guest's part of a turn begins with, before anything of the call.
+STATE_START = "Zustand: "
+# An answer of one token is far below; more is no answer to a warm-up.
+WARM_UP_MAX_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -244,6 +251,15 @@ def _named(slots: dict[str, Any] | None) -> dict[str, Any] | None:
     return named or None
 
 
+def _unanswered(exc: Exception) -> bool:
+    """The server gave no answer at all: not reached, cut off, or its own error.
+    Anything else (a refused request, an answer outside the contract) came from a
+    server that runs."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code >= 500
+    return isinstance(exc, httpx.TransportError)
+
+
 class ChatCompletionsLLM:
     """`LLMClient` over the chat completions API that local model servers and
     the hosted providers share. Which model answers is `LLM_BASE_URL`,
@@ -265,6 +281,11 @@ class ChatCompletionsLLM:
         self._model = model
         self._timeout = timeout
         self.usage = Usage(model=model)
+        # Told of every answer of the model, before it is judged, and of every
+        # request the server did not answer (`agent/warm_up.py`).
+        self.on_answer: Callable[[], None] | None = None
+        # ... told whether it timed out, which a server that runs can do too.
+        self.on_failure: Callable[[bool], None] | None = None
         self._http = httpx.Client(
             base_url=base_url,
             headers={"Authorization": f"Bearer {api_key}"} if api_key else {},
@@ -310,25 +331,13 @@ class ChatCompletionsLLM:
         # the state carries an order. At the end of the message, so the long
         # part before it stays the same for a provider's prompt cache.
         output_format = ORDER_FORMAT if "cart" in state_json else OUTPUT_FORMAT
-        body = {
-            "model": self._model,
-            "messages": [
-                {"role": "system", "content": f"{system_prompt}\n\n{output_format}"},
-                {"role": "user", "content": f"Zustand: {state}\nEingabe: {input_text}"},
-            ],
-            "response_format": {"type": "json_object"},
+        body = self._body(
+            f"{system_prompt}\n\n{output_format}",
+            f"{STATE_START}{state}\nEingabe: {input_text}",
             # A model that runs on is cut off here instead of being read to the
             # guest; the cut answer is no valid JSON and ends as `LLMError`.
-            "max_tokens": settings.llm_max_output_tokens,
-            # The same input gives the same turn, as far as the model allows:
-            # an eval that is red must be red again on the next run.
-            "temperature": 0,
-        }
-        if settings.llm_reasoning_effort:
-            # A reasoning model thinks until the output limit and answers
-            # nothing unless told otherwise (docs/18 §5). Only sent when set: a
-            # server that does not know the parameter may reject the request.
-            body["reasoning_effort"] = settings.llm_reasoning_effort
+            settings.llm_max_output_tokens,
+        )
         # Unmetered until the answer brings its token numbers (`_count`).
         self.usage = replace(
             self.usage,
@@ -342,11 +351,69 @@ class ChatCompletionsLLM:
             # Before the answer is judged: one outside the contract cost the same.
             self._count(payload)
             content = payload["choices"][0]["message"]["content"]
+            if self.on_answer is not None:
+                self.on_answer()
         except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
+            if self.on_failure is not None and _unanswered(exc):
+                self.on_failure(isinstance(exc, httpx.TimeoutException))
             raise LLMError(f"model call failed: {type(exc).__name__}") from exc
         if not isinstance(content, str):
             raise LLMError("model answer without text")
         return parse_turn(content)
+
+    def _body(self, system: str, user: str, max_tokens: int) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "response_format": {"type": "json_object"},
+            "max_tokens": max_tokens,
+            # The same input gives the same turn, as far as the model allows:
+            # an eval that is red must be red again on the next run.
+            "temperature": 0,
+        }
+        if settings.llm_reasoning_effort:
+            # A reasoning model thinks until the output limit and answers
+            # nothing unless told otherwise (docs/18 §5). Only sent when set: a
+            # server that does not know the parameter may reject the request.
+            body["reasoning_effort"] = settings.llm_reasoning_effort
+        return body
+
+    def warm_up(self, system_prompt: str, *, timeout: float) -> None:
+        """Makes the server load the model and keep in its prompt cache what a
+        call's first turn begins with; a shorter request would push that out of
+        a server's only slot (docs/22). A first sentence that asks for delivery
+        gets `ORDER_FORMAT`, so that turn shares it up to the answer format.
+        One token back, nothing of a call. Not in `usage`, which is a call's
+        (`agent/warm_up.py`)."""
+        body = self._body(f"{system_prompt}\n\n{OUTPUT_FORMAT}", STATE_START, 1)
+        try:
+            # `timeout` counts per phase and per read, the clock for the answer
+            # as a whole: a server that sends it in drops ends at about twice.
+            # Raw and uncompressed, so every drop comes to the clock.
+            # shortcut: headers sent in drops are not bounded by the clock; if a
+            # server does that, read the socket itself.
+            began = time.monotonic()
+            answer = b""
+            with self._http.stream(
+                "POST",
+                "chat/completions",
+                json=body,
+                timeout=timeout,
+                headers={"Accept-Encoding": "identity"},
+            ) as response:
+                response.raise_for_status()
+                for part in response.iter_raw():
+                    answer += part
+                    late = time.monotonic() - began > timeout
+                    if late or len(answer) > WARM_UP_MAX_BYTES:
+                        raise LLMError("model warm-up failed: answer without an end")
+            # A message, whatever is in it: an error page is no loaded model.
+            json.loads(answer)["choices"][0]["message"]
+        except (httpx.HTTPError, ValueError, LookupError, TypeError) as exc:
+            raise LLMError(f"model warm-up failed: {type(exc).__name__}") from exc
 
     def _count(self, payload: object) -> None:
         """Adds the tokens the server reports. Both numbers or nothing: half a

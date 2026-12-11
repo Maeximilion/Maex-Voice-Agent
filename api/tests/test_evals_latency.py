@@ -1,10 +1,23 @@
 """The attribution of the latency measurement (#550, evals/latency.py)."""
 
+import logging
 import math
 
 import pytest
 
-from evals.latency import STAGES, attribute, quantiles, summarize
+from api.agent import messages_llm
+from api.agent.llm import ChatCompletionsLLM
+from api.agent.warm_up import ModelWarmUp
+from api.agent.warm_up import logger as warm_up_logger
+from evals.latency import (
+    STAGES,
+    WarmUps,
+    attribute,
+    markdown,
+    model_side,
+    quantiles,
+    summarize,
+)
 
 # One turn: the caller's speech ends at 10.0, the first audio is heard at 12.0.
 TURN = [
@@ -88,3 +101,53 @@ def test_the_summary_counts_failures_apart():
     assert summary["failed"] == {"stt_req": 2}
     assert summary["total"]["n"] == 1
     assert summary["total"]["p50"] == pytest.approx(2.0)
+
+
+def test_the_report_says_whether_a_warm_up_was_sent_and_how_long_it_took():
+    """#1105: a cold first turn alone does not tell a load that ended inside the
+    greeting from a server that was awake."""
+    log = logging.Logger("test", logging.INFO)
+    seen = WarmUps()
+    log.addHandler(seen)
+    log.info("model warm-up answered", extra={"extra": {"seconds": 10.4}})
+    environment = dict.fromkeys(
+        ("sha", "cpu", "cores", "gpu", "python", "llm_model", "ear_device", "versions"),
+        "-",
+    )
+
+    text = markdown(
+        {
+            "environment": {**environment, "llm_reasoning_effort": ""},
+            "warm_up_after_seconds": 480,
+            "warm_ups": seen.seen,
+            "levels": {},
+        }
+    )
+
+    assert "Warm-up after 480 s without an answer" in text
+    assert "model warm-up answered {'seconds': 10.4}" in text
+
+
+def test_the_report_listens_to_what_the_warm_up_logs():
+    level = warm_up_logger.level
+    warm_up_logger.setLevel(logging.WARNING)
+    warm_ups = WarmUps.listening()
+    try:
+        warm_up_logger.info("model warm-up skipped")
+    finally:
+        warm_up_logger.removeHandler(warm_ups)
+        warm_up_logger.setLevel(level)
+
+    assert len(warm_ups.seen) == 1 and "model warm-up skipped" in warm_ups.seen[0]
+
+
+def test_the_measured_call_gets_the_model_as_the_service_builds_it(monkeypatch):
+    plain = ChatCompletionsLLM("http://model.test/v1", "m")
+    monkeypatch.setattr(messages_llm, "client_from_settings", lambda: plain)
+    warm_up = ModelWarmUp(lambda: ChatCompletionsLLM("http://model.test/v1", "m"), 480)
+
+    on, off = model_side(warm_up), model_side(None)
+
+    assert on["warm_up"] == warm_up.start and off["warm_up"] is None
+    assert on["llm_factory"](None).on_answer == warm_up.answered
+    assert off["llm_factory"](None).on_answer is None
