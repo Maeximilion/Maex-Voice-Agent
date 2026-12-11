@@ -33,7 +33,7 @@ The three mode buttons switch between the first three. A step towards more AI as
 - **The slip at the register says "NICHT IN KASSE".** Type the order into the register, then tap "In Kasse eingegeben". The register is the only place that books it.
 - **A red card needs you now:** an order waited too long for "Passt", or the slip did not reach the printer. Tap "Nochmal senden", check the printer (power, paper, lid).
 - **"Rückrufe":** a guest the AI could not help. Call back, then tap "Erledigt". A card with "Andere Nummer als der Anruf" or "Anruf ohne Rufnummer": the number shown is the one to call, or ask the guest.
-- **Allergies:** the AI never answers beyond what is stored for the dish. Any other question about allergens or additives goes to you. Say what you know, or say you will check; never guess.
+- **Allergies:** by default the AI names no allergen at all: an allergy or a question about what is in a dish goes onto the dish as a kitchen note, on the slip and the tablet, and the kitchen looks after it. Only with the allergen answers switched on does it answer from what is stored for the dish and send any other question about allergens or additives to you. Asked yourself: say what you know, or say you will check; never guess.
 - **Every delivery, and every pickup ordered by phone, leaves with three papers:** the register's receipt, the printed delivery terms and the printed allergen list.
 
 ## 4. Every morning, one minute
