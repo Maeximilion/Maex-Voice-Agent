@@ -15,7 +15,7 @@ LONG_ENOUGH = "k" * 32
 
 
 def _settings(**values: Any) -> Settings:
-    # No .env and no process environment: only what the test names.
+    # No .env: only what the test names, and what it sets with monkeypatch.
     # pydantic-settings takes `_env_file` at runtime; without its mypy plugin
     # the signature mypy sees holds the fields only.
     return Settings(_env_file=None, **values)  # type: ignore[call-arg]

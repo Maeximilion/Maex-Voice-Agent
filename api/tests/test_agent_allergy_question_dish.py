@@ -84,6 +84,7 @@ def test_one_dish_keeps_the_plain_question(session, state):
     assert state.allergy_dishes == []
 
 
+@pytest.mark.allergen_answers
 def test_the_model_may_say_the_named_question_itself(session, state):
     """It sees the sentence as its last one and may copy it: the core's own
     sentence, neither refused nor named twice."""
@@ -153,6 +154,7 @@ def test_an_allergy_that_waits_for_its_dishes_ends_the_old_dishes():
     assert state.allergy_dishes == []
 
 
+@pytest.mark.allergen_answers
 def test_a_copy_in_another_case_is_not_named_twice(session, state):
     run(session, state, TWO, searched(TWO), ask())
     copy = "zur" + BOTH.removeprefix("Zur")
@@ -161,6 +163,7 @@ def test_a_copy_in_another_case_is_not_named_twice(session, state):
     assert again.say == [copy]
 
 
+@pytest.mark.allergen_answers
 def test_the_plain_question_in_another_case_is_named(session, state):
     """Codex PR #1096: the core takes the question in any case."""
     lower = SAY_ASK_ALLERGY[0].lower() + SAY_ASK_ALLERGY[1:]
@@ -169,6 +172,7 @@ def test_the_plain_question_in_another_case_is_named(session, state):
     assert first.say == [BOTH]
 
 
+@pytest.mark.allergen_answers
 def test_a_copy_in_another_case_keeps_the_dishes(session, state):
     """Codex PR #1096: the next question still names the dishes."""
     run(session, state, TWO, searched(TWO), ask())

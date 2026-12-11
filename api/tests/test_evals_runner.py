@@ -85,6 +85,7 @@ def _tags(folder: Path) -> set[str]:
     }
 
 
+@pytest.mark.allergen_answers
 def test_mandatory_cases_only_in_targets_stay_red_until_they_move(
     migrated_db_url, tmp_path
 ):
@@ -341,8 +342,8 @@ def test_the_allergen_answer_cases_stay_green_with_the_switch_on(
 ):
     """`evals/allergen_answers/` keeps the cases of the allergen answers
     (traces, certainty, additives to the team), which the production default
-    no longer gives (Maxi, 01.12.2026): with `allergen_answers` on, as this
-    file runs, they stay green for the day the switch comes back."""
+    no longer gives (Maxi, 01.12.2026): with `allergen_answers` on, as its
+    marker runs it, they stay green for the day the switch comes back."""
     folder = runner.HERE / "allergen_answers"
     report = run(migrated_db_url, folder, tmp_path / "reports")
 

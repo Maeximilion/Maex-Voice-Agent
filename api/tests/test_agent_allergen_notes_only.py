@@ -7,8 +7,8 @@ back about allergens. One check stays: a model sentence that states
 allergens ("erdnussfrei", "Da ist keine Erdnuss drin") is replaced by that
 sentence, the rest of the answer stays (`guards.without_allergen_sentences`).
 The allergen answers themselves keep their tests
-in `test_agent_allergens_beyond.py` and the files next to it, which run with
-the switch on (`conftest._allergen_answers`).
+in `test_agent_allergens_beyond.py` and the tests next to it marked
+`allergen_answers`, which run with the switch on (`conftest._allergen_answers`).
 Caller sentences in German: the core parses German.
 """
 

@@ -578,6 +578,12 @@ def checked_row(
         raise RecordError(
             f"the run has tags {', '.join(tags)}: it cannot stand for the full suite {suite!r}"
         )
+    if report.get("allergen_answers") is True and suite in FULL_SUITES:
+        # The charts follow the production default, kitchen notes only (#1133).
+        raise RecordError(
+            f"the run had the allergen answers on: it cannot stand for the full suite "
+            f"{suite!r}, which follows the default; record it under a suite of its own"
+        )
     row = run_from_report(report, suite)
     row["note"] = note
     row["report"] = report_name

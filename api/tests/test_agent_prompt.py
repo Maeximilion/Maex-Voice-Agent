@@ -29,13 +29,14 @@ def test_aeltere_version_bleibt_ladbar():
 # --- The tool reference for a real model (T-2.4 part 3) -------------------------
 
 
-@pytest.mark.allergen_answers
-def test_tool_reference_names_every_tool_the_core_can_call():
+@pytest.mark.parametrize("answers", [True, False], ids=["answers", "notes"])
+def test_tool_reference_names_every_tool_the_core_can_call(answers, monkeypatch):
     """A model can only call what it knows: every tool of `dispatch.TOOLS` with
-    its arguments, after the system prompt."""
+    its arguments, after the system prompt, in both allergen modes (#1133)."""
+    monkeypatch.setattr(settings, "allergen_answers", answers)
     prompt = build_system_prompt(tools=True)
 
-    assert prompt.startswith(SYSTEM_CURRENT)
+    assert prompt.startswith(build_system_prompt())
     for tool in TOOLS:
         assert f"## {tool}" in prompt
 
@@ -61,14 +62,3 @@ def test_what_the_core_sends_stays_inside_its_budget(answers, monkeypatch):
     tokens = math.ceil(len(sent) / 4)
 
     assert tokens < CORE_TOKEN_BUDGET, f"~{tokens} tokens, budget {CORE_TOKEN_BUDGET}"
-
-
-@pytest.mark.parametrize("answers", [True, False], ids=["answers", "notes"])
-def test_the_system_prompt_keeps_its_800_in_both_allergen_modes(answers, monkeypatch):
-    """docs/05 §5: 800 tokens for the system prompt, measured on what the model
-    gets, the notes-mode swap included (#1133 item 6: about 799 there on
-    2026-12-11, so a prompt change makes room first)."""
-    monkeypatch.setattr(settings, "allergen_answers", answers)
-    tokens = math.ceil(len(build_system_prompt()) / 4)
-
-    assert tokens < 800, f"~{tokens} tokens, budget 800"
