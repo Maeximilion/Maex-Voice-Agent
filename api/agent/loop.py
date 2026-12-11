@@ -635,12 +635,13 @@ class ConversationLoop:
         allergen_says: list[str] = []
         # The model's sentence went back once for its allergen words.
         allergen_back = False
+        late_back = False
         # ... for a sentence about a dish of the call (#928), and with no
         # allergen word in it.
         dish_back = dish_only = False
         zone = self._local_now(state).tzinfo
         assert zone is not None  # `to_local` gives an aware time
-        for _ in range(MAX_TOOL_HOPS):
+        for hop in range(MAX_TOOL_HOPS):
             if self._clock() - self._started > self._max_call_seconds:
                 return self._outage(state, SAY_TIMEOUT, user_text, open_table)
             # The model calls and tools of one guest turn share one deadline:
@@ -1005,6 +1006,48 @@ class ConversationLoop:
                     )
                     called.append(SAY)
                     pending_input = _tool_result_as_input(SAY, refused, zone)
+                    continue
+                # Rule 3 on time: a question where the draft is due goes back
+                # to the model once, for `draft_order` (Qwen4 race, 10.12.2026).
+                # Only with room for the answers the retry needs, the draft and
+                # its read-back, and a second draft where the first can come
+                # back once for the guest's health note (`unnoted_allergy`), in
+                # hops and in the turn's time at the pace of this turn: a retry
+                # that runs out would hand the call to the team for a question
+                # that was fine to say (deep review).
+                needed = 3 if state.allergy_said and not allergy_hint_given else 2
+                time_left = self._left_in_turn(turn_started)
+                room = MAX_TOOL_HOPS - hop > needed and (
+                    time_left is None
+                    or turn_started is None
+                    or time_left > needed * (self._clock() - turn_started) / (hop + 1)
+                )
+                closing = (
+                    None
+                    if core_said
+                    or late_back
+                    or kept
+                    or not room
+                    or turn.understanding_failure
+                    else guards.late_read_back(
+                        aturn,
+                        state,
+                        say,
+                        asked_tools=any(name != SAY for name in called),
+                    )
+                )
+                if closing is not None:
+                    late_back = True
+                    log_refused(
+                        self._session,
+                        state.call_id,
+                        state.tenant_id,
+                        SAY,
+                        closing,
+                        seconds_left=self._left_in_turn(turn_started),
+                    )
+                    called.append(SAY)
+                    pending_input = _tool_result_as_input(SAY, closing, zone)
                     continue
                 say = guards.ask_for_the_dish(state, say)
                 # What the guest hears decides which offered dishes count as
