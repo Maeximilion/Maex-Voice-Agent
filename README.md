@@ -271,7 +271,7 @@ All settings come from `.env`. Template and description of all variables: `.env.
 
 ## Development
 
-The project is set up for Claude Code. `CLAUDE.md` contains the work instructions, `.claude/commands/` holds the commands `/start`, `/task`, `/done`, `/ship`, `/fix-bug`, `/eval`, `/gate`, `/handover`, `/project` and `/chain`. Session flow: the command files; workbench and adapter playbooks: `docs/12_CLAUDE_CODE_PLAYBOOKS.md`.
+The project is set up for Claude Code. `CLAUDE.md` contains the work instructions, `.claude/commands/` holds the commands `/start`, `/task`, `/done`, `/ship`, `/fix-bug`, `/eval`, `/gate`, `/handover`, `/project` and `/orchestrator`. Session flow: the command files; workbench and adapter playbooks: `docs/12_CLAUDE_CODE_PLAYBOOKS.md`.
 
 <details>
 <summary>Make targets and the text phone</summary>

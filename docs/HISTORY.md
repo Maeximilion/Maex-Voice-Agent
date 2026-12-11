@@ -5374,3 +5374,7 @@ author-provenance tracker or branch-protection rewrite belongs in this PR.
 The shared Codex guidance requires a later live observation on a Claude-written
 PR before claiming scope adherence or savings. Do not request a Codex review of
 this implementation as a substitute for its required independent Claude review.
+
+## Chain command removed (2026-12-11)
+
+`/orchestrator` replaced `/chain` (#1180); Maxi had both files removed on 2026-12-11 (#1206). `.claude/commands/chain.md` and `.claude/chain/brief-common.md` are last held by commit `836ab309f`.
