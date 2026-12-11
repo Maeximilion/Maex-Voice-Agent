@@ -444,13 +444,13 @@ def order(session, tenant_id) -> Flow:
 
 
 @pytest.mark.parametrize(
-    "answer", ["Okay", "Alles klar", "Gut", "Okay, danke", "In Ordnung", "Ja"]
+    "answer", ["Okay", "Alles klar", "Gut", "Okay, danke", "In Ordnung", "Ja", "Passt", "Jup"]
 )
 def test_an_answer_to_the_stated_time_books_the_order(session, state, order, answer):
     """Maxi, 23.11.2026: callers answer the time with "okay", "alles klar" or
     "gut", and that is their yes to what was read out."""
     said = read_to_the_guest(session, state, order)
-    assert said.endswith("Es dauert so ungefähr 30 Minuten.")
+    assert said.endswith("Es dauert so ungefähr 30 Minuten. Passt das so?")
     draft_id = order.draft_id(state)
 
     turn(session, state, answer, Model(order.confirm(draft_id), say="Danke."))

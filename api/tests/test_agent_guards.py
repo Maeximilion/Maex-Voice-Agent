@@ -2166,12 +2166,14 @@ def test_the_noted_sentence_before_a_read_back_asks_nothing():
     assert state.allergy_said == []
 
 
-# --- #678: an order's read-back closes with the expected time -----------------
+# --- #678: an order's read-back states the expected time ---------------------
+# Since #1120 (d) (Maxi, 2026-12-11) it asks for the confirmation after it.
 
-TIMED = (
+STATED = (
     "Zweimal Nummer 23 Frühlingsrollen. Macht 13 Euro 80, auf den Namen Müller. "
     "Es dauert so ungefähr 30 Minuten."
 )
+TIMED = f"{STATED} Passt das so?"
 
 
 @pytest.mark.parametrize(
@@ -2179,16 +2181,18 @@ TIMED = (
     [
         (TIMED, True),
         (f"Ich wiederhole: {TIMED}", True),
-        # The model may still ask for the yes in one of the fixed forms.
-        (f"{TIMED} Passt das so?", True),
+        # Maxi's other way to ask (#1120 (d)): "hat alles gestimmt?".
+        (f"{STATED} Hat alles gestimmt?", True),
+        # Without the question the guest's word answers nothing asked.
+        (STATED, False),
         # Another question after the time: the answer would be to that one.
-        (f"{TIMED} Möchten Sie noch etwas trinken?", False),
+        (f"{STATED} Möchten Sie noch etwas trinken?", False),
         # Without the time the guest has not heard what "okay" answers.
-        (TIMED.removesuffix(" Es dauert so ungefähr 30 Minuten."), False),
+        (TIMED.replace(" Es dauert so ungefähr 30 Minuten.", ""), False),
         (TIMED.replace("30", "20"), False),
     ],
 )
-def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
+def test_a_timed_read_back_is_heard_with_its_question(said, heard):
     state, _ = drafted()
     state.readback = TIMED
 
@@ -2207,6 +2211,12 @@ def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
         ("In Ordnung", True),
         ("Super, danke schön", True),
         ("Ja, passt", True),
+        # Maxi's short confirmations (#1120 (d)).
+        ("Ja", True),
+        ("Passt", True),
+        ("Jup", True),
+        ("Jup, passt", True),
+        ("Jep", True),
         # Closing replies: nothing was asked, the guest says goodbye (review
         # of #678). Refused, the guest hangs up on a draft nobody sees.
         ("Alles klar, danke, tschüss", True),
@@ -2269,6 +2279,15 @@ def test_a_timed_read_back_needs_no_question_behind_it(said, heard):
 )
 def test_what_answers_the_stated_time(text, taken):
     assert answers_the_read_back(text, TIMED) is taken
+    # A draft read back before #1120 (d) closed with the time alone.
+    assert answers_the_read_back(text, STATED) is taken
+
+
+def test_jup_is_a_yes_to_any_read_back():
+    """Maxi, #1120 (d): "ja", "passt" or "jup" confirm."""
+    assert answers_the_read_back("Jup", READBACK)
+    assert answers_the_read_back("Jup, passt so", READBACK)
+    assert not answers_the_read_back("Jup, und noch eine Cola", READBACK)
 
 
 def test_an_acknowledgement_answers_no_question():

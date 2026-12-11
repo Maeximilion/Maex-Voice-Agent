@@ -1,5 +1,6 @@
 """Der Vorlesetext, deterministisch aus dem Entwurf. Der Agent liest ihn wörtlich vor."""
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -10,6 +11,11 @@ from api.domain.reservations.spoken import COUNTS
 from api.models import Address, Order
 
 SAME_ADDRESS = "an dieselbe Adresse wie beim letzten Mal"
+# Every read-back ends asking for the guest's confirmation (Maxi, #1120 (d),
+# 2026-12-11: "ja", "passt" or "jup" books it).
+CONFIRM_QUESTION = "Passt das so?"
+# The time an order's read-back states before its question (#678).
+_STATED_TIME = re.compile(r"so ungefähr \d+ Minuten\.(?: Passt das so\?)?$")
 
 
 @dataclass(frozen=True)
@@ -58,15 +64,22 @@ def readback(
     if name_heard:
         satz += f", auf den Namen {order.customer_name}"
     if order.ready_at is None:
-        return satz + ". Passt das so?"
+        return f"{satz}. {CONFIRM_QUESTION}"
     # Abrunden: ready_at ist aufgerundet, die Differenz liegt in
     # [Wartezeit, Wartezeit + 1 Minute) und ergibt so genau die Wartezeit.
     minutes = int((order.ready_at - order.created_at).total_seconds() // 60)
-    # The time closes the read-back instead of a question (Maxi, #678,
-    # 23.11.2026): the guest's "okay" to it is the yes (`consent.answers_the_read_back`),
-    # an objection ("So lange?") comes before anything is booked.
+    # The time comes before the question (Maxi, #678, 23.11.2026; the question
+    # behind it since #1120 (d)): an "okay" to it is still the yes
+    # (`consent.answers_the_read_back`), an objection ("So lange?") comes before
+    # anything is booked.
     whole = "Das Ganze dauert" if order.type == "delivery" else "Es dauert"
-    return satz + f". {whole} so ungefähr {minutes} Minuten."
+    return satz + f". {whole} so ungefähr {minutes} Minuten. {CONFIRM_QUESTION}"
+
+
+def states_the_time(readback: str) -> bool:
+    """Does the read-back state an order's time at its end, with or without the
+    question behind it (a draft read back before #1120 (d) had none)?"""
+    return _STATED_TIME.search(readback.rstrip()) is not None
 
 
 def _spoken_address(address: Address) -> str:

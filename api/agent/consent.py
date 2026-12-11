@@ -23,9 +23,9 @@ passt").
 Read out (`read_out`) means: the sentence that ended a turn held the words of
 the draft, then the question that asks for the yes ("Passt das so?", "Ist das
 so richtig?"), and nothing that could change either. An order's read-back
-closes with its time instead ("Es dauert so ungefähr 30 Minuten.", #678) and
-needs no question: "Okay" or "Alles klar" to it is the yes
-(`answers_the_read_back`). Another question behind
+states its time before that question ("Es dauert so ungefähr 30 Minuten.
+Passt das so?", #678, #1120 (d)): "Okay" or "Alles klar" to it is the yes
+too (`answers_the_read_back`). Another question behind
 the read-back would be what the guest's yes answers.
 
 Strict on purpose: a yes that is missed costs the guest one more question, a
@@ -41,12 +41,19 @@ from collections.abc import Callable
 from itertools import pairwise
 
 from api.domain.calls.consent import Answer
+from api.domain.ordering.readback import states_the_time
 
 _YES = frozenset(
     {
         "ja",
         "jawohl",
         "jo",
+        # Maxi, #1120 (d): "jup" confirms, so do its spellings.
+        "jup",
+        "jupp",
+        "jep",
+        "jap",
+        "japp",
         "genau",
         "richtig",
         "passt",
@@ -157,7 +164,8 @@ _SPOKEN = re.compile(r"\w+")
 _ELLIPTIC = re.compile(r"\balles (?:so )?(?:richtig|korrekt|okay|ok)\b")
 # Assent words that are no adjective a question could end on.
 _PLAIN_YES = frozenset(
-    {"ja", "jawohl", "jo", "genau", "passt", "stimmt", "einverstanden"}
+    {"ja", "jawohl", "jo", "jup", "jupp", "jep", "jap", "japp"}
+    | {"genau", "passt", "stimmt", "einverstanden"}
     | {"bestaetigt", "bestätigt"}
 )
 # Where one sentence ends and the next begins, as far as the text shows it.
@@ -276,12 +284,15 @@ _CLOSING = frozenset(
 
 def answers_the_read_back(text: str, readback: str | None) -> bool:
     """Is `text` the guest's yes to `readback`? A yes (`is_yes`) always; an
-    acknowledgement ("Alles klar", "Gut") only when the read-back closes with
-    a statement, the time of an order, and not with a question. Whether the
-    read-back was what the guest heard last is the guard's to check."""
+    acknowledgement ("Alles klar", "Gut") only to a read-back that states the
+    time of an order, also with the question behind it (#1120 (d)), or that
+    closes with a statement. Whether the read-back was what the guest heard
+    last is the guard's to check."""
     if is_yes(text):
         return True
-    if readback is None or readback.rstrip().endswith("?"):
+    if readback is None:
+        return False
+    if readback.rstrip().endswith("?") and not states_the_time(readback):
         return False
     return acknowledges(text)
 
@@ -349,6 +360,8 @@ _CONFIRMATION_QUESTIONS = frozenset(
         ("ist", "das", "richtig"),
         ("ist", "das", "so", "korrekt"),
         ("ist", "das", "korrekt"),
+        # Maxi, #1120 (d).
+        ("hat", "alles", "gestimmt"),
     }
 )
 
