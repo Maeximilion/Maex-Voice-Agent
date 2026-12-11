@@ -161,9 +161,11 @@ export function parseUsage(raw: unknown, now: number): Omit<OrchestratorReading,
   if (plan === null) return 'usage answer has no plan'
   if (plan.status !== 'ok') return `plan usage is ${oneLine(plan.status)}`
   const windows = Array.isArray(plan.windows) ? plan.windows.filter(isRecord) : []
-  const five = windows.find(w => /5-hour/i.test(String(w.label)))
   const week = windows.find(w => /weekly/i.test(String(w.label)) && /all models/i.test(String(w.label)))
-  if (five === undefined || week === undefined) return 'usage lacks the 5-hour or the weekly all-models window'
+  if (week === undefined) return 'usage lacks the weekly all-models window'
+  // get_usage leaves the 5-hour window out until the first request of a new one: unused, so fresh from now.
+  // now + 300 minutes is the latest end such a window can have, so pace.py never sees time it lacks.
+  const five: Record<string, unknown> = windows.find(w => /5-hour/i.test(String(w.label))) ?? { percentUsed: 0 }
   const used5h = finite(five.percentUsed)
   const weekPct = finite(week.percentUsed)
   let resetsAt = typeof five.resetsAt === 'string' && Number.isFinite(Date.parse(five.resetsAt)) ? five.resetsAt : null

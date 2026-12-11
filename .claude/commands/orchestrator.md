@@ -7,7 +7,7 @@ Run $ARGUMENTS as an Orchestrator round. This session is the head: it plans, sta
 
 The Orchestrator succeeds `/chain` (Maxi, 2026-12-10); `.claude/commands/chain.md` stays until one clean Orchestrator round, and only one of the two runs at a time. A round is Maxi saying `/orchestrator`, or naming two or more tasks, issues or plan pull requests; it runs until every item is merged or Maxi says stop, there or away. Why a local head and not the Projects (beta) coordinator: `.claude/orchestrator/capabilities.md` (tests of #1179: a project coordinator cannot start a session on the PC, reach a local session, read GitHub, read usage or set a thread's effort). Projects stays out of the loop.
 
-Newest rule wins; a real doubt goes to the round's decisions issue as a question. Lane sessions follow `.claude/orchestrator/orchestration.md`. `~/.claude/orchestrator/` is runtime state only: `round.txt` (this round's head and ship lane ids, plan link, decisions issue, weekly stop, reserve item), `next-lane.txt` (baton for paused lanes), `notes.txt` (log and news), decision write-ups.
+Newest rule wins; a real doubt goes to the round's decisions issue as a question. Lane sessions follow `.claude/orchestrator/orchestration.md`. `~/.claude/orchestrator/` is runtime state only: `round.txt` (this round's head and ship lane ids, plan link, decisions issue, weekly stop, reserve item, and when set the night end time `until` and the session to tell after a drain `drain_notify`), `next-lane.txt` (baton for paused lanes), `notes.txt` (log and news), decision write-ups.
 
 ## 1. The clock
 
@@ -85,15 +85,21 @@ The ORCH-STATUS line decides; the head does not compute `ahead` itself while the
 ## 5. Rules
 
 **Decisions**
+- **Maxi back** (Maxi, 2026-12-11: his first message after he was away, or "resume" or "go on"): first the shift report, then the popups. It reads like a status note from a busy colleague to the boss: at most 15 lines, no prose around it, in this order: (1) one line with the round, how long it ran and usage now; (2) **Merged**: one line per PR, its number and what changed in plain words; over eight, the eight that matter most and "and N more" with the plan issue link; (3) **Stuck**: each parked or failed item in one line with what unblocks it; (4) **Decisions waiting**: their count and the decisions issue link; (5) **Next**: what the round does when he says go on. The same text goes as one comment on the plan issue. Its style follows the `i-have-adhd` skill (short lines, wins visible, no tangents); the skill itself is not loaded, because it stays on for the whole session.
 - Maxi there: in the first turn his message begins, ask the choices of merged and open PRs and the newest open decisions issue as closed popups, recommendation first, at most four per popup.
 - Maxi away (as 25.11, confirmed 2026-12-10): every choice takes the best option and is listed in the PR under "Claude's choice, awaiting Maxi". A big one (money, law, security design, production data, a product behaviour he has not decided) also goes into the round's decisions issue as it happens. Away changes only the decisions: planned items start and run as if he were here.
 - Never ask Maxi whether to start the next item.
+- **Maxi goes away or to sleep** (Maxi, 2026-12-11, "I'm going to bed, work on until 07:00"): write the end time, if he named one, into `round.txt` as `until`, load the `pc-control` skill (his rule for any desktop action) and run only its blackout: `pwsh -NoProfile -File ~/.claude/scripts/oled_afk_guard.ps1 -Action Enable`. Both screens turn black, other sessions keep working through it, ESC twice ends it, and it ends by itself after 12 hours. The rest of that skill's AFK flow (Remote Control, monitor mode, workspace layout) is not the head's. At the end time the head drains the round (below).
 
 **Sessions**
 - No handover for context size in any round session, the head included: auto compaction carries; commit and push at every step.
 - Milestone messages only: a lane's own message wakes the head at once; turn-end notes wait until all lanes idle.
 - An item stopped without a PR: its lane takes the reserve item or the next planned one; the head then names a new reserve.
 - Nobody calls `set_monitor`. New sessions start without Remote Control.
+
+**Queue and drain** (Maxi, 2026-12-11)
+- **Queue:** work planned while a round runs goes into the plan issue under the heading "Queue", one line per item: issue, route, trigger flag, base and its goal in one sentence. The session that plans it builds nothing; it messages the head "queued #N" (`SendMessage` to the head id in `round.txt`), and the head answers "queued #N, position P". The head takes queue items after the planned items, in queue order, through the release gate like any item; an item that changes the Orchestrator itself goes first (section 2, step 6 (a)).
+- **Drain** (Maxi says "finish these, then stop", or the end time of the night is reached): the head releases only the items it names and those already working, starts nothing else, and the ship lane merges as usual. When the last of them is merged or stopped: section 6, or the shutdown of section 2 step 6 while Maxi is away; before that one `PushNotification` and, when another session asked for the drain, one message to it (its id in `round.txt` as `drain_notify`), both with the shift report.
 
 **Head**
 - Lane sessions stay until the round ends, then the head archives them without asking; other sessions only on Maxi's word.
