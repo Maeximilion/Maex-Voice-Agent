@@ -1750,7 +1750,7 @@ def _with_allergy(
     comes before the phrase is classified on its own. Only removals stay next
     to an allergy: after the allergy on the kitchen note, or in `note` while
     the agent still asks what the allergy is against. An addition next to an
-    allergy is not taken yet (docs/01_STATUS.md). The ingredient is read from
+    allergy is not taken (#1119 item M). The ingredient is read from
     the whole text without the removal after it, so a list that begins before
     the phrase keeps all of it ("Milch, Ei und Nussallergie"); a removal said
     right before it may be listed as an allergy too, the safe side.
@@ -1779,7 +1779,9 @@ def _with_allergy(
     if not _CLAUSE_OPENERS & set(_words(clause)):
         before = max(text.rfind(mark, 0, word_at) for mark in ",.;!?")
         clause = text[before + 1 : clause_end]
-    head = _clean(_drop_trailing_glue(text[: tokens[start].start()]).strip())
+    head = _clean(
+        _NO_IDEA.sub("", _drop_trailing_glue(text[: tokens[start].start()]).strip())
+    )
     after = _denial(words, named, start)
     if after is not None:
         tail = text[tokens[after].start() :] if after < len(tokens) else ""
@@ -1842,6 +1844,14 @@ def _with_allergy(
         kind="allergy",
         ingredient=ingredient,
     )
+
+
+# "Keine Ahnung", "kein Plan" in front of an allergy is a filler, not a
+# removal for the kitchen note (docs/24, own review of the #252 follow-up).
+# The rest of its clause is read as before ("ob das geht" is no removal).
+_NO_IDEA = re.compile(
+    r"\bkein(?:e|en)?\s+(?:ahnung|plan|idee|schimmer)\b[\s,.;!?]*", re.IGNORECASE
+)
 
 
 # The one clause `_theirs_behind_a_denial` reads, after fold(): "nur meine

@@ -1475,7 +1475,7 @@ def test_allgemeine_allergie_fragt_nach(gesagt):
             "Nüsse",
         ),
         # The removal that comes with an addition stays too; the addition
-        # itself is not taken next to an allergy (docs/01_STATUS.md, open point).
+        # itself is not taken next to an allergy (#1119 item M).
         (
             "ohne Zwiebeln, dafür mit Nudeln, ich habe eine Erdnussallergie",
             "WICHTIG !!! Allergie: Erdnuss. Ohne Zwiebeln",
@@ -1495,6 +1495,43 @@ def test_removal_before_the_allergy_is_kept(said, note, ingredient):
         ingredient,
         None,
     )
+
+
+@pytest.mark.parametrize(
+    ("said", "note"),
+    [
+        (
+            "Keine Ahnung, ich bin gegen Erdnuesse allergisch",
+            "WICHTIG !!! Allergie: Erdnuesse",
+        ),
+        ("kein Plan, ich habe eine Erdnussallergie", "WICHTIG !!! Allergie: Erdnuss"),
+        (
+            "Keine Ahnung ob das geht, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # A removal said with the filler stays.
+        (
+            "keine Ahnung, ohne Zwiebeln, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss. Ohne Zwiebeln",
+        ),
+        # "keine" before a food is still a removal.
+        (
+            "keine Zwiebeln, ich habe eine Erdnussallergie",
+            "WICHTIG !!! Allergie: Erdnuss. Keine Zwiebeln",
+        ),
+    ],
+)
+def test_a_filler_before_an_allergy_is_no_removal(said, note):
+    """docs/24 (own review of the #252 follow-up): "Keine Ahnung" in front of
+    an allergy went on the kitchen note as if it removed something."""
+    wish = wish_of(said, BEILAGE)
+    assert (wish.kind, wish.text, wish.note) == ("allergy", note, None)
+
+
+def test_a_filler_before_an_allergy_without_ingredient_waits_for_nothing():
+    """The same filler does not wait in `note` for the answer to "Wogegen?"."""
+    wish = wish_of("Keine Ahnung, ich habe eine Allergie", BEILAGE)
+    assert (wish.kind, wish.ingredient, wish.note) == ("allergy", None, None)
 
 
 def test_removal_before_an_allergy_without_ingredient_waits_in_note():

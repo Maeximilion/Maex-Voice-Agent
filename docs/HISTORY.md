@@ -5404,3 +5404,15 @@ this implementation as a substitute for its required independent Claude review.
 ## Chain command removed (2026-12-11)
 
 `/orchestrator` replaced `/chain` (#1180); Maxi had both files removed on 2026-12-11 (#1206). `.claude/commands/chain.md` and `.claude/chain/brief-common.md` are last held by commit `836ab309f`.
+
+## Open Points from Reviews (archive, wish rows next to an allergy 11.12.2026)
+
+Orchestrator round 1, item 26 (plan #1181): the filler before an allergy ("Keine Ahnung, ...") no longer goes on the kitchen note; an allergy in front of its card number with a mark between them finds the dish (the row was narrowed to the forms still asked about). The two addition rows are moved to the real-model batch on #1119 (item M): taking an addition next to an allergy would need a wish that is both an allergy and an option, past the allergy guards; the read-back shows the dish without it. The allergy wording row was narrowed to its points (4) and (5). Rows as they stood:
+
+| Point | Why still open | When due |
+|---|---|---|
+| An addition next to an allergy (`api/domain/menu/wishes.py` `_with_allergy`) | #252 follow-up, 18.10.2026: "mit Nudeln, ich habe eine Erdnussallergie" keeps the allergy and drops the option, as before; the guest hears the dish without it and can name it again. Since #1130 finding 6 the same holds with the allergy said first ("Ich habe eine Erdnussallergie, die 47, mit Huhn"), which asked for the number before. | with the next wish change, latest before G1 |
+| An allergy said before its dish in other forms (`api/domain/menu/search.py` `position_parts`, `api/tools/search_menu.py`) | G0 code review #1130 block 1 review (02.12.2026): "Ich habe eine Erdnussallergie. Die 13 bitte.", "..., die 13, bitte" and "Wegen meiner Erdnussallergie bitte die 13" still end in not found or "Welche Nummer meinen Sie?" (as before); only the comma form "..., die 13 bitte" finds the dish. The HTTP route `/v1/tools/search_menu` searches the sentence as said and still asks for that form too (not on the call path). The model asks again. | with the next wish change, latest before G1 |
+| An addition after the allergy clause (`api/domain/menu/wishes.py` `_with_allergy`) | #252 follow-up: "ich habe eine Erdnussallergie, mit Nudeln" keeps the allergy and drops the addition; it no longer goes into the allergy note unpriced. | with the next wish change, latest before G1 |
+| A filler before an allergy goes on the kitchen note (`api/domain/menu/wishes.py` `_with_allergy`) | Own review, #252 follow-up, 18.10.2026: "Keine Ahnung, ich bin gegen Erdnuesse allergisch" gives "WICHTIG: Keine Erdnuesse. | with the next wish change |
+| Allergy wording the parser does not read (`api/domain/menu/wishes.py`) | Own review, #252 follow-up, 19.10.2026, each older than the follow-up: (1) fixed here: "Erdnussallergie, aber Sesam vertrage ich nicht" noted the peanuts only; a "vertrage" whose ingredient comes before it is now asked about ("Wogegen?") ... | with the next wish change |
