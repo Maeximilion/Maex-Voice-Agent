@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.2.12
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.0
 
 ---
 
@@ -46,6 +46,8 @@ Older summary paragraphs: `docs/HISTORY.md` section "Summary (archive)". Current
 ## What's Next
 
 Finished items: `docs/HISTORY.md` sections "What's Next and Open Decisions (archive, finished rows, 30.11.2026)", "What's Next and Open Decisions (archive, finished rows, 10.11.2026)" and "What's Next and Open Decisions (archive, process rows, 19.11.2026)".
+
+**Reminder for 2027-02-10, the end of Maxi's Ultra plan (#1193):** check that `get_usage` reports the new plan name and that the Orchestrator's `max` profile took over: the pane footnote says "profile max (by plan)" and the first ORCH-STATUS line has `used=` and `reset=` instead of `today=` and `profile=ultra`; the usage gate then blocks at Monday to Wednesday 80, Thursday to Sunday 95 again. Nothing needs a code change; a pinned profile (`/orch profile`) would hold it back.
 
 **#892, the public site (built 20.11.2026, PR open): the landing page and `/anfrage` exist as `api/site/`, nothing is deployed.** Open, each Maxi's: the final public copy, the legal notice and privacy text (placeholders marked not publishable), the mail service, target address and privacy text of the inquiry form (it stays disabled until `SITE_INQUIRY_ACTION` names a route), the sign-in target before the first stack is online (`SITE_LOGIN_URL`), hosting of the site (#840). The tablet demo `/tablet-demo` is built as way B in four tasks (docs/06 §11): B1 (the build from the real view with invented data, the route manifest and its drift test) is merged (#894); B2 (the fake backend in the visitor's browser: header, orders, callbacks, the example call) is merged (#895); B3 (the sheets "Gericht aus", Korrigieren, Reservierung, team number and a date's hours, the filters of Anrufe and Menü, the owner's pages shown and locked, the label "Beispielwerte, keine Messwerte") is merged (#899); B4 (the floor plan) is merged (#900). The landing page links the demo since 21.11.2026 (`DEMO_PATH` is `/tablet-demo`, #903), and the static export carries it. The invented menu carries invented prices (card totals, Menü page): the page says "Beispielkarte: erfundene Gerichte und Preise, kein Angebot", the final wording belongs to the copy review. Assumption (B1): the invented dishes carry invented prices, as the real board shows totals. Scrolling was measured in headless Chrome only, not on a phone. Private preview (20.11.2026, PR open): `SITE_PREVIEW` on by default (sign-in greyed with its reason, form not sendable, `noindex, nofollow`, robots.txt allows crawling), `python -m scripts.site_export --zip` writes the site as plain files with an Apache `.htaccess` (headers, 404 page) into `site-export/` and a zip beside it, legal texts from `SITE_LEGAL_DIR` outside the repo. Host decided by Maxi on 20.11.2026: a netcup webhosting package (Apache with Plesk, plain files); the export of `6b8ae339` was uploaded to its test address by the coordinating session and checked there. The domain, the certificate and the HTTPS redirect in Plesk stay Maxi's.
 
@@ -187,6 +189,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.0 · 11.12.2026:** Orchestrator: plan profiles; on Ultra the round paces by a daily budget of the weekly limit, with Ultra mode, lanes 4 and 5, burn log and usage gate feed (#1193)
 - **v3.2.12 · 11.12.2026:** Orchestrator item 9: the core refuses a late read-back (a closing question where draft_order is due), keyed on the state
 - **v3.2.11 · 11.12.2026:** #1120: a note may not order a priced option; every read-back asks for the confirmation and jup is a yes; the notes prompt puts every excluded ingredient on the kitchen note; privacy notice line 19 (Maxi); deep review fixed
 - **v3.2.10 · 11.12.2026:** Orchestrator: work order (stale PRs, Security and Quality, decisions, issues) and fewer new issues per round (Maxi, 2026-12-11)
