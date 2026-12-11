@@ -18,7 +18,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = REPO_ROOT / "scripts" / "volume_backup.sh"
 # The script's own image, so a scratch volume is set up by what it runs.
-IMAGE = re.search(r"^IMAGE=(\S+)$", SCRIPT.read_text(), re.M).group(1)
+(IMAGE,) = re.findall(r"^IMAGE=(\S+)$", SCRIPT.read_text(), re.M)
 
 
 def test_the_helper_container_is_pinned_offline_and_without_spare_capabilities():

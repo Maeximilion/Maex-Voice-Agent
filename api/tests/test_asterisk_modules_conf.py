@@ -72,8 +72,6 @@ def test_no_module_the_telephone_needs_is_left_out():
     needed = {f"{name}.so" for name in loop.group(1).split()}
     assert "chan_websocket.so" in needed
     noload = {
-        value
-        for key, value in _settings("modules.conf")["modules"]
-        if key == "noload"
+        value for key, value in _settings("modules.conf")["modules"] if key == "noload"
     }
     assert not needed & noload
