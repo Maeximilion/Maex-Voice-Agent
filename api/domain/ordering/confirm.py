@@ -62,6 +62,10 @@ SAY_OFF_MENU = "{name} gibt es leider nicht mehr."
 SAY_NOT_PLACED = "Bestellt ist damit noch nichts."
 ASK_WITHOUT = "Möchten Sie ohne {name} bestellen, oder etwas anderes dafür?"
 ASK_OTHER_DISH = "Möchten Sie stattdessen etwas anderes?"
+# A chosen option gone at the yes (#1186): a menu import dropped or renamed it.
+# One question for a required choice (the meat) and an extra (the sauce) alike.
+SAY_OPTION_GONE = "{option} gibt es zu {name} leider nicht mehr."
+ASK_OTHER_OPTION = "Was möchten Sie stattdessen zu {name}?"
 ALREADY_CONFIRMED = ("confirmed", "approved", "handed_over")
 
 
