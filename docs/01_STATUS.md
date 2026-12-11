@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.0
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.1
 
 ---
 
@@ -189,6 +189,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.1 · 11.12.2026:** #1142: Dependabot PRs get a risk-tiered dependency qualification report; the merge gate checks it is current and GO, majors of runtime images come as their own PRs
 - **v3.3.0 · 11.12.2026:** Orchestrator: plan profiles; on Ultra the round paces by a daily budget of the weekly limit, with Ultra mode, lanes 4 and 5, burn log and usage gate feed (#1193)
 - **v3.2.12 · 11.12.2026:** Orchestrator item 9: the core refuses a late read-back (a closing question where draft_order is due), keyed on the state
 - **v3.2.11 · 11.12.2026:** #1120: a note may not order a priced option; every read-back asks for the confirmation and jup is a yes; the notes prompt puts every excluded ingredient on the kitchen note; privacy notice line 19 (Maxi); deep review fixed

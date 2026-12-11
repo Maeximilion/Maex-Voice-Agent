@@ -24,6 +24,7 @@ do not run the Codex waiter as a substitute.
 **Cache-friendly hand-off** (Maxi, 2026-11-07): no agent idles on a wait; this session does the waiting in step 2. If this session is the Opus session that built the PR, it waits for CI and the first independent review itself (steps 1 and 2). When that review has no P0 or P1 (a P2 in code hitting an `xhigh` trigger counts as P1), stop and end the turn with `/handover` (a model switch): a fresh Sonnet session started in this PR's worktree that resumes with `/ship <PR>`. With a P1, stay on Opus until it is fixed. In the Sonnet session, a new P1 goes back to a fresh Opus session the same way. Never switch the model in a running session.
 
 0. With a number, work on that PR's branch, never on `main` or another PR's branch: in the worktree that has it checked out, or check it out with `gh pr checkout` and the number in a clean worktree of its own.
+0a. A Dependabot PR (a `dependabot/*` branch), or one that changes a version pin: before the first change, run `scripts/dependency_check.sh` with the PR's number, read every issue it lists and the trusted PR comments, and qualify the change per `docs/21_REVIEW_AUTOMATION.md` "Dependency qualification" (tier, report, `--post`). The merge gate refuses a `dependabot/*` PR without a current GO report.
 1. `/done` step 7b in full: sync with `main`, `/ponytail-review`, status bump, push.
    For a manual Codex follow-up under the stalled-run exception below, use the
    scoped `@codex review` request documented in `docs/21_REVIEW_AUTOMATION.md`.
