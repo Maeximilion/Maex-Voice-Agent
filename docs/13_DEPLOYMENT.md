@@ -690,20 +690,7 @@ the server is bought and prices per concurrent call are set. On the workbench, i
   answers, the tool calls of the call log (95th percentile, 300 ms), processor and memory of the
   whole test server from its cgroup and per service, team rings, restarts and memory kills.
   `deploy/loadtest/run/report.json` and `table.md` hold the result.
-- **Result of 22.11.2026** (branch of PR #905, the stand-ins above, 3 calls with 4 turns each per
-  stack, calls spread over one turn): 4 stacks with all 12 calls inside every check; at 5 stacks
-  (15 calls) one 20 ms frame of one greeting went missing, everything else held (turns 1.30 s
-  median and 1.32 s at the 95th percentile in every step, of which the stand-ins take 1.25 s;
-  tool calls 9 to 15 ms at the 95th percentile; no team ring, no restart). Memory is the limit,
-  not the processor: about 1.05 GB more of the server's memory per stack (6.3 of 8 GB at 5
-  stacks, page cache included), against 90 % of one core of 400 % on average at 5 stacks, of
-  which the router and the stand-in model, which do not run on the server in operation, take
-  about 28, and the kit's own polling of the router's log during that run a little more (read
-  once per call and second then, once per three seconds since): the processor figures are on
-  the high side. The largest share of a stack is n8n (0.54 GB). A second run with 0.1 s of lost audio
-  allowed per step held every check up to 6 stacks with 18 calls (turns 1.32 s, 7.4 of 8 GB), and
-  the seventh stack did not come up: Docker's default address pools were used up (§3,
-  `deploy/docker-daemon.json` since). The tables are in the comment on #841.
+- **Result of 22.11.2026** (#841): one server of D3 carried 4 stacks with 3 calls each inside every check; memory is the limit, not the processor, at about 0.9 GB per customer (table in §8), so plan the number of customers by memory with the margin of "Reassess". The full result text (turns, tool calls, the fifth and sixth stack, the address-pool finding) is archived in `docs/HISTORY.md` under "Load test result of 22.11.2026 (#841) (archive, moved from docs/13_DEPLOYMENT.md, 11.12.2026)".
 - **The CPU caveat stands**: a workbench core (Ryzen 9 7950X3D) is faster than a VPS vCore, so the
   number is an upper bound. Plan with a margin and run the same on the VPS in its first month:
   there, as the deploy user in a checkout on an empty server,
