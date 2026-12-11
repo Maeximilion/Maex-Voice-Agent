@@ -16,19 +16,15 @@ Since #252 the amount holds a ticket back as well: an order above
 the direct one included (`_waits_for`). The guest's yes still confirms it.
 """
 
+import uuid
+from collections import defaultdict
 from datetime import datetime
 from typing import Any
 
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from api.core.errors import (
-    SAY_ON_FAILURE,
-    SAY_TO_THE_TEAM,
-    Conflict,
-    NotFound,
-    OutOfZone,
-)
+from api.core.errors import SAY_ON_FAILURE, SAY_TO_THE_TEAM, Conflict, NotFound
 from api.core.time import business_day, business_day_bounds_utc, tz, utcnow
 from api.domain.customers.contact import note_order
 from api.domain.delivery.zones import check_delivery
@@ -36,7 +32,12 @@ from api.domain.menu.items import is_sold_out, option_key
 from api.domain.menu.search import SAY_SOLD_OUT
 from api.domain.ordering.draft import draft_labels
 from api.domain.ordering.labels import current_labels, labels_for_rows
-from api.domain.ordering.validation import delivery_closed_say, pickup_closed_say
+from api.domain.ordering.validation import (
+    SAY_OPTION_MISSING,
+    SAY_OPTION_TWICE,
+    delivery_closed_say,
+    pickup_closed_say,
+)
 from api.domain.status.mode import mode_at
 from api.domain.status.service import (
     DELIVERY,
@@ -79,6 +80,11 @@ ASK_OTHER_DISH = "Möchten Sie stattdessen etwas anderes?"
 # One question for a required choice (the meat) and an extra (the sauce) alike.
 SAY_OPTION_GONE = "{option} gibt es zu {name} leider nicht mehr."
 ASK_OTHER_OPTION = "Was möchten Sie stattdessen zu {name}?"
+# The whole sentences at the yes, `name` filled in last: a choice gone, a
+# required one missing, or two in a group made required since the read-back.
+OPTION_GONE_AT_YES = f"{SAY_OPTION_GONE} {SAY_NOT_PLACED} {ASK_OTHER_OPTION}"
+OPTION_MISSING_AT_YES = f"{SAY_NOT_PLACED} {SAY_OPTION_MISSING}"
+OPTION_TWICE_AT_YES = f"{SAY_NOT_PLACED} {SAY_OPTION_TWICE}"
 ALREADY_CONFIRMED = ("confirmed", "approved", "handed_over")
 
 
@@ -230,59 +236,96 @@ def _gone_dish_say(session: Session, order: Order, now: datetime) -> str | None:
 def _require_zone(session: Session, order: Order, now: datetime) -> None:
     """The delivery address still lies in an active zone (#1186): the team may
     have deactivated the zone or taken the postal code out of it since the
-    read-back. Read from the zones at the yes, as `draft_order` reads them;
-    two zones for the code go to the team there and here. A new fee or minimum
-    of a zone that still delivers there refuses nothing: the yes takes the
-    total the guest was read, as it does for a dish's price.
+    read-back. Read from the zones at the yes, as `draft_order` reads them,
+    and refused the same way: `out_of_zone` with its sentence, which the call
+    log keeps so that no later sentence offers delivery there again (#524);
+    the conversation drops the draft as for a conflict
+    (`state._refused_for_good`). Two zones for the code go to the team there
+    and here. A new fee or minimum of a zone that still delivers there refuses
+    nothing: the yes takes the total the guest was read, as for a dish's price.
     """
     address = session.get(Address, order.address_id) if order.address_id else None
     if address is None:
         # Erased with its customer in the middle of the call (`address_id` is
         # SET NULL): no postal code to check, and nothing the guest could fix.
         return
-    try:
-        check_delivery(session, order.tenant_id, address.postal_code, now)
-    except OutOfZone as gone:
-        # The out-of-zone sentence of the draft, as a conflict like the others.
-        raise Conflict("delivery zone gone since the draft", say=gone.say) from gone
+    check_delivery(session, order.tenant_id, address.postal_code, now)
+
+
+# The options of one dish by group (`option_key` of the group's name).
+Groups = dict[str, list[ItemOption]]
 
 
 def _gone_option_say(session: Session, order: Order) -> str | None:
-    """What the guest hears about the first chosen option that the menu no
-    longer offers on its dish, or None (#1186): a menu import dropped or
-    renamed it since the read-back. Compared as `draft_order` compares options
-    (`option_key`); the price the guest was read stays, as with a dish.
+    """What the guest hears about the first line whose choices the menu no
+    longer takes, or None (#1186): a menu import dropped or renamed a chosen
+    option, or added or tightened a required group, since the read-back. The
+    choices are held to the rules `draft_order` holds them to (`option_key`,
+    one choice in each required group); the price the guest was read stays,
+    as with a dish.
     """
     rows = session.scalars(
         select(OrderItem)
         .where(OrderItem.order_id == order.id)
         .order_by(OrderItem.created_at)
     ).all()
-    offered = {
-        (opt.menu_item_id, option_key(opt.group_name), option_key(opt.option_name))
-        for opt in session.scalars(
-            select(ItemOption).where(
-                ItemOption.menu_item_id.in_({row.menu_item_id for row in rows})
-            ),
-            # The call's session loaded these rows for the draft: a rename since
-            # must not be read from its copy.
-            execution_options={"populate_existing": True},
-        )
-    }
+    groups: dict[uuid.UUID, Groups] = defaultdict(lambda: defaultdict(list))
+    for opt in session.scalars(
+        select(ItemOption).where(
+            ItemOption.menu_item_id.in_({row.menu_item_id for row in rows})
+        ),
+        # The call's session keeps what it loaded across commits (`api/db.py`):
+        # a rename since must not be read from such a copy.
+        execution_options={"populate_existing": True},
+    ):
+        groups[opt.menu_item_id][option_key(opt.group_name)].append(opt)
     for index, row in enumerate(rows):
-        for chosen in row.options or []:
-            key = (
-                row.menu_item_id,
-                option_key(chosen["group"]),
-                option_key(chosen["option"]),
-            )
-            if key in offered:
-                continue
+        problem = _choice_problem(groups[row.menu_item_id], row.options or [])
+        if problem is not None:
+            sentence, values = problem
             # Named as it was read back, not as a menu import renamed it since.
             name = labels_for_rows(session, order.id, rows)[index][1]
-            gone = SAY_OPTION_GONE.format(option=chosen["option"], name=name)
-            return f"{gone} {SAY_NOT_PLACED} {ASK_OTHER_OPTION.format(name=name)}"
+            return sentence.format(name=name, **values)
     return None
+
+
+def _choice_problem(
+    offered: Groups, chosen: list[dict[str, Any]]
+) -> tuple[str, dict[str, str]] | None:
+    """The sentence and its values for the first thing wrong with one line's
+    choices against the menu of now, or None."""
+    matched = []
+    for choice in chosen:
+        now = _offered_now(offered, choice)
+        if now is None:
+            return OPTION_GONE_AT_YES, {"option": choice["option"]}
+        matched.append(now)
+    for key, options in offered.items():
+        if not any(opt.required for opt in options):
+            continue
+        count = sum(1 for opt in matched if option_key(opt.group_name) == key)
+        if count != 1:
+            sentence = OPTION_MISSING_AT_YES if count == 0 else OPTION_TWICE_AT_YES
+            return sentence, {"group": options[0].group_name}
+    return None
+
+
+def _offered_now(offered: Groups, choice: dict[str, Any]) -> ItemOption | None:
+    """The menu's option for a stored choice: by group and name as
+    `draft_order` matches them, else by its name alone where one option of
+    the dish has it (the importer re-adds the rows of a renamed group)."""
+    name = option_key(choice["option"])
+    group = offered.get(option_key(choice["group"]), [])
+    same = [opt for opt in group if option_key(opt.option_name) == name]
+    if same:
+        return same[0]
+    anywhere = [
+        opt
+        for options in offered.values()
+        for opt in options
+        if option_key(opt.option_name) == name
+    ]
+    return anywhere[0] if len(anywhere) == 1 else None
 
 
 def _waits_for(order: Order, mode: str, config: ServiceConfig) -> str | None:

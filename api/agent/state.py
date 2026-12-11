@@ -841,11 +841,15 @@ def _refused_for_good(name: str, result: ToolResult) -> bool:
     The core's own refusal (`guards.py`: no yes from the guest) is a conflict
     too, and it comes through here like a tool result. It is about the guest's
     sentence, not about the draft, which stays; it is told apart by its `hint`,
-    which only the core sets."""
+    which only the core sets.
+
+    A delivery whose address left every zone since the read-back is refused
+    as `out_of_zone` (#1186), the code the call log keeps for #524: the same
+    for the draft, which can never be confirmed as it is."""
     return (
         name == "confirm"
         and not result.ok
-        and result.error_code == "conflict"
+        and result.error_code in ("conflict", "out_of_zone")
         and result.hint is None
     )
 
