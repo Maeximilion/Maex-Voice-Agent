@@ -2529,11 +2529,4 @@ def _all_known(state: ConversationState, call: ToolCall) -> bool:
     """Which candidate the guest's answer means stays with the model and is
     measured by the evals; here only an id nobody was asked about is stopped.
     Arguments that are no list of items are left to the validation in dispatch."""
-    items = call.args.get("items")
-    if not isinstance(items, list):
-        return True
-    return all(
-        str(item.get("menu_item_id")) in state.known_item_ids
-        for item in items
-        if isinstance(item, dict)
-    )
+    return all(item_id in state.known_item_ids for item_id in _item_ids(call))

@@ -218,7 +218,8 @@ class ConversationState(BaseModel):
     # The domain refused a dish of the order as gone and asked the guest for
     # the order without it or something else (`_dish_gone`, #1184): the
     # answer may ask for the replacement first (`guards.late_read_back`).
-    # Lasts the next turn (`guards.begin_turn`). Never sent.
+    # Lasts the next turn the model is asked in (`guards.begin_turn`). Never
+    # sent.
     gone_dish_asked: bool = False
     # The allergen letters the guest named in the last turn that nothing
     # explained, whatever core sentence ended it: the same letter left open

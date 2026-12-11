@@ -181,10 +181,10 @@ def confirm_order(
 
 def _refuse_a_gone_dish(session: Session, order: Order, now: datetime) -> None:
     """Raises `DishGone` for the first dish of the order that is sold out or
-    off the menu now, with what the guest hears about it. Read from the menu rows at the yes, never
-    from the draft (CLAUDE.md §2 rule 1). No row lock: a "Gericht aus" that
-    commits after this read counts as after the yes, which the team sees on
-    the ticket. The dish is named as it was read back (`current_labels`), not
+    off the menu now, with what the guest hears about it. Read from the menu
+    rows at the yes, never from the draft (CLAUDE.md §2 rule 1). No row lock:
+    a "Gericht aus" that commits after this read counts as after the yes,
+    which the team sees on the ticket. The dish is named as it was read back (`current_labels`), not
     as a menu import may have renamed it since.
     """
     dishes = session.scalars(

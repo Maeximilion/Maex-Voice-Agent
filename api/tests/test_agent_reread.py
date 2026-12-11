@@ -1137,13 +1137,12 @@ def test_a_dish_gone_at_the_yes_is_not_drafted_again(
 
     assert state.order_id is None and state.cart == []
     domain_drafts = []
-    monkeypatch.setattr(
-        dispatch_module,
-        "draft_order",
-        lambda *args, **kwargs: (
-            domain_drafts.append(args) or draft_order(*args, **kwargs)
-        ),
-    )
+
+    def spy(*args, **kwargs):
+        domain_drafts.append(args)
+        return draft_order(*args, **kwargs)
+
+    monkeypatch.setattr(dispatch_module, "draft_order", spy)
     draft = order.calls[-1]
     again = Model(
         LLMTurn(tool_call=draft, cart=draft.args["items"] if with_cart else None),
