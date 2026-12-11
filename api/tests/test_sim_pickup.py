@@ -17,7 +17,7 @@ from api.agent.dispatch import SAY_ALLERGY_SCOPE
 from api.agent.guards import SAY_ALLERGENS_OFFER, SAY_ALLERGY_NOTED, SAY_ASK_ALLERGY
 from api.agent.loop import SAY_ESCALATION
 from api.domain.menu.importer import MENU_FILE, OPTIONS_FILE, apply, parse
-from api.models import Call, Callback, MenuItem, Order, OrderItem
+from api.models import Call, Callback, MenuItem, Order, OrderItem, ServiceConfig
 from api.tests.test_domain_menu_search import KARTE
 from scripts.seed import seed
 from sim.replay import replay
@@ -268,6 +268,42 @@ def test_new_number_at_the_read_back_is_no_handover(session, tenant):
     assert "Dann noch einmal von vorn" in said(turns)
     confirmed = [o for o in orders(session) if o.status == "confirmed"]
     assert [o.phone for o in confirmed] == ["+497219998877"]
+    assert call.finish().outcome == "completed"
+
+
+def test_a_confirm_conflict_drops_the_read_back(session, tenant):
+    """#1185: the core refuses the yes (pickup switched off since the draft)
+    and drops its read-back. The stand-in must drop it too: its next yes would
+    otherwise confirm the dropped order, and the call went to the team."""
+    answers = iter([False, True])
+
+    def hear(line: str) -> str:
+        if line == "Ja.":
+            session.execute(
+                update(ServiceConfig).values(pickup_enabled=next(answers, True))
+            )
+            session.commit()
+        return line
+
+    call, turns = replay(
+        session,
+        case(
+            "Ich moechte etwas zum Abholen bestellen.",
+            "Die 23.",
+            "Das wars.",
+            "Auf den Namen Mueller.",
+            "0721 5551234",
+            "Ja.",
+            "Ja.",
+            "Ja.",
+        ),
+        tenant,
+        now=NOW,
+        hear=hear,
+    )
+
+    assert SAY_ESCALATION not in said(turns)
+    assert [o.status for o in orders(session)].count("confirmed") == 1
     assert call.finish().outcome == "completed"
 
 

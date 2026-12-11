@@ -344,10 +344,17 @@ class PickupScript:
             and self._checked != _address(slots)
         )
 
-    def on_order_refused(self, tool: str | None, code: str | None) -> None:
+    def on_order_refused(
+        self, tool: str | None, code: str | None, hint: str | None = None
+    ) -> None:
         """The tool's sentence offers pickup, asks for one more dish, or asks
-        for the address again: a stored one the name did not recognize is off."""
-        if code == "out_of_zone":
+        for the address again: a stored one the name did not recognize is off.
+        A `confirm` the domain refused for good drops the read-back, as in the
+        core (`state._refused_for_good`): no later yes goes to that order. The
+        core's own refusal carries a `hint` and keeps the draft."""
+        if tool == "confirm" and code == "conflict" and hint is None:
+            self.readback_for = None
+        elif code == "out_of_zone":
             self.delivery = self._use_stored = False
             self.phase = "more" if self.phase == "dishes" else self.phase
         elif code == "below_minimum":
