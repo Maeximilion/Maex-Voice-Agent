@@ -198,3 +198,19 @@ def test_a_running_probe_leaves_the_others_the_last_answer(monkeypatch):
     assert (held.status_code, held.json()["status"]) == (503, "database_down")
     assert fresh.status_code == 200
     assert len(probes) == 1
+
+
+def test_with_no_answer_yet_a_request_never_waits_on_a_running_probe(monkeypatch):
+    """Deep review of #1158: queueing behind the lock with no result to answer
+    with made the n-th request at a start with the database down wait n probes."""
+    import api.main as main
+
+    monkeypatch.setattr(main, "_health_seen", [])
+    main._health_probing.acquire()
+    try:
+        r = client.get("/health")
+    finally:
+        main._health_probing.release()
+
+    assert r.status_code == 200
+    assert main._health_seen == []
