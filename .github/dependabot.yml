@@ -153,6 +153,14 @@ updates:
       # The own Asterisk image (docker-compose.yml) is built here and is on no
       # registry; its base moves through the docker entry above.
       - dependency-name: "maex-voice-agent/*"
+      # The operator stack's one-shot chown step (deploy/docker-compose.operator.yml) runs
+      # python:3.12-slim, the API's base: the Python version moves as one work package
+      # with the Dockerfile, the CI and the docs (the docker entry above), not here alone
+      # (#1201 proposed 3.13 in a group with n8n).
+      - dependency-name: python
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
       # PostgreSQL stays on 16 (CLAUDE.md). A major bump is not an image tag change: a
       # volume initialised by 16 does not start under 18, it needs a dump and restore
       # (take a backup first). Minor and patch bumps still arrive.

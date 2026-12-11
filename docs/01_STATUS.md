@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.9
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.10
 
 ---
 
@@ -151,6 +151,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 11.12.2026 | **n8n 3.5.6, the security release of 2026-12-10, replaces Dependabot #1201.** #1201 proposed 3.5.4, which misses the fixes of five advisories published 2026-12-10 (two high: prototype pollution by members, stored cross-site scripting in credential fields), and grouped a Python 3.13 step for the operator's chown container. Qualified in throwaway Compose projects without internet: the upgrade of a used 3.4.5 volume (six forward migrations, ready in 8 s, remembered ids, credentials and the owner kept), a fresh install, the key from the environment and the way back to 3.4.5 on the copy all gave the same 52 messages for 34 events as 3.4.5, byte for byte (`n8n/README.md`). Dependabot now holds Python minor and major steps in the compose files as in the Dockerfiles; two tests pin both. The workbench still runs 3.4.5: it moves by the runbook in `n8n/README.md` after the merge. |
 | 11.12.2026 | **Orchestrator: lanes 4 and 5 are archived when their fast mode ends (Maxi, 2026-12-11: "Archive them").** #1199 kept them cleared as idle reserve lanes. Now an extra lane finishes its item after "fast mode over", answers "lane free" and the head archives it; it opens again only in a turn Maxi's message begins (a round start in Turbo or Ultra, a pin, or his next message while Auto runs one), because the app and the mod allow a session start only there. Until then Auto runs a fast mode with the lanes it has. `.claude/commands/orchestrator.md` sections 2, 4 and 5, `.claude/orchestrator/orchestration.md` "Usage", and the lane sentence under "Agents per weekday" in `CLAUDE.md`. |
 | 11.12.2026 | **Orchestrator round 1 item 9: the core refuses a late read-back.** With a pickup's dishes and mandatory options in the cart, the guest's name and number known and no draft, a question the model asks instead of `draft_order` goes back to it once with a hint for the draft (`guards.late_read_back`, `HINT_LATE_READBACK`), keyed on the state, not on words. Tool turns, order changes, allergy turns, deliveries and closing stages are left alone (`api/tests/test_agent_late_readback.py`, docs/05 section 5). Built with fakes; the real-model measurement on Qwen4 (22 of 39 false handovers in the race of 10.12.2026) is still to run. |
 | 11.12.2026 | **Orchestrator: work order and fewer new issues (Maxi, 2026-12-11).** `.claude/commands/orchestrator.md` section 5 "Priorities": a round first adopts open PRs idle for 24 hours with no session on them, then Security and Quality alerts, then answered decisions, then issues by priority label and age; lanes fix findings in their PR and open a new issue only for Maxi's choice or a design of its own; the shift report counts issues closed against opened |
@@ -190,6 +191,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.10 · 11.12.2026:** n8n 3.5.6 (security release of 2026-12-10) instead of Dependabot's 3.5.4 (#1201), qualified with upgrade, fresh install and way back; Dependabot holds Python minor and major steps in compose files
 - **v3.3.9 · 11.12.2026:** #1186: confirm reads the hours of the order's service (closed special days included), the delivery zone and the chosen options again; a closed service, a zone gone or an option gone since the read-back refuses the yes with the draft's sentence
 - **v3.3.8 · 11.12.2026:** #1185: the scripted stand-in drops its read-back when the domain refuses a confirm for good, so a later yes no longer confirms the dropped order and ends with the team (simulator only; target set identical to main)
 - **v3.3.7 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
