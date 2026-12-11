@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 
 from api.core.errors import Conflict, NotFound
 from api.domain.confirm import confirm
-from api.domain.ordering import draft_order
-from api.events.types import ORDER_CONFIRMED
 from api.domain.menu.search import SAY_SOLD_OUT
 from api.domain.menu.sold_out import set_sold_out
+from api.domain.ordering import draft_order
+from api.events.types import ORDER_CONFIRMED
 from api.models import (
     AuditLog,
     CallModeWindow,
