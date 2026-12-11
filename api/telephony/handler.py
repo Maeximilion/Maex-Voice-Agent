@@ -371,10 +371,14 @@ class CallHandler:
                 live, lambda: self._talked_over(live, text, ending=ending is not None)
             )
 
-    def on_unheard(self, session_id: str, unheard: str) -> None:
+    def on_unheard(
+        self, session_id: str, unheard: str, *, by_key: bool = False
+    ) -> None:
         live = self._lookup(session_id)
         if live is not None:
-            self._guarded(live, lambda: note_unheard(live.state, unheard))
+            self._guarded(
+                live, lambda: note_unheard(live.state, unheard, by_key=by_key)
+            )
 
     def on_voice_failure(self, session_id: str) -> None:
         """Ear or mouth failed: the outage sentence, as far as it can still be
