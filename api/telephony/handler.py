@@ -95,27 +95,36 @@ PRIVACY_POINTER = " Hinweise zum Datenschutz finden Sie unter {address}."
 # Mode `shadow`, behind the answer to the recording question. Draft.
 SAY_TO_THE_TEAM = "Ich verbinde Sie mit dem Restaurant."
 SAY_OUTAGE = (
-    "Bei mir gibt es gerade eine technische Störung. "
-    "Ich verbinde Sie direkt mit dem Restaurant."
+    "Bei mir hakt es gerade technisch. Ich verbinde Sie direkt mit dem Restaurant."
 )
 # The outage sentence when it is the first of the call, before the greeting
 # (the database down at the start, a call this process does not know): the AI
 # says it is one first (docs/09 L1), without the restaurant's name, which may
 # not be readable then.
-SAY_OUTAGE_FIRST = f"Hier ist der KI-Assistent des Restaurants. {SAY_OUTAGE}"
+_SAY_AI_FIRST = "Hier ist der KI-Assistent des Restaurants."
+SAY_OUTAGE_FIRST = f"{_SAY_AI_FIRST} {SAY_OUTAGE}"
+# Instead of the outage sentence when the ear made nothing of the caller's
+# speech twice in a row (`session.UNHEARD_LIMIT`): said plainly, and the team
+# takes over (#1131, rule 5). Calling back later is the sentence after a team
+# leg nobody answered (`ANNOUNCEMENTS`). No "mir" or "uns" next to "schlecht":
+# heard back, it would read as a guest who fell ill (`escalation._FELL_ILL`).
+SAY_BAD_LINE = (
+    "Ich verstehe Sie leider sehr schlecht, vielleicht ist die Verbindung "
+    "gerade schwach. Ich verbinde Sie mit dem Restaurant."
+)
 # The caller hears a goodbye before the line goes dead. The code adds it unless
 # the agent's last sentence already parts ("bis dann" after a reservation, "bis
 # gleich" after a pickup), so it is never said twice.
-FAREWELL = "Vielen Dank für Ihren Anruf. Auf Wiederhören."
+FAREWELL = "Danke für Ihren Anruf, auf Wiederhören."
 # After a team leg nobody answered, played by the dialplan from files the
 # process renders at its start (`app.announce`), so it is heard with `voice`
 # down too; by their file names. "noted" only once the card is written
 # (`on_team_missed`), the other on anything else (docs/20 §5). Drafts.
-SAY_NOBODY_ANSWERED = "Im Restaurant hat gerade leider niemand abgenommen."
+SAY_NOBODY_ANSWERED = "Im Restaurant geht gerade leider keiner ran."
 ANNOUNCEMENTS = {
     "missed_noted": f"{SAY_NOBODY_ANSWERED} {SAY_NOTED} {FAREWELL}",
     "missed_later": (
-        f"{SAY_NOBODY_ANSWERED} Bitte rufen Sie später noch einmal an. {FAREWELL}"
+        f"{SAY_NOBODY_ANSWERED} Rufen Sie gern später nochmal an. {FAREWELL}"
     ),
 }
 # What the code asks into a silent line, in this order; after the last one the
@@ -170,6 +179,11 @@ LLMFactory = Callable[[Session], LLMClient]
 # the team rings (ledger #764, #926). A constraint or data error comes from a
 # database that answers, and the number of now is read again (#710).
 _DATABASE_DOWN = (OperationalError, InterfaceError, PoolTimeout)
+
+
+class _CallGone(Exception):
+    """The call went to the team in the middle of a turn: the voice failed on
+    a sentence the core spoke inside it (`_speak_now`)."""
 
 
 @dataclass
@@ -380,19 +394,20 @@ class CallHandler:
                 live, lambda: note_unheard(live.state, unheard, by_key=by_key)
             )
 
-    def on_voice_failure(self, session_id: str) -> None:
+    def on_voice_failure(self, session_id: str, *, bad_line: bool = False) -> None:
         """Ear or mouth failed: the outage sentence, as far as it can still be
         spoken, and the team (rule 5). Also on a call the core was ending: a
-        goodbye nobody may have heard is no reason to hang up."""
+        goodbye nobody may have heard is no reason to hang up. `bad_line`: the
+        ear made nothing of the caller, who hears that instead (#1131)."""
         with self._lock:
             ending = self._ending.get(session_id)
         live = ending[0] if ending is not None else self._lookup(session_id)
         if live is not None:
             logger.error(
                 "the voice layer failed, handing the call to the team",
-                extra={"extra": {"session_id": session_id}},
+                extra={"extra": {"session_id": session_id, "bad_line": bad_line}},
             )
-            self._fail(session_id, live)
+            self._fail(session_id, live, bad_line=bad_line)
 
     def on_call_ended(
         self,
@@ -531,6 +546,7 @@ class CallHandler:
             turn_deadline_seconds=routing.turn_deadline_seconds,
             now=self._now,
             clock=self._clock,
+            speak=lambda text: self._speak_now(live, text),
         )
         if settings.recording_enabled:
             self._ask_recording(live, routing)
@@ -640,10 +656,14 @@ class CallHandler:
         # hands the call over (agent/loop.py, ultrareview of PR #372).
         # The same for a remedy the core offers: a yes books it. And the way
         # to stop a recording that has just started (L2).
+        # Not the dish of the early echo (#1131): the guest named it by its
+        # number, and their next number follows the echo at once; protected,
+        # it would go as talked over.
+        named = (live.state.known_item_ids ^ known) - {result.echoed}
         counted_as_heard = (
             (before == "asked" and live.state.recording == "on")
             or live.state.asked_for_phone
-            or live.state.known_item_ids != known
+            or bool(named)
             or live.state.last_say == SAY_HUMAN_ANSWER
             or live.state.remedy_offer is not None
         )
@@ -655,12 +675,26 @@ class CallHandler:
         menu_size = self._menu_size(live)
         said = " ".join(result.say)
         self._port.expect(live.session_id, key_terms(live.state, said, menu_size))
-        for line in result.say:
+        for line in result.say[result.spoken :]:
             self._port.say(live.session_id, line, interruptible=interruptible)
         if live.state.stage == "transferred":
             self._transfer(live, live.state.transfer_to or self._team_phone(live))
         elif ending:
             self._hangup(live, last_said=result.say[-1] if result.say else "")
+
+    def _speak_now(self, live: _LiveCall, text: str) -> None:
+        """A sentence the core says inside a turn, before its answer: played
+        at once, while the model works on (#1131). The echo of a number the
+        guest named, so it may be talked over: the next number comes right
+        behind it. If the voice failed on it, the call went to the team
+        already (`on_voice_failure`), and the turn ends here: nothing more is
+        asked or written for a call that is over."""
+        self._port.say(live.session_id, text, interruptible=True)
+        self._port.speak_now(live.session_id)
+        with self._lock:
+            gone = self._live.get(live.session_id) is not live
+        if gone or live.finished:
+            raise _CallGone(live.session_id)
 
     def _silent(self, live: _LiveCall) -> None:
         """The caller says nothing: ask twice, then say goodbye and end the
@@ -743,6 +777,10 @@ class CallHandler:
     def _guarded(self, live: _LiveCall, step: Callable[[], None]) -> None:
         try:
             step()
+        except _CallGone:
+            # Handed to the team inside the step (`_speak_now`): its failure
+            # path did all there is to do.
+            return
         except Exception as exc:
             logger.exception(
                 "call failed, handing it to the team",
@@ -780,9 +818,11 @@ class CallHandler:
         session_id: str,
         live: _LiveCall | None,
         team_phone: str | None = None,
+        *,
+        bad_line: bool = False,
     ) -> None:
-        """Outage sentence, then the team: the call's number, else `team_phone`
-        as routed, else the environment's. The sentence is best effort, the
+        """Outage sentence (`SAY_BAD_LINE` for a `bad_line`), then the team:
+        the call's number, else `team_phone` as routed, else the environment's. The sentence is best effort, the
         transfer is not: if the line refuses it, the call is logged as an
         error at once and the error is raised to the call session, which ends as
         failed so the dialplan rings the team (docs/20 §5)."""
@@ -813,7 +853,13 @@ class CallHandler:
         try:
             try:
                 greeted = live is not None and live.state.greeted
-                self._port.say(session_id, SAY_OUTAGE if greeted else SAY_OUTAGE_FIRST)
+                if bad_line:
+                    sentence = (
+                        SAY_BAD_LINE if greeted else f"{_SAY_AI_FIRST} {SAY_BAD_LINE}"
+                    )
+                else:
+                    sentence = SAY_OUTAGE if greeted else SAY_OUTAGE_FIRST
+                self._port.say(session_id, sentence)
             except Exception:
                 logger.exception("outage sentence could not be spoken")
             if live is not None and not live.database_lost:

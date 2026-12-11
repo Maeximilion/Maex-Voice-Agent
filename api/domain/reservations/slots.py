@@ -364,7 +364,7 @@ def _say_full(wish: datetime, alternatives: list[datetime]) -> str:
         # eindeutig ist; ein Termin weiter weg kann noch frei sein (Review PR #152).
         return f"Um {spoken_time(wish)} ist leider nichts frei, auch nicht kurz davor oder danach."
     return _say_with_options(
-        f"Um {spoken_time(wish)} ist leider voll.", wish, alternatives
+        f"Um {spoken_time(wish)} sind wir leider voll.", wish, alternatives
     )
 
 

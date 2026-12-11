@@ -79,7 +79,10 @@ def test_what_was_understood_says_the_prefix_in_capitals():
         "Die S12, Lachs Maki und die 25g",
     )
     assert say is not None
-    assert "Nummer S12, Nummer SM1 Lachs Maki und Nummer 25g" in say
+    assert (
+        "die S12, Thunfisch Maki, die SM1, Lachs Maki und die 25g, Soße Chop Suey"
+        in say
+    )
 
 
 def test_letters_that_are_no_prefix_of_the_menu_stay_as_heard():

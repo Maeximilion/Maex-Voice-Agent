@@ -313,11 +313,20 @@ vorzuschlagen gibt:
 **Wiederholen, was verstanden wurde (nur Gesprächskern, Maxi PR #127):** jeder
 eindeutige Treffer (`exact_number`, `alias`, `fuzzy_single`, nicht ausverkauft)
 kommt im Agenten mit einem `say`, das ihn sofort wiederholt, bei `positions`
-alle eindeutigen Teile in einem Satz. Hat der Gast eine Nummer genannt, nur die
-Nummer („Gern, Nummer 23 und Nummer 13."); hat er das Gericht beschrieben, der
-Name der Karte mit Nummer („Alles klar, Nummer 48 Ente süß-sauer.") - nicht das
-Gesagte, sondern das, was das System daraus gemacht hat, damit ein falscher
-Treffer sofort auffällt. Ohne Menge, die kommt mit dem `readback`. Die
+alle eindeutigen Teile in einem Satz. Each hit comes back as its number with
+the menu's name of the dish, however the guest named it („Gern, die 23, Pho Ga
+und die 13, Pho Bo.", „Alles klar, die 48, Ente süß-sauer."): not what was
+said, but what the system made of it, so a 14 heard as 40 is caught at once
+(#1131, Maxi 01.12.2026). Ohne Menge, die kommt mit dem `readback`. When the
+guest's whole sentence is one card number and the search found exactly that
+dish, the core plays the sentence itself the moment the search answers, while
+the model works on (`agent/loop.py` `_early_echo`), and the model gets it as
+`said` instead of `say`. The guest may talk over it, and the next number said
+right behind it is a turn of its own. Not for a question („Die 13?", „War das
+die 13"), not before the greeting, while the recording question waits, to a
+guest who takes the agent for a person, in a table's call, or in a call about
+an allergy, where the allergen rules decide what the guest hears about a dish.
+Die
 Einleitung wechselt, gewählt aus dem Gesagten, nicht zufällig: ein Replay sagt
 dasselbe. Unklare Teile behalten ihr eigenes `say` und werden nacheinander
 gefragt. Über HTTP bleibt `say` bei eindeutigen Treffern leer.
@@ -335,7 +344,7 @@ kommt als `wish` mit:
 | `wish.kind` | Bedeutung | Was der Agent tut |
 |---|---|---|
 | `note` | Weglassen („ohne", „kein") | als `note` der Position in `draft_order`, ohne Preis |
-| `option` for a register deduction | the removal names an option whose name begins with a removal word („ohne Fleisch" for the register's „Ohne Fleisch" -1,00 EUR); plain removals next to it are its `note`, anything else is read as a `note` as before (docs/24) | as an option with its `price_delta_cents`; read back without „mit" („Nummer 13, Ohne Fleisch, ein Euro günstiger") |
+| `option` for a register deduction | the removal names an option whose name begins with a removal word („ohne Fleisch" for the register's „Ohne Fleisch" -1,00 EUR); plain removals next to it are its `note`, anything else is read as a `note` as before (docs/24) | as an option with its `price_delta_cents`; read back without „mit" („die 13, Pho Bo, Ohne Fleisch, ein Euro günstiger") |
 | `option` | steht als Option des Gerichts auf der Karte; `group`, `option`, `price_delta_cents` und `reason` aus `item_options`. Two options from different groups („mit Huhn und Nudeln"): each in `options` (`group`, `option`, `price_delta_cents`, `reason`), `option` reads them back as one, each with its delta („Huhn, ein Euro günstiger, und Nudeln, 3 Euro Aufpreis"), `group` and `price_delta_cents` stay empty; two of one group, one not on the card or one in two groups: `unknown`. A group counts as named only by its whole name, right after „als" or right after its option („Reis als Beilage", „Erdnuss Sauce"), a name like „Extra" only after „als"; it belongs to the option before it | in `options` von `draft_order`; der Aufpreis wird sofort mit wiederholt |
 | `allergy` | eine eigene Allergie oder Unverträglichkeit („ich vertrage keine Erdnüsse", „Erdnussallergie", „Nuss- und Sesamallergie", „Laktoseintoleranz"); jede genannte Zutat kommt in den Hinweis | `text` is a kitchen note the model may take („WICHTIG !!! Allergie: <Zutat>", E14, Maxi 15.11.2026), `ingredient` the ingredient; the model writes the note in `draft_order`, repeated in the `readback`; `say` without a promise that the dish is free of it. Without an ingredient `say` asks nothing: the model asks what it is against. A removal said before the allergy, or after it with „ohne", stays (#252): `text` ends with it („WICHTIG !!! Allergie: Erdnuss. Ohne Zwiebeln"); while the ingredient is still asked for, it waits in `wish.note` and goes after the note made from the answer. An addition next to an allergy is not taken yet (docs/01 open point). A phrase that only denies an allergy („ich habe keine Erdnussallergie", „ich bin nicht gegen Erdnüsse allergisch", „gegen nichts allergisch") is no allergy: only the wishes around it count („ich habe keine Allergie, aber bitte ohne Koriander"), without one there is no `wish`. A negation mixed with more („keine Allergie gegen Erdnüsse, aber gegen Sesam") gives an allergy without `ingredient`: `say` asks what it is against, the ingredient is never read from such words. Only a closing „sonst keine (weiteren) Allergien" after a named allergy does not count as such a negation. A denial does not reach over a bare „und" to an allergy adjective with an ingredient („ich habe keine Allergie und allergisch auf Erdnüsse"): that is asked about; a second noun stays denied („keine Allergien und Unverträglichkeiten gegen Laktose"). An ingredient behind the same „gegen" or „auf" again belongs to the list („allergisch gegen Erdnüsse und gegen Sesam"), a time or a clause of its own does not („und gegen 18 Uhr", „und auf Diät", „und möchte bestellen"). The ingredient is read from the whole sentence, so a removal said right before the allergy may also be listed as an allergy, the safe side. Nothing is noted with a gap (#207, PR #361): where more follows than the parser reads, the ingredient stays open and `say` asks what it is against; the words it did not read never go on the note. That is a list behind the allergy word that closes a phrase („gegen Erdnüsse allergisch und gegen Sesam", „Erdnussallergie, außerdem gegen Sesam", „Erdnussallergie und Sesam", „Erdnussallergie, leider"), „aber auch" with more („allergisch gegen Erdnüsse, aber auch gegen Sesam"), a „gegen" with one word that no list holds („und meine Frau gegen Sesam"), and an allergy word that names an allergen the parser does not read („laktoseintolerant", „Erdnussallergiker"). A time, an order verb, a new subject or dish, „danke" or a new sentence behind the allergy word asks nothing („und gegen 18 Uhr", „und möchte bestellen", „. Und Cola"); a bare word behind a word that names no allergen („mit Allergie und Frühlingsrollen") asks as before. A „keine" that an „aber" or „bitte" leads to opens a removal like „ohne" („aber bitte keine Zwiebeln", #331), unless it denies an allergy word („aber keine weiteren Allergien"). A removal waiting in `wish.note` that is longer than an order line allows (200 characters) is dropped, as on the kitchen note (#331) |
 | `unknown` | steht nicht auf der Karte | nicht anbieten: `say` („Den Wunsch … kann ich leider nicht anbieten"), das Gericht bleibt wie auf der Karte |
@@ -461,7 +470,7 @@ Outside → `ok: false`, `error.code: "out_of_zone"`, `say` offers pickup only w
   "data": { "available": false,
             "alternatives": ["2026-09-20T18:00:00Z", "2026-09-20T19:30:00Z"],
             "team_callback": false },
-  "say": "Um halb sieben ist leider voll. Sechs Uhr oder halb acht ginge."
+  "say": "Um halb sieben sind wir leider voll. Sechs Uhr oder halb acht ginge."
 }
 ```
 

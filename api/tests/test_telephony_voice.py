@@ -107,7 +107,7 @@ class Core:
     def on_silence(self, session_id: str) -> None:
         self.seen.append(("silence",))
 
-    def on_voice_failure(self, session_id: str) -> None:
+    def on_voice_failure(self, session_id: str, *, bad_line: bool = False) -> None:
         self.seen.append(("failure",))
 
     def on_talked_over(self, session_id: str, text: str) -> None:

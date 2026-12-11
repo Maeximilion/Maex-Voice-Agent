@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.7
+> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.8
 
 ---
 
@@ -190,7 +190,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.7 · 11.12.2026:** #1185: the scripted stand-in drops its read-back when the domain refuses a confirm for good, so a later yes no longer confirms the dropped order and ends with the team (simulator only; target set identical to main)
+- **v3.3.8 · 11.12.2026:** #1185: the scripted stand-in drops its read-back when the domain refuses a confirm for good, so a later yes no longer confirms the dropped order and ends with the team (simulator only; target set identical to main)
+- **v3.3.7 · 11.12.2026:** #1131: the core echoes each card number with its dish the moment the search finds it, names a bad line before it rings the team, and speaks its fixed sentences in a relaxed tone
 - **v3.3.6 · 11.12.2026:** #1184: a dish the domain refuses as sold out or off the menu (at the yes or the draft) leaves the order the core keeps and counts as gone, so the same order sent again (as cart or as a draft) is refused by the core and the guest hears the refusal once; a dish taken off the menu before the draft is named too, and the answer to the gone-dish question may ask for a replacement before the late read-back guard; deep review fixed 5 findings
 - **v3.3.5 · 11.12.2026:** Slimmer session instructions: CLAUDE.md 29.8 to 25.8 KB, docs/12 keeps S7 and S10, cut text archived in docs/HISTORY.md (#1205 PR 1)
 - **v3.3.4 · 11.12.2026:** Maintenance pass of #1205, part 2: finished handovers, logs and superseded design text moved to docs/HISTORY.md; five design screenshot folders, the tablet mockup, the label backfill plan and the superpowers plan removed (git history keeps them).

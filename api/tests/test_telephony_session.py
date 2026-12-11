@@ -72,8 +72,8 @@ class Core:
         self.calls.append(("silence",))
         self._do(session_id, self.on_silent)
 
-    def on_voice_failure(self, session_id: str) -> None:
-        self.calls.append(("voice_failure",))
+    def on_voice_failure(self, session_id: str, *, bad_line: bool = False) -> None:
+        self.calls.append(("voice_failure", bad_line))
         self._do(session_id, self.on_failure)
 
     def on_talked_over(self, session_id: str, text: str) -> None:
@@ -1172,6 +1172,8 @@ def test_an_ear_that_fails_hands_the_call_to_the_team(call):
     call.s.audio(b"\x00")
     call.s.drain()
     assert call.core.count("voice_failure") == 1
+    # An ear that raises is a fault of ours, not of the caller's line (#1131).
+    assert ("voice_failure", False) in call.core.calls
     assert call.line.played()[-1] == "Technische Störung."
     call.played(after=1.0)
     assert call.s.outcome == "transfer"
@@ -1289,6 +1291,9 @@ def test_speech_without_a_transcript_twice_is_a_failure_of_the_ear(call):
     assert call.core.count("voice_failure") == 0  # not twice in a row
     call.said("  ", after=1.0)
     assert call.core.count("voice_failure") == 1
+    # Speech twice in a row and nothing made of it: the line is bad, and the
+    # core says so before it rings the team (#1131).
+    assert ("voice_failure", True) in call.core.calls
 
 
 def test_a_failure_the_core_does_not_answer_ends_the_session_for_the_dialplan(call):
@@ -1340,7 +1345,7 @@ def test_a_crash_in_the_core_ends_the_session_without_a_hangup(call):
     assert "hangup" not in call.line.kinds() and "transfer" not in call.line.kinds()
     # The core is told of the failure first, so it logs one, not a caller who
     # hung up; then of the end of the leg, on which it closes its call log.
-    assert call.core.calls[-2:] == [("voice_failure",), ("ended",)]
+    assert call.core.calls[-2:] == [("voice_failure", False), ("ended",)]
 
 
 def test_a_transfer_the_telephone_system_refuses_fails_the_session(call):
