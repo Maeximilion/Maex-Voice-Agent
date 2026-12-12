@@ -658,3 +658,18 @@ def test_waechter_faden_ueberlebt_einen_fehler(caplog):
     Once.done = False
     watch_forever(Once(), 0, session_factory=Broken, label="Retention")
     assert "Retention pass aborted" in caplog.text
+
+
+def test_a_second_print_error_leaves_the_red_card_red_with_one_alarm(
+    session, tenant_id, order_id
+):
+    """A card that is already red is not reported again by the retry that fails too
+    (`_to_red` returns for any state but pending): the team hears of one failure."""
+    [ticket] = claim_tickets(session, tenant_id, _now())
+    event_id = uuid.UUID(ticket["id"])
+    ack_ticket(session, tenant_id, event_id, False, _now(), "Drucker offline")
+    [retry] = claim_tickets(session, tenant_id, _now(6))
+    assert retry["attempt"] == 2
+    ack_ticket(session, tenant_id, event_id, False, _now(6), "Papier leer")
+    assert _order(session, order_id).handover_state == "failed"
+    assert len(_events(session, order_id, ORDER_HANDOVER_FAILED)) == 1
