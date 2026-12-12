@@ -2521,11 +2521,10 @@ def _follows_an_allergy(state: ConversationState, text: str) -> bool:
         bool(words_behind_gegen(text))
         and not escalation.is_question(text)
         and (
+            # Not a denial kept with a question ("Ich habe keine Allergie."),
+            # as `guards.allergy_named` reads them (#798).
             guards.allergy_named(state)
-            or any(
-                speaks_of_health(said) or words_behind_gegen(said)
-                for said in state.allergy_said
-            )
+            or any(map(words_behind_gegen, state.allergy_said))
         )
     )
 

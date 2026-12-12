@@ -662,8 +662,6 @@ _ADD_BEHIND = frozenset(
 _REMOVE = frozenset(
     {"ohne", "kein", "keine", "keinen", "keinem", "keiner", "weder", "statt"}
     | {"anstatt", "nichts"}
-    # "Und gegen Erdnuss auch." on a note orders no peanut sauce (#1120 (a)).
-    | {"gegen"}
 )
 _JOINERS = frozenset({"und", "oder", "sowie", "noch"})
 # A removal said behind the name ("Erdnuss bitte weglassen", "Spiegelei
@@ -784,6 +782,11 @@ def _ordered(
     ):
         # Right in front of the name it beats any add word ("kein Spiegelei
         # dazu", "weder Koriander noch Spiegelei").
+        return False
+    if last == "gegen" and before[-2:-1] in ([], ["und"], ["aber"], ["sondern"]):
+        # "Und gegen Erdnuss auch.": the guest's allergy where an answer puts
+        # "gegen" (`wishes.words_behind_gegen`), never a swap ("Reis gegen
+        # Spiegelei") (#1120 (a)).
         return False
     if last in _ADD_BEFORE or set(behind[:2]) & _ADD_BEHIND:
         return True

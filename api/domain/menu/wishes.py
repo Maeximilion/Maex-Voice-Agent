@@ -1702,41 +1702,69 @@ _NOT_AN_INGREDIENT = frozenset(
     # the speech engine drops the mark of a question back (audit of 30.10.2026).
     | {"ist", "stimmt", "passt"}
 )
-# The clauses of a sentence, for `words_behind_gegen`.
-_CLAUSE_END = re.compile(r"[,.;!?]")
-# Words around an ingredient that name none ("auch", "bitte", "und").
-_NOT_NAMED = _CLAUSE_WORDS | _NOT_AN_INGREDIENT | {"und", "oder", "sowie", "gegen"}
+# The sentences of a text, for `words_behind_gegen`.
+_SENTENCE_END = re.compile(r"[.;!?]")
+# Words around an ingredient that name none ("auch", "bitte", "danke").
+_NOT_NAMED = (
+    _CLAUSE_WORDS | _NOT_AN_INGREDIENT | _NOTHING_FILL | {"und", "oder", "sowie"}
+)
+# Where the words behind "gegen" end: a time, a denial ("gegen sieben",
+# "Gegen nichts.", "auch aber nicht schlimm").
+_NAMED_UNTIL = _TIME_WORDS | _NOTHING | {"nicht", "uhr"}
 
 
 def words_behind_gegen(text: str) -> frozenset[str]:
     """The guest's words behind "gegen" where a clause without a health word
     goes on with an allergy ("Und gegen Kiwi auch.", "Ja, und gegen Kiwi und
     Mango.", the answer "Gegen Kiwi."), casefolded, each word that names
-    something (#1120 (a), run G of #1119). "gegen" counts where an answer
+    something (#1120 (a), run G of #1119), and a list behind it over commas
+    ("Und gegen Kiwi, Mango und Ananas."). "gegen" counts where an answer
     puts it (`_AGAINST`: at the start, behind "und", "aber", "sondern"), so
-    "Pommes gegen Reis" swaps a side. None of a clause that holds a number or
-    a time behind it ("Gegen sieben.", "gegen Nachmittag") or denies ("Gegen
-    nichts.", "Aber gegen Kiwi nicht."). No reading of which word is the
-    ingredient: the note carries the guest's words (Maxi, 11.12.2026).
+    "Pommes gegen Reis" swaps a side. Read up to a time, a number or a
+    denial (`_named_until`); none where one comes first ("Gegen sieben.",
+    "gegen Nachmittag", "Gegen nichts.") or the clause ends denying ("Aber
+    gegen Kiwi nicht."). No reading of which word is the ingredient: the
+    note carries the guest's words (Maxi, 11.12.2026).
     shortcut: another person in front ("Und meine Tochter gegen Kiwi.") and
     a word like "Rechnung" behind ("Gegen Rechnung.") read wrong; the model
     and the guest's words on the note carry them (docs/24)."""
     found: set[str] = set()
-    for clause in _CLAUSE_END.split(text):
-        against = next(
-            (m for m in _AGAINST.finditer(clause) if "gegen" in m.group().lower()),
-            None,
-        )
-        if against is None or speaks_of_health(clause):
-            continue
-        words = [w.casefold() for w in _WORD.findall(clause[against.end() :])]
-        if {fold(w) for w in words} & (_TIME_WORDS | _NOTHING | {"nicht", "uhr"}):
-            continue
-        named = [w for w in words if len(w) > 1 and fold(w) not in _NOT_NAMED]
-        if any(w.isdigit() or parse_cardinal(w) is not None for w in named):
-            continue
-        found.update(named)
+    for sentence in _SENTENCE_END.split(text):
+        going = False
+        for clause in sentence.split(","):
+            if speaks_of_health(clause):
+                going = False
+                continue
+            against = next(
+                (m for m in _AGAINST.finditer(clause) if "gegen" in m.group().lower()),
+                None,
+            )
+            if against is None and not going:
+                continue
+            rest = clause if against is None else clause[against.end() :]
+            named = _named_until([w.casefold() for w in _WORD.findall(rest)])
+            going = bool(named)
+            found.update(named)
     return frozenset(found)
+
+
+def _named_until(words: list[str]) -> list[str]:
+    """The words of `words` that name something, up to the first time,
+    number or denial; none when the clause ends on "nicht" ("gegen Kiwi
+    nicht")."""
+    named: list[str] = []
+    for n, word in enumerate(words):
+        folded = fold(word)
+        if (
+            folded in _NAMED_UNTIL
+            or word.isdigit()
+            or (folded not in _NOT_NAMED and parse_cardinal(word) is not None)
+        ):
+            return [] if folded == "nicht" and n == len(words) - 1 else named
+        # "so" in "passt so" names nothing; "Ei" goes by its letter.
+        if len(word) > 2 and folded not in _NOT_NAMED:
+            named.append(word)
+    return named
 
 
 # Hesitation in front of an answer to "Wogegen?" ("Äh, Erdnüsse", "Ehm.",

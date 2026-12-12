@@ -29,7 +29,7 @@ from api.agent.loop import (
 from api.agent.state import ConversationState, note_guest_details
 from api.domain.menu import search_menu
 from api.domain.menu.importer import apply, parse
-from api.domain.menu.wishes import classify_wish
+from api.domain.menu.wishes import classify_wish, words_behind_gegen
 from api.models import Call, Callback, Order, OrderItem, Reservation
 from api.tests.test_agent_allergens_beyond import CALLER, CLOSED, run, state_for
 from api.tests.test_domain_draft_order import KARTE, NOW, _tenant, item
@@ -967,14 +967,45 @@ def test_a_sentence_after_the_allergy_that_names_no_ingredient_is_not_kept(
     assert state.allergy_said == [NUT_FIRST]
 
 
-def test_gegen_without_an_allergy_before_is_not_kept(session, known_tenant):
-    """Nothing in the call spoke of an allergy: "Gegen Kiwi." alone is no
+@pytest.mark.parametrize(
+    "before",
+    [
+        [],
+        # A denial kept with a question states no allergy (#798, sweep of the
+        # /code-review max of #1120 (a)).
+        ["Haben Sie Pizza? Ich habe keine Allergie."],
+        ["Wir möchten die Stoßzeit meiden."],
+    ],
+)
+def test_gegen_without_an_allergy_before_is_not_kept(session, known_tenant, before):
+    """Nothing in the call stated an allergy: "Gegen Kiwi." alone is no
     health fact the core may read into it."""
     state = state_for(session, known_tenant, phone=CALLER)
+    state.allergy_said = list(before)
 
     run(session, state, "Gegen Kiwi.", LLMTurn(say="Wie bitte?"))
 
-    assert state.allergy_said == []
+    assert state.allergy_said == before
+
+
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        (KIWI_TOO, {"kiwi"}),
+        # The speech engine drops commas: read up to the time or the denial.
+        ("Und gegen Kiwi und zwei Cola bitte.", {"kiwi"}),
+        ("und gegen kiwi auch und keine zwiebeln bitte", {"kiwi"}),
+        ("Und gegen Kiwi auch aber nicht schlimm", {"kiwi"}),
+        # A list over commas, and a comma behind it that names nothing.
+        ("Und gegen Kiwi, Mango und Ananas auch.", {"kiwi", "mango", "ananas"}),
+        ("Gegen Kiwi, passt so.", {"kiwi"}),
+        ("Und gegen Kiwi auch, die 15 bitte noch dazu.", {"kiwi"}),
+        ("Aber gegen Kiwi nicht.", set()),
+        ("Gegen Nachmittag.", set()),
+    ],
+)
+def test_the_words_behind_gegen(said, words):
+    assert words_behind_gegen(said) == words
 
 
 @pytest.mark.parametrize(
@@ -1058,6 +1089,15 @@ def test_an_ingredient_behind_gegen_orders_no_option_of_that_name():
     note = "WICHTIG !!! Gast sagte: Die 47 bitte, ich habe eine Sojaallergie. Und gegen Erdnuss auch"
 
     assert not guards._orders_one(note, {"erdnuss": False})
+
+
+@pytest.mark.parametrize(
+    "note", ["Reis gegen Spiegelei tauschen", "Pommes gegen Reis und Spiegelei"]
+)
+def test_a_swap_with_gegen_still_orders_the_option(note):
+    """ "gegen" before a name only where an answer puts it: a swap orders the
+    priced egg (sweep of the /code-review max of #1120 (a))."""
+    assert guards._orders_one(note, {"spiegelei": False})
 
 
 def _peanut_drafted(session, known_tenant) -> ConversationState:
