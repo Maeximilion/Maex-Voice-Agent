@@ -149,12 +149,19 @@ class Voice:
             return self._endings.pop(call_id, "")
 
     def missed(
-        self, call_id: str, *, left: bool = False, waited: str | None = None
+        self,
+        call_id: str,
+        *,
+        left: bool = False,
+        waited: str | None = None,
+        ai: bool = False,
     ) -> bool:
         """Nobody answered the team legs, or (`left`) the caller hung up before
         one did: True once the callback card is written. A caller who left
         before the team rang `left_min_ring_seconds` (`waited`, measured by the
-        dialplan's `h`) gets none, as before #1046 (#1062)."""
+        dialplan's `h`) gets none, as before #1046 (#1062). `ai`: the caller
+        left while our own leg still rang, held for the model (#1182); the same
+        threshold on that leg's ringing, and no team leg rang."""
         rang = _seconds(waited) if left else None
         if rang is not None and rang < self._left_min_ring_seconds:
             logger.info(
@@ -162,7 +169,7 @@ class Voice:
                 extra={"extra": {"session_id": call_id, "waited": rang}},
             )
             return False
-        return self._events.on_team_missed(call_id, left=left)
+        return self._events.on_team_missed(call_id, left=left, rang=not ai)
 
     def recording_stopped(self, call_id: str) -> bool:
         """The team stopped the recording of a team leg: True once it is logged."""

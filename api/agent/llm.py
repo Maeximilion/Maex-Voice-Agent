@@ -397,8 +397,10 @@ class ChatCompletionsLLM:
             # as a whole: a server that sends it in drops ends at about twice.
             # Raw and uncompressed, so every drop of the body comes to the clock.
             # shortcut: headers and chunk framing sent in drops are not bounded
-            # by the clock; if a server does that, read the socket itself. No
-            # call waits on it longer than its ring (`warm_up.py` `ring`).
+            # by the clock; if a server does that, read the socket itself. Until
+            # then such a warm-up holds each call that starts to the limit of
+            # its ring, and a one-slot server's first turn to its deadline
+            # (`warm_up.py`).
             began = time.monotonic()
             answer = b""
             with self._http.stream(

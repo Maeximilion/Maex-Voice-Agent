@@ -116,17 +116,17 @@ SAY_BAD_LINE = (
 # the agent's last sentence already parts ("bis dann" after a reservation, "bis
 # gleich" after a pickup), so it is never said twice.
 FAREWELL = "Danke für Ihren Anruf, auf Wiederhören."
+# How long a call may ring while the model loads (`agent/warm_up.py` `ring`),
+# counted from `on_call_started`, so the routing read is inside it. The dialplan
+# gives `voice` 10 s to answer before the team rings (`Dial(...,10,...)` in
+# `extensions.conf`); the 4 s left are for what the count does not see: the media
+# connection and the ear's opening before it, the first sentence's audio after
+# it. A test holds that margin to the dial timeout.
+RING_SECONDS = 6.0
 # After a team leg nobody answered, played by the dialplan from files the
 # process renders at its start (`app.announce`), so it is heard with `voice`
 # down too; by their file names. "noted" only once the card is written
 # (`on_team_missed`), the other on anything else (docs/20 §5). Drafts.
-# How long a call may ring while the model loads, counted from its arrival
-# (`agent/warm_up.py` `ring`). The dialplan gives `voice` 10 s to answer before
-# the team rings (`Dial(...,10,...)` in `extensions.conf`); the rest is for the
-# routing read and the first sentence's audio, so a cold model never sends the
-# call to the team. A test holds it to that dial timeout.
-RING_SECONDS = 6.0
-
 SAY_NOBODY_ANSWERED = "Im Restaurant geht gerade leider keiner ran."
 ANNOUNCEMENTS = {
     "missed_noted": f"{SAY_NOBODY_ANSWERED} {SAY_NOTED} {FAREWELL}",
@@ -472,7 +472,9 @@ class CallHandler:
                 rang=False,
             )
 
-    def on_team_missed(self, session_id: str, *, left: bool = False) -> bool:
+    def on_team_missed(
+        self, session_id: str, *, left: bool = False, rang: bool = True
+    ) -> bool:
         with self._lock:
             self._forget_old_named_phones()
             phone, summary, kitchen_note, _ = self._named_phones.pop(
@@ -483,6 +485,7 @@ class CallHandler:
             phone=phone,
             summary=summary,
             kitchen_note=kitchen_note,
+            rang=rang,
             left=left,
         )
 

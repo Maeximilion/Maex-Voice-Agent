@@ -2,9 +2,10 @@
 
 llama-server unloads its model after `--sleep-idle-seconds`; the first request
 of the next call loads it, runs into the turn deadline of 10 s and the call goes
-to the team. One request in the background, while the greeting plays,
-starts that load before the caller's first turn. It is no part of the call
-(CLAUDE.md §2 rule 5).
+to the team. One request in the background, sent while the call still rings,
+starts that load; the call is answered once the model answered, at most
+`RING_SECONDS` after it arrived (#1182). It is no part of the call (CLAUDE.md §2
+rule 5).
 """
 
 import contextlib
@@ -18,7 +19,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from sqlalchemy import event, update
+from sqlalchemy import event, select, update
 from sqlalchemy.engine import Engine
 
 from api.agent import warm_up as warm_up_module
@@ -34,7 +35,8 @@ from api.agent.prompt import build_system_prompt
 from api.agent.warm_up import ModelWarmUp, in_house, warm_up_from_settings
 from api.config import Settings, settings
 from api.core.logging import bind_call_id, call_id_var
-from api.models import ServiceConfig
+from api.domain.callbacks.transfer import SUMMARY_HUNG_UP
+from api.models import Callback, ServiceConfig
 from api.telephony import app as voice_app
 from api.telephony import handler as handler_module
 from api.telephony.adapters.fake import FakeTelephony
@@ -383,8 +385,8 @@ def test_several_calls_at_once_send_one(server, warm_up):
 
 def test_a_ring_waits_until_the_model_has_answered(server, warm_up):
     server.loaded.clear()
-    threading.Timer(0.3, server.loaded.set).start()
     began = time.monotonic()
+    threading.Timer(0.3, server.loaded.set).start()
 
     warm_up.ring(5)
 
@@ -400,7 +402,7 @@ def test_a_ring_ends_at_its_limit_while_the_model_still_loads(server, warm_up, c
     warm_up.ring(0.2)
 
     assert time.monotonic() - began < 2
-    assert server.asked.is_set() and not server.loaded.is_set()
+    assert server.asked.wait(5) and not server.loaded.is_set()
     assert "answered while the model still loads" in caplog.text
 
 
@@ -430,12 +432,32 @@ def test_a_ring_waits_for_the_warm_up_of_another_call(server, warm_up):
     server.loaded.clear()
     warm_up.start()
     assert server.asked.wait(5)
-    threading.Timer(0.3, server.loaded.set).start()
     began = time.monotonic()
+    threading.Timer(0.3, server.loaded.set).start()
 
     warm_up.ring(5)
 
     assert time.monotonic() - began > 0.25
+    assert len(server.requests) == 1
+
+
+def test_a_ring_ends_once_the_model_answers_a_call_beside_the_warm_up(server, warm_up):
+    """A server with more than one slot, or one that answers out of order: an
+    answer to any call proves the model loaded, so a warm-up still running is
+    not waited for."""
+    server.loaded.clear()
+    warm_up.start()
+    assert server.asked.wait(5)
+    began = time.monotonic()
+    threading.Timer(0.2, warm_up.answered).start()
+
+    warm_up.ring(5)
+
+    assert 0.15 < time.monotonic() - began < 3
+    assert not server.loaded.is_set()  # the warm-up still runs
+    began = time.monotonic()
+    warm_up.ring(5)  # the next call: neither sent nor waited for
+    assert time.monotonic() - began < 1
     assert len(server.requests) == 1
 
 
@@ -696,18 +718,17 @@ def test_a_process_out_of_threads_takes_the_call_without_it(
         raise RuntimeError("can't start new thread")
 
     bind_call_id("the-call")
+    began = time.monotonic()
     try:
         with monkeypatch.context() as patched:
             patched.setattr(threading.Thread, "start", no_thread)
-            warm_up.start()
+            warm_up.ring(5)  # nothing runs that the call could wait for
     finally:
         bind_call_id(None)
 
+    assert time.monotonic() - began < 1
     [line] = [r for r in caplog.records if "warm-up failed" in r.getMessage()]
     assert line.__dict__["extra"]["call_id"] == "the-call"
-    began = time.monotonic()
-    warm_up.ring(5)  # nothing runs that a call could wait for
-    assert time.monotonic() - began < 1
     warm_up.start()
     idle()
     assert len(server.requests) == 1
@@ -1100,6 +1121,33 @@ def test_a_second_call_rings_on_the_first_ones_warm_up_and_sends_none(
     assert len(server.requests) == 1
 
 
+def test_a_caller_who_hangs_up_while_it_rings_gets_the_dialplans_card(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+):
+    """The dialplan's `h` reports a caller gone while our leg rang (`ai=1`,
+    #1182) at once, while the call still waits for the model: one card that
+    says the team never rang, and the call's own end later writes none and
+    keeps its outcome."""
+    server.loaded.clear()
+    port = Line(server)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+    caller = ringing(handler, port)
+    assert server.asked.wait(5)
+
+    assert handler.on_team_missed("s-1", left=True, rang=False) is True
+    server.loaded.set()
+    caller.join(5)
+    handler.on_call_ended("s-1")  # unanswered: no hangup of a caller we heard
+
+    [card] = session.scalars(select(Callback)).all()
+    assert card.phone == "+497215551234"
+    assert card.summary.startswith(SUMMARY_HUNG_UP)
+    assert the_call(session, "s-1").outcome == "callback"
+
+
 def test_the_ring_limit_counts_from_the_calls_arrival(
     session,  # noqa: F811
     tenant,  # noqa: F811
@@ -1126,12 +1174,14 @@ def test_the_ring_limit_counts_from_the_calls_arrival(
 
 def test_the_ring_limit_leaves_room_inside_the_dialplans_dial_timeout():
     """`voice` has to answer within the dial timeout, or the team rings
-    (rule 5); after the limit come the first sentence's audio and the reads."""
+    (rule 5). 4 s are left for what the limit does not count: the media
+    connection and the ear's opening before it, the first sentence's audio
+    after it (about 0.6 s for the greeting with Piper on the workbench)."""
     dialplan = (
         BASE.parent / "deploy" / "asterisk" / "conf" / "extensions.conf"
     ).read_text()
     [timeout] = re.findall(r"Dial\(WebSocket/voice/[^,]*,(\d+),", dialplan)
-    assert int(timeout) >= handler_module.RING_SECONDS + 3
+    assert int(timeout) >= handler_module.RING_SECONDS + 4
 
 
 def test_the_turns_of_a_call_send_none(

@@ -123,9 +123,12 @@ class Core:
         self.seen.append(("recording_stopped", session_id))
         return self.stopped
 
-    def on_team_missed(self, session_id: str, *, left: bool = False) -> bool:
+    def on_team_missed(
+        self, session_id: str, *, left: bool = False, rang: bool = True
+    ) -> bool:
         self.seen.append(("missed", session_id))
         self.left = left
+        self.rang = rang
         return self.card_written
 
     card_written = True
@@ -725,6 +728,29 @@ def test_the_missed_door_passes_on_a_caller_who_left(phone):
 
     assert (response.status_code, response.text) == (200, "noted")
     assert core.left is True
+    assert core.rang is True
+
+
+@pytest.mark.parametrize(("waited", "card"), [("4.999", False), ("6.2", True)])
+def test_a_caller_who_left_while_our_leg_rang_gets_a_card_that_no_team_rang(
+    phone, waited, card
+):
+    """`h` with `ai=1` (#1182): the caller hung up while `voice` held its
+    answer for the model. The same threshold on that leg's ringing, and the
+    card says the team never rang."""
+    client, core = phone
+
+    response = client.post(
+        f"/calls/{CALL}/missed?left=1&waited={waited}&ai=1", headers=basic(TOKEN)
+    )
+
+    assert (response.status_code, response.text) == (
+        200,
+        "noted" if card else "none",
+    )
+    assert (("missed", CALL) in core.seen) is card
+    if card:
+        assert (core.left, core.rang) == (True, False)
 
 
 @pytest.mark.parametrize(
@@ -1023,12 +1049,13 @@ def test_a_caller_who_leaves_before_the_team_answers_gets_a_card():
     assert missed[0] == "exten => missed,1,Set(HANDED=asked)"
     gone = _extension("h")
     assert _context_of("h") == _context_of("team") == _context_of("s") == "ai"
-    assert gone[0] == (
-        'exten => h,1,GotoIf($["${HANDED}" != "yes" | "${DIALSTATUS}" = "ANSWER"]?end)'
+    # First a caller gone while our own leg rang (#1182, the test below).
+    assert gone[1] == (
+        'same => n,GotoIf($["${HANDED}" != "yes" | "${DIALSTATUS}" = "ANSWER"]?end)'
     )
     # The time since the first team leg started (#1062), 0 when none did, and
     # empty (the card) when one did and left no stamp.
-    assert gone[1:4] == [
+    assert gone[2:5] == [
         'same => n,Set(WAITED=${IF($["${TRIED}" = ""]?0:)})',
         'same => n,GotoIf($["${RINGFROM}" = ""]?report)',
         "same => n,Set(WAITED=$[${STRFTIME(,,%s.%3q)} - ${RINGFROM}])",
@@ -1036,10 +1063,10 @@ def test_a_caller_who_leaves_before_the_team_answers_gets_a_card():
     # The same credentials, timeouts, POST and filter as `missed`.
     report = next(i for i, s in enumerate(gone) if "/missed" in s)
     reported = next(i for i, s in enumerate(missed) if "/missed" in s)
-    assert gone[4] == missed[1].replace("same => n,", "same => n(report),")
-    assert gone[5:report] == missed[2:reported]
+    assert gone[5] == missed[1].replace("same => n,", "same => n(report),")
+    assert gone[6:report] == missed[2:reported]
     assert gone[report] == missed[reported].replace(
-        "/missed,", "/missed?left=1&waited=${WAITED},"
+        "/missed,", "/missed?left=1&waited=${WAITED}${AILEG},"
     )
     assert (
         gone[report + 1]
@@ -1050,6 +1077,36 @@ def test_a_caller_who_leaves_before_the_team_answers_gets_a_card():
     for line in gone:
         if "Log(" in line:
             assert "CALLERID" not in line and "TARGET" not in line, line
+
+
+def test_a_caller_who_leaves_while_our_leg_rings_is_reported_too():
+    """#1182: `voice` holds its answer while the model loads, so a caller can
+    give up while the AI's own leg rings. Its Dial's status is CANCEL before
+    anything was handed on (HANDED empty); `h` reports it with `ai=1` and the
+    ringing since AIFROM, stamped right before that Dial, through the same
+    report. The caller hears ringing on that leg (`r`): the media channel
+    signals none of its own."""
+    steps = [s.strip() for s in _steps()]
+    dial = next(i for i, s in enumerate(steps) if "Dial(WebSocket/voice/" in s)
+    assert steps[dial - 1] == "same => n,Set(AIFROM=${STRFTIME(,,%s.%3q)})"
+    assert sum("Set(AIFROM=" in s for s in steps) == 1
+    options = steps[dial].split("Dial(", 1)[1].rstrip(")").split(",")[2]
+    assert "r" in options.split("S(")[0]
+    gone = _extension("h")
+    assert gone[0] == (
+        "exten => h,1,GotoIf("
+        '$["${HANDED}${DIALSTATUS}" = "CANCEL" & "${AIFROM}" != ""]?airang)'
+    )
+    branch = next(i for i, s in enumerate(gone) if "n(airang)" in s)
+    assert gone[branch:] == [
+        "same => n(airang),Set(WAITED=$[${STRFTIME(,,%s.%3q)} - ${AIFROM}])",
+        "same => n,Set(AILEG=&ai=1)",
+        "same => n,Goto(report)",
+    ]
+    # Behind the end of the report path, so only the branch reaches it, and
+    # nothing else sets AILEG.
+    assert gone[branch - 1] == "same => n(end),Hangup()"
+    assert [s for s in steps if "AILEG=" in s] == ["same => n,Set(AILEG=&ai=1)"]
 
 
 def test_the_ring_time_starts_once_right_before_the_first_team_leg():
@@ -1349,7 +1406,7 @@ def test_the_service_takes_the_ring_threshold_from_its_settings(its_database):
     the code; here 8 s instead of the default 5."""
     its_database.setattr(settings, "voice_left_min_ring_seconds", 8.0)
     its_database.setattr(
-        CallHandler, "on_team_missed", lambda self, sid, left=False: True
+        CallHandler, "on_team_missed", lambda self, sid, left=False, rang=True: True
     )
     voice = voice_from_settings()
 
