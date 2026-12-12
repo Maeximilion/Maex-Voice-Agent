@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
+from api.core.time import bound_clock, real_time
 from api.domain.status.hours import weekday_of
 from api.models import Call, Capacity, Reservation
 
@@ -40,7 +41,11 @@ class CapacityWindow:
     notice_minutes: int = 0
 
     def contains(self, at: datetime) -> bool:
-        return self.start <= at < self.end
+        # In the window's zone through `bound_clock`: a wish of the restaurant's
+        # clock and a stored UTC row read the clock changes alike, so check_slot
+        # and confirm count a time in the same turn (docs/24).
+        local = bound_clock(at.astimezone(self.start.tzinfo))
+        return self.start <= local < self.end
 
     def grid(self) -> list[datetime]:
         step = timedelta(minutes=self.slot_minutes)
@@ -157,8 +162,9 @@ def booked_guests(
             Reservation.tenant_id == tenant_id,
             or_(Reservation.status == "confirmed", live_draft),
             Reservation.deleted_at.is_(None),
-            Reservation.reserved_for >= min(w.start for w in windows),
-            Reservation.reserved_for < max(w.end for w in windows),
+            # Real times: a bound the spring change skips holds from the jump.
+            Reservation.reserved_for >= min(real_time(w.start) for w in windows),
+            Reservation.reserved_for < max(real_time(w.end) for w in windows),
         )
     )
     rows = session.execute(query).all()

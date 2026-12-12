@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from api.core.time import bound_clock, real_time
 from api.domain.calls import call_routing
+from api.domain.reservations.capacity import CapacityWindow
 from api.domain.status.mode import mode_at
 from api.domain.status.service import get_service_status
 from api.models import (
@@ -222,3 +223,48 @@ def test_bound_clock_reads_only_the_second_pass_in_utc() -> None:
     assert bound_clock(first) is first
     ordinary = datetime(2026, 11, 1, 2, 10, fold=1, tzinfo=BERLIN)
     assert bound_clock(ordinary) is ordinary
+
+
+def _turns() -> tuple[CapacityWindow, CapacityWindow]:
+    first = CapacityWindow(
+        datetime(2026, 10, 24, 22, 0, tzinfo=BERLIN),
+        datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN),
+        max_guests=20,
+        slot_minutes=15,
+    )
+    second = CapacityWindow(
+        datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN),
+        datetime(2026, 10, 25, 4, 0, tzinfo=BERLIN),
+        max_guests=20,
+        slot_minutes=15,
+    )
+    return first, second
+
+
+def test_a_wish_and_its_stored_row_fall_in_the_same_capacity_turn() -> None:
+    # 02:10 CET, second pass, as the wish (fold 1) and as the stored row (UTC):
+    # check_slot and confirm must count it in the same turn, the second one.
+    first, second = _turns()
+    for at in (
+        datetime(2026, 10, 25, 2, 10, fold=1, tzinfo=BERLIN),
+        _utc(2026, 10, 25, 1, 10),
+    ):
+        assert not first.contains(at), at
+        assert second.contains(at), at
+    # The first pass is in the first turn either way.
+    for at in (datetime(2026, 10, 25, 2, 10, tzinfo=BERLIN), _utc(2026, 10, 25, 0, 10)):
+        assert first.contains(at), at
+        assert not second.contains(at), at
+
+
+def test_a_capacity_turn_ending_in_the_spring_gap_ends_at_the_jump() -> None:
+    turn = CapacityWindow(
+        datetime(2026, 3, 28, 22, 0, tzinfo=BERLIN),
+        datetime(2026, 3, 29, 2, 30, tzinfo=BERLIN),
+        max_guests=20,
+        slot_minutes=15,
+    )
+    # 03:10 CEST (01:10Z) is after the jump, as a wish and as a stored row.
+    assert not turn.contains(datetime(2026, 3, 29, 3, 10, tzinfo=BERLIN))
+    assert not turn.contains(_utc(2026, 3, 29, 1, 10))
+    assert turn.contains(_utc(2026, 3, 29, 0, 50))
