@@ -331,12 +331,10 @@ def test_a_sold_out_part_is_said_in_the_splits_sentence(session, tenant_id, call
     assert say.index("die 23, Frühlingsrollen") < say.index(out["say"])
 
 
-def test_several_open_parts_say_every_statement_and_ask_one_question(
-    session, tenant_id, call_id
-):
-    """#1115: every part not taken is said, in order, with at most one
-    question in the whole sentence, at its end. A later part's question waits
-    in its position; the agent asks it next."""
+def test_several_open_parts_tell_first_and_ask_in_order(session, tenant_id, call_id):
+    """#1115: every part not taken is said. What tells comes first, what asks
+    after it, in order, so the sentence ends in a question; none is held back,
+    as a model keeps nothing of this result for the next turn (deep review)."""
     sell_out(session, tenant_id, "13")
     result = run(
         session,
@@ -347,10 +345,46 @@ def test_several_open_parts_say_every_statement_and_ask_one_question(
     )
 
     first, out, last = result.data["positions"]
-    say = result.data["say"]
-    assert say == f"{out['say']} {first['say']}"
-    assert say.count("?") == 1
-    assert "99" not in say and "99" in last["say"]
+    assert result.data["say"] == f"{out['say']} {first['say']} {last['say']}"
+
+
+def test_a_question_mark_in_the_guests_words_asks_nothing(session, tenant_id, call_id):
+    """#1115 review: the repeat carries the guest's words, "?" included; it
+    is told, so the missing number is still said and asked."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 23 ohne Zwiebeln? Geht das? Und die 99"},
+    )
+
+    first, missing = result.data["positions"]
+    assert "?" in first["wish"]["text"]
+    assert result.data["say"].endswith(missing["say"])
+
+
+@pytest.mark.parametrize(
+    ("query", "scope"),
+    [
+        ("die 13 mit Allergie und die 99", False),
+        # The allergy waits for its dishes and still lacks its ingredient.
+        ("die 23 und die 13 mit Allergie und die 99", True),
+    ],
+)
+def test_no_part_asks_beside_the_question_for_the_ingredient(
+    session, tenant_id, call_id, query, scope
+):
+    """#1115 deep review with Codex PR #139, P1: an allergy without its
+    ingredient makes the model ask what it is against; a part's question
+    beside it would have "Die 98." noted as the ingredient. It waits in its
+    position, as before #1115."""
+    result = run(session, tenant_id, call_id, "search_menu", {"query": query})
+
+    missing = result.data["positions"][-1]
+    assert missing["error_code"] == "not_found" and "99" in missing["say"]
+    assert "99" not in result.data["say"]
+    assert (SAY_ALLERGY_SCOPE in result.data["say"]) is scope
 
 
 def test_the_same_sold_out_dish_twice_is_said_once(session, tenant_id, call_id):
@@ -368,7 +402,8 @@ def test_the_same_sold_out_dish_twice_is_said_once(session, tenant_id, call_id):
 
 def test_an_open_part_asks_before_the_allergy_scope(session, tenant_id, call_id):
     """#1115 with #1082: a dish of the sentence is still open, so its question
-    comes first; the scope waits until every dish is known."""
+    comes first; the core still asks the scope (Maxi, 27.11.2026, #1067), last,
+    or nothing would ask it in the next turn (deep review)."""
     result = run(
         session,
         tenant_id,
@@ -379,8 +414,7 @@ def test_an_open_part_asks_before_the_allergy_scope(session, tenant_id, call_id)
 
     missing = result.data["positions"][0]
     assert result.data["allergy"]["text"] == "WICHTIG !!! Allergie: Erdnuss"
-    assert result.data["say"].endswith(missing["say"])
-    assert SAY_ALLERGY_SCOPE not in result.data["say"]
+    assert result.data["say"].endswith(f"{missing['say']} {SAY_ALLERGY_SCOPE}")
 
 
 def test_umgekehrte_reihenfolge(session, tenant_id, call_id):
@@ -476,14 +510,13 @@ def test_teil_ohne_treffer_behaelt_seinen_satz(session, tenant_id, call_id):
     assert result.data["say"].endswith(missing["say"])
 
 
-def test_nothing_clear_asks_only_the_first_open_part(session, tenant_id, call_id):
-    """Nothing clear to repeat: the first open part asks, the second waits."""
+def test_nothing_clear_asks_every_open_part(session, tenant_id, call_id):
+    """Nothing clear to repeat: each open part asks, one after the other."""
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 98 und die 99"}
     )
     first, second = result.data["positions"]
-    assert result.data["say"] == first["say"]
-    assert "99" in second["say"]
+    assert result.data["say"] == f"{first['say']} {second['say']}"
 
 
 def test_wiederholung_klingt_nicht_immer_gleich_ist_aber_reproduzierbar(

@@ -1614,6 +1614,32 @@ def test_mehrdeutig_mit_allergie_erst_die_wahl(session, tenant):
     assert _notes(session, order) == [None, "WICHTIG !!! Allergie: Erdnüsse"]
 
 
+def test_the_scope_after_a_dish_still_to_choose_is_asked_end_to_end(session, tenant):
+    """docs/24 (Codex PR #1082): a dish of the sentence still to choose is
+    asked first in the split's own sentence (#1115), the scope over all dishes
+    after it; the stand-in asks the scope again once the dish is chosen, and
+    the allergy goes onto every dish the answer names."""
+    _, turns = _bestellung(
+        session,
+        tenant,
+        "Die 23 und die 13 mit Erdnussallergie und eine Ente.",
+        "Die 47.",
+        "Fuer alle.",
+        "Ente.",
+    )
+
+    first = " ".join(turns[1].say)
+    assert first.index("Meinen Sie Nummer 47, Ente knusprig") < first.index(
+        SAY_ALLERGY_SCOPE
+    )
+    assert first.endswith(SAY_ALLERGY_SCOPE)
+    assert " ".join(turns[2].say) == SAY_ALLERGY_SCOPE
+    [order] = orders(session)
+    assert order.status == "confirmed"
+    assert [p[0] for p in positions(session, order)] == ["23", "13", "47"]
+    assert _notes(session, order) == ["WICHTIG !!! Allergie: Erdnuss"] * 3
+
+
 @pytest.mark.allergen_answers
 def test_mehrdeutig_mit_allergie_und_zutat_fragt_einmal(session, tenant):
     _, turns = _bestellung(
