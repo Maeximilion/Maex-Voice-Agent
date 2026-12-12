@@ -63,9 +63,9 @@ def real_time(local: datetime) -> datetime:
     """A wall time the spring change skips, moved to the jump: the first real
     time after it (02:30 on the spring night becomes 03:00 summer time, where a
     window ending or opening at 02:30 ends or opens). Any other time comes
-    back as it is. For what is said and reported, not for comparing: the
-    windows compare through `bound_clock`, which puts such a bound at the jump
-    already."""
+    back as it is. For a bound that leaves its zone: said, reported, sent to
+    SQL or measured in UTC. A wall-clock compare through `bound_clock` puts
+    such a bound at the jump already."""
     zone = local.tzinfo
     if zone is None or not skipped(local):
         return local
