@@ -450,3 +450,8 @@ def test_a_call_limit_window_to_midnight_holds_to_midnight(session, tenant_id) -
     # Sunday 2026-11-01, 23:59 CET.
     assert call_routing(session, tenant_id, _utc(2026, 11, 1, 22, 59)).call_limit == 3
     assert call_routing(session, tenant_id, _utc(2026, 11, 1, 23, 0)).call_limit == 1
+
+
+def test_a_naive_time_is_refused_by_a_capacity_turn() -> None:
+    with pytest.raises(ValueError):
+        _turns()[0].contains(datetime(2026, 10, 25, 2, 10))  # noqa: DTZ001

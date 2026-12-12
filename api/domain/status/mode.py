@@ -89,6 +89,8 @@ def window_holds(local: datetime, starts: time, ends: str, zone: tzinfo) -> bool
     column read as text ("24:00:00" is the next midnight). Compared in Python
     through `bound_clock`, not as `local.time()` in SQL, which drops the fold:
     a window ending in the repeated autumn hour would hold again (plan #1181 item 33)."""
+    # In `zone` itself: bounds and time compare by wall clock only as one object.
+    local = local.astimezone(zone)
     at = bound_clock(local)
     return datetime.combine(local.date(), starts, zone) <= at < _end(local, ends, zone)
 
