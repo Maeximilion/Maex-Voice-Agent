@@ -140,13 +140,12 @@ def create_callback(
         session,
         tenant_id=req.tenant_id,
         event_type=CALLBACK_CREATED,
-        # Vollständig, damit n8n den Rückruf ohne zweite Abfrage melden kann.
+        # Ids and the reason only: n8n reads the reason, number and text stay on the
+        # tablet (#1158 D2).
         payload={
             "callback_id": str(callback.id),
             "call_id": str(req.call_id),
-            "phone": phone,
             "reason": req.reason,
-            "summary": summary,
         },
     )
     session.commit()
@@ -281,9 +280,7 @@ def _add_open_order(
         payload={
             "callback_id": str(card.id),
             "call_id": str(card.call_id),
-            "phone": card.phone,
             "reason": pushed,
-            "summary": joined,
         },
     )
     session.add(

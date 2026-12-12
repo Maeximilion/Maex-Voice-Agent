@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.orm import Session
 
 from api.core.errors import NotFound
-from api.core.time import utcnow
+from api.core.time import real_time, utcnow
 from api.domain.reservations.spoken import WEEKDAYS
 from api.domain.status.hours import load_hours, next_opening, open_window_at
 from api.domain.status.mode import mode_at
@@ -60,7 +60,12 @@ def get_service_status(
     windows = {s: open_window_at(data, now, s, zone) for s in SERVICES}
     active = [w for w in (windows[s] for s in enabled) if w is not None]
     is_open = bool(active)
-    closes_at = max(closes for _, closes in active).astimezone(UTC) if is_open else None
+    # A close the spring change skips is reported at the jump, where it holds.
+    closes_at = (
+        real_time(max(closes for _, closes in active)).astimezone(UTC)
+        if is_open
+        else None
+    )
     pickup_open = windows[PICKUP] is not None
     delivery_open = windows[DELIVERY] is not None
 

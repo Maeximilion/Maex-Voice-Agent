@@ -195,3 +195,24 @@ def test_any_other_name_stays_on_the_chat_completions_server(monkeypatch):
 
     assert isinstance(client_from_settings(), ChatCompletionsLLM)
     assert isinstance(client_from_settings("mistral-small"), ChatCompletionsLLM)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda: ChatCompletionsLLM("http://host.docker.internal:8080/v1", "m"),
+        lambda: MessagesLLM("claude-haiku-5-5", "a-key"),
+    ],
+)
+def test_no_proxy_of_the_environment_stands_between_voice_and_its_model(
+    monkeypatch, make
+):
+    """VOICE_MODEL_HOSTS checks the model's host; a proxy variable would carry
+    callers' words to a host nobody listed (#1158)."""
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
+    llm = make()
+    try:
+        assert not llm._http._mounts
+    finally:
+        llm.close()

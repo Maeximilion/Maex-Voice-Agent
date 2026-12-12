@@ -211,7 +211,10 @@ def periods() -> list[tuple[str, str]]:
         ("Hinweis auf eine Allergie", allergy),
         (
             "Nummer und Anliegen eines Rückrufs",
-            f"{_days(s.retention_callback_days)} nach „Erledigt“",
+            # From "done" by the team; a card nobody marked done (an open one,
+            # or a duplicate migration 047 closed) counts from its creation.
+            f"{_days(s.retention_callback_days)} nach „Erledigt“, "
+            "sonst nach dem Eingang",
         ),
         (
             "Kunden mit ihren Adressen",

@@ -38,7 +38,7 @@ suggested the date, the staff only confirm it.
 import hashlib
 import uuid
 from dataclasses import asdict, dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -49,7 +49,7 @@ from sqlalchemy.orm import Session
 from api.config import settings
 from api.core import time as clock
 from api.core.errors import Conflict, InvalidInput, NotFound
-from api.core.time import business_day_bounds_utc
+from api.core.time import business_day_bounds_utc, real_time
 from api.domain.access.sessions import audit
 from api.domain.customers.phone import E164, costly, normalize_phone
 from api.domain.reservations.spoken import WEEKDAYS
@@ -669,7 +669,13 @@ def bookings_outside_hours(
     # The date's span: its business day plus the windows that held before the
     # change, which may start before or end after the cutoff (02:00 to 04:00,
     # 22:00 to 10:00). The query bounds come from this span, never a constant.
-    held_before = dinein(before or DayHours())
+    # Real instants, compared with stored rows whatever zone the session
+    # returns them in: a bound the spring change skips holds from the jump,
+    # as `open_window_at` reads it.
+    held_before = [
+        (real_time(a).astimezone(UTC), real_time(b).astimezone(UTC))
+        for a, b in dinein(before or DayHours())
+    ]
     span = [business_day_bounds_utc(day, zone), *held_before]
     rows = session.scalars(
         select(Reservation)

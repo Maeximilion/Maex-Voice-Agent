@@ -572,6 +572,10 @@ def checked_row(
                 "for example --suite reservations"
             )
         suite = "cases"
+    if report.get("picked") and suite in FULL_SUITES:
+        raise RecordError(
+            f"the run played picked cases: it cannot stand for the full suite {suite!r}"
+        )
     if not SUITE_RE.fullmatch(suite):
         raise RecordError(f"suite {suite!r}: lowercase letters, digits and dashes only")
     if tags and suite in FULL_SUITES:
@@ -1137,7 +1141,8 @@ EXAMPLE_CALL: dict[str, list[str]] = {
         "„Zweimal Nummer 25 Papaya-Salat.",
         "Macht 15 Euro 80, zur Abholung,",
         "auf den Namen Mueller. Es dauert",
-        "so ungefähr 30 Minuten.“",
+        "so ungefähr 30 Minuten.",
+        "Passt das so?“",
     ],
     "yes": ["„Ja, passt so.“"],
     "confirmed": ["„Ihre Bestellung auf den Namen", "Mueller ist aufgegeben. …“"],

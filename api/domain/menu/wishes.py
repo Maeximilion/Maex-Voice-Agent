@@ -1383,8 +1383,54 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish | None:
     tokens, words = _tokens(text)
     named = _allergy_words(words)
     if named:
+        plain = _clean(_without_fillers(text).strip())
+        plain_tokens, plain_words = _tokens(plain)
+        plain_named = _allergy_words(plain_words)
+        # Kept as said when the filler's "kein" made an allergy word
+        # ("Laktose vertrage ich, kein Problem, aber Nuesse nicht"), also next
+        # to another one that stays (Codex PR #1228).
+        if len(plain_named) == len(named):
+            text, tokens, words, named = plain, plain_tokens, plain_words, plain_named
         return _with_allergy(text, tokens, words, named, groups)
     return _classify(text, groups)
+
+
+# A clause that is only a filler ("Keine Ahnung, ich habe eine
+# Erdnussallergie", "..., keinen blassen Schimmer, ...") is no removal and no
+# allergen, next to an allergy (docs/24, own review of the #252 follow-up).
+# Only a clause of its own: "keine Ahnung ob das geht" and "keine Idee
+# Knoblauch" are read as before.
+# shortcut: closed list; add a word when the call log shows a filler on a note.
+_FILLER = re.compile(
+    r"\bkein(?:e|en)?\s+(?:blasse[nr]?\s+)?"
+    r"(?:ahnung|plan|schimmer|sorge|sorgen|problem)\b",
+    re.IGNORECASE,
+)
+_MARKS = ",.;!?"
+
+
+def _without_fillers(text: str) -> str:
+    """`text` without each `_FILLER` that stands between marks or the ends of
+    the text, and the marks behind it. The bounds are checked here, not in the
+    pattern, which would start with a repetition (CodeQL py/polynomial-redos)."""
+    kept: list[str] = []
+    at = 0
+    for found in _FILLER.finditer(text):
+        before, after = found.start(), found.end()
+        while before and text[before - 1].isspace():
+            before -= 1
+        while after < len(text) and text[after].isspace():
+            after += 1
+        if (before and text[before - 1] not in _MARKS) or (
+            after < len(text) and text[after] not in _MARKS
+        ):
+            continue
+        while after < len(text) and text[after] in _MARKS:
+            after += 1
+        kept.append(text[at : found.start()])
+        at = after
+    kept.append(text[at:])
+    return " ".join(kept)
 
 
 def kitchen_note(removal: str | None, allergy: str) -> str:
@@ -1750,7 +1796,7 @@ def _with_allergy(
     comes before the phrase is classified on its own. Only removals stay next
     to an allergy: after the allergy on the kitchen note, or in `note` while
     the agent still asks what the allergy is against. An addition next to an
-    allergy is not taken yet (docs/01_STATUS.md). The ingredient is read from
+    allergy is not taken (#1119 item M). The ingredient is read from
     the whole text without the removal after it, so a list that begins before
     the phrase keeps all of it ("Milch, Ei und Nussallergie"); a removal said
     right before it may be listed as an allergy too, the safe side.
@@ -1837,6 +1883,16 @@ def _with_allergy(
             kind="allergy",
             note=removal,
         )
+    # A plain "kein X" behind the allergy goes to the kitchen as said, with
+    # the allergy, as the "gegen" reader already keeps it ("allergisch gegen
+    # Erdnuesse, kein Sesam"; Maxi, 12.12.2026).
+    known = set(_words(ingredient))
+    keins = [c for c in _kein_behind(text) if not set(_words(c)[1:]) <= known]
+    longer = ", ".join([ingredient, *keins])
+    # The removal said with it stays on the note too (`kitchen_note`).
+    room = NOTE_MAX - (len(removal) + 2 if removal else 0)
+    if len(ALLERGY_NOTE.format(ingredient=longer)) <= room:
+        ingredient = longer
     return Wish(
         text=kitchen_note(removal, ALLERGY_NOTE.format(ingredient=ingredient)),
         kind="allergy",
@@ -1861,6 +1917,114 @@ _THEIRS = re.compile(
 _MAY_GO_ON = (
     frozenset({"gegen", "auf", "wegen", "ich", "wir"}) | _PERSONS | _CHILDREN | _OTHERS
 )
+
+
+# What a plain "kein X" clause behind an allergy may not hold: another
+# person or a new clause ("..., kein Sesam, und mein Mann ..."), an order or
+# denial verb, a word that names nothing ("keine Ahnung"). No word tells a
+# question from a wish here (AGENTS.md, #798): an ingredient question ends as
+# the dish's kitchen note anyway (Maxi, 01.12.2026).
+_NOT_PLAIN = _MAY_GO_ON | _POSSESSIVES | _ORDER_VERBS | _DENIAL_VERBS | _NOT_A_PIECE
+# What the note guard reads as a promise about the dish ("keine Spuren",
+# "erdnussfrei", "garantiert"): such a clause is not put on the note.
+# shortcut: the stems of `guards._SAFE` and `_ALWAYS`, which the domain may
+# not import; keep them in step when the guard learns a new one.
+_PROMISE = re.compile(
+    r"frei$|^(?:spuren|kontamination|kreuzkontakt|kontakt|garantier|hundertprozent"
+    r"|getrennt|unbedenklich|bedenkenlos|eigene)"
+)
+# Where a "kein X" clause ends: a closing word ("kein Sesam, danke", "...
+# das wars"), "bitte", or an addition or swap, which is no word for the
+# allergy note: its price would be lost ("kein Sesam und mit Nudeln", Codex
+# PR #1232).
+_CLAUSE_STOPS = (_AFTER_DENIAL - {"oder"}) | {"bitte"} | _ADD | _INSTEAD | _SWAP
+_AND = frozenset({"und", "oder", "sowie"})
+
+
+def _kein_behind(text: str) -> list[str]:
+    """The plain "kein X" clauses said behind the first allergy word, as
+    said: "Erdnussallergie, kein Sesam" -> ["kein Sesam"]. Each "kein" is
+    judged on its own. It counts only when it opens its clause: behind a
+    comma, a sentence end, an allergy word that is not "vertrage" (whose
+    object it is), or a clause taken right before it ("kein Sesam und keine
+    Mandeln"). Its clause ends at a comma, a sentence end, a closing word, a
+    joiner before something new (an article, a number, an allergy phrase,
+    another "kein"), as a removal does (`_removal_inside`). One that names
+    a person, an allergy word, a number, a promise or nothing is none."""
+    tokens, words = _tokens(text)
+    named = _allergy_words(words)
+    found: list[str] = []
+    taken = -1  # where the clause taken last ends
+    j = named[0] + 1 if named else len(words)
+
+    def sentence_between(i: int, k: int) -> bool:
+        return (
+            _SENTENCE_END.search(text, tokens[i].end(), tokens[k].start()) is not None
+        )
+
+    while j < len(words):
+        if words[j] not in _KEIN:
+            j += 1
+            continue
+        back = j - 1
+        while back > named[0] and words[back] in _CONNECTORS:
+            back -= 1
+        opens = (
+            "," in words[back + 1 : j]
+            or sentence_between(back, j)
+            or back + 1 == taken
+            or (back in named and not words[back].startswith(("vertrag", "vertraeg")))
+        )
+        end, joined, of_allergy = j + 1, False, False
+        while end < len(words) and not (
+            words[end] == ","
+            or words[end] in _CLAUSE_STOPS
+            or sentence_between(end - 1, end)
+        ):
+            # An allergy word in its own words is what the "kein" speaks of
+            # ("keine richtige Allergie"); behind a joiner it is a new phrase
+            # ("keine Cashews und auch eine Sesamallergie").
+            if _is_allergy(words[end]):
+                of_allergy = not joined
+                end = max(_phrase_start(words, end), j + 1)
+                break
+            joined |= words[end] in _AND
+            follows = words[end + 1] if end + 1 < len(words) else ""
+            if words[end] in _AND and (
+                follows in _KEIN
+                or follows in _AFTER_REMOVAL
+                or follows in _CLAUSE_STOPS
+                or follows.isdigit()
+                or parse_cardinal(follows) is not None
+            ):
+                break
+            end += 1
+        while end > j + 1 and words[end - 1] in _AND | _LIST_MODIFIERS:
+            end -= 1
+        clause = words[j:end]
+        noun = _noun_after(words, j + 1, words[j])
+        said = text[tokens[j].start() : tokens[end - 1].end()]
+        # A clause whose sentence ends in a question mark is left as before.
+        mark = _SENTENCE_END.search(text, tokens[j].start())
+        if (
+            opens
+            and (mark is None or mark.group() != "?")
+            and not of_allergy
+            and noun < end
+            and not _NOT_PLAIN & set(clause)
+            and not any(
+                _allergy_word(w)
+                or _PROMISE.search(w)
+                or w.isdigit()
+                or parse_cardinal(w) is not None
+                for w in clause
+            )
+            and not _FILLER.match(said)
+        ):
+            found.append(said[0].lower() + said[1:])
+            taken = end
+        j = end
+    return found
 
 
 def _unglued(clause: str) -> str:

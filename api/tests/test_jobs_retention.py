@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from api.config import Settings, settings
 from api.domain.calls import recordings
-from api.jobs.retention import purge
+from api.jobs.retention import MIGRATION_CLOSED, purge
 from api.models import (
     Address,
     AuditLog,
@@ -30,6 +30,7 @@ from api.models import (
     Reservation,
     Tenant,
 )
+from api.tests.test_commands import REPO_ROOT as ROOT
 from api.tests.test_domain_draft_order import _tenant, item
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -554,6 +555,30 @@ def test_callback_loses_phone_and_summary_90_days_after_done(session, tenant_id)
     assert counts["callbacks"] == 1
 
 
+def test_a_duplicate_closed_by_migration_047_counts_from_its_creation(
+    session, tenant_id
+):
+    """#1158 D3: migration 047 closed duplicate open cards with `done_at =
+    now()`; nobody marked them done, so their period runs from the creation, on
+    a stack that ran 047 late too. A team's "Erledigt" still restarts it."""
+    closed = _callback(session, tenant_id, done_at=NOW - 1 * DAY)
+    closed.created_at, closed.done_by = NOW - 91 * DAY, MIGRATION_CLOSED
+    by_team = _callback(session, tenant_id, done_at=NOW - 1 * DAY)
+    by_team.created_at, by_team.done_by = NOW - 91 * DAY, "team"
+    session.commit()
+
+    counts = purge(session, NOW)
+
+    assert _fresh(session, closed).phone == ""
+    assert _fresh(session, by_team).phone == "+497215551234"
+    assert counts["callbacks"] == 1
+
+
+def test_the_migration_mark_is_the_one_047_writes():
+    text = (ROOT / "db/migrations/versions/047_callbacks_open_per_call.py").read_text()
+    assert f'CLOSED_BY = "{MIGRATION_CLOSED}"' in text
+
+
 def test_open_callback_loses_phone_and_summary_90_days_after_creation(
     session, tenant_id
 ):
@@ -617,6 +642,35 @@ def test_unsent_payload_goes_after_30_days_and_is_never_sent_without_it(
     assert "phone" not in _fresh(session, failed).payload
     assert _fresh(session, recent).payload == PAYLOAD
     assert counts["outbox_payloads"] == 2
+
+
+def test_an_unsent_callback_event_with_nothing_to_thin_still_fails_after_30_days(
+    session, tenant_id
+):
+    """A `callback.created` holds only what thinning keeps (#1158): it still
+    leaves the queue at 30 days, as every unsent event does. A failed one with
+    nothing to thin is no count."""
+    payload = {"callback_id": str(uuid.uuid4()), "call_id": str(uuid.uuid4())}
+    events = [
+        OutboxEvent(
+            tenant_id=tenant_id,
+            event_type="callback.created",
+            payload={**payload, "reason": "out_of_scope"},
+            status=status,
+            created_at=NOW - 31 * DAY,
+        )
+        for status in ("pending", "failed")
+    ]
+    session.add_all(events)
+    session.commit()
+
+    counts = purge(session, NOW)
+
+    stuck, failed = (_fresh(session, event) for event in events)
+    assert stuck.status == "failed" and "30" in stuck.last_error
+    assert stuck.payload == {**payload, "reason": "out_of_scope"}
+    assert failed.last_error is None
+    assert counts["outbox_payloads"] == 1
 
 
 def test_event_row_goes_after_90_days(session, tenant_id):

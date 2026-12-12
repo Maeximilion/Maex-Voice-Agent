@@ -27,6 +27,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
+from api.core.time import bound_clock, real_time, skipped
 from api.domain.status.hours import weekday_of
 from api.models import Call, Capacity, Reservation
 
@@ -40,13 +41,22 @@ class CapacityWindow:
     notice_minutes: int = 0
 
     def contains(self, at: datetime) -> bool:
-        return self.start <= at < self.end
+        # In the window's zone through `bound_clock`: a wish of the restaurant's
+        # clock and a stored UTC row read the clock changes alike, so check_slot
+        # and confirm count a time in the same turn (plan #1181 item 33).
+        if at.tzinfo is None:
+            raise ValueError("naive datetime: times are only read with a zone")
+        local = bound_clock(at.astimezone(self.start.tzinfo))
+        return self.start <= local < self.end
 
     def grid(self) -> list[datetime]:
+        # Wall-clock steps: each wall time once, the repeated autumn hour at
+        # its first pass; a time the spring change skips is no slot.
         step = timedelta(minutes=self.slot_minutes)
         slots, cursor = [], self.start
         while cursor < self.end:
-            slots.append(cursor)
+            if not skipped(cursor):
+                slots.append(cursor)
             cursor += step
         return slots
 
@@ -157,8 +167,9 @@ def booked_guests(
             Reservation.tenant_id == tenant_id,
             or_(Reservation.status == "confirmed", live_draft),
             Reservation.deleted_at.is_(None),
-            Reservation.reserved_for >= min(w.start for w in windows),
-            Reservation.reserved_for < max(w.end for w in windows),
+            # Real times: a bound the spring change skips holds from the jump.
+            Reservation.reserved_for >= min(real_time(w.start) for w in windows),
+            Reservation.reserved_for < max(real_time(w.end) for w in windows),
         )
     )
     rows = session.execute(query).all()

@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from api.core.time import bound_clock, real_time
 from api.models import OpeningHours, SpecialDay
 
 Window = tuple[datetime, datetime]
@@ -100,9 +101,10 @@ def open_window_at(
 ) -> Window | None:
     """Das Fenster, in dem now liegt. Prüft auch den Vortag, weil Fenster über Mitternacht reichen."""
     local = now.astimezone(zone)
+    at = bound_clock(local)
     for day in (local.date() - timedelta(days=1), local.date()):
         for opens, closes in windows_for_day(data, day, service, zone):
-            if opens <= local < closes:
+            if opens <= at < closes:
                 return opens, closes
     return None
 
@@ -115,6 +117,7 @@ def next_opening(
     days: int = LOOKAHEAD_DAYS,
 ) -> datetime | None:
     local = now.astimezone(zone)
+    at = bound_clock(local)
     candidates: list[datetime] = []
     for offset in range(days + 1):
         day = local.date() + timedelta(days=offset)
@@ -122,8 +125,8 @@ def next_opening(
             candidates.extend(
                 opens
                 for opens, _ in windows_for_day(data, day, service, zone)
-                if opens > local
+                if opens > at
             )
         if candidates:
-            return min(candidates)
+            return real_time(min(candidates))
     return None

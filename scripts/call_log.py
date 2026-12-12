@@ -31,6 +31,7 @@ import math
 import os
 import re
 import secrets
+import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass
@@ -845,6 +846,34 @@ def _load_known(path: Path) -> dict[str, dict[str, str]]:
     return known
 
 
+# NTFS ignores the file mode; the tests switch this to reach the ACL path.
+_WINDOWS = os.name == "nt"
+
+
+def _owner_only_acl(path: Path) -> None:
+    """On NTFS the file mode only toggles the read-only flag; access follows
+    the ACL inherited from the folder. Drop the inherited entries and grant
+    the current user alone full control (no admin needed on one's own file;
+    os.replace keeps the ACL). A failure stops the write: call data never
+    goes into a file other accounts can read."""
+    # shortcut: the empty copy carries the folder's ACL for the moment icacls
+    # runs, and a handle another account opens then survives the change; a
+    # copy born private needs CreateFileW with a security descriptor, worth it
+    # once the log sits in a folder other accounts can list (docs/24).
+    user = os.environ.get("USERNAME", "")
+    domain = os.environ.get("USERDOMAIN", "")
+    if not user:
+        raise OSError("USERNAME not set, cannot restrict the file to its owner")
+    account = f"{domain}\\{user}" if domain else user
+    done = subprocess.run(
+        ["icacls", str(path), "/inheritance:r", "/grant:r", f"{account}:F"],
+        capture_output=True,
+    )
+    # OSError: the callers already turn it into a clean message, not a trace.
+    if done.returncode:
+        raise OSError(f"icacls could not restrict {path} (exit {done.returncode})")
+
+
 def _replace(path: Path, text: str, encoding: str = "utf-8") -> None:
     """Write a copy next to it first, then swap: a run that breaks off (disk
     full, power gone) leaves no empty or half file behind."""
@@ -857,6 +886,8 @@ def _replace(path: Path, text: str, encoding: str = "utf-8") -> None:
         tmp.unlink(missing_ok=True)
         tmp.touch(mode=0o600)
         os.chmod(tmp, mode)
+        if _WINDOWS:
+            _owner_only_acl(tmp)
         tmp.write_text(text, encoding=encoding)
         os.replace(tmp, path)
     except BaseException:

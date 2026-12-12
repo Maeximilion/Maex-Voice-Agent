@@ -27,6 +27,8 @@ TEAM_PHONE_FORM = re.compile(r"^\+[1-9][0-9]{6,14}$")
 
 # Upper limit of every deletion period in days (api/jobs/retention.py).
 MAX_RETENTION_DAYS = 3660
+# The model hosts `voice` takes by default: the workbench's own model server.
+VOICE_MODEL_HOSTS = "localhost,127.0.0.1,::1,host.docker.internal"
 
 
 class Settings(BaseSettings):
@@ -109,6 +111,13 @@ class Settings(BaseSettings):
     # of a call is unknown and stays empty; 0 is a price (a local model).
     llm_input_cents_per_mtok: int | None = Field(default=None, ge=0)
     llm_output_cents_per_mtok: int | None = Field(default=None, ge=0)
+    # The model hosts `voice` may send real callers' words to: bare host names,
+    # comma separated, no scheme or port; checked in every ENV (#1158 V2, C2;
+    # Maxi 2026-12-12). The default names the workbench's own model server
+    # only; a hosted model's host (a `claude-*` model's is api.anthropic.com) is
+    # listed once its EU path and DPA exist (docs/09 U8). Any other host keeps
+    # `voice` down: the dialplan rings the team (docs/20 §5).
+    voice_model_hosts: str = VOICE_MODEL_HOSTS
     # Prices of the voice layer (docs/20 §7, §9, T-10.6), integer cents: the ear
     # per hour of audio, the mouth per million characters, a transfer leg per
     # hour. Without one the cost of a phone call is unknown and stays empty; 0
@@ -246,6 +255,15 @@ class Settings(BaseSettings):
         """`NAME=` in .env is the switch's default, off, not a start failure
         (#1133). Any other word still goes through the strict bool parsing."""
         return False if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("voice_model_hosts", mode="before")
+    @classmethod
+    def _blank_list_is_the_default(cls, value: Any) -> Any:
+        """`VOICE_MODEL_HOSTS=` is the default list, not a voice that refuses
+        even the workbench's own model."""
+        return (
+            VOICE_MODEL_HOSTS if isinstance(value, str) and not value.strip() else value
+        )
 
     @model_validator(mode="after")
     def _outbox_rows_outlive_their_payloads(self) -> Self:

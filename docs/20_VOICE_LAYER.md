@@ -47,7 +47,7 @@ caller → telephone network → access (test: the pilot's router as PBX · oper
 
 | Piece | Runs as | Place |
 |---|---|---|
-| Registration, dialplan, media | Compose service `asterisk` (22.12.0, built from the official source tarball in `deploy/asterisk/image/`, base image pinned by digest and every source by checksum, #775; not older, §11: 22.11.0 can crash after a failed media connection, #768; the dialplan still asks `voice` at `/media/ready` before it dials it, which rings the team sooner when `voice` is down), profile `voice`; built (T-1.11) | `deploy/asterisk/conf/`, rendered by `deploy/asterisk/render.sh` |
+| Registration, dialplan, media | Compose service `asterisk` (22.12.0, built from the official source tarball in `deploy/asterisk/image/`, base image pinned by digest and every source by checksum, #775; with libsrtp, so `res_srtp` runs for a trunk that encrypts its media, #1158 V3; not older, §11: 22.11.0 can crash after a failed media connection, #768; the dialplan still asks `voice` at `/media/ready` before it dials it, which rings the team sooner when `voice` is down), profile `voice`; built (T-1.11) | `deploy/asterisk/conf/`, rendered by `deploy/asterisk/render.sh` |
 | Voice process | Compose service `voice`, the API's image with the speech engines (target `voice` of `api/Dockerfile`), one worker, profile `voice`; built (T-1.11) | `api/telephony/app.py` |
 | WebSocket endpoint, dialplan callback | inside `voice`: `/media`, `/media/ready` (asked before `/media` is dialled, #768), `/team` (the team number for the dialplan's own legs, #835), `/calls/{id}/ending`, `/calls/{id}/missed` and `/calls/{id}/recording/stop`; built (T-1.11, T-10.8, T-11.3) | `api/telephony/router.py` |
 | Media protocol of Asterisk and the line on it | built (T-1.11) | `api/telephony/adapters/asterisk.py` |
@@ -635,7 +635,7 @@ Built with T-1.11: the tenant is `TENANT_NAME` (exactly one of that name in the 
 telephone's own number; `VOICE_EAR` and `VOICE_MOUTH` (`whisper` and `piper`, the engines of T-10.5, or `fake`, the drill
 pair, refused outside dev and test); `VOICE_EAR_DEVICE` (`cuda` or `cpu`); `VOICE_MOUTH_VOICE`
 (the voice's file, D4; empty for the adapter's own, `thorsten` medium); `VOICE_SILENCE_SECONDS` (8, an assumption); `VOICE_LEFT_MIN_RING_SECONDS` (5, 0 to 30, Maxi's decision, #1062: the ringing a caller who left before a team leg answered needs for a card). `voice` does not
-start without any of them, without a model (`LLM_*`), or with the team on its own number. `LLM_WARM_UP_AFTER_SECONDS` (0, off; #1105)
+start without any of them, without a model (`LLM_*`), with a model whose host is not in `VOICE_MODEL_HOSTS` (bare host names; default `localhost,127.0.0.1,::1,host.docker.internal`, the workbench's own model server; checked in every `ENV`, and the model clients take no proxy from the environment, #1158), or with the team on its own number. `LLM_WARM_UP_AFTER_SECONDS` (0, off; #1105)
 wakes a model server of our own at the start of a call the AI takes, once the model has not
 answered for that long (§4): two minutes less than the server's idle time. A model that answered
 within the setting then stays awake for at least two minutes of the call, which covers the greeting

@@ -22,7 +22,7 @@ ARG PJPROJECT_VERSION=2.17
 ARG PJPROJECT_SHA256=04b2eb1f0f01aa0ad1945b167171843448a51aa6b7c3e806496d434f13a112b7
 RUN apk add --no-cache build-base linux-headers bsd-compat-headers bash patch \
         bzip2 curl perl libedit-dev jansson-dev libxml2-dev sqlite-dev \
-        util-linux-dev openssl-dev curl-dev unbound-dev
+        util-linux-dev openssl-dev curl-dev unbound-dev libsrtp-dev
 WORKDIR /src
 RUN curl -fsSL -o asterisk.tar.gz \
         "https://downloads.asterisk.org/pub/telephony/asterisk/releases/asterisk-${ASTERISK_VERSION}.tar.gz" \
@@ -72,11 +72,12 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # the dialplan's CURL(); busybox, musl-utils (getent) and gettext-envsubst give
 # render.sh its tools. unbound-libs: res_resolver_unbound, without which PJSIP
 # looks up no SRV records and a trunk reached by them gets no team leg
-# (render.sh, docs/20 §3). Left out against the vendor image, as nothing here
-# loads them: ODBC, PostgreSQL, LDAP, Lua, Speex, Opus, fax, SRTP, Bluetooth and
+# (render.sh, docs/20 §3). libsrtp: res_srtp, so a trunk that encrypts its media
+# can be used (#1158 V3, T-10.12). Left out against the vendor image, as nothing
+# here loads them: ODBC, PostgreSQL, LDAP, Lua, Speex, Opus, fax, Bluetooth and
 # console channels.
 RUN apk add --no-cache libedit jansson libxml2 sqlite-libs libuuid libcurl \
-        unbound-libs libssl3 libcrypto3 libstdc++ libgcc curl ca-certificates \
+        unbound-libs libsrtp libssl3 libcrypto3 libstdc++ libgcc curl ca-certificates \
         musl-utils gettext-envsubst \
     && addgroup -S -g 1000 asterisk \
     && adduser -S -D -H -u 1000 -G asterisk -h /var/lib/asterisk asterisk

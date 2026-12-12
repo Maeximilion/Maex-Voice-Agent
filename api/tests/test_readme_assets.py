@@ -371,6 +371,14 @@ def test_a_tagged_run_needs_a_suite_of_its_own(tmp_path: Path) -> None:
     assert [r.suite for r in ra.read_eval_history(path)] == ["reservations"]
 
 
+def test_a_run_of_picked_cases_needs_a_suite_of_its_own(tmp_path: Path) -> None:
+    path = tmp_path / "eval_history.csv"
+    with pytest.raises(ra.RecordError, match="picked cases"):
+        ra.record_report(report(picked=True), "cases", path=path)
+    ra.record_report(report(picked=True), "picks", path=path)
+    assert [r.suite for r in ra.read_eval_history(path)] == ["picks"]
+
+
 def test_recording_the_same_report_twice_keeps_one_row(tmp_path: Path) -> None:
     path = tmp_path / "eval_history.csv"
     first = ra.record_report(report(), None, path=path)
