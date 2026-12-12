@@ -629,3 +629,64 @@ def test_a_warning_of_the_stack_is_listed_once_among_the_findings(
     assert answer.status_code == 200, answer.text
     # Once in the stack's report, once among the review's findings.
     assert answer.text.count(said) == 2
+
+
+def test_a_default_in_a_group_that_is_not_required_is_flagged():
+    """Sizes that came back optional are never asked for on the phone."""
+    draft = review.Draft(
+        [review.Item(number="47", name="Curry", category="Currys", price="11,50")],
+        [
+            review.Option("47", "Größe", "klein", "0,00", default=True),
+            review.Option("47", "Größe", "groß", "3,40"),
+            review.Option("47", "Fleisch", "Huhn", "0,00", default=True, required=True),
+            review.Option("47", "Fleisch", "Ente", "2,00", required=True),
+        ],
+    )
+
+    found = review.check(draft)
+
+    assert found.options == {
+        0: [
+            "Warning: this group has a default but is not required, so the guest "
+            "is never asked: tick required, or untick the default."
+        ]
+    }
+
+
+def test_a_spread_option_joins_a_required_group_as_required():
+    draft = review.Draft(
+        [
+            review.Item(number="21", name="Margherita", category="Pizza", price="8,00"),
+            review.Item(number="22", name="Salami", category="Pizza", price="9,00"),
+        ],
+        [review.Option("21", "Größe", "normal", "0,00", default=True, required=True)],
+    )
+
+    added = review.spread(draft, "Pizza", "größe", "Familie", "6,00")
+
+    assert added == 2
+    assert [(o.number, o.option, o.required) for o in draft.options] == [
+        ("21", "normal", True),
+        ("21", "Familie", True),
+        ("22", "Familie", False),
+    ]
+
+
+def test_the_stacks_message_on_a_whole_group_is_placed_on_its_first_row():
+    draft = review.Draft(
+        [review.Item(number="07", name="Curry", category="Currys", price="11,50")],
+        [
+            review.Option("07", "Extras", "Tofu", "1,50"),
+            review.Option("07", "Größe", "klein", "0,00", required=True),
+            review.Option("07", "Größe", "groß", "3,40", required=True),
+        ],
+    )
+    message = (
+        "item_options.csv: 7/Größe: Pflichtgruppe braucht genau einen Default, hat 0"
+    )
+
+    found = review.check(draft, errors=[message])
+
+    assert found.errors == 1
+    assert found.general == []
+    assert message in found.options[1]
