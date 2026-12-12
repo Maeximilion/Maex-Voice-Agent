@@ -1886,9 +1886,12 @@ def _with_allergy(
     # A plain "kein X" behind the allergy goes to the kitchen as said, with
     # the allergy, as the "gegen" reader already keeps it ("allergisch gegen
     # Erdnuesse, kein Sesam"; Maxi, 12.12.2026).
-    keins = [c for c in _kein_behind(text) if fold(c) not in fold(ingredient)]
+    known = set(_words(ingredient))
+    keins = [c for c in _kein_behind(text) if not set(_words(c)[1:]) <= known]
     longer = ", ".join([ingredient, *keins])
-    if len(ALLERGY_NOTE.format(ingredient=longer)) <= NOTE_MAX:
+    # The removal said with it stays on the note too (`kitchen_note`).
+    room = NOTE_MAX - (len(removal) + 2 if removal else 0)
+    if len(ALLERGY_NOTE.format(ingredient=longer)) <= room:
         ingredient = longer
     return Wish(
         text=kitchen_note(removal, ALLERGY_NOTE.format(ingredient=ingredient)),
@@ -1919,62 +1922,102 @@ _MAY_GO_ON = (
 # What a plain "kein X" clause behind an allergy may not hold: another
 # person or a new clause ("..., kein Sesam, und mein Mann ..."), an order or
 # denial verb, a word that names nothing ("keine Ahnung"), a question ("ist
-# da kein Sesam drin"), or what the note guard reads as a promise ("keine
-# Spuren", `guards._SAFE`).
+# da kein Sesam drin").
 _NOT_PLAIN = (
     _MAY_GO_ON | _POSSESSIVES | _ORDER_VERBS | _DENIAL_VERBS | _NOT_A_PIECE
-) | {"ist", "drin", "spuren", "kontamination", "kreuzkontakt", "kontakt"}
+) | {"drin"}
+# What the note guard reads as a promise about the dish ("keine Spuren",
+# "erdnussfrei", "garantiert"): such a clause is not put on the note.
+# shortcut: the stems of `guards._SAFE` and `_ALWAYS`, which the domain may
+# not import; keep them in step when the guard learns a new one.
+_PROMISE = re.compile(
+    r"frei$|^(?:spuren|kontamination|kreuzkontakt|kontakt|garantier|hundertprozent"
+    r"|getrennt|unbedenklich|bedenkenlos|eigene)"
+)
+# Where a "kein X" clause ends: a closing word ("kein Sesam, danke", "...
+# das wars") or "bitte".
+_CLAUSE_STOPS = (_AFTER_DENIAL - {"oder"}) | {"bitte"}
+_AND = frozenset({"und", "oder", "sowie"})
 
 
 def _kein_behind(text: str) -> list[str]:
     """The plain "kein X" clauses said behind the first allergy word, as
-    said: "Erdnussallergie, kein Sesam" -> ["kein Sesam"]. Only a "kein"
-    that opens its clause, behind a comma or right behind an allergy word
-    but not as the object of "vertrage"; the clause runs to the sentence
-    end or to the next comma no other "kein" follows. One that names a
-    person, an allergy word, a number or nothing is no plain clause."""
+    said: "Erdnussallergie, kein Sesam" -> ["kein Sesam"]. Each "kein" is
+    judged on its own. It counts only when it opens its clause: behind a
+    comma, a sentence end, an allergy word that is not "vertrage" (whose
+    object it is), or a clause taken right before it ("kein Sesam und keine
+    Mandeln"). Its clause ends at a comma, a sentence end, a closing word, a
+    joiner before something new (an article, a number, an allergy phrase,
+    another "kein"), as a removal does (`_removal_inside`). One that names
+    a person, an allergy word, a number, a promise or nothing is none."""
     tokens, words = _tokens(text)
     named = _allergy_words(words)
     found: list[str] = []
+    taken = -1  # where the clause taken last ends
     j = named[0] + 1 if named else len(words)
+
+    def sentence_between(i: int, k: int) -> bool:
+        return (
+            _SENTENCE_END.search(text, tokens[i].end(), tokens[k].start()) is not None
+        )
+
     while j < len(words):
         if words[j] not in _KEIN:
             j += 1
             continue
-        back, comma = j - 1, False
+        back = j - 1
         while back > named[0] and words[back] in _CONNECTORS:
-            comma |= words[back] == ","
             back -= 1
-        opens = comma or (
-            back in named and not words[back].startswith(("vertrag", "vertraeg"))
+        opens = (
+            "," in words[back + 1 : j]
+            or sentence_between(back, j)
+            or back + 1 == taken
+            or (back in named and not words[back].startswith(("vertrag", "vertraeg")))
         )
-        end = j + 1
-        while end < len(words) and not _SENTENCE_END.search(
-            text, tokens[end - 1].end(), tokens[end].start()
+        end, joined, of_allergy = j + 1, False, False
+        while end < len(words) and not (
+            words[end] == ","
+            or words[end] in _CLAUSE_STOPS
+            or sentence_between(end - 1, end)
         ):
-            if words[end] == ",":
-                k = _skip(words, end + 1, _CONNECTORS)
-                if k >= len(words) or words[k] not in _KEIN:
-                    break
+            # An allergy word in its own words is what the "kein" speaks of
+            # ("keine richtige Allergie"); behind a joiner it is a new phrase
+            # ("keine Cashews und auch eine Sesamallergie").
+            if _is_allergy(words[end]):
+                of_allergy = not joined
+                end = max(_phrase_start(words, end), j + 1)
+                break
+            joined |= words[end] in _AND
+            follows = words[end + 1] if end + 1 < len(words) else ""
+            if words[end] in _AND and (
+                follows in _KEIN
+                or follows in _AFTER_REMOVAL
+                or follows.isdigit()
+                or parse_cardinal(follows) is not None
+            ):
+                break
             end += 1
+        while end > j + 1 and words[end - 1] in _AND | _LIST_MODIFIERS:
+            end -= 1
         clause = words[j:end]
         noun = _noun_after(words, j + 1, words[j])
-        said = _cut_tail(
-            _PLEASE_AT_END, text[tokens[j].start() : tokens[end - 1].end()]
-        )
+        said = text[tokens[j].start() : tokens[end - 1].end()]
         if (
             opens
+            and not of_allergy
             and noun < end
-            and words[noun] != ","
             and not _NOT_PLAIN & set(clause)
             and not any(
-                _allergy_word(w) or w.isdigit() or parse_cardinal(w) is not None
+                _allergy_word(w)
+                or _PROMISE.search(w)
+                or w.isdigit()
+                or parse_cardinal(w) is not None
                 for w in clause
             )
-            and said
             and not _FILLER.match(said)
         ):
             found.append(said[0].lower() + said[1:])
+            taken = end
         j = end
     return found
 

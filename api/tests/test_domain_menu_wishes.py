@@ -1951,7 +1951,35 @@ def test_removal_after_the_allergy_is_kept(said, text, note):
             "ich habe eine Erdnussallergie. Kein Sesam, kein Koriander bitte",
             "Erdnuss, kein Sesam, kein Koriander",
         ),
-        # The clause ends at its comma, the call goes on behind it.
+        # Each "kein" on its own; the clause ends at its comma, a closing
+        # word, or a joiner before something new.
+        (
+            "ich habe eine Erdnussallergie, kein Sesam, keine Spuren",
+            "Erdnuss, kein Sesam",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keine weiteren, kein Sesam bitte",
+            "Erdnuss, kein Sesam",
+        ),
+        ("ich habe eine Erdnussallergie, kein Sesam das wars", "Erdnuss, kein Sesam"),
+        (
+            "ich habe eine Erdnussallergie, kein Sesam und Koriander",
+            "Erdnuss, kein Sesam und Koriander",
+        ),
+        (
+            "ich habe eine Erdnussallergie, kein Sesam und eine Laktoseintoleranz",
+            "Erdnuss und Laktose, kein Sesam",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keine Cashews und auch eine Sesamallergie",
+            "Erdnuss und Sesam, keine Cashews",
+        ),
+        # A new sentence opens a clause as a comma does.
+        (
+            "ich habe eine Erdnussallergie, kein Sesam. Keine Zwiebeln.",
+            "Erdnuss, kein Sesam, keine Zwiebeln",
+        ),
+        ("Ich vertrage keine Laktose. Kein Koriander.", "Laktose, kein Koriander"),
         (
             "ich habe eine Erdnussallergie, kein Sesam, zum Abholen",
             "Erdnuss, kein Sesam",
@@ -2006,6 +2034,19 @@ def test_a_kein_behind_the_allergy_stays_on_the_note(said, ingredient):
             "WICHTIG !!! Allergie: Erdnuss",
         ),
         (
+            "ich habe eine Erdnussallergie, keine Erdnüsse garantiert",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keine richtige Allergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # Named in the ingredient already.
+        (
+            "ich habe eine Erdnussallergie, keine Kiwi und Mangoallergie",
+            "WICHTIG !!! Allergie: Erdnuss, Kiwi und Mango",
+        ),
+        (
             "ich habe eine Erdnussallergie, keine Sesam-Allergie.",
             "WICHTIG !!! Allergie: Erdnuss und Sesam",
         ),
@@ -2026,6 +2067,18 @@ def test_a_kein_that_is_no_plain_clause_reads_as_before(said, text):
     """Deep review of the fix: only a plain "kein X" clause is taken; the rest
     reads as on main."""
     assert wish_of(said, BEILAGE).text == text
+
+
+def test_a_kein_behind_the_allergy_leaves_room_for_the_removal():
+    """Sweep of the deep review: the longer ingredient must not push the
+    removal said before the allergy off the note."""
+    said = (
+        "ohne Zwiebeln und ohne Koriander und ohne Chili und ohne Knoblauch und ohne"
+        " Lauchzwiebeln und ohne Ingwer und ohne Limette, ich habe eine"
+        " Erdnussallergie, kein Sesam, keine Cashews, keine Mandeln, keine Walnüsse"
+    )
+    removal = removal_with(wish_of(said, []))
+    assert removal is not None and removal.endswith("ohne Limette")
 
 
 def test_a_kein_behind_the_allergy_reaches_the_order_line(session, tenant_id):
