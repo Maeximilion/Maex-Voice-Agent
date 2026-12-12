@@ -85,6 +85,7 @@ from api.domain.menu.wishes import (
     mentions_allergy,
     names_coeliac,
     speaks_of_health,
+    words_behind_gegen,
 )
 from api.domain.ordering.readback import SpokenLine, spoken_euro, spoken_line
 from api.schemas.orders import NOTE_MAX
@@ -2240,9 +2241,12 @@ def _named_as_theirs(state: ConversationState, said: str) -> set[str]:
     hint asks for the guest's words, which name it, so the note says what
     the guest said and never an allergy the model read into it."""
     text = _without_dish_names(state, said, plain_only=True)
+    # "Und gegen Kiwi auch." or the answer "Gegen Kiwi." names it without a
+    # health word, by the guest's words (#1120 (a)).
+    named = reacts_to(text) | words_behind_gegen(text)
     return _letters(_guest_words(text)) | {
         word
-        for word in reacts_to(text) - allergens_named(text) - {"zöliakie"}
+        for word in named - allergens_named(text) - {"zöliakie"}
         if not allergens_named(word)
     }
 

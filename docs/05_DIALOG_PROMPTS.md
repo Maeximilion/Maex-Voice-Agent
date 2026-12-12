@@ -188,7 +188,8 @@ sentence, once, the rest stays, its questions too
 about an ingredient reaches the note through the prompt alone: no pattern
 over the guest's German words decides that it was an allergy (AGENTS.md,
 #798; Codex review of #1134), so only a stated allergy arms the draft's
-net. `get_item_details` returns no allergen values, over HTTP too. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
+net, and what goes on with it behind "gegen" ("Und gegen Kiwi auch.",
+#1120 (a), below). `get_item_details` returns no allergen values, over HTTP too. Switched off, and kept for `ALLERGEN_ANSWERS=true`: the lookup of
 `item_allergens`, the allergen turn of #798 and #1022, the offer to look a
 dish up, and every handover to the team for traces, certainty, additives or a
 dish without values. The prompt swaps its one allergy line
@@ -440,7 +441,15 @@ eine Sesamallergie") (Maxi, 15.11.2026, #736, #763)
      state and sent to the model (`allergy_said`): any health word
      (`wishes.speaks_of_health`, "Zöliakie", "darf kein" included) arms it,
      generous on purpose, and so does the answer to the model's own question
-     about an allergy ("Gegen Erdnüsse."); a bare denial in answer to such a
+     about an allergy ("Gegen Erdnüsse."), and, once the call named an
+     allergy, a sentence that goes on with "gegen" without a health word
+     ("Und gegen Kiwi auch.", "Ja, und gegen Kiwi auch.": "gegen" at the
+     start of a clause or behind "und", "aber", "sondern"; never a question,
+     a time such as "gegen sieben" or "gegen Nachmittag" or a swap such as
+     "Pommes gegen Reis"; whether it states or denies is not read, the
+     guest's words reach the note; `wishes.words_behind_gegen`, #1120 (a),
+     run G of #1119: the kiwi was lost in 6 of 10 orders), whose words behind
+     "gegen" the note must then carry like an ingredient; a bare denial in answer to such a
      question ("Keine.", "Ich habe keine Allergie") clears the caller's own
      sentences only when none names what the caller reacts to (an allergen,
      coeliac disease, an ingredient the wish parser reads, an answer such
