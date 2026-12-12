@@ -1974,6 +1974,13 @@ def test_removal_after_the_allergy_is_kept(said, text, note):
             "ich habe eine Erdnussallergie, keine Cashews und auch eine Sesamallergie",
             "Erdnuss und Sesam, keine Cashews",
         ),
+        # No word list tells a question from a wish (AGENTS.md, #798): at the
+        # end of the text the mark is gone, and an ingredient question ends as
+        # the kitchen note (Maxi, 01.12.2026).
+        (
+            "ich habe eine Erdnussallergie, kein Sesam enthalten?",
+            "Erdnuss, kein Sesam enthalten",
+        ),
         # It ends before an addition or a swap (Codex PR #1232).
         (
             "ich habe eine Erdnussallergie, kein Sesam und mit Nudeln",
@@ -2050,12 +2057,12 @@ def test_a_kein_behind_the_allergy_stays_on_the_note(said, ingredient):
             "ich habe eine Erdnussallergie, keine richtige Allergie",
             "WICHTIG !!! Allergie: Erdnuss",
         ),
-        # A question, and an addition the allergy note would carry without
-        # its price (Codex PR #1232).
+        # "bitte kein" is a removal of the dish, as on main (Codex PR #1232).
         (
-            "ich habe eine Erdnussallergie, kein Sesam enthalten?",
-            "WICHTIG !!! Allergie: Erdnuss",
+            "ich habe eine Erdnussallergie, bitte kein Sesam darin",
+            "WICHTIG !!! Allergie: Erdnuss. Kein Sesam darin",
         ),
+        # A question mark inside the text (Codex PR #1232).
         # Mid-text; one at the very end loses its mark in `_clean` and goes
         # on the note, as an ingredient question does (Maxi, 01.12.2026).
         (

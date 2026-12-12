@@ -1921,11 +1921,10 @@ _MAY_GO_ON = (
 
 # What a plain "kein X" clause behind an allergy may not hold: another
 # person or a new clause ("..., kein Sesam, und mein Mann ..."), an order or
-# denial verb, a word that names nothing ("keine Ahnung"), a question ("ist
-# da kein Sesam drin", "kein Sesam enthalten", Codex PR #1232).
-_NOT_PLAIN = (
-    _MAY_GO_ON | _POSSESSIVES | _ORDER_VERBS | _DENIAL_VERBS | _NOT_A_PIECE
-) | {"drin", "darin", "enthalten", "dabei"}
+# denial verb, a word that names nothing ("keine Ahnung"). No word tells a
+# question from a wish here (AGENTS.md, #798): an ingredient question ends as
+# the dish's kitchen note anyway (Maxi, 01.12.2026).
+_NOT_PLAIN = _MAY_GO_ON | _POSSESSIVES | _ORDER_VERBS | _DENIAL_VERBS | _NOT_A_PIECE
 # What the note guard reads as a promise about the dish ("keine Spuren",
 # "erdnussfrei", "garantiert"): such a clause is not put on the note.
 # shortcut: the stems of `guards._SAFE` and `_ALWAYS`, which the domain may
@@ -2005,7 +2004,7 @@ def _kein_behind(text: str) -> list[str]:
         clause = words[j:end]
         noun = _noun_after(words, j + 1, words[j])
         said = text[tokens[j].start() : tokens[end - 1].end()]
-        # A clause in a question is asked, not said ("kein Sesam enthalten?").
+        # A clause whose sentence ends in a question mark is left as before.
         mark = _SENTENCE_END.search(text, tokens[j].start())
         if (
             opens
