@@ -24,7 +24,7 @@ from api.domain.status.weekly import Span
 from api.models import OpeningHours, Reservation, Tenant
 from scripts.seed import seed
 
-SATURDAY, SUNDAY = 5, 6
+SUNDAY = 6
 NIGHT = date(2026, 3, 28)  # Saturday before the spring change
 BEFORE = datetime(2026, 3, 20, 10, 0, tzinfo=UTC)
 
