@@ -7,7 +7,7 @@ nach opens_at (z. B. 18:00 bis 01:00), reicht das Fenster in den Folgetag.
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -99,10 +99,14 @@ def open_window_at(
     data: HoursData, now: datetime, service: str, zone: ZoneInfo
 ) -> Window | None:
     """Das Fenster, in dem now liegt. Prüft auch den Vortag, weil Fenster über Mitternacht reichen."""
-    local = now.astimezone(zone)
+    local, instant = now.astimezone(zone), now.astimezone(UTC)
     for day in (local.date() - timedelta(days=1), local.date()):
         for opens, closes in windows_for_day(data, day, service, zone):
-            if opens <= local < closes:
+            # Same-zone datetimes compare by wall clock, blind to offset and
+            # fold: in the hour the autumn change repeats, a 02:30 close would
+            # open again. The UTC compare closes it at its first 02:30; the
+            # wall-clock compare keeps a close in the spring gap at the jump.
+            if opens <= local < closes and instant < closes:
                 return opens, closes
     return None
 

@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.32
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.33
 
 ---
 
@@ -189,6 +189,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.33 · 12.12.2026:** Opening hours: a window closing in the hour the autumn clock change repeats stays closed in that hour (open_window_at also compares in UTC); spring-gap close unchanged (plan #1181 item 32)
 - **v3.3.32 · 12.12.2026:** #1158 follow-ups: a pending callback.created stops no erasure; the tablet names the callback period of cards never done
 - **v3.3.31 · 12.12.2026:** Call log files owner-only on Windows: `_replace` sets an owner-only ACL with icacls (docs/24 row closed)
 - **v3.3.30 · 12.12.2026:** README call flow read-back ends with its question (docs/24 row removed)
