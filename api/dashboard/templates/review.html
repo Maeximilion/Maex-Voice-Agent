@@ -204,7 +204,7 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="action" value="load">
     <h2>Load the extraction's rows</h2>
-    <p class="muted">The CSV set scripts/menu_extract.py wrote on the workbench (docs/14, with its page column), or one typed elsewhere. It replaces every row here; each price starts unconfirmed. An allergen file is not read.</p>
+    <p class="muted">The CSV set scripts/menu_extract.py wrote on the workbench (docs/14, with its page column), or one typed elsewhere. It replaces every row here; each price starts unconfirmed. An allergen file is not read. The extraction writes no alias file (since prompt v2): item_aliases.csv only for a set typed elsewhere.</p>
     {% for name in ("menu_items.csv", "item_options.csv", "item_aliases.csv") %}
     <label for="load-{{ loop.index }}">{{ name }}{% if loop.first %} (required){% endif %}</label>
     <textarea id="load-{{ loop.index }}" name="{{ name }}" rows="4" spellcheck="false"></textarea>
