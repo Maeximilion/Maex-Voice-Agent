@@ -106,6 +106,7 @@ def _call_limit(
 ) -> int:
     """The limit at `now` in the restaurant's clock: the lowest of the windows
     that hold it, else `max_concurrent_calls`."""
+    zone = tz(tenant.timezone)
     local = to_local(now, tenant.timezone)
     windows = session.execute(
         select(
@@ -120,7 +121,7 @@ def _call_limit(
     limits = [
         max_calls
         for starts, ends, max_calls in windows
-        if window_holds(local, starts, ends, tz(tenant.timezone))
+        if window_holds(local, starts, ends, zone)
     ]
     return min(limits, default=config.max_concurrent_calls)
 

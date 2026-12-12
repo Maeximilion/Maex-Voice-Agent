@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from api.core.time import bound_clock, real_time
 from api.domain.calls import call_routing
-from api.domain.reservations.capacity import CapacityWindow
+from api.domain.reservations.capacity import CapacityWindow, booked_guests
 from api.domain.reservations.manual import taken_tables
 from api.domain.reservations.slots import startable
 from api.domain.status.mode import mode_at
@@ -403,3 +403,50 @@ def test_a_table_is_taken_in_the_turn_its_stored_row_falls_in(
     at = _utc(2026, 3, 29, 2, 0)
     assert taken_tables(session, tenant_id, [table.id], at, early) == ["T7"]
     assert taken_tables(session, tenant_id, [table.id], at, night) == []
+    # The seat count reads the same turn.
+    seats = booked_guests(
+        session,
+        tenant_id,
+        [early],
+        now=_utc(2026, 3, 28, 12, 0),
+        draft_lifetime=timedelta(minutes=7),
+    )
+    assert seats[early] == 2
+
+
+def test_a_close_in_the_spring_gap_is_no_start_from_the_jump() -> None:
+    # Closes at 02:30, which never comes: the last start with no margin is
+    # just before the jump, 01:00Z.
+    spring = (
+        datetime(2026, 3, 28, 18, 0, tzinfo=BERLIN),
+        datetime(2026, 3, 29, 2, 30, tzinfo=BERLIN),
+    )
+    none = timedelta(0)
+    assert startable(_local(_utc(2026, 3, 29, 0, 59)), spring, none, none)
+    assert not startable(_local(_utc(2026, 3, 29, 1, 0)), spring, none, none)
+
+
+def test_a_call_limit_window_to_midnight_holds_to_midnight(session, tenant_id) -> None:
+    session.execute(
+        update(ServiceConfig)
+        .where(ServiceConfig.tenant_id == tenant_id)
+        .values(call_mode="primary", max_concurrent_calls=1)
+    )
+    session.add(
+        CallLimitWindow(
+            tenant_id=tenant_id,
+            weekday=SUNDAY,
+            starts_at=time(22),
+            ends_at=time(23),
+            max_calls=3,
+        )
+    )
+    session.commit()
+    session.execute(
+        text("UPDATE call_limit_windows SET ends_at = '24:00' WHERE tenant_id = :t"),
+        {"t": tenant_id},
+    )
+    session.commit()
+    # Sunday 2026-11-01, 23:59 CET.
+    assert call_routing(session, tenant_id, _utc(2026, 11, 1, 22, 59)).call_limit == 3
+    assert call_routing(session, tenant_id, _utc(2026, 11, 1, 23, 0)).call_limit == 1
