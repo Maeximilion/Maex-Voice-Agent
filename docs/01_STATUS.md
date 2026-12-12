@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.35
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.36
 
 ---
 
@@ -189,6 +189,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.36 · 12.12.2026:** Spring-gap bounds at the jump also for the silent-bridge alarm, the running night of a weekly save and the tables a date's change held before (plan #1181 item 35); the docs/24 row keeps the wording-only readers
 - **v3.3.35 · 12.12.2026:** Clock changes beyond the opening hours: call-mode and call-limit windows hold once in the repeated autumn hour; a close or opening the spring change skips is reported at the jump; a reservation wish and its stored row fall in the same capacity turn; slots and the last start in real minutes (plan #1181 item 33, the four docs/24 rows of #1237)
 - **v3.3.34 · 12.12.2026:** Opening hours on the autumn night: the repeated hour compares in UTC, so a window closing between 02:00 and 03:00 stays closed in it, and an opening there or `next_opening` reads its first pass; spring-gap bounds stay at the jump (plan #1181 item 32); docs/24 holds four same-class points elsewhere
 - **v3.3.33 · 12.12.2026:** Tests: 28 new tests for uncovered call-path branches, no behaviour change
