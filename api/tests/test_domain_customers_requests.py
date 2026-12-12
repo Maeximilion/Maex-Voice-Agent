@@ -1667,6 +1667,41 @@ def test_an_unsent_event_stops_the_erasure_until_it_went_out(session, tenant_id)
     assert _fresh(session, event).payload == {"order_id": str(order.id)}
 
 
+def test_an_unsent_callback_event_stops_no_erasure(session, tenant_id):
+    """`callback.created` carries ids and the reason only since #1158 D2:
+    nothing of the guest for the erasure to wait for. One written before that
+    still holds the number and loses it; n8n keeps the reason it reads, and the
+    event still goes out."""
+    call = _call(session, tenant_id)
+    order = _order(session, tenant_id, call=call)
+    callback = _callback(session, tenant_id, call)
+    ids = {"callback_id": str(callback.id), "call_id": str(call.id)}
+    event = _event(
+        session,
+        tenant_id,
+        "callback.created",
+        status="pending",
+        reason="out_of_scope",
+        **ids,
+    )
+    # Any other event's reason is free text (a printer's error) and goes.
+    failed = _event(
+        session,
+        tenant_id,
+        "order.handover_failed",
+        status="failed",
+        order_id=str(order.id),
+        reason="Bon für Müller nicht gedruckt",
+    )
+    _erase(session, tenant_id)
+    session.expire_all()
+    assert _fresh(session, callback).phone == ""
+    thinned = session.get(OutboxEvent, event.id)
+    assert thinned.payload == {**ids, "reason": "out_of_scope"}
+    assert thinned.status == "pending"
+    assert session.get(OutboxEvent, failed.id).payload == {"order_id": str(order.id)}
+
+
 def test_keeping_a_row_that_is_not_open_is_refused(session, tenant_id):
     order = _order(session, tenant_id)
     with pytest.raises(InvalidInput):

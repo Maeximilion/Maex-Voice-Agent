@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.28
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.29
 
 ---
 
@@ -139,6 +139,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 12.12.2026 | **Orchestrator round 1: the last two follow-ups of #1158 (from #1227's deep review).** An erasure no longer waits for a pending `callback.created`: since D2 it carries ids and the reason only (`api/domain/customers/requests.py`); one written before that loses the rest with the erasure and still goes out, because a thinned `callback.created` keeps its `reason`, a code n8n reads (`domain/customers/personal.py` `thin_payload`; any other event's reason is free text and still goes). The tablet's tab "Daten" says a callback's number and text go "90 Tage nach „Erledigt“, sonst nach dem Eingang", as `jobs/retention.py` counts (an open card, or a duplicate migration 047 closed, from its creation). docs/03 and docs/09 follow. |
 | 12.12.2026 | **Orchestrator round 1: #1158 V2 and C2, a model host allow-list for real calls (Maxi, 2026-12-12).** `voice` starts only when the host its model talks to (`LLM_BASE_URL`, or api.anthropic.com for a `claude-*` model) is in the new setting `VOICE_MODEL_HOSTS`, checked in every `ENV`: the workbench takes outside calls with `ENV=dev`, where the old check (a `claude-` name, production only) let callers' words reach Anthropic. Default `localhost,127.0.0.1,::1,host.docker.internal`, the workbench's own model server (its `.env` names 127.0.0.1), so today's local model starts as before; a blank value is the default; any other host keeps `voice` down and the dialplan rings the team. Production still refuses a Claude model, before the list. The model clients take no proxy from the environment, which would carry callers' words past the list. The deep review (`/code-review max`) found five points, all fixed here; docs/18 names the condition for the Claude fallback. The drill stack and the load test list their stand-in hosts. `.env.example`, README, docs/09 U8, docs/20 and docs/23 (T14) name it. |
 | 11.12.2026 | **Orchestrator round 1 item 26: docs/24 wish rows next to an allergy.** A filler clause of its own next to an allergy ("Keine Ahnung", "kein Plan", "keinen blassen Schimmer", "kein Problem", "keine Sorge") is no longer a removal on the kitchen note nor an allergen (`api/domain/menu/wishes.py` `classify_wish`). The addition next to an allergy stays not taken; whether the real model tells the guest moved to #1119 item M. The deep review (`/code-review max`) took back a cut for an allergy said before its card number, which moved or dropped words; that row stays open, and a new row records a "kein X" behind an allergy that is lost on main. |
 | 11.12.2026 | **Orchestrator round 1: five findings of the security audit #1158.** D2: `callback.created` carries `callback_id`, `call_id` and `reason` only, the n8n export reads nothing else; number and card text stay on the tablet. V3: the Asterisk image is built with libsrtp (`res_srtp` runs, the image check names it), for a trunk that encrypts its media (T-10.12). D3: the duplicate cards migration 047 closed count their retention period from their creation (`jobs/retention.py`), on a stack that ran 047 late too; no new migration, nothing to run on the workbench. A1: `/health` asks the database at most once in 5 seconds per engine, what it says is unchanged. C3 was already done by #1196. V2 and C2 stay open (Maxi's). |
@@ -187,6 +188,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.29 · 12.12.2026:** #1158 follow-ups: a pending callback.created stops no erasure; the tablet names the callback period of cards never done
 - **v3.3.28 · 12.12.2026:** #1158 V2 and C2: voice sends callers' words only to a model host in VOICE_MODEL_HOSTS, in every ENV
 - **v3.3.27 · 12.12.2026:** docs(orchestrator): apply earlier decisions instead of asking Maxi again; real-model choices go to #1119
 - **v3.3.26 · 11.12.2026:** Orchestrator: PC shutdown only on Maxi's order for that absence, never before the time he named

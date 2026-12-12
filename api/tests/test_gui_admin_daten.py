@@ -149,6 +149,16 @@ def test_a_period_is_the_setting_not_a_number_of_the_page(client, engine, monkey
     assert "bis zum Ende des 5. Kalenderjahres" in page
 
 
+def test_a_callbacks_period_names_the_cards_nobody_marked_done(
+    client, engine, monkeypatch
+):
+    """`jobs/retention.py`: from "Erledigt", else from the card's creation (an
+    open card, or a duplicate migration 047 closed; #1158)."""
+    monkeypatch.setattr(settings, "retention_callback_days", 90)
+    page = client.get(PAGE).text
+    assert "90 Tage nach „Erledigt“, sonst nach dem Eingang" in page
+
+
 # --- a new request ----------------------------------------------------------------
 
 
