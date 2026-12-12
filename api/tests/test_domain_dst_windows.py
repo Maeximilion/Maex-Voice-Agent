@@ -8,7 +8,7 @@ again in the second. In the spring gap (Sunday 2026-03-29) a window ending at
 """
 
 import uuid
-from datetime import UTC, datetime, time
+from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from api.core.time import bound_clock, real_time
 from api.domain.calls import call_routing
 from api.domain.reservations.capacity import CapacityWindow
+from api.domain.reservations.slots import startable
 from api.domain.status.mode import mode_at
 from api.domain.status.service import get_service_status
 from api.models import (
@@ -268,3 +269,48 @@ def test_a_capacity_turn_ending_in_the_spring_gap_ends_at_the_jump() -> None:
     assert not turn.contains(datetime(2026, 3, 29, 3, 10, tzinfo=BERLIN))
     assert not turn.contains(_utc(2026, 3, 29, 1, 10))
     assert turn.contains(_utc(2026, 3, 29, 0, 50))
+
+
+def test_the_spring_grid_offers_no_slot_the_clock_skips() -> None:
+    turn = CapacityWindow(
+        datetime(2026, 3, 28, 22, 0, tzinfo=BERLIN),
+        datetime(2026, 3, 29, 4, 0, tzinfo=BERLIN),
+        max_guests=20,
+        slot_minutes=15,
+    )
+    walls = [slot.strftime("%H:%M") for slot in turn.grid()]
+    assert "01:45" in walls
+    assert not [w for w in walls if w.startswith("02:")]
+    assert walls[walls.index("01:45") + 1] == "03:00"
+
+
+def test_the_autumn_grid_names_each_wall_time_once() -> None:
+    walls = [slot.strftime("%H:%M") for slot in _turns()[1].grid()]
+    assert walls == ["02:30", "02:45", "03:00", "03:15", "03:30", "03:45"]
+
+
+def test_the_last_start_is_measured_in_real_minutes_across_the_change() -> None:
+    last = timedelta(minutes=90)
+    # Autumn: closes 04:00 CET (03:00Z), so the last start is 01:30Z.
+    autumn = (
+        datetime(2026, 10, 24, 18, 0, tzinfo=BERLIN),
+        datetime(2026, 10, 25, 4, 0, tzinfo=BERLIN),
+    )
+    assert startable(_local(_utc(2026, 10, 25, 0, 40)), autumn, timedelta(0), last)
+    assert startable(_local(_utc(2026, 10, 25, 1, 30)), autumn, timedelta(0), last)
+    assert not startable(_local(_utc(2026, 10, 25, 1, 40)), autumn, timedelta(0), last)
+    # Spring: closes 03:00 CEST (01:00Z), so the last start is 23:30Z, 00:30 CET
+    # (wall-clock arithmetic said 01:30 CET).
+    spring = (
+        datetime(2026, 3, 28, 18, 0, tzinfo=BERLIN),
+        datetime(2026, 3, 29, 3, 0, tzinfo=BERLIN),
+    )
+    assert startable(_local(_utc(2026, 3, 28, 23, 30)), spring, timedelta(0), last)
+    assert not startable(_local(_utc(2026, 3, 29, 0, 0)), spring, timedelta(0), last)
+    # The close itself is never a start, also with no margin.
+    close = _local(_utc(2026, 3, 29, 1, 0))
+    assert not startable(close, spring, timedelta(0), timedelta(0))
+
+
+def _local(at: datetime) -> datetime:
+    return at.astimezone(BERLIN)

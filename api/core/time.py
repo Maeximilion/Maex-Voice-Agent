@@ -47,6 +47,15 @@ def bound_clock(local: datetime) -> datetime:
     return local
 
 
+def skipped(local: datetime) -> bool:
+    """Is `local` a wall time the spring change skips (02:30 on the spring
+    night)? Read with the summer offset it lies before the read with the
+    winter offset, which only happens in a gap."""
+    return local.tzinfo is not None and local.replace(fold=1).astimezone(
+        UTC
+    ) < local.replace(fold=0).astimezone(UTC)
+
+
 def real_time(local: datetime) -> datetime:
     """A wall time the spring change skips, moved to the jump: the first real
     time after it (02:30 on the spring night becomes 03:00 summer time, where a
@@ -55,10 +64,10 @@ def real_time(local: datetime) -> datetime:
     windows compare through `bound_clock`, which puts such a bound at the jump
     already."""
     zone = local.tzinfo
+    if zone is None or not skipped(local):
+        return local
     early = local.replace(fold=1).astimezone(UTC)
     late = local.replace(fold=0).astimezone(UTC)
-    if zone is None or early >= late:
-        return local
     wall = local.replace(tzinfo=None)
     # The first whole second of the gap whose wall time reaches `local`.
     low, high = 0, int((late - early).total_seconds())

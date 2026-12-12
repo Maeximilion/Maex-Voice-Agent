@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.core.errors import InvalidInput, NotFound
-from api.core.time import utcnow
+from api.core.time import real_time, utcnow
 from api.domain.reservations.capacity import (
     CapacityWindow,
     booked_guests,
@@ -129,11 +129,6 @@ def check_slot(
     lead = timedelta(minutes=config.reservation_lead_minutes)
     last = timedelta(minutes=config.reservation_last_start_minutes)
 
-    def startable(at: datetime, service: Window) -> bool:
-        # Die Schlusszeit selbst ist nie ein Beginn, auch bei 0 Minuten Abstand.
-        opens, closes = service
-        return opens + lead <= at <= closes - last and at < closes
-
     def seats_free(at: datetime) -> bool:
         window = _window_for(windows, at)
         if window is None:
@@ -150,7 +145,7 @@ def check_slot(
         return at.astimezone(UTC) < now.astimezone(UTC) + notice
 
     def seated(at: datetime, service: Window) -> bool:
-        return startable(at, service) and seats_free(at)
+        return startable(at, service, lead, last) and seats_free(at)
 
     def fits(at: datetime, service: Window) -> bool:
         return seated(at, service) and not inside_notice(at)
@@ -181,7 +176,7 @@ def check_slot(
 
     if (
         service is not None
-        and startable(local, service)
+        and startable(local, service, lead, last)
         and _window_for(windows, local) is None
     ):
         # Open, but no capacity is kept for this time: a special opening on
@@ -210,7 +205,7 @@ def check_slot(
         candidates = [s for s in free_slots(service) if distance(s) < UNAMBIGUOUS]
         candidates.sort(key=lambda slot: (distance(slot), slot))
         chosen = candidates[:MAX_ALTERNATIVES]
-        if startable(local, service) and inside_notice(local):
+        if startable(local, service, lead, last) and inside_notice(local):
             # Any service of the day, a later one included: lunch inside the
             # notice can still leave the evening.
             day_over = not chosen and not any(free_slots(other) for other in services)
@@ -221,7 +216,7 @@ def check_slot(
                     [], _say_too_soon(seats_free(local), local, [], day_over)
                 )
             say = _say_too_soon(seats_free(local), local, chosen, day_over)
-        elif startable(local, service):
+        elif startable(local, service, lead, last):
             say = _say_full(local, chosen)
         else:
             say = _say_with_options(
@@ -294,6 +289,16 @@ def _is_morning(local: datetime, services: list[Window], today: list[Window]) ->
         midnight = datetime.combine(local.date(), time(0), tzinfo=local.tzinfo)
         last_close = midnight.astimezone(UTC)
     return first_open - wish < wish - last_close
+
+
+def startable(at: datetime, service: Window, lead: timedelta, last: timedelta) -> bool:
+    """Is `at` a start in `service`: `lead` after it opens, `last` before it
+    closes. The close itself is never a start, also with no margin. Measured
+    in real minutes (UTC): wall-clock arithmetic of one zone would put the
+    last start an hour off across a clock change (docs/24)."""
+    opens, closes = (real_time(bound).astimezone(UTC) for bound in service)
+    start = at.astimezone(UTC)
+    return opens + lead <= start <= closes - last and start < closes
 
 
 def _window_for(windows: list[CapacityWindow], at: datetime) -> CapacityWindow | None:

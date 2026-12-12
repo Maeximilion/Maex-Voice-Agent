@@ -27,7 +27,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.orm import Session, aliased
 
-from api.core.time import bound_clock, real_time
+from api.core.time import bound_clock, real_time, skipped
 from api.domain.status.hours import weekday_of
 from api.models import Call, Capacity, Reservation
 
@@ -48,10 +48,13 @@ class CapacityWindow:
         return self.start <= local < self.end
 
     def grid(self) -> list[datetime]:
+        # Wall-clock steps: each wall time once, the repeated autumn hour at
+        # its first pass; a time the spring change skips is no slot.
         step = timedelta(minutes=self.slot_minutes)
         slots, cursor = [], self.start
         while cursor < self.end:
-            slots.append(cursor)
+            if not skipped(cursor):
+                slots.append(cursor)
             cursor += step
         return slots
 
