@@ -396,8 +396,9 @@ Nigiri" with „Lachs Nigiri", „... und Reis mit Huhn", „... und die großen
 Frühlingsrollen", „..., dafür die Nigiri"), also on a plain removal of such a
 word („ohne Koriander und Nudeln" with „Gebratene Nudeln" on the card; Maxi,
 12.12.2026, #1182 E). Names no dish: a piece that is a wish itself („und ohne
-Zwiebeln", „Nudeln statt Reis"), an allergy clause („ich bin allergisch gegen
-Garnelen"), a word of the ordered dish's own name, aliases or options („die
+Zwiebeln", „Nudeln statt Reis"), any piece of a wish that speaks of an
+allergy (there the start rule holds, wherever the allergy word stands: „ich
+vertrage Erdnüsse und Garnelen nicht"), a word of the ordered dish's own name, aliases or options („die
 32 ohne Huhn, aber dafür Tofu" books the Tofu option, „Ente süß-sauer ohne
 Ananas, aber nicht zu süß"; for an unclear dish its hits' words, left to the
 question which dish is meant), and prepositions, possessives and articles of

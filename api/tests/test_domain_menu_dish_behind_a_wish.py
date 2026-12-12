@@ -676,14 +676,20 @@ def test_an_allergy_behind_a_removal_names_no_dish(menus, said):
     assert "allergie:" in notes(parts) and "garnelen" in notes(parts), parts
 
 
-def test_an_intolerance_after_its_list_names_no_dish(menus):
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Die 13 ohne Koriander, Garnelen und Erdnüsse vertrage ich nicht.",
+        # The negation behind the list (Codex, PR #1242).
+        "Pho Bo ohne Koriander, ich vertrage Erdnüsse und Garnelen nicht",
+        # The allergy's list in a sentence of its own.
+        "Die 13 ohne Koriander, ich bin allergisch. Gegen Garnelen und Erdnüsse.",
+    ],
+)
+def test_an_intolerance_around_its_list_names_no_dish(menus, said):
     """The Garnelen stay on the 13's note instead of a question that drops
     the rest of the sentence (Codex, PR #1242)."""
-    parts = reading(
-        menus,
-        "eval",
-        "Die 13 ohne Koriander, Garnelen und Erdnüsse vertrage ich nicht.",
-    )
+    parts = reading(menus, "eval", said)
     assert booked(parts) == ["13"] and "garnelen" in notes(parts), parts
 
 

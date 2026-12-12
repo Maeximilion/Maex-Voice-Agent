@@ -1078,18 +1078,17 @@ def _dish_in_wish(
     split = _WISH_PIECES.split(wish)
     ends = False  # a sentence ended since the last piece
     # Behind a removal any word of a name asks, elsewhere only the start of
-    # one ("Rind mit Zwiebeln und Garnelen" stays a wish, #1182 E).
-    removed = says_a_removal(split[0])
+    # one ("Rind mit Zwiebeln und Garnelen" stays a wish, #1182 E). A wish
+    # that speaks of an allergy keeps the start rule: the allergy's list and
+    # its negation may stand on either side of the allergy word and across
+    # "und" or a full stop ("ich vertrage Erdnüsse und Garnelen nicht",
+    # "gegen Garnelen und Erdnüsse bin ich allergisch"), and its denial
+    # removes nothing ("keine Allergien"; Codex PR #1242).
+    allergic = mentions_allergy(wish)
+    removed = not allergic and says_a_removal(split[0])
     weak = None  # the first piece that only holds a later word of a name
-    # An allergy was said in this sentence, also in front of the first piece
-    # ("Pho Bo ich vertrage keine Milch und Garnelen", Codex PR #1242).
-    allergic = mentions_allergy(split[0])
-    weak_here = False  # `weak` was found in this sentence
     for separator, piece in zip(split[1::2], split[2::2], strict=True):
-        stop = bool(set(separator) & _SENTENCE_END)
-        ends = ends or stop
-        allergic = allergic and not stop
-        weak_here = weak_here and not stop
+        ends = ends or bool(set(separator) & _SENTENCE_END)
         piece = piece.strip()
         if not piece:
             continue
@@ -1101,29 +1100,14 @@ def _dish_in_wish(
         # The joining word belongs to the piece ("und eine Pad Thai", "Und
         # Schnitzel"); a comma does not.
         joiner = separator.strip() if separator.strip().isalpha() else ""
-        # An allergy with its article ("und eine Sesamallergie") is no order,
-        # and an allergy clause names no dish ("ich bin allergisch gegen
-        # Garnelen"), nor does its denial remove anything ("keine Allergien").
-        # Its list runs to the end of the sentence ("gegen Erdnüsse und
-        # Garnelen", Codex PR #1242).
-        allergy = mentions_allergy(piece)
-        orders = not allergy and _orders_more(f"{joiner} {head}", ends)
-        allergic = allergic or allergy
-        # An allergy said after its list holds for the list too ("gegen
-        # Garnelen und Erdnüsse bin ich allergisch", Codex PR #1242).
-        if allergy and weak_here:
-            weak, weak_here = None, False
+        # An allergy with its article ("und eine Sesamallergie") is no order.
+        orders = not mentions_allergy(piece) and _orders_more(f"{joiner} {head}", ends)
         if _starts_like_a_dish(session, tenant_id, head) or orders:
             return head.strip(_EDGE)
         # The piece's own removal counts too ("Nigiri ohne Wasabi").
         removed = removed or (not allergic and says_a_removal(piece))
-        if (
-            weak is None
-            and removed
-            and not allergic
-            and _has_a_dish_word(session, tenant_id, head, own)
-        ):
-            weak, weak_here = head.strip(_EDGE), True
+        if weak is None and removed and _has_a_dish_word(session, tenant_id, head, own):
+            weak = head.strip(_EDGE)
         ends = False
     return weak
 
