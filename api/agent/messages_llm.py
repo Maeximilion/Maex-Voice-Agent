@@ -66,6 +66,9 @@ class MessagesLLM:
             headers={"x-api-key": api_key, "anthropic-version": API_VERSION},
             timeout=timeout,
             transport=transport,
+            # No proxy variable may carry callers' words past the model host
+            # VOICE_MODEL_HOSTS allowed (#1158).
+            trust_env=False,
         )
 
     @classmethod

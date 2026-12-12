@@ -238,13 +238,14 @@ def voice_from_settings() -> Voice:
         )
     if not local and {settings.voice_ear, settings.voice_mouth} & DRILL_ENGINES:
         _refuse("the drill engines hear nothing and are for dev and test only")
-    if refused := model_host_refused():
-        _refuse(refused)
     if not local and settings.llm_model.startswith(CLAUDE_PREFIX):
         # Real callers' words would leave the EU without a contract for it.
+        # Before the host list: listing Anthropic's host would not help here.
         _refuse(
             "a Claude model is for evals until an EU path and a DPA exist (docs/18 §3)"
         )
+    if refused := model_host_refused():
+        _refuse(refused)
     if not local and settings.voice_ear_measure:
         # One log line per utterance with its text, kept 14 days in journald.
         _refuse(
@@ -298,13 +299,18 @@ def model_host_refused() -> str | None:
     """Why the model's host may not hear real callers, or None. Every ENV: the
     workbench takes outside calls with ENV=dev (#1158 C2)."""
     host = model_host().lower()
-    listed = {name.strip().lower() for name in settings.voice_model_hosts.split(",")}
+    # httpx gives an IPv6 host without its brackets: `[::1]` is listed as `::1`.
+    listed = {
+        name.strip().strip("[]").lower()
+        for name in settings.voice_model_hosts.split(",")
+    }
     if not host or host in listed:
         return None
     # Real callers' words would reach a server nobody vetted for them.
     return (
-        f"the model host {host!r} is not in VOICE_MODEL_HOSTS; list it only "
-        "with an EU path and a DPA for it (docs/09 U8)"
+        f"the model host {host!r} is not in VOICE_MODEL_HOSTS (bare host names, "
+        "no scheme or port); list it only with an EU path and a DPA for it "
+        "(docs/09 U8)"
     )
 
 

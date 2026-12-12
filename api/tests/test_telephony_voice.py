@@ -1222,15 +1222,18 @@ def test_outside_dev_and_test_a_claude_model_is_refused(startable):
         voice_from_settings()
 
 
-@pytest.mark.parametrize("env", ["dev", "test", "prod"])
 @pytest.mark.parametrize(
-    ("model", "base_url"),
+    ("env", "model", "base_url"),
     [
         # A hosted server that speaks the chat completions API (#1158 V2).
-        ("gpt-5-mini", "https://api.openai.com/v1"),
+        *(
+            (env, "gpt-5-mini", "https://api.openai.com/v1")
+            for env in ("dev", "test", "prod")
+        ),
         # A Claude model on the workbench, which takes outside calls with
-        # ENV=dev (#1158 C2).
-        ("claude-haiku-5-5", ""),
+        # ENV=dev (#1158 C2); production refuses it before the list.
+        ("dev", "claude-haiku-5-5", ""),
+        ("test", "claude-haiku-5-5", ""),
     ],
 )
 def test_a_model_host_off_the_list_is_refused_in_every_env(
@@ -1258,9 +1261,16 @@ def test_the_model_host_is_matched_whole_and_without_case(startable):
     for url in ("http://model.invalid.example.com/v1", "http://evil-model.invalid/v1"):
         startable.setattr(settings, "llm_base_url", url)
         assert "VOICE_MODEL_HOSTS" in (voice_app.model_host_refused() or "")
-    startable.setattr(settings, "voice_model_hosts", "")
-    startable.setattr(settings, "llm_base_url", "http://model.invalid/v1")
-    assert voice_app.model_host_refused() is not None
+    # An entry with a scheme or a port names no host.
+    for entry in ("http://model.invalid", "model.invalid:8080"):
+        startable.setattr(settings, "voice_model_hosts", entry)
+        startable.setattr(settings, "llm_base_url", "http://model.invalid:8080/v1")
+        assert "bare host names" in (voice_app.model_host_refused() or "")
+    # An IPv6 address is matched with or without its brackets.
+    startable.setattr(settings, "llm_base_url", "http://[::1]:8080/v1")
+    for entry in ("[::1]", "::1"):
+        startable.setattr(settings, "voice_model_hosts", entry)
+        assert voice_app.model_host_refused() is None
     # Without a scheme httpx reads the whole address as a path: no host.
     startable.setattr(settings, "voice_model_hosts", "model.invalid")
     startable.setattr(settings, "llm_base_url", "model.invalid/v1")
@@ -1276,6 +1286,7 @@ def test_the_default_list_takes_the_workbench_model_and_nothing_hosted(startable
         "http://host.docker.internal:8080/v1",
         "http://localhost:11434/v1",
         "http://127.0.0.1:8080/v1",
+        "http://[::1]:8080/v1",
     ):
         startable.setattr(settings, "llm_base_url", url)
         assert voice_app.model_host_refused() is None
