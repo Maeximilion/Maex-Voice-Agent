@@ -4,9 +4,10 @@ another dish (#1110, hard rules 1 and 2).
 What follows a wish behind "und", a comma or a full stop is a further
 ingredient or a dish, and the words alone do not always tell. The search reads
 it as a dish when it starts like a dish of the card (a name, an alias or a card
-number) and then asks; an ingredient word that only stands inside a name
-("Zwiebeln" in "Rind mit Zwiebeln", "Garnelen" in "Sommerrollen mit Garnelen")
-stays part of the wish. A card number the name search would strip makes the
+number), behind a removal when it holds any word of a name (#1182 E), and then
+asks; behind a wish that removes nothing an ingredient word that only stands
+inside a name ("Garnelen" in "Sommerrollen mit Garnelen") stays part of the
+wish. A card number the name search would strip makes the
 sentence ask for it instead of taking another dish by name.
 
 Each sentence runs on the test menu of `test_domain_menu_wishes.py` and on the
@@ -35,7 +36,12 @@ KARTE_NAMEN = {
     MENU_FILE: KARTE_WUENSCHE[MENU_FILE]
     + "70;Schnitzel mit Pommes und Salat;Hauptgerichte;12,90;;ja\n"
     + "71;Salat;Vorspeisen;4,50;;ja\n"
-    + "72;Rumpsteak 200g;Hauptgerichte;19,90;;ja\n",
+    + "72;Rumpsteak 200g;Hauptgerichte;19,90;;ja\n"
+    # Names that start with a wish word or hold words that name no dish.
+    + "73;Extra Reis;Beilagen;2,50;;ja\n"
+    + "74;Hähnchen in Kokosmilch;Hauptgerichte;12,90;;ja\n"
+    + "75;Chow Mein;Hauptgerichte;11,90;;ja\n"
+    + "76;Menü für 2 Personen;Menüs;29,90;;ja\n",
 }
 
 PLANS = {
@@ -177,10 +183,12 @@ def test_a_number_beside_a_wish_is_never_lost(menus, menu, said, allowed):
     ("menu", "said", "expected"),
     [
         # An ingredient that only stands inside a name stays in the note.
+        # "Zwiebeln" stands in "Rind mit Zwiebeln" of the eval menu and asks
+        # there (#1182 E); "Sellerie" stands in no name.
         (
             "eval",
-            "die 13 ohne Koriander und Zwiebeln",
-            [("13", "ohne Koriander und Zwiebeln")],
+            "die 13 ohne Koriander und Sellerie",
+            [("13", "ohne Koriander und Sellerie")],
         ),
         (
             "test",
@@ -194,8 +202,8 @@ def test_a_number_beside_a_wish_is_never_lost(menus, menu, said, allowed):
         ),
         (
             "eval",
-            "die 13 ohne Koriander, Zwiebeln und Knoblauch",
-            [("13", "ohne Koriander, Zwiebeln und Knoblauch")],
+            "die 13 ohne Koriander, Sellerie und Knoblauch",
+            [("13", "ohne Koriander, Sellerie und Knoblauch")],
         ),
         (
             "eval",
@@ -260,16 +268,38 @@ def test_anstattdessen_swaps_like_stattdessen(menus):
 
 
 @pytest.mark.parametrize(
-    ("menu", "said", "hidden"),
+    "said",
     [
-        # Only the start of a dish name behind a removal (Maxi, 08.12.2026,
-        # decision 1 on #1110): "Soße" begins "Soße Chop Suey".
-        ("eval", "die 13 ohne Koriander und Soße", "soße"),
-        ("eval", "die 13 ohne Koriander, Soße", "soße"),
+        # The start of a dish name: "Soße" begins "Soße Chop Suey".
+        "die 13 ohne Koriander und Soße",
+        "die 13 ohne Koriander, Soße",
+        # Any later word of a name (Maxi, 12.12.2026, #1182 E, replacing
+        # decision 1 on #1110): run E of #1119 put these into the note.
+        "Die 13 ohne Koriander und Nigiri.",
+        "Die 13 ohne Koriander und Reis mit Huhn.",
+        "Die 13 ohne Koriander und die großen Frühlingsrollen.",
+        "die 13 ohne Koriander, Maki",
+        # A plain removal of a word that stands in a name asks too: Maxi
+        # accepted that cost ("Nudeln" of "Gebratene Nudeln").
+        "die 13 ohne Koriander und Nudeln",
+        "die 13 ohne Koriander, Zwiebeln und Knoblauch",
+        "die 13 ohne Koriander und Zwiebeln",
+        # Further in the list, and behind a removal said after an addition.
+        "die 13 ohne Koriander, ohne Sellerie und Nigiri",
+        "die 13 mit Garnelen, ohne Koriander und Nigiri",
+        "die 13 ohne Koriander, Karotten und Garnelen",
+        # A swap word in front of a dish (deep review of #1182 E).
+        "die 13 ohne Koriander, dafür die Nigiri",
+        "die 13 ohne Koriander, lieber Nigiri",
+        "Die 13 ohne Koriander und lieber noch eine Pad Thai",
+        # Tofu is no option of the Pho Bo, so it may be the Gemüse mit Tofu.
+        "Pho Bo ohne Huhn, dafür Tofu",
+        # A dish with a removal of its own behind an addition.
+        "Pho Bo mit Garnelen und Nigiri ohne Wasabi",
     ],
 )
-def test_the_start_of_a_dish_name_behind_a_removal_asks(menus, menu, said, hidden):
-    parts = reading(menus, menu, said)
+def test_any_word_of_a_dish_name_behind_a_removal_asks(menus, said):
+    parts = reading(menus, "eval", said)
     assert parts == [ASKS], parts
 
 
@@ -309,8 +339,8 @@ def test_a_piece_the_card_does_not_have_is_asked_about(menus, menu, said):
         ("die 23 ohne Karotten und Pho Bo", None),
         # Ingredient lists, a closing word and a second removal stay notes.
         (
-            "die 13 ohne Koriander, Zwiebeln und Knoblauch",
-            "ohne Koriander, Zwiebeln und Knoblauch",
+            "die 13 ohne Koriander, Sellerie und Knoblauch",
+            "ohne Koriander, Sellerie und Knoblauch",
         ),
         (
             "die 13 ohne Zwiebeln und ohne eine Karotte",
@@ -386,10 +416,11 @@ def test_a_whole_name_behind_a_removal_stays_a_position(menus):
         ("eval", "Frühlingsrollen die 23 und Gyoza", [("23", None), ("22", None)]),
         # 4. A wish piece that only extends the dish before it keeps the
         # positions in front of it.
+        # A word of another name in that wish asks (#1182 E).
         (
             "eval",
             "Gyoza und Pho Bo ohne Koriander und Zwiebeln",
-            [("22", None), ("13", "ohne Koriander und Zwiebeln")],
+            [("22", None), ASKS],
         ),
         # A shortened second dish with a wish of its own, behind a dish
         # without one (Codex, PR #1178).
@@ -460,14 +491,29 @@ def test_what_the_code_before_1178_read_right_stays_read(menus, menu, said, expe
     [
         # The third ingredient of a removal list is judged against the
         # position it would join, not the bare piece before it.
-        ("eval", "die 13 ohne Koriander, Zwiebeln und Garnelen", "13"),
-        ("test", "Pizza ohne Oliven, Salami und Pilze", "62"),
+        ("eval", "die 13 ohne Koriander, Sellerie und Knoblauch", "13"),
+        ("test", "Pizza ohne Oliven, Sardellen und Kapern", "62"),
     ],
 )
 def test_every_ingredient_of_a_removal_list_stays_in_the_note(
     menus, menu, said, number
 ):
     assert booked(reading(menus, menu, said)) == [number]
+
+
+@pytest.mark.parametrize(
+    ("menu", "said"),
+    [
+        # An ingredient deep in a removal list that is a word of a name
+        # ("Garnelen" of "Sommerrollen mit Garnelen", "Salami" of "Pizza mit
+        # Salami") asks and books nothing on its own (#1182 E).
+        ("eval", "die 13 ohne Koriander, Zwiebeln und Garnelen"),
+        ("test", "Pizza ohne Oliven, Salami und Pilze"),
+        ("test", "die 13 ohne Koriander und Garnelen"),
+    ],
+)
+def test_a_name_word_in_a_removal_list_asks(menus, menu, said):
+    assert reading(menus, menu, said) == [ASKS]
 
 
 @pytest.mark.parametrize(
@@ -524,8 +570,15 @@ def test_a_dish_in_the_wish_of_an_unclear_dish_is_asked_about(menus):
         # wish, as on `main` (second deep review of #1170).
         ("eval", "Rind mit Zwiebeln und Garnelen", ["40"]),
         ("eval", "Gemüse mit Tofu und Zwiebeln", ["42"]),
-        # "Nudeln extra" is a wish, not the Gebratene Nudeln.
-        ("eval", "Pho Bo ohne Koriander und Nudeln extra", ["13"]),
+        # "Nudeln" behind a removal asks, also as "Nudeln extra": it is a word
+        # of "Gebratene Nudeln" (Maxi, 12.12.2026, #1182 E).
+        ("eval", "Pho Bo ohne Koriander und Nudeln extra", []),
+        # Behind a wish that removes nothing only the start of a name asks;
+        # the Nigiri is then declined as a wish (docs/24, review points of
+        # #1178).
+        ("eval", "Pho Bo mit Nudeln extra und Garnelen", ["13"]),
+        ("eval", "Pho Bo mit Garnelen und Nigiri", ["13"]),
+        ("eval", "die 13 mit Koriander, Zwiebeln und Garnelen", ["13"]),
         # A card number in front of a later word of another name is asked
         # for, never dropped for that dish.
         ("eval", "die 13 Reis", []),
@@ -576,3 +629,112 @@ def test_a_card_letter_is_still_read(menus, said):
 )
 def test_the_sweep_of_the_second_review_reads_as_main(menus, said, expected):
     assert booked(reading(menus, "eval", said)) == expected
+
+
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        # An option of the ordered dish, also said as a swap (deep review of
+        # #1182 E): "Nudeln statt Reis" of the 33 and the 41, Tofu and
+        # Garnelen of the 32 and the 30.
+        ("Die 33 ohne Koriander, Nudeln statt Reis", "33"),
+        ("Die 41 ohne Koriander, Nudeln statt Reis.", "41"),
+        ("Die 32 ohne Huhn, aber dafür Tofu.", "32"),
+        ("Die 30 ohne Huhn, aber dafür Garnelen.", "30"),
+        ("Die 30 ohne Zwiebeln, mit Spiegelei und Garnelen.", "30"),
+        # A word of the ordered dish's own name.
+        ("Ente süß-sauer ohne Ananas, aber nicht zu süß", "48"),
+        ("Die 47 ohne Gurke, schön knusprig bitte.", "47"),
+        # An allergy denial removes nothing.
+        ("Pho Bo mit Garnelen, keine Allergien, und Nudeln extra.", "13"),
+    ],
+)
+def test_what_belongs_to_the_ordered_dish_stays_its_wish(menus, said, number):
+    parts = reading(menus, "eval", said)
+    assert ASKS not in parts and booked(parts) == [number], parts
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Die 13 ohne Koriander, ich bin allergisch gegen Garnelen.",
+        "Die 13 ohne Zwiebeln, ich vertrage keine Garnelen.",
+        # The allergy's list runs on behind "und" (Codex, PR #1242).
+        "Pho Bo ohne Koriander, ich bin allergisch gegen Erdnüsse und Garnelen",
+        "Die 13 ohne Koriander, ich bin allergisch gegen Erdnüsse, Sesam und Garnelen.",
+        # The wish starts with the allergy itself (Codex, PR #1242).
+        "Pho Bo ich vertrage keine Milch und Garnelen",
+        # The allergy word after its list (Codex, PR #1242).
+        "Pho Bo ohne Koriander, gegen Garnelen und Erdnüsse bin ich allergisch",
+    ],
+)
+def test_an_allergy_behind_a_removal_names_no_dish(menus, said):
+    """Garnelen stand in "Sommerrollen mit Garnelen"; the allergy stays the
+    13's note instead of a question that drops it."""
+    parts = reading(menus, "eval", said)
+    assert booked(parts) == ["13"], parts
+    assert "allergie:" in notes(parts) and "garnelen" in notes(parts), parts
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Die 13 ohne Koriander, Garnelen und Erdnüsse vertrage ich nicht.",
+        # The negation behind the list (Codex, PR #1242).
+        "Pho Bo ohne Koriander, ich vertrage Erdnüsse und Garnelen nicht",
+        # The allergy's list in a sentence of its own.
+        "Die 13 ohne Koriander, ich bin allergisch. Gegen Garnelen und Erdnüsse.",
+    ],
+)
+def test_an_intolerance_around_its_list_names_no_dish(menus, said):
+    """The Garnelen stay on the 13's note instead of a question that drops
+    the rest of the sentence (Codex, PR #1242)."""
+    parts = reading(menus, "eval", said)
+    assert booked(parts) == ["13"] and "garnelen" in notes(parts), parts
+
+
+@pytest.mark.parametrize(
+    ("said", "asks"),
+    [
+        # A name that starts with a wish word still asks, as on `main`.
+        ("die 13 ohne Koriander und extra Reis", True),
+        # Prepositions and possessives of names name no dish.
+        ("die 13 ohne Koriander, in einer Box", False),
+        ("die 13 ohne Koriander, für meine Frau", False),
+        ("die 13 ohne Koriander, ich meine ohne Petersilie", False),
+    ],
+)
+def test_words_of_names_behind_a_removal(menus, said, asks):
+    parts = reading(menus, "names", said)
+    assert (ASKS in parts) is asks, parts
+    if not asks:
+        assert booked(parts) == ["13"], parts
+
+
+@pytest.mark.parametrize(
+    ("said", "numbers"),
+    [
+        ("Ente ohne Koriander, süß-sauer", ["47", "48", "49"]),
+        ("Curry ohne Zwiebeln und Huhn", ["32", "33", "41"]),
+    ],
+)
+def test_a_word_of_an_unclear_dish_is_left_to_its_question(menus, said, numbers):
+    """A later word of one of the hits is that dish's question ("Meinen Sie
+    Nummer 47 ..."), not a question about another dish in the wish."""
+    session, tenant = menus
+    found = search_menu(session, tenant("eval"), said, now=NOW)
+    assert [h.number for h in found.results] == numbers
+
+
+def test_a_dish_wins_over_an_ingredient_that_is_a_name_word(menus):
+    """The question names the Ente, not the Zwiebeln before it, so an answer
+    "zum Wunsch" cannot leave the Ente in the note."""
+    session, tenant = menus
+    with pytest.raises(Ambiguous) as asked:
+        search_menu(
+            session,
+            tenant("eval"),
+            "die 13 ohne Koriander, Zwiebeln und Ente",
+            now=NOW,
+        )
+    assert "„Ente“" in (asked.value.say or ""), asked.value.say

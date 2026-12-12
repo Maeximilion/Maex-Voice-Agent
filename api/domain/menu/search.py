@@ -71,6 +71,7 @@ from api.domain.menu.wishes import (
     opens_a_wish,
     opens_with_allergy,
     removal_with,
+    says_a_removal,
     wish_candidates,
 )
 from api.models import ItemAlias, MenuItem
@@ -525,10 +526,11 @@ def _position_parts(
                 (last, found.results[0].menu_item_id),
             ):
                 # "die 13 ohne Koriander und Zwiebeln": the Zwiebeln of "Rind
-                # mit Zwiebeln" are a further ingredient; "die 13, gerne mit
-                # Garnelen" a wish of the 13, not the 24 (#1110). The piece
-                # joins the position before it; those in front stay, and the
-                # next ingredient joins the same wish (#1170).
+                # mit Zwiebeln" join the wish, which asks about them behind a
+                # removal (#1182 E); "die 13, gerne mit Garnelen" is a wish of
+                # the 13, not the 24 (#1110). The piece joins the position
+                # before it; those in front stay, and the next ingredient
+                # joins the same wish (#1170).
                 positions[-1] = query[starts[-1] : spans[i][1]]
                 wished = True
                 i += 1
@@ -781,6 +783,67 @@ def _starts_like_a_dish(session: Session, tenant_id: uuid.UUID, text: str) -> bo
     )
 
 
+# Words that stand in dish names without naming a dish: prepositions,
+# possessives and articles ("Hähnchen in Kokosmilch", "Chow Mein", "Menü für
+# 2 Personen", "Pollo a la Plancha"). Said behind a removal they ask nothing
+# ("..., in einer Box", "..., für meine Frau"; deep review of #1182 E).
+_NO_DISH_WORDS = frozenset(
+    {"in", "im", "an", "am", "auf", "aus", "bei", "nach", "zu", "zum", "zur"}
+    | {"fuer", "ueber", "unter", "vor", "mein", "meine", "meinen", "meinem"}
+    | {"meiner", "dein", "deine", "sein", "seine", "ihr", "ihre", "unser"}
+    | {"unsere", "a", "al", "alla", "la", "le", "les", "e", "con", "di", "de"}
+    | {"du", "et"}
+)
+
+
+def _has_a_dish_word(
+    session: Session, tenant_id: uuid.UUID, text: str, own: frozenset[str]
+) -> bool:
+    """Does any word stand in a name or alias of another dish of the card,
+    not only at its start ("Nigiri" of "Lachs Nigiri", "Reis" of "Gebratener
+    Reis")? Behind a removal such a word asks (Maxi, 12.12.2026, #1182 E): the
+    start-only rule of #1110 left the dish in the kitchen note in run E of
+    #1119. A plain removal of such a word ("ohne Koriander und Nudeln") asks
+    too, a cost Maxi accepted. A piece that is a wish itself ("und ohne
+    Zwiebeln", "Nudeln statt Reis") names no dish, and neither does a word of
+    the ordered dish's own name, aliases or options (`own`: "Ente süß-sauer
+    ohne Ananas, aber nicht zu süß", "die 32 ohne Huhn, aber dafür Tofu")."""
+    said = [fold(w) for w in _said_dish_words(text)]
+    if any(opens_a_wish(w) for w in said):
+        return False
+    words = [
+        w
+        for w in said
+        if w not in _NO_DISH_WORDS and not any(_same_word(w, o) for o in own)
+    ]
+    # `_same_word` needs the first four letters alike, or the whole word.
+    return any(
+        _same_word(w, n)
+        for w in words
+        for n in _card_words(session, tenant_id)
+        if n[:4] == w[:4]
+    )
+
+
+def _own_words(
+    session: Session, tenant_id: uuid.UUID, hits: list[MenuHit]
+) -> frozenset[str]:
+    """The folded words of the names, aliases and options of the dishes the
+    wish belongs to: behind a removal they speak of that dish, not another."""
+    ids = {hit.menu_item_id for hit in hits}
+    named = [
+        w for item, ws in _dish_heads(session, tenant_id) if item in ids for w in ws
+    ]
+    options = [
+        w
+        for hit in hits
+        for group in hit.option_groups
+        for option in group.options
+        for w in _name_words(option.name)
+    ]
+    return frozenset(fold(w) for w in named + options)
+
+
 def _starts_like_one_of(
     session: Session, tenant_id: uuid.UUID, text: str, items: set[uuid.UUID]
 ) -> bool:
@@ -993,19 +1056,37 @@ def _orders_more(head: str, after_sentence_end: bool) -> bool:
 
 
 def _dish_in_wish(
-    session: Session, tenant_id: uuid.UUID, wish: str, card: CardFormat
+    session: Session,
+    tenant_id: uuid.UUID,
+    wish: str,
+    card: CardFormat,
+    own: frozenset[str],
 ) -> str | None:
     """The dish hidden in a wish that runs to the end of the sentence: a card
     number anywhere in it, or a piece behind "und", a comma or a full stop
     that starts like a dish ("die 13, keine Zwiebeln und Ente", "..., und eine
-    Pad Thai"). The words alone do not tell a dish from a further ingredient,
-    so the search asks instead of hiding the dish in the kitchen note (#1110,
-    hard rule 2)."""
+    Pad Thai"), behind a removal one with any word of another dish's name
+    ("die 13 ohne Koriander und Nigiri"; `own`: the words of the dish the
+    wish belongs to, `_own_words`). The words alone do not tell a dish from a
+    further ingredient, so the search asks instead of hiding the dish in the
+    kitchen note (#1110, hard rule 2). A piece that starts like a dish or
+    orders wins over an earlier one that only holds a later word of a name
+    ("die 13 ohne Koriander, Zwiebeln und Ente" asks about the Ente)."""
     number = _card_number_in(session, tenant_id, wish, card)
     if number is not None:
         return number
     split = _WISH_PIECES.split(wish)
     ends = False  # a sentence ended since the last piece
+    # Behind a removal any word of a name asks, elsewhere only the start of
+    # one ("Rind mit Zwiebeln und Garnelen" stays a wish, #1182 E). A wish
+    # that speaks of an allergy keeps the start rule: the allergy's list and
+    # its negation may stand on either side of the allergy word and across
+    # "und" or a full stop ("ich vertrage Erdnüsse und Garnelen nicht",
+    # "gegen Garnelen und Erdnüsse bin ich allergisch"), and its denial
+    # removes nothing ("keine Allergien"; Codex PR #1242).
+    allergic = mentions_allergy(wish)
+    removed = not allergic and says_a_removal(split[0])
+    weak = None  # the first piece that only holds a later word of a name
     for separator, piece in zip(split[1::2], split[2::2], strict=True):
         ends = ends or bool(set(separator) & _SENTENCE_END)
         piece = piece.strip()
@@ -1023,8 +1104,12 @@ def _dish_in_wish(
         orders = not mentions_allergy(piece) and _orders_more(f"{joiner} {head}", ends)
         if _starts_like_a_dish(session, tenant_id, head) or orders:
             return head.strip(_EDGE)
+        # The piece's own removal counts too ("Nigiri ohne Wasabi").
+        removed = removed or (not allergic and says_a_removal(piece))
+        if weak is None and removed and _has_a_dish_word(session, tenant_id, head, own):
+            weak = head.strip(_EDGE)
         ends = False
-    return None
+    return weak
 
 
 def _part_of_a_wish(
@@ -1041,7 +1126,7 @@ def _part_of_a_wish(
     card number nor a whole dish (`_dishes_named_in_full`), on its own ("Rind
     mit Zwiebeln") or in front of its wish; the start of a name ("Soße" of
     "Soße Chop Suey") joins and is asked about by the wish (Maxi, 08.12.2026,
-    #1110).
+    #1110), behind a removal any word of a name (Maxi, 12.12.2026, #1182 E).
 
     `before` is the position as joined so far, so every ingredient of a list
     joins ("die 13 ohne Koriander, Zwiebeln und Garnelen"). `wished`: the
@@ -1286,7 +1371,8 @@ def _search_with_wish(
         # as for a clear dish, naming the hits (#1170). A piece that starts one
         # of the hits ("Pho Bo, aber ohne Koriander und Pho Bo") is left to
         # this result's question of which dish is meant.
-        hidden = _dish_in_wish(session, tenant_id, candidates[0][1], card)
+        words = _own_words(session, tenant_id, found.results)
+        hidden = _dish_in_wish(session, tenant_id, candidates[0][1], card, words)
         hits = frozenset(h.menu_item_id for h in found.results)
         if hidden is not None and not _starts_like_one_of(
             session, tenant_id, hidden, set(hits)
@@ -1312,7 +1398,8 @@ def _search_with_wish(
         own += 1
     if own > first:
         tail = candidates[own][1] if own < len(candidates) else ""
-    hidden = _dish_in_wish(session, tenant_id, tail, card) if tail else None
+    words = _own_words(session, tenant_id, [hit])
+    hidden = _dish_in_wish(session, tenant_id, tail, card, words) if tail else None
     if hidden is not None:
         raise _DishInWish(
             "dish in a wish: " + hidden,

@@ -389,16 +389,31 @@ zusätzlich bestellen?") when the wish holds a card number („die 13, kein
 Koriander und die S12") or a piece behind „und", a comma, a full stop, „oder",
 „plus", „dazu" or a dash starts the way a name or alias of the card starts
 („die 13, keine Zwiebeln und Ente", „die 13 ohne Koriander und Soße" with
-„Soße Chop Suey" on the card). It asks as well for a piece the card does not
-have when it reads as an order: an article or a count in front („…, und eine
+„Soße Chop Suey" on the card); once the wish removed something („ohne",
+„kein", also in the piece itself: „Nigiri ohne Wasabi"), any word of another
+dish's name or alias asks, not only its start („die 13 ohne Koriander und
+Nigiri" with „Lachs Nigiri", „... und Reis mit Huhn", „... und die großen
+Frühlingsrollen", „..., dafür die Nigiri"), also on a plain removal of such a
+word („ohne Koriander und Nudeln" with „Gebratene Nudeln" on the card; Maxi,
+12.12.2026, #1182 E). Names no dish: a piece that is a wish itself („und ohne
+Zwiebeln", „Nudeln statt Reis"), any piece of a wish that speaks of an
+allergy (there the start rule holds, wherever the allergy word stands: „ich
+vertrage Erdnüsse und Garnelen nicht"), a word of the ordered dish's own name, aliases or options („die
+32 ohne Huhn, aber dafür Tofu" books the Tofu option, „Ente süß-sauer ohne
+Ananas, aber nicht zu süß"; for an unclear dish its hits' words, left to the
+question which dish is meant), and prepositions, possessives and articles of
+names („in", „für", „meine"). A piece that starts like a dish or orders is
+named in the question before an earlier one that only holds a later word of
+a name („die 13 ohne Koriander, Zwiebeln und Ente" asks about the Ente). It
+asks as well for a piece the card does not have when it reads as an order: an article or a count in front („…, und eine
 Pad Thai", „zwei Schnitzel") or a joiner at the start of a new sentence („die
 13 ohne Zwiebeln. Und Schnitzel"); an allergy with its article („und eine
-Sesamallergie") is none (Maxi, 08.12.2026). An ingredient that only stands
-inside a name („Zwiebeln" in „Rind mit Zwiebeln") stays in the wish, also where
-the sentence would otherwise be cut into positions („die 13 ohne Koriander und
-Zwiebeln" is the 13 with that note, not the 13 and the 40). Only a dish named
-in full behind a removal stays a position of its own („die 23 ohne Karotten
-und Pho Bo"); the start of a name is asked about. A card number the name search would strip („die 13, aber mit
+Sesamallergie") is none (Maxi, 08.12.2026). Behind a wish that removes
+nothing, an ingredient that only stands inside a name stays in the wish („Rind
+mit Zwiebeln und Garnelen" is the 40 with the wish „mit Zwiebeln und
+Garnelen"); the sentence is never cut into a position of its own for it. Only
+a dish named in full behind a removal stays a position of its own („die 23
+ohne Karotten und Pho Bo"; Maxi, 08.12.2026). A card number the name search would strip („die 13, aber mit
 Garnelen", „Frühlingsrollen, doch die 24") makes the search ask for the
 number instead of taking the dish named like the wish; a number followed by a
 dish name is its count („die 2 Frühlingsrollen", also „die 2 Stück" or „die 2
@@ -417,7 +432,8 @@ und Pad Thai ohne Erdnüsse plus Gyoza"); and a closing word after a full stop
 
 Since the deep review of #1178 (#1170): a piece joins the wish of the
 position as joined so far, not the bare piece before it, so every ingredient
-of a list stays in the note („die 13 ohne Koriander, Zwiebeln und Garnelen").
+of a list joins the same wish („die 13 mit Koriander, Zwiebeln und Garnelen"
+is the 13 with that wish; behind a removal such a list asks, #1182 E).
 A „mit" of a dish's own name is no wish: behind it a dish whose name starts
 with the same word stays a dish („Pizza mit Salami und Pilzen" is the 60 and
 the 61, not a plain pizza). A whole name also counts behind „ne", „zusätzlich",
