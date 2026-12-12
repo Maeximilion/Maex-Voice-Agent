@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.42
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.43
 
 ---
 
@@ -174,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.43 · 12.12.2026:** docs/24 sweep of 12.12.2026: every open review point checked against main by 8 checkers and 8 skeptics; repo-audit leftover (c) archived as fixed by #788 and #860, the early-echo row records its #1119 item D measurement and waits for a call log, the broken trigger cell of the allergy-before-dish row restored
 - **v3.3.42 · 12.12.2026:** #1244 step 1: the kept question
 - **v3.3.41 · 12.12.2026:** Item 38: any word of a dish name behind a removal asks (#1182 E)
 - **v3.3.40 · 12.12.2026:** Model warm-up while the call rings (plan #1181 item 40, Maxi's decision in #1182): with `LLM_WARM_UP_AFTER_SECONDS` on, the greeting that answers the line waits for the warm-up, at most until 6 s after the call arrived (`RING_SECONDS`, inside the dialplan's 10 s), so a sleeping model loads while the caller hears ringing (the AI leg's `Dial` now has `r`); at the limit the call is answered as before, and any answer of the model ends the wait. The 480 s trigger stays. A caller who hangs up while the AI leg rings gets a callback card from 5 s of ringing, as on a team leg (`h` reports `ai=1`, #1062's threshold). The latency eval hands the handler `ring`.
