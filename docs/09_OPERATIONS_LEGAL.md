@@ -44,7 +44,7 @@ Not compared with a second model. Accepted 02.11.2026 under Maxi's delegation (r
 - **U5, team data:** GUI accounts and audit log on Art. 6(1)(b), (c), (f); audit log 12 months (decided with L8); no speech-to-text and no recording on the team's leg after the AI hands a call over (the recorded team calls of mode `shadow` follow L11).
 - **U6, reservations and addresses:** periods decided with L8 (docs/03).
 - **U7, backups:** client-side encryption, EU storage with a DPA, rolling 30 days (decided with L8); an erasure ledger outside the database and its backups (row ids and date, no personal data) is replayed after every restore, so nothing erased comes back (#1085); the privacy notice says erased data lives on in backups until they expire.
-- **U8, text model and speech services:** per vendor before the first key on real data: signed DPA, EU region in the contract, no training, zero or stated retention, sub-processor list, transfer basis (L7), deletion at contract end.
+- **U8, text model and speech services:** per vendor before the first key on real data: signed DPA, EU region in the contract, no training, zero or stated retention, sub-processor list, transfer basis (L7), deletion at contract end. The code holds the text model to it (#1158 V2 and C2, Maxi 2026-12-12): `voice` sends callers' words only to a host in `VOICE_MODEL_HOSTS` and refuses to start otherwise, in every `ENV`, so the dialplan rings the team. The default lists the workbench's own model server only; the operator adds a hosted host once these points hold for its vendor.
 
 ### Review of 02.11.2026 (Claude, at Maxi's request)
 

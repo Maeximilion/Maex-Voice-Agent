@@ -59,6 +59,7 @@ services:
       # On for the drills of the recording only (api/telephony/drill.py).
       RECORDING_ENABLED: ${DRILL_RECORDING:-false}
       LLM_BASE_URL: http://model.invalid
+      VOICE_MODEL_HOSTS: model.invalid
       LLM_MODEL: drill
       LLM_TIMEOUT_SECONDS: "2"
     command:
