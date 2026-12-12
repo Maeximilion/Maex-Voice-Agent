@@ -440,7 +440,11 @@ eine Sesamallergie") (Maxi, 15.11.2026, #736, #763)
      state and sent to the model (`allergy_said`): any health word
      (`wishes.speaks_of_health`, "Zöliakie", "darf kein" included) arms it,
      generous on purpose, and so does the answer to the model's own question
-     about an allergy ("Gegen Erdnüsse."); a bare denial in answer to such a
+     about an allergy ("Gegen Erdnüsse."), and, once the call named an
+     allergy, a sentence that names an ingredient behind "gegen" without a
+     health word ("Und gegen Kiwi auch.", read as such an answer by
+     `wishes.which_answer`; never a time such as "gegen sieben"; #1120 (a),
+     run G of #1119: the kiwi was lost in 6 of 10 orders); a bare denial in answer to such a
      question ("Keine.", "Ich habe keine Allergie") clears the caller's own
      sentences only when none names what the caller reacts to (an allergen,
      coeliac disease, an ingredient the wish parser reads, an answer such
