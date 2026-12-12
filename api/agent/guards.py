@@ -783,11 +783,6 @@ def _ordered(
         # Right in front of the name it beats any add word ("kein Spiegelei
         # dazu", "weder Koriander noch Spiegelei").
         return False
-    if last == "gegen" and before[-2:-1] in ([], ["und"], ["aber"], ["sondern"]):
-        # "Und gegen Erdnuss auch.": the guest's allergy where an answer puts
-        # "gegen" (`wishes.words_behind_gegen`), never a swap ("Reis gegen
-        # Spiegelei") (#1120 (a)).
-        return False
     if last in _ADD_BEFORE or set(behind[:2]) & _ADD_BEHIND:
         return True
     if not weak and first in _ADD_NAME:

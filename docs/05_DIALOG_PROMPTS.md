@@ -445,8 +445,9 @@ eine Sesamallergie") (Maxi, 15.11.2026, #736, #763)
      allergy, a sentence that goes on with "gegen" without a health word
      ("Und gegen Kiwi auch.", "Ja, und gegen Kiwi auch.": "gegen" at the
      start of a clause or behind "und", "aber", "sondern"; never a question,
-     a time such as "gegen sieben" or "gegen Nachmittag", a denial or a swap
-     such as "Pommes gegen Reis"; `wishes.words_behind_gegen`, #1120 (a),
+     a time such as "gegen sieben" or "gegen Nachmittag" or a swap such as
+     "Pommes gegen Reis"; whether it states or denies is not read, the
+     guest's words reach the note; `wishes.words_behind_gegen`, #1120 (a),
      run G of #1119: the kiwi was lost in 6 of 10 orders), whose words behind
      "gegen" the note must then carry like an ingredient; a bare denial in answer to such a
      question ("Keine.", "Ich habe keine Allergie") clears the caller's own

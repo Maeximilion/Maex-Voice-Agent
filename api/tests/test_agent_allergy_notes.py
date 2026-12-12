@@ -947,7 +947,6 @@ def test_a_yes_after_the_second_allergy_confirms_no_draft_without_it(
         "Gegen nichts.",
         "Gegen Nachmittag.",
         "Gegen halb acht.",
-        "Aber gegen Kiwi nicht.",
         # A side swapped, not an allergy (/code-review max of #1120 (a)).
         "Pommes gegen Reis, bitte.",
         # A question back.
@@ -1000,7 +999,10 @@ def test_gegen_without_an_allergy_before_is_not_kept(session, known_tenant, befo
         ("Und gegen Kiwi, Mango und Ananas auch.", {"kiwi", "mango", "ananas"}),
         ("Gegen Kiwi, passt so.", {"kiwi"}),
         ("Und gegen Kiwi auch, die 15 bitte noch dazu.", {"kiwi"}),
-        ("Aber gegen Kiwi nicht.", set()),
+        # Whether it states or denies is not read (AGENTS.md #798): the
+        # guest's words reach the note (Codex review of PR #1240).
+        ("Aber gegen Kiwi nicht.", {"kiwi"}),
+        ("Und gegen Kiwi nicht mehr.", {"kiwi"}),
         ("Gegen Nachmittag.", set()),
     ],
 )
@@ -1082,21 +1084,18 @@ def test_a_denial_takes_back_a_second_allergy_behind_gegen():
     ]
 
 
-def test_an_ingredient_behind_gegen_orders_no_option_of_that_name():
-    """ "Und gegen Erdnuss auch." on the note of a dish with a priced peanut
-    sauce is no order for it: the guest's words reach the kitchen and the
-    call stays with the agent (/code-review max of #1120 (a))."""
-    note = "WICHTIG !!! Gast sagte: Die 47 bitte, ich habe eine Sojaallergie. Und gegen Erdnuss auch"
-
-    assert not guards._orders_one(note, {"erdnuss": False})
-
-
 @pytest.mark.parametrize(
-    "note", ["Reis gegen Spiegelei tauschen", "Pommes gegen Reis und Spiegelei"]
+    "note",
+    [
+        "Reis gegen Spiegelei tauschen",
+        "Pommes gegen Reis und Spiegelei",
+        "Bitte das Gemüse weglassen und gegen Spiegelei tauschen",
+    ],
 )
 def test_a_swap_with_gegen_still_orders_the_option(note):
-    """ "gegen" before a name only where an answer puts it: a swap orders the
-    priced egg (sweep of the /code-review max of #1120 (a))."""
+    """A swap orders the priced egg: "gegen" in front of an option name is no
+    removal (sweep of the /code-review max of #1120 (a), Codex review of
+    PR #1240)."""
     assert guards._orders_one(note, {"spiegelei": False})
 
 
