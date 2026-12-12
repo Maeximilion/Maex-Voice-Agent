@@ -38,7 +38,7 @@ suggested the date, the staff only confirm it.
 import hashlib
 import uuid
 from dataclasses import asdict, dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -669,10 +669,12 @@ def bookings_outside_hours(
     # The date's span: its business day plus the windows that held before the
     # change, which may start before or end after the cutoff (02:00 to 04:00,
     # 22:00 to 10:00). The query bounds come from this span, never a constant.
-    # Real times, compared with stored UTC rows: a bound the spring change
-    # skips holds from the jump, as `open_window_at` reads it.
+    # Real instants, compared with stored rows whatever zone the session
+    # returns them in: a bound the spring change skips holds from the jump,
+    # as `open_window_at` reads it.
     held_before = [
-        (real_time(a), real_time(b)) for a, b in dinein(before or DayHours())
+        (real_time(a).astimezone(UTC), real_time(b).astimezone(UTC))
+        for a, b in dinein(before or DayHours())
     ]
     span = [business_day_bounds_utc(day, zone), *held_before]
     rows = session.scalars(
