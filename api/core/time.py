@@ -42,7 +42,10 @@ def bound_clock(local: datetime) -> datetime:
     wall clock is right, also for a bound in the spring gap, which it puts at
     the jump (in UTC a 02:30 end would hold until 03:30 summer time).
     """
-    if local.fold and local.utcoffset() != local.replace(fold=0).utcoffset():
+    # The second pass reads a smaller offset than the first; a skipped time
+    # with fold 1 reads a larger one and stays a wall time.
+    first, offset = local.replace(fold=0).utcoffset(), local.utcoffset()
+    if local.fold and first is not None and offset is not None and offset < first:
         return local.astimezone(UTC)
     return local
 

@@ -31,7 +31,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from api.core.errors import Conflict, InvalidInput, NotFound
-from api.core.time import utcnow
+from api.core.time import real_time, utcnow
 from api.domain.customers.phone import normalize_phone
 from api.domain.reservations.capacity import CapacityWindow, window_load
 from api.domain.reservations.slots import DINEIN
@@ -250,9 +250,11 @@ def taken_tables(
     the same start time collides."""
     if not table_ids:
         return []
+    # Real times, as `booked_guests` reads them: a bound the spring change
+    # skips holds from the jump, where `CapacityWindow.contains` puts it.
     when = (
-        (Reservation.reserved_for >= window.start)
-        & (Reservation.reserved_for < window.end)
+        (Reservation.reserved_for >= real_time(window.start))
+        & (Reservation.reserved_for < real_time(window.end))
         if window is not None
         else Reservation.reserved_for == at
     )

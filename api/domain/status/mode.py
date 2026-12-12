@@ -20,7 +20,7 @@ from sqlalchemy import Text, cast, select
 from sqlalchemy.orm import Session
 
 from api.core import time as clock
-from api.core.time import bound_clock
+from api.core.time import bound_clock, real_time
 from api.domain.status.hours import weekday_of
 from api.models import CallModeWindow, ServiceConfig, Tenant
 from api.models.tenants import WINDOW_MODES
@@ -66,11 +66,16 @@ def mode_at(
     # shortcut: a window across midnight is two rows, and the 00:00 row ends a tap
     # made in the first; join the rows when the tablet gets a window editor.
     chosen = config.call_mode_chosen_at
+    # Real times: a bound the spring change skips counts from the jump, where
+    # the window starts or ends, for the tap as for the planned end.
     planned = [
-        (mode, _end(local, ends, zone))
+        (mode, real_time(_end(local, ends, zone)))
         for starts, ends, mode in windows
         if window_holds(local, starts, ends, zone)
-        and (chosen is None or datetime.combine(local.date(), starts, zone) > chosen)
+        and (
+            chosen is None
+            or real_time(datetime.combine(local.date(), starts, zone)) > chosen
+        )
     ]
     if not planned:
         return ModeNow(config.call_mode, None)

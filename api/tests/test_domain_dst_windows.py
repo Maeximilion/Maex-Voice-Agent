@@ -18,13 +18,18 @@ from sqlalchemy.orm import Session
 from api.core.time import bound_clock, real_time
 from api.domain.calls import call_routing
 from api.domain.reservations.capacity import CapacityWindow
+from api.domain.reservations.manual import taken_tables
 from api.domain.reservations.slots import startable
 from api.domain.status.mode import mode_at
 from api.domain.status.service import get_service_status
 from api.models import (
     CallLimitWindow,
     CallModeWindow,
+    DiningTable,
+    FloorArea,
     OpeningHours,
+    Reservation,
+    ReservationTable,
     ServiceConfig,
     Tenant,
 )
@@ -314,3 +319,87 @@ def test_the_last_start_is_measured_in_real_minutes_across_the_change() -> None:
 
 def _local(at: datetime) -> datetime:
     return at.astimezone(BERLIN)
+
+
+def test_a_tap_after_the_jump_holds_against_a_window_starting_in_the_gap(
+    session, tenant_id
+) -> None:
+    # The window holds from the jump (01:00Z); the team taps shadow at 01:10Z,
+    # after it began, so the tap holds.
+    _mode_window(session, tenant_id, time(2, 30), time(5), "primary")
+    session.execute(
+        update(ServiceConfig)
+        .where(ServiceConfig.tenant_id == tenant_id)
+        .values(call_mode="shadow", call_mode_chosen_at=_utc(2026, 3, 29, 1, 10))
+    )
+    session.commit()
+    assert _mode(session, tenant_id, _utc(2026, 3, 29, 1, 20)).mode == "shadow"
+
+
+def test_a_mode_window_ending_in_the_gap_is_planned_until_the_jump(
+    session, tenant_id
+) -> None:
+    _mode_window(session, tenant_id, time(0), time(2, 30), "primary")
+    held = _mode(session, tenant_id, _utc(2026, 3, 29, 0, 30))
+    assert held.mode == "primary"
+    assert held.planned_until is not None
+    assert held.planned_until.astimezone(UTC) == _utc(2026, 3, 29, 1, 0)
+
+
+def test_a_skipped_time_read_with_the_summer_offset_stays_a_wall_time() -> None:
+    gap = datetime(2026, 3, 29, 2, 30, fold=1, tzinfo=BERLIN)
+    assert bound_clock(gap) is gap
+
+
+def test_a_table_is_taken_in_the_turn_its_stored_row_falls_in(
+    session, tenant_id
+) -> None:
+    area = FloorArea(tenant_id=tenant_id, name="Gastraum", width_cm=1000, depth_cm=700)
+    session.add(area)
+    session.flush()
+    table = DiningTable(
+        tenant_id=tenant_id,
+        area_id=area.id,
+        name="T7",
+        seats=4,
+        width_cm=120,
+        depth_cm=80,
+        x_cm=200,
+        y_cm=200,
+    )
+    session.add(table)
+    session.flush()
+    booking = Reservation(
+        tenant_id=tenant_id,
+        source="tablet",
+        status="confirmed",
+        guest_name="Gast",
+        phone="+4972215551234",
+        party_size=2,
+        reserved_for=_utc(2026, 3, 29, 1, 10),  # 03:10 CEST
+        idempotency_key=uuid.uuid4().hex,
+    )
+    session.add(booking)
+    session.flush()
+    session.add(
+        ReservationTable(
+            tenant_id=tenant_id, reservation_id=booking.id, table_id=table.id
+        )
+    )
+    session.commit()
+    night = CapacityWindow(
+        datetime(2026, 3, 28, 22, 0, tzinfo=BERLIN),
+        datetime(2026, 3, 29, 2, 30, tzinfo=BERLIN),
+        max_guests=20,
+        slot_minutes=15,
+    )
+    early = CapacityWindow(
+        datetime(2026, 3, 29, 2, 30, tzinfo=BERLIN),
+        datetime(2026, 3, 29, 6, 0, tzinfo=BERLIN),
+        max_guests=20,
+        slot_minutes=15,
+    )
+    assert early.contains(booking.reserved_for)
+    at = _utc(2026, 3, 29, 2, 0)
+    assert taken_tables(session, tenant_id, [table.id], at, early) == ["T7"]
+    assert taken_tables(session, tenant_id, [table.id], at, night) == []
