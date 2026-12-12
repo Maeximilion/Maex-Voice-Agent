@@ -7,13 +7,18 @@ repeated hour. On the spring night (2026-03-29, 02:00 CET on to 03:00 CEST) the
 hour 02:00 to 03:00 does not exist; a window closing in it closes at the jump.
 """
 
+import uuid
 from datetime import UTC, date, datetime, time
 from zoneinfo import ZoneInfo
 
 import pytest
+from sqlalchemy import create_engine, delete
+from sqlalchemy.orm import Session
 
 from api.domain.status.hours import HoursData, next_opening, open_window_at
+from api.domain.status.service import get_service_status, service_open_at
 from api.models import OpeningHours, SpecialDay
+from scripts.seed import seed
 
 BERLIN = ZoneInfo("Europe/Berlin")
 PICKUP = "pickup"
@@ -172,3 +177,48 @@ def test_ordinary_night_is_unchanged() -> None:
     data = _saturday_late()
     assert open_window_at(data, _utc(2026, 11, 1, 1, 20), PICKUP, BERLIN) is not None
     assert open_window_at(data, _utc(2026, 11, 1, 1, 30), PICKUP, BERLIN) is None
+
+
+@pytest.fixture
+def session(migrated_db_url):
+    engine = create_engine(migrated_db_url)
+    with Session(engine) as s:
+        yield s
+    engine.dispose()
+
+
+def test_the_status_and_the_order_check_close_in_the_repeated_hour(session) -> None:
+    """End to end through the rows: what `require_pickup_open` and the confirm
+    step read (`service_open_at`) and what the agent hears (`get_service_status`)."""
+    tenant_id = uuid.UUID(
+        seed(session, tenant_name="Testbetrieb", timezone="Europe/Berlin").tenant_id
+    )
+    session.execute(
+        delete(OpeningHours).where(
+            OpeningHours.tenant_id == tenant_id,
+            OpeningHours.weekday == 5,
+            OpeningHours.service == PICKUP,
+        )
+    )
+    session.add(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=5,
+            service=PICKUP,
+            opens_at=time(18),
+            closes_at=time(2, 30),
+        )
+    )
+    session.flush()
+
+    before = _utc(2026, 10, 25, 0, 20)
+    assert service_open_at(session, tenant_id, before, BERLIN, PICKUP)
+    status = get_service_status(session, tenant_id, now=before)
+    assert status.is_open
+    assert status.closes_at == _utc(2026, 10, 25, 0, 30)
+
+    repeated = _utc(2026, 10, 25, 1, 10)
+    assert not service_open_at(session, tenant_id, repeated, BERLIN, PICKUP)
+    status = get_service_status(session, tenant_id, now=repeated)
+    assert not status.is_open
+    assert status.closes_at is None
