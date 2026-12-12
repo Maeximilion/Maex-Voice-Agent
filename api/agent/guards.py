@@ -302,6 +302,36 @@ def note_said(state: ConversationState, say: str) -> None:
         for item_id, label in state.offered_items.items()
         if item_id not in named
     }
+    _keep_question(state, heard)
+
+
+_LAST_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _keep_question(state: ConversationState, heard: str) -> None:
+    """The kept question (#1244) counts once the sentence that ends the turn
+    asks it: every dish it holds named, and a question last. That sentence is
+    what the guest's yes may answer; asked again, it counts again. Any other
+    sentence ends it, as does a read-back: the guest moved on."""
+    kept = state.kept_question
+    if kept is None:
+        return
+    # The last sentence asks, and names the dishes itself: in "Einmal Nummer
+    # S7, Sushi Lachs. Noch etwas?" a "Ja" wants more, it chooses nothing.
+    asking = _LAST_SENTENCE.split(heard.rstrip())[-1]
+    if (
+        not state.readback_heard
+        and asking.endswith("?")
+        and all(
+            names_dish(asking, number.lower(), name.lower())
+            for number, name in kept.items.values()
+        )
+    ):
+        kept.say = state.last_say
+        kept.answer = None
+        state.known_item_ids |= kept.items.keys()
+    else:
+        state.kept_question = None
 
 
 def note_unheard(

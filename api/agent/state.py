@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
+from api.agent.consent import KeptAnswer
 from api.agent.dispatch import ToolResult
 from api.agent.guest_details import (
     clean_name,
@@ -87,6 +88,31 @@ class RemedyOffer(BaseModel):
     order: str
 
 
+class KeptQuestion(BaseModel):
+    """The search's own question about which dish the guest meant ("Meinen Sie
+    Nummer S7, Sushi Lachs?"), kept with what was read until the guest answers
+    it (#1244, step 1 of design 1+ of #1110). The model says the question and
+    reads the answer; the core keeps the dishes and the guest's words, and
+    counts a yes only to the sentence the guest heard last."""
+
+    # The candidates asked about, id to (card number, name), as `offered_items`:
+    # all of them, also one known before, so a yes counts the choices the guest
+    # heard (Codex PR #1245, P1).
+    items: dict[str, tuple[str, str]]
+    # Those known only from this question: a no takes back only these, never
+    # a dish known before. Never sent.
+    new: set[str] = Field(default_factory=set)
+    # The wish the search read next to the dish, in the guest's words.
+    wish: str | None = None
+    # The guest's sentence that led to the search.
+    said: str | None = None
+    # None while only staged by a search; the sentence that asked it, as
+    # `last_say` keeps it, once the guest heard it (`guards.note_said`).
+    say: str | None = None
+    # How the guest answered it in this turn (`consent.kept_answer`).
+    answer: KeptAnswer | None = None
+
+
 class ConversationState(BaseModel):
     call_id: uuid.UUID
     tenant_id: uuid.UUID
@@ -121,6 +147,8 @@ class ConversationState(BaseModel):
     # until the sentence that ends the turn shows which of them were named.
     known_item_ids: set[str] = Field(default_factory=set)
     offered_items: dict[str, tuple[str, str]] = Field(default_factory=dict)
+    # The question about which dish was meant, while it waits for its answer.
+    kept_question: KeptQuestion | None = None
     # The order as it stands, lines in the form of `items` of draft_order. The
     # model writes it (`LLMTurn.cart`), the core takes it only with dishes it
     # knows (`guards.take_cart`), and it goes back with every turn: a model
@@ -283,6 +311,24 @@ class ConversationState(BaseModel):
             data["order_id"] = str(self.order_id)
         if self.allergy_said:
             data["allergy_said"] = list(self.allergy_said)
+        if (kept := self.kept_question) is not None and kept.say is not None:
+            # Only once the guest heard it: the dishes it asked about, what the
+            # guest said and wished, and how they answered (#1244).
+            # By name and card number, never with an id: a candidate in sight
+            # with its id went into a real model's order unchosen
+            # (`test_agent_cart`); the order takes the id from a search.
+            asked: dict[str, Any] = {
+                "dishes": [
+                    f"Nummer {spoken_card(number)} {name}".strip()
+                    for number, name in kept.items.values()
+                ]
+            }
+            if kept.say != self.last_say:
+                asked["asked"] = kept.say
+            for key in ("said", "wish", "answer"):
+                if (value := getattr(kept, key)) is not None:
+                    asked[key] = value
+            data["kept_question"] = asked
         if self.order_note:
             data["order_note"] = self.order_note
         if self.table_note:
@@ -565,6 +611,11 @@ def replace_cart(state: ConversationState, lines: list[dict[str, Any]]) -> None:
         return
     order_corrected(state)
     state.cart = lines
+    kept = state.kept_question
+    if kept is not None and any(line["menu_item_id"] in kept.items for line in lines):
+        # Answered: a dish it asked about is in the order. The other one leaves
+        # the model's sight with it, as with any offer (`test_agent_cart`).
+        state.kept_question = None
 
 
 def same_order(lines: list[dict[str, Any]], other: list[dict[str, Any]]) -> bool:
@@ -609,6 +660,7 @@ def order_dropped(state: ConversationState) -> None:
     _drop_readback(state, "draft_order")
     state.cart = []
     state.order_note = None
+    state.kept_question = None
 
 
 def order_corrected(state: ConversationState) -> None:
@@ -625,6 +677,7 @@ def apply_tool_result(
     name: str,
     result: ToolResult,
     args: dict[str, Any] | None = None,
+    said: str | None = None,
 ) -> None:
     """Schreibt ein erfolgreiches Tool-Ergebnis in den Zustand. Fehlschläge ändern
     den Zustand nicht: das Modell entscheidet auf Basis von `say`/`error_code`,
@@ -690,6 +743,7 @@ def apply_tool_result(
             state.cart = cart_lines((args or {}).get("items"))
     elif name == "search_menu":
         _note_search(state, result.data)
+        _stage_question(state, result.data, said)
     elif name == "find_customer":
         state.customer = {
             "found": result.data["found"],
@@ -793,6 +847,37 @@ def _note_search(state: ConversationState, data: dict[str, Any]) -> None:
                     str(h.get("number") or ""),
                     str(h.get("name") or ""),
                 )
+
+
+def _stage_question(
+    state: ConversationState, data: dict[str, Any], said: str | None
+) -> None:
+    """Keeps the search's question about which dish was meant (#1244): one
+    part of the sentence unclear, with candidates not known yet. It counts
+    only once the turn ends with the question (`guards.note_said`). A result
+    with no such part, or with more than one, leaves a kept question as it is:
+    a drink looked up while the guest answers takes nothing back. Must run
+    after `_note_search`, which makes a clear hit known."""
+    parts = data.get("positions") if data.get("match_type") == "positions" else [data]
+    unclear = [
+        part
+        for part in parts or []
+        if part.get("match_type") not in CLEAR_MATCHES and part.get("results")
+    ]
+    if len(unclear) != 1:
+        return
+    part = unclear[0]
+    items = {
+        str(h["menu_item_id"]): (str(h.get("number") or ""), str(h.get("name") or ""))
+        for h in part["results"]
+    }
+    new = items.keys() - state.known_item_ids
+    if not new:
+        return
+    wish = part.get("wish")
+    state.kept_question = KeptQuestion(
+        items=items, new=new, wish=wish.get("text") if wish else None, said=said
+    )
 
 
 def _seen(hit: dict[str, Any]) -> dict[str, Any]:

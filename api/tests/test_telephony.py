@@ -29,6 +29,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from api.agent.escalation import check
+from api.agent.guards import note_said
 from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
@@ -38,7 +39,7 @@ from api.agent.loop import (
     SUMMARY_READBACK_UNANSWERED,
     ConversationLoop,
 )
-from api.agent.state import ConversationState
+from api.agent.state import ConversationState, KeptQuestion
 from api.config import settings
 from api.core.envelope import SAY_ON_FAILURE
 from api.domain.callbacks.create import SAY_NOTED, SUMMARY_BOOKED
@@ -3435,3 +3436,26 @@ def test_an_allergy_said_into_another_protected_sentence_is_kept_without_a_turn(
     assert len(port.says("s-1")) == said
     assert state.allergy_said == ["Ich habe eine Nussallergie."]
     assert state.allergy_talk
+
+
+def test_a_kept_question_outlives_are_you_still_there(session, tenant):
+    """#1244, #1110 item 47a, 4: the guest says nothing after the question
+    about which dish was meant and answers "Sind Sie noch da?" with "Ja". The
+    question stays kept, and that "Ja" chooses no dish: the model gets it
+    without an answer and asks again."""
+    llm = FakeLLM([LLMTurn(say="Meinen Sie Nummer S7, Sushi Lachs?")])
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port, llm_factory=lambda s: llm)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    state = handler._live["s-1"].state
+    state.kept_question = KeptQuestion(items={"x": ("S7", "Sushi Lachs")})
+    note_said(state, "Meinen Sie Nummer S7, Sushi Lachs?")
+
+    handler.on_silence("s-1")
+    handler.on_user_turn("s-1", "Ja")
+
+    assert port.says("s-1")[-2] == STILL_THERE[0]
+    sent = llm.calls[0][1]["kept_question"]
+    assert sent["asked"] == "Meinen Sie Nummer S7, Sushi Lachs?"
+    assert "answer" not in sent
