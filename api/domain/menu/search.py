@@ -71,6 +71,7 @@ from api.domain.menu.wishes import (
     opens_a_wish,
     opens_with_allergy,
     removal_with,
+    says_a_removal,
     wish_candidates,
 )
 from api.models import ItemAlias, MenuItem
@@ -781,6 +782,21 @@ def _starts_like_a_dish(session: Session, tenant_id: uuid.UUID, text: str) -> bo
     )
 
 
+def _has_a_dish_word(session: Session, tenant_id: uuid.UUID, text: str) -> bool:
+    """Does any word stand in a name or alias of the card, not only at its
+    start ("Nigiri" of "Lachs Nigiri", "Reis" of "Gebratener Reis")? Behind a
+    removal such a word asks (Maxi, 12.12.2026, #1182 E): the start-only rule
+    of #1110 left the dish in the kitchen note in run E of #1119. A plain
+    removal of such a word ("ohne Koriander und Nudeln") asks too, a cost
+    Maxi accepted. A piece that is a wish itself ("und ohne Zwiebeln") names
+    no dish."""
+    said = _said_dish_words(text)
+    if not said or opens_a_wish(said[0]):
+        return False
+    named = _card_words(session, tenant_id)
+    return any(_same_word(w, n) for w in said for n in named)
+
+
 def _starts_like_one_of(
     session: Session, tenant_id: uuid.UUID, text: str, items: set[uuid.UUID]
 ) -> bool:
@@ -998,14 +1014,18 @@ def _dish_in_wish(
     """The dish hidden in a wish that runs to the end of the sentence: a card
     number anywhere in it, or a piece behind "und", a comma or a full stop
     that starts like a dish ("die 13, keine Zwiebeln und Ente", "..., und eine
-    Pad Thai"). The words alone do not tell a dish from a further ingredient,
-    so the search asks instead of hiding the dish in the kitchen note (#1110,
-    hard rule 2)."""
+    Pad Thai"), behind a removal one with any word of a name ("die 13 ohne
+    Koriander und Nigiri"). The words alone do not tell a dish from a further
+    ingredient, so the search asks instead of hiding the dish in the kitchen
+    note (#1110, hard rule 2)."""
     number = _card_number_in(session, tenant_id, wish, card)
     if number is not None:
         return number
     split = _WISH_PIECES.split(wish)
     ends = False  # a sentence ended since the last piece
+    # Behind a removal any word of a name asks, elsewhere only the start of
+    # one ("Rind mit Zwiebeln und Garnelen" stays a wish, #1182 E).
+    removed = says_a_removal(split[0])
     for separator, piece in zip(split[1::2], split[2::2], strict=True):
         ends = ends or bool(set(separator) & _SENTENCE_END)
         piece = piece.strip()
@@ -1021,8 +1041,10 @@ def _dish_in_wish(
         joiner = separator.strip() if separator.strip().isalpha() else ""
         # An allergy with its article ("und eine Sesamallergie") is no order.
         orders = not mentions_allergy(piece) and _orders_more(f"{joiner} {head}", ends)
-        if _starts_like_a_dish(session, tenant_id, head) or orders:
+        names = _has_a_dish_word if removed else _starts_like_a_dish
+        if names(session, tenant_id, head) or orders:
             return head.strip(_EDGE)
+        removed = removed or says_a_removal(piece)
         ends = False
     return None
 

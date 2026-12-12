@@ -2130,6 +2130,11 @@ def _plain_removals(head: str, groups: list[OptionGroup]) -> bool:
     return not speaks_of_health(head)
 
 
+def says_a_removal(text: str) -> bool:
+    """Does any word of the text remove ("ohne", "kein", "keine")?"""
+    return any(word in _REMOVE for word in _words(text))
+
+
 def names_a_removal(option: str) -> bool:
     """Does the option's name begin with a removal word, as the register's
     deductions do ("Ohne Fleisch" -1,00 EUR)? It is read back without "mit"."""
