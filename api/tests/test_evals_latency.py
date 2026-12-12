@@ -148,6 +148,6 @@ def test_the_measured_call_gets_the_model_as_the_service_builds_it(monkeypatch):
 
     on, off = model_side(warm_up), model_side(None)
 
-    assert on["warm_up"] == warm_up.start and off["warm_up"] is None
+    assert on["warm_up"] == warm_up.ring and off["warm_up"] is None
     assert on["llm_factory"](None).on_answer == warm_up.answered
     assert off["llm_factory"](None).on_answer is None

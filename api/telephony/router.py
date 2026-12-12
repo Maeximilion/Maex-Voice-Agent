@@ -15,7 +15,10 @@
   call was handed to the team and before a leg answered, maybe before
   TEAM_PHONE was tried; the card says so, and nobody is told anything. Only
   once the team rang `voice_left_min_ring_seconds` by `waited`, the seconds
-  since the first team leg started (#1062); "none" before that.
+  since the first team leg started (#1062); "none" before that. With `ai=1`
+  as well: the caller hung up while our own leg still rang, `voice` holding
+  its answer for the model (#1182); `waited` counts that leg's ringing, and
+  the card says the caller hung up before the team rang.
 - `/calls/{call_id}/recording/stop`: the team pressed the stop key on a recorded
   team leg, and the dialplan stopped and deleted the file. "stopped" once the
   withdrawal is logged, "none" otherwise (docs/20 §5, T-11.3).
@@ -117,13 +120,18 @@ def ending(call_id: str, request: Request) -> str:
 
 @router.post("/calls/{call_id}/missed", response_class=PlainTextResponse)
 def missed(
-    call_id: str, request: Request, left: bool = False, waited: str | None = None
+    call_id: str,
+    request: Request,
+    left: bool = False,
+    waited: str | None = None,
+    ai: bool = False,
 ) -> str:
     # `waited` as text: one the dialplan garbled keeps the card, never a 422.
     voice = _voice(request.app)
     if not voice.authorized(request.headers.get("authorization")):
         raise HTTPException(status_code=401)
-    return "noted" if voice.missed(call_id, left=left, waited=waited) else "none"
+    written = voice.missed(call_id, left=left, waited=waited, ai=ai)
+    return "noted" if written else "none"
 
 
 @router.post("/calls/{call_id}/recording/stop", response_class=PlainTextResponse)

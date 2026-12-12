@@ -754,7 +754,7 @@ def model_side(warm_up: Any) -> dict[str, Any]:
         client = warm_up.client() if warm_up else client_from_settings()
         return TimedLLM(client, _rec())
 
-    return {"llm_factory": llm, "warm_up": warm_up.start if warm_up else None}
+    return {"llm_factory": llm, "warm_up": warm_up.ring if warm_up else None}
 
 
 class WarmUps(logging.Handler):

@@ -150,13 +150,16 @@ class CallEvents(Protocol):
         the team only once this returns (#674)."""
         ...
 
-    def on_team_missed(self, session_id: str, *, left: bool = False) -> bool:
+    def on_team_missed(
+        self, session_id: str, *, left: bool = False, rang: bool = True
+    ) -> bool:
         """Nobody answered the team legs of a call we handed on, after its end
         was reported: a callback card for the team (docs/20 §5, T-10.8). True
         only once the card is written, so the caller may hear that the
         restaurant calls back. `left`: the caller hung up after the handover
-        and before a leg answered, and the card says so (#888 round 3). Never
-        raises."""
+        and before a leg answered, and the card says so (#888 round 3). `rang`
+        False: no team leg rang, the caller hung up while our own leg rang
+        (#1182). Never raises."""
         ...
 
     def on_recording_stopped(self, session_id: str) -> bool:

@@ -14,7 +14,8 @@ what Asterisk reports to the call session. What it relies on was seen on the wir
   them (`call_of`). Not URI parameters of `v()`, which Asterisk 22 can hand to
   another call's connection.
 - With `n` in the dial string the channel is not answered until `ANSWER`: the
-  caller hears ringing, and a call the core sends to the team before its first
+  caller hears ringing (the dialplan's `Dial` option `r`; the channel signals
+  none itself), and a call the core sends to the team before its first
   sentence is never answered by us.
 - `MARK_MEDIA` puts a mark into the queue; `MEDIA_MARK_PROCESSED` says that
   everything before it was played. That is how a sentence is reported as heard,
