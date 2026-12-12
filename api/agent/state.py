@@ -95,8 +95,13 @@ class KeptQuestion(BaseModel):
     reads the answer; the core keeps the dishes and the guest's words, and
     counts a yes only to the sentence the guest heard last."""
 
-    # The candidates asked about, id to (card number, name), as `offered_items`.
+    # The candidates asked about, id to (card number, name), as `offered_items`:
+    # all of them, also one known before, so a yes counts the choices the guest
+    # heard (Codex PR #1245, P1).
     items: dict[str, tuple[str, str]]
+    # Those known only from this question: a no takes back only these, never
+    # a dish known before. Never sent.
+    new: set[str] = Field(default_factory=set)
     # The wish the search read next to the dish, in the guest's words.
     wish: str | None = None
     # The guest's sentence that led to the search.
@@ -865,13 +870,13 @@ def _stage_question(
     items = {
         str(h["menu_item_id"]): (str(h.get("number") or ""), str(h.get("name") or ""))
         for h in part["results"]
-        if str(h["menu_item_id"]) not in state.known_item_ids
     }
-    if not items:
+    new = items.keys() - state.known_item_ids
+    if not new:
         return
     wish = part.get("wish")
     state.kept_question = KeptQuestion(
-        items=items, wish=wish.get("text") if wish else None, said=said
+        items=items, new=new, wish=wish.get("text") if wish else None, said=said
     )
 
 

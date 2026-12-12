@@ -2505,7 +2505,8 @@ def _answer_kept_question(
         dropped = {
             item_id
             for item_id, (number, name) in kept.items.items()
-            if kept.answer == "no" or not _names_again(lowered, number, name)
+            if item_id in kept.new
+            and (kept.answer == "no" or not _names_again(lowered, number, name))
         }
         state.known_item_ids -= dropped
         for item_id in dropped:

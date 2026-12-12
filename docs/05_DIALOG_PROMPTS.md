@@ -606,7 +606,7 @@ own result until the hop limit (seen 07.10.2026).
 
 **What stays across turns for a model that keeps nothing (first full eval run, 13.10.2026).**
 **The kept question (#1244, step 1 of design 1+ of #1110).** When one part of a search is
-unclear and offers dishes the core does not know yet, the core keeps them with the guest's
+unclear and offers a dish the core does not know yet, the core keeps all its dishes with the guest's
 sentence and the wish read next to them (`state.KeptQuestion`). It counts once the last
 sentence of the turn asks about every one of them (`guards.note_said`); any other sentence,
 or a read-back, ends it. From then on the model gets `kept_question` in the state: `dishes`
@@ -615,7 +615,7 @@ sentence since, and `answer`. The core reads the answer before the model, and on
 very sentence the guest heard last (`consent.kept_answer`): `yes` is a plain yes ("Ja",
 "Gerne", "Genau") to a question about one dish; "Passt so", "Stimmt so" and "Danke" are no
 yes here, they close a read-back and decline an offer (#1110 item 47a). `no` ("Nein danke")
-and `correction` ("Nein, die 23") take the dishes back, so no order carries them until they
+and `correction` ("Nein, die 23") take back the dishes known only from the question, so no order carries them until they
 are found or asked again. Anything else, a yes to two dishes or a question back included,
 has no `answer` and is the model's to read. An allergy said into the question ends it. The
 phone line keeps it over "Sind Sie noch da?" (`telephony/handler.py`), whose "Ja" answers

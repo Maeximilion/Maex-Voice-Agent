@@ -174,6 +174,39 @@ def test_a_dish_already_known_is_not_asked_about_again():
     assert state.kept_question is None
 
 
+def test_a_dish_known_before_still_counts_as_a_choice():
+    """Codex PR #1245, P1: the 7 was found before, the search now offers the 7
+    and S7, and the guest hears both. A bare "Ja" chooses neither, and a no
+    takes back only S7, never the 7 known before."""
+    state = new_state()
+    searched(
+        state,
+        {
+            "match_type": "exact_number",
+            "results": [hit(SIEBEN, "7", "Gebratene Nudeln")],
+        },
+    )
+    searched(
+        state,
+        {
+            "match_type": "ambiguous",
+            "results": [
+                hit(S7, "S7", "Sushi Lachs"),
+                hit(SIEBEN, "7", "Gebratene Nudeln"),
+            ],
+        },
+    )
+    note_said(state, TWO)
+
+    _answer_kept_question(state, "Ja.", allergy=False)
+    assert state.kept_question.answer is None
+
+    _answer_kept_question(state, "Nein danke.", allergy=False)
+    assert state.kept_question.answer == "no"
+    assert SIEBEN in state.known_item_ids
+    assert S7 not in state.known_item_ids
+
+
 def test_two_unclear_parts_keep_no_question():
     """A sentence with two unclear dishes is step 3's (one question for the
     whole sentence); step 1 keeps only one."""
