@@ -404,8 +404,7 @@ def _search_menu(
         positions=positions,
         say=_one_question(
             say_understood(understood, req.query),
-            # Once: two allergies noted say the same sentence (notes only).
-            *dict.fromkeys(notices),
+            *notices,
             *untaken,
             # Behind an open part: its dish first, the scope once every dish
             # is known (Codex PR #1082).
@@ -419,9 +418,11 @@ def _one_question(*sentences: str | None) -> str | None:
     """The sentences in order, with at most one question: every statement,
     then the first sentence that asks, last, where the guest answers it. A
     later one that asks waits in its position; the agent asks it next, one
-    part after the other (#1115)."""
-    asks = [s for s in sentences if s and "?" in s]
-    return _join(*(s for s in sentences if s not in asks), *asks[:1])
+    part after the other (#1115). Each sentence once: two parts can say the
+    same one (the same dish sold out twice, two notes)."""
+    said = list(dict.fromkeys(s for s in sentences if s))
+    asks = [s for s in said if "?" in s]
+    return _join(*(s for s in said if s not in asks), *asks[:1])
 
 
 def _split_allergy(wish: Wish) -> tuple[Wish | None, Wish]:

@@ -353,6 +353,19 @@ def test_several_open_parts_say_every_statement_and_ask_one_question(
     assert "99" not in say and "99" in last["say"]
 
 
+def test_the_same_sold_out_dish_twice_is_said_once(session, tenant_id, call_id):
+    """#1115 review: two parts with the same sentence say it once."""
+    sell_out(session, tenant_id, "13")
+    result = run(
+        session, tenant_id, call_id, "search_menu", {"query": "die 13 und die 13"}
+    )
+
+    assert [p["say"] for p in result.data["positions"]].count(
+        result.data["positions"][0]["say"]
+    ) == 2
+    assert result.data["say"] == result.data["positions"][0]["say"]
+
+
 def test_an_open_part_asks_before_the_allergy_scope(session, tenant_id, call_id):
     """#1115 with #1082: a dish of the sentence is still open, so its question
     comes first; the scope waits until every dish is known."""
