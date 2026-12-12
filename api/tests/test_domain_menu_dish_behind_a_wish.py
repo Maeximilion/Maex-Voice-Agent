@@ -562,6 +562,10 @@ def test_a_dish_in_the_wish_of_an_unclear_dish_is_asked_about(menus):
         # Behind a wish that removes nothing only the start of a name asks.
         ("eval", "Pho Bo mit Nudeln extra und Garnelen", ["13"]),
         ("eval", "Pho Bo mit Garnelen und Nigiri", ["13"]),
+        # What is wished instead after a removal is no dish ("Tofu" of
+        # "Gemüse mit Tofu").
+        ("eval", "Pho Bo ohne Huhn, dafür Tofu", ["13"]),
+        ("eval", "die 13 ohne Koriander, stattdessen Tofu", ["13"]),
         # A card number in front of a later word of another name is asked
         # for, never dropped for that dish.
         ("eval", "die 13 Reis", []),

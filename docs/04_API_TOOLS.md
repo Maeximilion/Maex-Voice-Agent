@@ -377,7 +377,8 @@ a name or alias asks, not only its start („die 13 ohne Koriander und Nigiri"
 with „Lachs Nigiri", „... und Reis mit Huhn", „... und die großen
 Frühlingsrollen"), also on a plain removal of such a word („ohne Koriander und
 Nudeln" with „Gebratene Nudeln" on the card; Maxi, 12.12.2026, #1182 E). A
-piece that is a removal itself („und ohne Zwiebeln") names no dish. It asks as
+piece that is a removal itself („und ohne Zwiebeln") or says what is wished
+instead („ohne Huhn, dafür Tofu") names no dish. It asks as
 well for a piece the card does not
 have when it reads as an order: an article or a count in front („…, und eine
 Pad Thai", „zwei Schnitzel") or a joiner at the start of a new sentence („die

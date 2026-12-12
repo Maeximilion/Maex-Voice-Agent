@@ -68,6 +68,7 @@ from api.domain.menu.wishes import (
     names_a_removal,
     names_it,
     open_wish,
+    opens_a_swap,
     opens_a_wish,
     opens_with_allergy,
     removal_with,
@@ -788,13 +789,18 @@ def _has_a_dish_word(session: Session, tenant_id: uuid.UUID, text: str) -> bool:
     removal such a word asks (Maxi, 12.12.2026, #1182 E): the start-only rule
     of #1110 left the dish in the kitchen note in run E of #1119. A plain
     removal of such a word ("ohne Koriander und Nudeln") asks too, a cost
-    Maxi accepted. A piece that is a wish itself ("und ohne Zwiebeln") names
-    no dish."""
-    said = _said_dish_words(text)
-    if not said or opens_a_wish(said[0]):
+    Maxi accepted. A piece that is a wish itself ("und ohne Zwiebeln") or
+    says what is wished instead ("ohne Huhn, dafür Tofu") names no dish."""
+    said = [fold(w) for w in _said_dish_words(text)]
+    if not said or opens_a_wish(said[0]) or opens_a_swap(said[0]):
         return False
-    named = _card_words(session, tenant_id)
-    return any(_same_word(w, n) for w in said for n in named)
+    # `_same_word` needs the first four letters alike, or the whole word.
+    return any(
+        _same_word(w, n)
+        for w in said
+        for n in _card_words(session, tenant_id)
+        if n[:4] == w[:4]
+    )
 
 
 def _starts_like_one_of(

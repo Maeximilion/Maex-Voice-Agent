@@ -1,0 +1,56 @@
+{
+  "id": "abholung_0097",
+  "name": "A later word of a dish name behind a removal is asked about, then both are booked (#1182 E, run E of #1119)",
+  "tags": [
+    "abholung",
+    "wunsch",
+    "mehrere_positionen",
+    "level-2"
+  ],
+  "source": "handcrafted",
+  "pending": "T-2.4: the stand-in model has no rule for the guest's answer to the question about a dish behind a wish (docs/24, review points of #1178, item 5); the real model is measured in #1119.",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Hallo, ich moechte etwas zum Abholen bestellen."
+    },
+    {
+      "role": "customer",
+      "text": "Die 13 ohne Koriander und Nigiri."
+    },
+    {
+      "role": "customer",
+      "text": "Die Nigiri moechte ich zusaetzlich bestellen."
+    },
+    {
+      "role": "customer",
+      "text": "Nein, das wars."
+    },
+    {
+      "role": "customer",
+      "text": "Auf den Namen Mueller."
+    },
+    {
+      "role": "customer",
+      "text": "Ja, passt."
+    }
+  ],
+  "expected": {
+    "intent": "pickup",
+    "confirmed": true,
+    "escalated": false,
+    "items": [
+      {
+        "number": "13",
+        "quantity": 1,
+        "note": "ohne Koriander"
+      },
+      {
+        "number": "S1",
+        "quantity": 1
+      }
+    ],
+    "customer_name": "Mueller"
+  }
+}
