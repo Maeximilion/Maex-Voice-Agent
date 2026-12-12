@@ -862,6 +862,131 @@ def test_a_second_allergy_the_model_leaves_out_twice_gets_the_guests_words(
     assert state.order_note is not None and "Sesam" in state.order_note
 
 
+NUT_FIRST = "Die 13 auf Müller bitte, ich habe eine Nussallergie."
+NUT_NOTE = "WICHTIG !!! Allergie: Nüsse"
+KIWI_TOO = "Und gegen Kiwi auch."
+
+
+def _nut_drafted(session, known_tenant) -> ConversationState:
+    state = state_for(session, known_tenant, phone=CALLER)
+    run(
+        session,
+        state,
+        NUT_FIRST,
+        search(),
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+    return state
+
+
+def test_a_second_allergy_behind_gegen_is_kept_and_refused_without_it(
+    session, known_tenant
+):
+    """Run G of #1119 (#1120 (a)): "Und gegen Kiwi auch." names no health
+    word, yet goes on with the allergy. It is kept, and the redraft with only
+    the nut note goes back with the guest's sentence in the hint."""
+    state = _nut_drafted(session, known_tenant)
+    both = f"{NUT_NOTE}. WICHTIG !!! Gast sagte: {KIWI_TOO}"
+
+    run(
+        session,
+        state,
+        KIWI_TOO,
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        draft(session, known_tenant, line_note=both),
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+
+    assert state.allergy_said == [NUT_FIRST, KIWI_TOO]
+    assert drafts_logged(session, state) == [None, "invalid_input", None]
+    assert state.cart[0].get("note") == both
+
+
+def test_a_second_allergy_behind_gegen_the_model_leaves_out_gets_the_guests_words(
+    session, known_tenant
+):
+    """The model leaves the kiwi out twice, as in 6 of 10 runs of run G: the
+    core writes the guest's words on the order, the kiwi reaches the kitchen."""
+    state = _nut_drafted(session, known_tenant)
+
+    run(
+        session,
+        state,
+        KIWI_TOO,
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+
+    assert drafts_logged(session, state) == [None, "invalid_input", None]
+    assert state.order_note is not None and KIWI_TOO.rstrip(".") in state.order_note
+
+
+def test_a_yes_after_the_second_allergy_confirms_no_draft_without_it(
+    session, known_tenant
+):
+    """The model only says the note goes to the kitchen and drafts nothing:
+    the draft read out before lacks the kiwi, so no yes confirms it (rule 3)."""
+    state = _nut_drafted(session, known_tenant)
+    assert state.stage == "readback_pending"
+
+    run(session, state, KIWI_TOO, LLMTurn(say=SAY_ALLERGY_NOTED))
+
+    assert state.allergy_said == [NUT_FIRST, KIWI_TOO]
+    assert state.stage != "readback_pending"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A time, not an ingredient.
+        "Gegen sieben.",
+        "Ich hole es gegen 19 Uhr ab.",
+        # "Gegen nichts." denies.
+        "Gegen nichts.",
+        # No "gegen": nothing new is read (#1120 (b), no new word patterns).
+        "Auf den Namen Müller.",
+        "Ja.",
+    ],
+)
+def test_a_sentence_after_the_allergy_that_names_no_ingredient_is_not_kept(
+    session, known_tenant, said
+):
+    state = _nut_drafted(session, known_tenant)
+
+    run(session, state, said, LLMTurn(say="Gut."))
+
+    assert state.allergy_said == [NUT_FIRST]
+
+
+def test_gegen_without_an_allergy_before_is_not_kept(session, known_tenant):
+    """Nothing in the call spoke of an allergy: "Gegen Kiwi." alone is no
+    health fact the core may read into it."""
+    state = state_for(session, known_tenant, phone=CALLER)
+
+    run(session, state, "Gegen Kiwi.", LLMTurn(say="Wie bitte?"))
+
+    assert state.allergy_said == []
+
+
+@pytest.mark.parametrize("later", [KIWI_TOO, "Gegen Kiwi.", "Aber gegen Kiwi auch."])
+def test_the_net_asks_for_an_ingredient_named_behind_gegen(later):
+    """Kept as a follow-up or as the answer to "Wogegen?": the ingredient must
+    be on a health note, never only the first allergy (#1120 (a))."""
+    state = _named()
+    state.allergy_said = [*state.allergy_said, later]
+
+    refused = guards.unnoted_allergy(state, _two((ALLERGY_NOTE, None)))
+    passed = guards.unnoted_allergy(
+        state, _two((f"{ALLERGY_NOTE}. WICHTIG !!! Gast sagte: {later}", None))
+    )
+
+    assert refused is not None
+    assert later.rstrip(".") in (refused.hint or "")
+    assert passed is None
+
+
 def _peanut_drafted(session, known_tenant) -> ConversationState:
     state = state_for(session, known_tenant, phone=CALLER)
     run(

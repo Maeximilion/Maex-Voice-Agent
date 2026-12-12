@@ -80,13 +80,16 @@ from api.domain.menu.pos_convert import allergens_named, names_an_allergen
 from api.domain.menu.search import CLEAR_MATCHES
 from api.domain.menu.search import SAY_ALLERGY_NOTED as SAY_ALLERGY_NOTED
 from api.domain.menu.wishes import (
+    _GEGEN_WORD,
     HEALTH_NOTE_RE,
     _ingredient,
     mentions_allergy,
     names_coeliac,
     speaks_of_health,
+    which_answer,
 )
 from api.domain.ordering.readback import SpokenLine, spoken_euro, spoken_line
+from api.schemas.menu import Wish
 from api.schemas.orders import NOTE_MAX
 from api.schemas.reservations import RESERVATION_NOTE_MAX
 
@@ -1490,6 +1493,21 @@ def reacts_to(said: str, *, denied: bool = False) -> frozenset[str]:
     return frozenset(found)
 
 
+def named_behind_gegen(said: str) -> str | None:
+    """The ingredient a sentence without a health word names behind "gegen",
+    read as the answer to "Wogegen?" is read (`wishes.which_answer`): "Und
+    gegen Kiwi auch." goes on with an allergy said before (#1120 (a), run G
+    of #1119). None for a time ("Gegen sieben.", "gegen 19 Uhr"), a denial
+    ("Gegen nichts.") and a sentence that speaks of health, which
+    `reacts_to` reads. No new word list (#1120 (b), Maxi 11.12.2026)."""
+    if speaks_of_health(said) or not _GEGEN_WORD.search(said):
+        return None
+    wish, _ = which_answer(said)
+    if not isinstance(wish, Wish) or not wish.ingredient:
+        return None
+    return None if find_numbers(wish.ingredient) else wish.ingredient
+
+
 def sticky(state: ConversationState) -> bool:
     """The call keeps speaking of allergies: the guest named one
     (`allergy_named`), or the last sentence the guest heard was the core's
@@ -2240,9 +2258,16 @@ def _named_as_theirs(state: ConversationState, said: str) -> set[str]:
     hint asks for the guest's words, which name it, so the note says what
     the guest said and never an allergy the model read into it."""
     text = _without_dish_names(state, said, plain_only=True)
+    # "Und gegen Kiwi auch." or the answer "Gegen Kiwi." names it without a
+    # health word (#1120 (a)).
+    behind = named_behind_gegen(text)
     return _letters(_guest_words(text)) | {
         word
-        for word in reacts_to(text) - allergens_named(text) - {"zöliakie"}
+        for word in (
+            reacts_to(text) | {behind.casefold()} if behind else reacts_to(text)
+        )
+        - allergens_named(text)
+        - {"zöliakie"}
         if not allergens_named(word)
     }
 

@@ -1630,9 +1630,8 @@ class ConversationLoop:
         denial takes nothing back here: the guest did not hear the question to
         its end."""
         asked = _asked_about_an_allergy(state)
-        if not escalation.arms_the_net(text) and (
-            not asked or escalation.bare_denial(text, asked=True)
-        ):
+        armed = escalation.arms_the_net(text) or _follows_an_allergy(state, text)
+        if not armed and (not asked or escalation.bare_denial(text, asked=True)):
             return False
         if not ending and (
             state.remedy_offer is not None
@@ -2471,8 +2470,9 @@ def _booked_say(
 
 def _note_allergy_said(state: ConversationState, text: str) -> bool:
     """Keeps the guest's sentence when it speaks of their health
-    (`escalation.arms_the_net`) or answers the model's question about an
-    allergy ("Gegen Erdnüsse."), for the safety net and the model, which
+    (`escalation.arms_the_net`), goes on with an allergy named before ("Und
+    gegen Kiwi auch.", `_follows_an_allergy`) or answers the model's question
+    about an allergy ("Gegen Erdnüsse."), for the safety net and the model, which
     keeps nothing between turns (Maxi, 15.11.2026). A bare denial in answer
     to such a question takes back what `_taken_back` says. True for every
     sentence kept: a read-back waiting for its yes may not carry it."""
@@ -2485,7 +2485,7 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
         if asked:
             state.allergy_said = _taken_back(state.allergy_said, text)
         return False
-    armed = escalation.arms_the_net(text)
+    armed = escalation.arms_the_net(text) or _follows_an_allergy(state, text)
     if armed or asked or unheard:
         # A sentence said again is kept once, as the newest, also in other
         # case or punctuation ("ich habe eine Erdnussallergie!").
@@ -2505,6 +2505,15 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
     # An answer to the model's question ("Gegen Erdnüsse.") is new health
     # information too: a read-back before it lacks it (Codex PR #788, P1).
     return armed or asked or unheard
+
+
+def _follows_an_allergy(state: ConversationState, text: str) -> bool:
+    """Does a sentence without a health word go on with an allergy the guest
+    named in this call: "Und gegen Kiwi auch." after "Ich habe eine
+    Nussallergie."? It names its ingredient behind "gegen"
+    (`guards.named_behind_gegen`); the net then wants it on the note (#1120
+    (a), run G of #1119: the kiwi was lost in 6 of 10 orders)."""
+    return guards.allergy_named(state) and guards.named_behind_gegen(text) is not None
 
 
 def _taken_back(kept: list[str], denial: str) -> list[str]:
