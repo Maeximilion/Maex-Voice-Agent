@@ -2261,13 +2261,10 @@ def _named_as_theirs(state: ConversationState, said: str) -> set[str]:
     # "Und gegen Kiwi auch." or the answer "Gegen Kiwi." names it without a
     # health word (#1120 (a)).
     behind = named_behind_gegen(text)
+    named = reacts_to(text) | ({behind.casefold()} if behind else set())
     return _letters(_guest_words(text)) | {
         word
-        for word in (
-            reacts_to(text) | {behind.casefold()} if behind else reacts_to(text)
-        )
-        - allergens_named(text)
-        - {"zöliakie"}
+        for word in named - allergens_named(text) - {"zöliakie"}
         if not allergens_named(word)
     }
 
