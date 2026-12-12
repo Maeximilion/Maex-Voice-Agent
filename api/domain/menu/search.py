@@ -1081,8 +1081,11 @@ def _dish_in_wish(
     # one ("Rind mit Zwiebeln und Garnelen" stays a wish, #1182 E).
     removed = says_a_removal(split[0])
     weak = None  # the first piece that only holds a later word of a name
+    allergic = False  # an allergy was said in this sentence
     for separator, piece in zip(split[1::2], split[2::2], strict=True):
-        ends = ends or bool(set(separator) & _SENTENCE_END)
+        stop = bool(set(separator) & _SENTENCE_END)
+        ends = ends or stop
+        allergic = allergic and not stop
         piece = piece.strip()
         if not piece:
             continue
@@ -1097,16 +1100,19 @@ def _dish_in_wish(
         # An allergy with its article ("und eine Sesamallergie") is no order,
         # and an allergy clause names no dish ("ich bin allergisch gegen
         # Garnelen"), nor does its denial remove anything ("keine Allergien").
+        # Its list runs to the end of the sentence ("gegen Erdnüsse und
+        # Garnelen", Codex PR #1242).
         allergy = mentions_allergy(piece)
         orders = not allergy and _orders_more(f"{joiner} {head}", ends)
+        allergic = allergic or allergy
         if _starts_like_a_dish(session, tenant_id, head) or orders:
             return head.strip(_EDGE)
         # The piece's own removal counts too ("Nigiri ohne Wasabi").
-        removed = removed or (not allergy and says_a_removal(piece))
+        removed = removed or (not allergic and says_a_removal(piece))
         if (
             weak is None
             and removed
-            and not allergy
+            and not allergic
             and _has_a_dish_word(session, tenant_id, head, own)
         ):
             weak = head.strip(_EDGE)

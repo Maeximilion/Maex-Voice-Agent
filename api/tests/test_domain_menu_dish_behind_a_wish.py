@@ -659,6 +659,9 @@ def test_what_belongs_to_the_ordered_dish_stays_its_wish(menus, said, number):
     [
         "Die 13 ohne Koriander, ich bin allergisch gegen Garnelen.",
         "Die 13 ohne Zwiebeln, ich vertrage keine Garnelen.",
+        # The allergy's list runs on behind "und" (Codex, PR #1242).
+        "Pho Bo ohne Koriander, ich bin allergisch gegen Erdnüsse und Garnelen",
+        "Die 13 ohne Koriander, ich bin allergisch gegen Erdnüsse, Sesam und Garnelen.",
     ],
 )
 def test_an_allergy_behind_a_removal_names_no_dish(menus, said):
@@ -666,7 +669,7 @@ def test_an_allergy_behind_a_removal_names_no_dish(menus, said):
     13's note instead of a question that drops it."""
     parts = reading(menus, "eval", said)
     assert booked(parts) == ["13"], parts
-    assert "allergie: garnelen" in notes(parts), parts
+    assert "allergie:" in notes(parts) and "garnelen" in notes(parts), parts
 
 
 @pytest.mark.parametrize(
