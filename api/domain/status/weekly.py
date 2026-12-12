@@ -44,6 +44,7 @@ from sqlalchemy.orm import Session
 
 from api.core import time as clock
 from api.core.errors import Conflict, FieldErrors, InvalidInput
+from api.core.time import real_time
 from api.domain.reservations.spoken import WEEKDAYS
 from api.domain.status.hours import (
     HoursData,
@@ -420,8 +421,9 @@ def _dated_night_faults(
     faults: dict[str, str] = {}
 
     def running(night: date, service: str) -> bool:
+        # A real end: a close the spring change skips ends the night at the jump.
         return any(
-            end > now
+            real_time(end) > now
             for data in (was, will)
             for _start, end in windows_for_day(data, night, service, tz)
         )

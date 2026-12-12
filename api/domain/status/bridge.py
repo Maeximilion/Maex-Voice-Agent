@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session
 
 from api.config import settings
 from api.core import time as clock
+from api.core.time import real_time
 from api.domain.status.hours import load_hours, open_window_at
 from api.models import BridgeHeartbeat, ServiceConfig, Tenant
 
@@ -75,6 +76,7 @@ def silence(
     windows = [w for s in services if (w := open_window_at(data, now, s, zone))]
     # Opening starts the clock too: last night's poll says nothing at 11:02, and
     # the register PC may come on a few minutes late without an alarm each day.
-    if not windows or now - min(opens for opens, _ in windows) < limit:
+    # A real time: an opening the spring change skips starts the clock at the jump.
+    if not windows or now - min(real_time(opens) for opens, _ in windows) < limit:
         return None
     return Silence(seen)
