@@ -1420,10 +1420,10 @@ def test_windows_write_restricts_the_acl_before_content(tmp_path, monkeypatch):
         calls.append(cmd)
         return subprocess.CompletedProcess(cmd, 0)
 
-    monkeypatch.setattr(call_log.os, "name", "nt")
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
     monkeypatch.setenv("USERNAME", "maxi")
     monkeypatch.setenv("USERDOMAIN", "WORKBENCH")
-    monkeypatch.setattr(call_log.subprocess, "run", fake_run)
+    monkeypatch.setattr(subprocess, "run", fake_run)
     target = tmp_path / "protokoll.csv"
     call_log._replace(target, "data")
     assert calls == [
@@ -1439,10 +1439,10 @@ def test_windows_write_restricts_the_acl_before_content(tmp_path, monkeypatch):
 
 
 def test_windows_acl_failure_writes_nothing(tmp_path, monkeypatch):
-    monkeypatch.setattr(call_log.os, "name", "nt")
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
     monkeypatch.setenv("USERNAME", "maxi")
     monkeypatch.setattr(
-        call_log.subprocess,
+        subprocess,
         "run",
         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5),
     )
@@ -1454,10 +1454,10 @@ def test_windows_acl_failure_writes_nothing(tmp_path, monkeypatch):
 
 def test_windows_acl_failure_ends_the_run_cleanly(tmp_path, monkeypatch, capsys):
     """A failing icacls is an OSError the run reports, never a traceback."""
-    monkeypatch.setattr(call_log.os, "name", "nt")
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
     monkeypatch.setenv("USERNAME", "maxi")
     monkeypatch.setattr(
-        call_log.subprocess,
+        subprocess,
         "run",
         lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5),
     )
@@ -1469,7 +1469,7 @@ def test_windows_acl_failure_ends_the_run_cleanly(tmp_path, monkeypatch, capsys)
 
 
 def test_windows_without_username_writes_nothing(tmp_path, monkeypatch):
-    monkeypatch.setattr(call_log.os, "name", "nt")
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
     monkeypatch.delenv("USERNAME", raising=False)
     target = tmp_path / "protokoll.csv"
     with pytest.raises(OSError, match="USERNAME"):

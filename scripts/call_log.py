@@ -846,6 +846,10 @@ def _load_known(path: Path) -> dict[str, dict[str, str]]:
     return known
 
 
+# NTFS ignores the file mode; the tests switch this to reach the ACL path.
+_WINDOWS = os.name == "nt"
+
+
 def _owner_only_acl(path: Path) -> None:
     """On NTFS the file mode only toggles the read-only flag; access follows
     the ACL inherited from the folder. Drop the inherited entries and grant
@@ -882,7 +886,7 @@ def _replace(path: Path, text: str, encoding: str = "utf-8") -> None:
         tmp.unlink(missing_ok=True)
         tmp.touch(mode=0o600)
         os.chmod(tmp, mode)
-        if os.name == "nt":
+        if _WINDOWS:
             _owner_only_acl(tmp)
         tmp.write_text(text, encoding=encoding)
         os.replace(tmp, path)
