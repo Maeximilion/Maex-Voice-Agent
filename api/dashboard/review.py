@@ -270,6 +270,13 @@ def spread(draft: Draft, target: str, group: str, option: str, delta: str) -> in
         (canonical_card(o.number), o.group.casefold(), o.option.casefold())
         for o in draft.options
     }
+    # A group the dish has already keeps one `required` (the importer refuses
+    # a mixed group): a size spread onto a required "Größe" is required too.
+    required = {
+        (canonical_card(o.number), o.group.casefold())
+        for o in draft.options
+        if o.required
+    }
     added = 0
     for item in chosen:
         key = (
@@ -281,7 +288,13 @@ def spread(draft: Draft, target: str, group: str, option: str, delta: str) -> in
             continue
         have.add(key)
         draft.options.append(
-            Option(item.number, group.strip(), option.strip(), delta.strip())
+            Option(
+                item.number,
+                group.strip(),
+                option.strip(),
+                delta.strip(),
+                required=key[:2] in required,
+            )
         )
         added += 1
     return added
@@ -355,6 +368,8 @@ def unconfirmed(draft: Draft) -> int:
 
 # "menu_items.csv Zeile 5" or "... line 5" in the importer's messages.
 _LINE = re.compile(r"^(menu_items|item_options|item_aliases)\.csv (?:Zeile|line) (\d+)")
+# "item_options.csv: 47/Größe: ...": the importer's message on a whole group.
+_GROUP = re.compile(r"^item_options\.csv: ([^/:]+)/([^:]+): ")
 # The form the importer's `parse_eur` reads ("6,90", "6,9", "6"); the stack's
 # check is the authority, this only marks a row before it is asked.
 _EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
@@ -403,16 +418,32 @@ def check(
 ) -> Checked:
     """The stack's messages on the set (`errors`, `warnings` of its dry run),
     placed on the rows they name, and the review's own: a price not in the
-    docs/14 form, an unreadable row, odd characters, a group without default."""
+    docs/14 form, an unreadable row, odd characters, a group without default
+    or with a default but not required."""
     found = Checked()
     aliases = _alias_lines(draft)
     told = [(m, True) for m in errors] + [(m, False) for m in warnings]
+    first_of_group: dict[tuple[str, str], int] = {}
+    for index, option in enumerate(draft.options):
+        first_of_group.setdefault(
+            (canonical_card(option.number), option.group.casefold()), index
+        )
     for message, error in told:
         found.errors += error
         text = message if error else f"Warning: {message}"
         hit = _LINE.match(message)
         name, line = (hit.group(1), int(hit.group(2))) if hit else ("", 0)
-        if name == "menu_items" and 0 <= line - 2 < len(draft.items):
+        group = _GROUP.match(message)
+        at = (
+            first_of_group.get(
+                (canonical_card(group.group(1)), group.group(2).casefold())
+            )
+            if group
+            else None
+        )
+        if at is not None:
+            found.options.setdefault(at, []).append(text)
+        elif name == "menu_items" and 0 <= line - 2 < len(draft.items):
             found.items.setdefault(line - 2, []).append(text)
         elif name == "item_options" and 0 <= line - 2 < len(draft.options):
             found.options.setdefault(line - 2, []).append(text)
@@ -461,6 +492,13 @@ def check(
         if not any(draft.options[i].default for i in members):
             found.options[members[0]].append(
                 "Warning: this group has no default option."
+            )
+        elif not any(draft.options[i].required for i in members):
+            # A default counts only in a required group: sizes that came back
+            # optional would never be asked for on the phone.
+            found.options[members[0]].append(
+                "Warning: this group has a default but is not required, so the "
+                "guest is never asked: tick required, or untick the default."
             )
     found.items = {k: v for k, v in found.items.items() if v}
     found.options = {k: v for k, v in found.options.items() if v}
