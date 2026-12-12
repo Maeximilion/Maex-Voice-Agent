@@ -5486,3 +5486,7 @@ Closed by Orchestrator round 1 item 37 (#1115 option A, 12.12.2026): the split's
 | Point | Why still open | When due |
 |---|---|---|
 | The stand-in cannot choose a dish in an allergy turn, so the scope question after a dish still to choose is not tested end to end (`sim/scripted_order.py` `_scope_waiting`) | Codex PR #1082 (27.11.2026): "Die 23 und die 13 mit Erdnussallergie und eine Ente" (two ducks on the card) now asks the duck first and the scope over all three dishes after. Through `_bestellung` the stand-in's duck question is refused in the allergy turn (#798) and only "Ihren Hinweis gebe ich an die Küche weiter." is said, on `main` too, so the call never reaches the scope. | the next change of the allergy turn or the stand-in |
+
+## Open Points from Reviews (archive, repo-audit leftover (c) fixed 12.12.2026)
+
+Closed by the docs/24 sweep of 12.12.2026, sub-point (c) of the row "Leftovers of the repo audit of 27.10.2026": "`_names_health` matches a short ingredient like "Ei" as a substring (marked shortcut)". #788 (15.11.2026, the allergen names and word stems decide) and #860 (19.11.2026, the allergen guard decides by provenance) replaced it: `api/agent/loop.py` `_names_health` compares allergen names, stems of five letters or more and word starts of ingredients, so "Ei" no longer hits inside "bei". The full original row, with (a) to (f), is in "Open Points from Reviews (archive, full rows before the 09.11.2026 cut)"; the live row keeps its other points.
