@@ -2676,12 +2676,6 @@ def is_wish_word(word: str) -> bool:
     return fold(word) in _REMOVE | _ADD | _INSTEAD | _SWAP | _LEAD_FILLER
 
 
-def opens_a_swap(word: str) -> bool:
-    """Does the word say what is wished instead after a removal ("dafür",
-    "stattdessen": "ohne Huhn, dafür Tofu")?"""
-    return fold(word) in _SWAP
-
-
 def opens_a_wish(word: str) -> bool:
     """Does the word open what a wish adds, removes or swaps ("mit", "ohne",
     "statt")? After a full stop such a word starts a further wish, not an

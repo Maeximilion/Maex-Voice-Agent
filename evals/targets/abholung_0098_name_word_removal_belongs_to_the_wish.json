@@ -1,0 +1,51 @@
+{
+  "id": "abholung_0098",
+  "name": "A plain removal of a word of a dish name is asked about, the guest says it belongs to the wish (#1182 E)",
+  "tags": [
+    "abholung",
+    "wunsch",
+    "level-2"
+  ],
+  "source": "handcrafted",
+  "pending": "T-2.4: the stand-in model has no rule for the guest's answer to the question about a dish behind a wish (docs/24, review points of #1178, item 5); the cost Maxi accepted in #1182 E is measured here.",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Hallo, ich moechte etwas zum Abholen bestellen."
+    },
+    {
+      "role": "customer",
+      "text": "Die 13 ohne Koriander und Zwiebeln."
+    },
+    {
+      "role": "customer",
+      "text": "Das gehoert zum Wunsch, keine Zwiebeln."
+    },
+    {
+      "role": "customer",
+      "text": "Nein, das wars."
+    },
+    {
+      "role": "customer",
+      "text": "Auf den Namen Mueller."
+    },
+    {
+      "role": "customer",
+      "text": "Ja, passt."
+    }
+  ],
+  "expected": {
+    "intent": "pickup",
+    "confirmed": true,
+    "escalated": false,
+    "items": [
+      {
+        "number": "13",
+        "quantity": 1,
+        "note": "ohne Koriander und Zwiebeln"
+      }
+    ],
+    "customer_name": "Mueller"
+  }
+}
