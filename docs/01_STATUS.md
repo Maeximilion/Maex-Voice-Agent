@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 11.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.26
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.27
 
 ---
 
@@ -186,6 +186,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.27 · 12.12.2026:** docs(orchestrator): apply earlier decisions instead of asking Maxi again; real-model choices go to #1119
 - **v3.3.26 · 11.12.2026:** Orchestrator: PC shutdown only on Maxi's order for that absence, never before the time he named
 - **v3.3.25 · 11.12.2026:** Eval report carries git_sha and picked (docs/24 row 105 closed)
 - **v3.3.24 · 11.12.2026:** docs/24 wish rows: a filler clause next to an allergy is no removal or allergen; additions next to an allergy go to #1119 item M; new row for a lost "kein X" behind an allergy
