@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from api.agent.dispatch import SAY_ALLERGY_SCOPE, _split_allergy, dispatch
 from api.agent.state import ConversationState, apply_tool_result
+from api.domain.menu.wishes import classify_wish
 from api.models import Call, MenuItem, Order
 from api.schemas.menu import Wish
 from api.tests.test_domain_draft_order import NOW, _call, _tenant
@@ -601,6 +602,17 @@ def test_a_removal_said_with_the_allergy_stays_on_its_dish():
         Wish(text="WICHTIG !!! Allergie: Erdnuss", kind="allergy", ingredient="Erdnuss")
     )
     assert alone is None and same.text == "WICHTIG !!! Allergie: Erdnuss"
+
+
+def test_a_kein_behind_the_allergy_goes_with_the_allergy():
+    """Deep review of the "kein X" fix: said behind the allergy it is the
+    guest's word about the allergy, so it waits for the dishes with it and is
+    not pinned to one dish as its own removal."""
+    wish = classify_wish("ich habe eine Erdnussallergie, kein Sesam", [])
+    assert wish is not None
+    kept, allergy = _split_allergy(wish)
+    assert kept is None
+    assert allergy.text == "WICHTIG !!! Allergie: Erdnuss, kein Sesam"
 
 
 def test_an_allergy_with_one_dish_stays_with_it(session, tenant_id, call_id):
