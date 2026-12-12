@@ -299,7 +299,7 @@ def model_host_refused() -> str | None:
     workbench takes outside calls with ENV=dev (#1158 C2)."""
     host = model_host().lower()
     listed = {name.strip().lower() for name in settings.voice_model_hosts.split(",")}
-    if not host or host in listed - {""}:
+    if not host or host in listed:
         return None
     # Real callers' words would reach a server nobody vetted for them.
     return (
