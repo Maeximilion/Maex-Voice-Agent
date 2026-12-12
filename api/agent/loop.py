@@ -103,6 +103,7 @@ from api.domain.menu.wishes import (
     names_coeliac,
     names_someone_else,
     speaks_of_health,
+    words_behind_gegen,
 )
 from api.domain.ordering.readback import spoken_euro
 from api.domain.reservations.spoken import WEEKDAYS
@@ -1614,8 +1615,10 @@ class ConversationLoop:
         self, state: ConversationState, text: str, *, ending: bool = False
     ) -> bool:
         """Words the guest said into a sentence that may not be interrupted
-        make no turn (`telephony/handler.py`), but an allergy among them, or
-        an answer to the model's question about one, is health information
+        make no turn (`telephony/handler.py`), but an allergy among them,
+        what goes on with one named before ("Und gegen Kiwi auch.",
+        `_follows_an_allergy`), or an answer to the model's question about
+        one, is health information
         like any other sentence of theirs (#1003, L13). True when the words
         must make a turn after all. A read-back waits for its yes, and its
         draft cannot carry what was just said: the turn sets it aside and the
@@ -1630,9 +1633,8 @@ class ConversationLoop:
         denial takes nothing back here: the guest did not hear the question to
         its end."""
         asked = _asked_about_an_allergy(state)
-        if not escalation.arms_the_net(text) and (
-            not asked or escalation.bare_denial(text, asked=True)
-        ):
+        armed = escalation.arms_the_net(text) or _follows_an_allergy(state, text)
+        if not armed and (not asked or escalation.bare_denial(text, asked=True)):
             return False
         if not ending and (
             state.remedy_offer is not None
@@ -2471,8 +2473,9 @@ def _booked_say(
 
 def _note_allergy_said(state: ConversationState, text: str) -> bool:
     """Keeps the guest's sentence when it speaks of their health
-    (`escalation.arms_the_net`) or answers the model's question about an
-    allergy ("Gegen Erdnüsse."), for the safety net and the model, which
+    (`escalation.arms_the_net`), goes on with an allergy named before ("Und
+    gegen Kiwi auch.", `_follows_an_allergy`) or answers the model's question
+    about an allergy ("Gegen Erdnüsse."), for the safety net and the model, which
     keeps nothing between turns (Maxi, 15.11.2026). A bare denial in answer
     to such a question takes back what `_taken_back` says. True for every
     sentence kept: a read-back waiting for its yes may not carry it."""
@@ -2485,7 +2488,7 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
         if asked:
             state.allergy_said = _taken_back(state.allergy_said, text)
         return False
-    armed = escalation.arms_the_net(text)
+    armed = escalation.arms_the_net(text) or _follows_an_allergy(state, text)
     if armed or asked or unheard:
         # A sentence said again is kept once, as the newest, also in other
         # case or punctuation ("ich habe eine Erdnussallergie!").
@@ -2505,6 +2508,25 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
     # An answer to the model's question ("Gegen Erdnüsse.") is new health
     # information too: a read-back before it lacks it (Codex PR #788, P1).
     return armed or asked or unheard
+
+
+def _follows_an_allergy(state: ConversationState, text: str) -> bool:
+    """Does a sentence without a health word go on with an allergy the guest
+    stated in this call: "Und gegen Kiwi auch." or "Ja, und gegen Kiwi auch."
+    after "Ich habe eine Nussallergie."? It names words behind "gegen"
+    (`wishes.words_behind_gegen`), and the net then wants them on the note
+    (#1120 (a), run G of #1119: the kiwi was lost in 6 of 10 orders). Never
+    a question ("Gegen was denn"): the model answers it."""
+    return (
+        bool(words_behind_gegen(text))
+        and not escalation.is_question(text)
+        and (
+            # Not a denial kept with a question ("Ich habe keine Allergie."),
+            # as `guards.allergy_named` reads them (#798).
+            guards.allergy_named(state)
+            or any(map(words_behind_gegen, state.allergy_said))
+        )
+    )
 
 
 def _taken_back(kept: list[str], denial: str) -> list[str]:
@@ -2534,10 +2556,12 @@ def _taken_back(kept: list[str], denial: str) -> list[str]:
 def _named(said: str) -> frozenset[str]:
     """What a kept sentence names; one without a health word was kept as the
     answer to the model's question and names its allergens ("Gegen
-    Erdnüsse.")."""
+    Erdnüsse."). The words behind "gegen" count too ("Und gegen Kiwi
+    auch."), so "Nein, keine Kiwiallergie." takes them back (#1120 (a))."""
+    behind = {word for word in words_behind_gegen(said) if not allergens_named(word)}
     if speaks_of_health(said):
-        return guards.reacts_to(said)
-    return frozenset(allergens_named(said))
+        return guards.reacts_to(said) | behind
+    return frozenset(allergens_named(said)) | behind
 
 
 def _names_something(said: str) -> bool:
