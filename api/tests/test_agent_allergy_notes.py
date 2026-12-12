@@ -945,6 +945,13 @@ def test_a_yes_after_the_second_allergy_confirms_no_draft_without_it(
         "Ich hole es gegen 19 Uhr ab.",
         # "Gegen nichts." denies.
         "Gegen nichts.",
+        "Gegen Nachmittag.",
+        "Gegen halb acht.",
+        "Aber gegen Kiwi nicht.",
+        # A side swapped, not an allergy (/code-review max of #1120 (a)).
+        "Pommes gegen Reis, bitte.",
+        # A question back.
+        "Gegen Aufpreis?",
         # No "gegen": nothing new is read (#1120 (b), no new word patterns).
         "Auf den Namen Müller.",
         "Ja.",
@@ -970,21 +977,87 @@ def test_gegen_without_an_allergy_before_is_not_kept(session, known_tenant):
     assert state.allergy_said == []
 
 
-@pytest.mark.parametrize("later", [KIWI_TOO, "Gegen Kiwi.", "Aber gegen Kiwi auch."])
+@pytest.mark.parametrize(
+    "later",
+    [
+        KIWI_TOO,
+        "Gegen Kiwi.",
+        "Aber gegen Kiwi auch.",
+        # The natural answer to the read-back's question.
+        "Ja, und gegen Kiwi auch.",
+        "Genau, und gegen Kiwi.",
+    ],
+)
 def test_the_net_asks_for_an_ingredient_named_behind_gegen(later):
     """Kept as a follow-up or as the answer to "Wogegen?": the ingredient must
-    be on a health note, never only the first allergy (#1120 (a))."""
+    be on a health note, never only the first allergy (#1120 (a)). The model's
+    own words pass as well as the guest's: "auch" or "ja" are not asked for."""
     state = _named()
     state.allergy_said = [*state.allergy_said, later]
 
     refused = guards.unnoted_allergy(state, _two((ALLERGY_NOTE, None)))
-    passed = guards.unnoted_allergy(
-        state, _two((f"{ALLERGY_NOTE}. WICHTIG !!! Gast sagte: {later}", None))
-    )
+    quoted = f"{ALLERGY_NOTE}. WICHTIG !!! Gast sagte: {later}"
+    own = "WICHTIG !!! Allergie: Nüsse, Kiwi"
 
     assert refused is not None
     assert later.rstrip(".") in (refused.hint or "")
-    assert passed is None
+    assert guards.unnoted_allergy(state, _two((quoted, None))) is None
+    assert guards.unnoted_allergy(state, _two((own, None))) is None
+
+
+def test_each_word_behind_gegen_is_asked_for_next_to_an_allergen():
+    """ "Sesam und Kiwi": the sesame by its letter, the kiwi by its word; a
+    note with only the sesame lacks the kiwi (/code-review max of #1120 (a))."""
+    state = _named()
+    state.allergy_said = [*state.allergy_said, "Und gegen Sesam und Kiwi auch."]
+
+    sesame_only = _two(("WICHTIG !!! Allergie: Nüsse, Sesam", None))
+    both = _two(("WICHTIG !!! Allergie: Nüsse, Sesam, Kiwi", None))
+
+    assert guards.unnoted_allergy(state, sesame_only) is not None
+    assert guards.unnoted_allergy(state, both) is None
+
+
+def test_a_second_allergy_in_the_same_turn_behind_the_first_is_asked_for():
+    """Both said in one turn, the second as a sentence of its own without a
+    health word: the speech engine may join what run G heard as two turns."""
+    state = _named()
+    state.allergy_said = [f"{NUT_FIRST} {KIWI_TOO}"]
+
+    assert guards.unnoted_allergy(state, _two((NUT_NOTE, None))) is not None
+    kiwi = _two(("WICHTIG !!! Allergie: Nüsse und Kiwi", None))
+    assert guards.unnoted_allergy(state, kiwi) is None
+
+
+def test_a_yes_with_a_second_allergy_is_kept_and_confirms_nothing(
+    session, known_tenant
+):
+    """ "Ja, und gegen Kiwi auch." answers the read-back and names the kiwi:
+    kept, so the draft without it waits for a new read-back (rule 3)."""
+    state = _nut_drafted(session, known_tenant)
+    said = "Ja, und gegen Kiwi auch."
+
+    run(session, state, said, LLMTurn(say=SAY_ALLERGY_NOTED))
+
+    assert state.allergy_said == [NUT_FIRST, said]
+    assert state.stage != "readback_pending"
+
+
+def test_a_denial_takes_back_a_second_allergy_behind_gegen():
+    """ "Nein, keine Kiwiallergie." to the model's question takes the
+    follow-up back, the nut allergy stays (/code-review max of #1120 (a))."""
+    assert _taken_back([NUT_FIRST, KIWI_TOO], "Nein, keine Kiwiallergie.") == [
+        NUT_FIRST
+    ]
+
+
+def test_an_ingredient_behind_gegen_orders_no_option_of_that_name():
+    """ "Und gegen Erdnuss auch." on the note of a dish with a priced peanut
+    sauce is no order for it: the guest's words reach the kitchen and the
+    call stays with the agent (/code-review max of #1120 (a))."""
+    note = "WICHTIG !!! Gast sagte: Die 47 bitte, ich habe eine Sojaallergie. Und gegen Erdnuss auch"
+
+    assert not guards._orders_one(note, {"erdnuss": False})
 
 
 def _peanut_drafted(session, known_tenant) -> ConversationState:

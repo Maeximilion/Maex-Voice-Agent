@@ -1702,6 +1702,43 @@ _NOT_AN_INGREDIENT = frozenset(
     # the speech engine drops the mark of a question back (audit of 30.10.2026).
     | {"ist", "stimmt", "passt"}
 )
+# The clauses of a sentence, for `words_behind_gegen`.
+_CLAUSE_END = re.compile(r"[,.;!?]")
+# Words around an ingredient that name none ("auch", "bitte", "und").
+_NOT_NAMED = _CLAUSE_WORDS | _NOT_AN_INGREDIENT | {"und", "oder", "sowie", "gegen"}
+
+
+def words_behind_gegen(text: str) -> frozenset[str]:
+    """The guest's words behind "gegen" where a clause without a health word
+    goes on with an allergy ("Und gegen Kiwi auch.", "Ja, und gegen Kiwi und
+    Mango.", the answer "Gegen Kiwi."), casefolded, each word that names
+    something (#1120 (a), run G of #1119). "gegen" counts where an answer
+    puts it (`_AGAINST`: at the start, behind "und", "aber", "sondern"), so
+    "Pommes gegen Reis" swaps a side. None of a clause that holds a number or
+    a time behind it ("Gegen sieben.", "gegen Nachmittag") or denies ("Gegen
+    nichts.", "Aber gegen Kiwi nicht."). No reading of which word is the
+    ingredient: the note carries the guest's words (Maxi, 11.12.2026).
+    shortcut: another person in front ("Und meine Tochter gegen Kiwi.") and
+    a word like "Rechnung" behind ("Gegen Rechnung.") read wrong; the model
+    and the guest's words on the note carry them (docs/24)."""
+    found: set[str] = set()
+    for clause in _CLAUSE_END.split(text):
+        against = next(
+            (m for m in _AGAINST.finditer(clause) if "gegen" in m.group().lower()),
+            None,
+        )
+        if against is None or speaks_of_health(clause):
+            continue
+        words = [w.casefold() for w in _WORD.findall(clause[against.end() :])]
+        if {fold(w) for w in words} & (_TIME_WORDS | _NOTHING | {"nicht", "uhr"}):
+            continue
+        named = [w for w in words if len(w) > 1 and fold(w) not in _NOT_NAMED]
+        if any(w.isdigit() or parse_cardinal(w) is not None for w in named):
+            continue
+        found.update(named)
+    return frozenset(found)
+
+
 # Hesitation in front of an answer to "Wogegen?" ("Äh, Erdnüsse", "Ehm.",
 # "Mhm."): left out of the ingredient, and an answer of nothing else names
 # none (#207). The alternatives share no prefix that repeats.
