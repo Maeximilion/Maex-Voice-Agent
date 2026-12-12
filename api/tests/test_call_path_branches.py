@@ -29,7 +29,7 @@ from api.domain.status.hours import (
     windows_for_day,
 )
 from api.domain.status.service import _say_closed
-from api.models import Order
+from api.models import OpeningHours, Order
 from api.schemas.confirm import ConfirmRequest
 from api.tests.test_domain_draft_delivery import PHONE, _zone, delivery
 from api.tests.test_domain_draft_order import NOW, _call, _tenant, request
@@ -41,7 +41,7 @@ MONDAY, TUESDAY, WEDNESDAY = 0, 1, 2
 def _hours(*rows, special=None) -> HoursData:
     return HoursData(
         regular=tuple(
-            SimpleNamespace(service=s, weekday=w, opens_at=o, closes_at=c)
+            OpeningHours(service=s, weekday=w, opens_at=o, closes_at=c)
             for s, w, o, c in rows
         ),
         special=special or {},
