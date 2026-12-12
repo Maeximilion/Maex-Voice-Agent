@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from api.config import TOKEN_PLACEHOLDER, Settings
+from api.config import TOKEN_PLACEHOLDER, VOICE_MODEL_HOSTS, Settings
 from api.domain.customers.phone import E164
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -262,3 +262,16 @@ def test_a_switch_with_a_wrong_word_still_refuses_to_start(value, monkeypatch):
 
     with pytest.raises(ValidationError, match="allergen_answers"):
         _settings()
+
+
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_model_host_list_is_the_default_not_a_refusal(blank, monkeypatch):
+    """`VOICE_MODEL_HOSTS=` in .env, as the blank lines around it: the
+    workbench's own model still answers (#1158)."""
+    monkeypatch.setenv("VOICE_MODEL_HOSTS", blank)
+    assert _settings().voice_model_hosts == VOICE_MODEL_HOSTS
+
+
+def test_a_listed_model_host_is_kept_as_written(monkeypatch):
+    monkeypatch.setenv("VOICE_MODEL_HOSTS", "model.invalid")
+    assert _settings().voice_model_hosts == "model.invalid"

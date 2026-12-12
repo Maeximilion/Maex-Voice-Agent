@@ -23,7 +23,7 @@ Further limits:
 - **Small context by design (rule 6):** about 1,180 prompt tokens per request (system prompt v2 plus answer format, measured on the T-2.4 branch), compact state instead of a transcript, output capped at `LLM_MAX_OUTPUT_TOKENS=600`. Every small model handles this context size; a large context window is no criterion.
 - **Operation: EU processing and a signed data processing agreement (DPA, German AVV)** (`docs/13_DEPLOYMENT.md` §0, assumption E9).
 - **Workbench: a local model, invented data only**, never a real call (same place).
-- **Swappable:** the core talks the chat completions format over HTTP (`ChatCompletionsLLM`, PR #208). A vendor that speaks it needs only `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`; any other vendor needs a second client class in `agent/llm.py`, nothing outside it.
+- **Swappable:** the core talks the chat completions format over HTTP (`ChatCompletionsLLM`, PR #208). A vendor that speaks it needs only `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, and for real calls its host in `VOICE_MODEL_HOSTS`, listed once its EU path and DPA exist (#1158); any other vendor needs a second client class in `agent/llm.py`, nothing outside it.
 - **D7 is decided (07.10.2026):** our own conversation core runs in operation, called by our own voice layer (`docs/20_VOICE_LAYER.md`). No platform's model list limits this choice.
 
 ## 2. What a model costs per call (first principles)
@@ -217,7 +217,7 @@ The paste block for the workbench setup is archived in `docs/HISTORY.md` under "
 | Not shortlisted | GPT-5 mini (Azure EU), Claude Sonnet 5.5 (only if every small model fails a hard metric) |
 | 1 to 3 agents at the restaurant | schedule plus overflow, see §7 |
 | Claude race (Maxi, 23.11.2026) | Claude Haiku 4.5 against Claude Haiku 5.5 on the same eval suite: the better results win; with equal results the faster model turn (p50, then p95) wins. Built as `agent/messages_llm.py` behind `LLMClient`; run per §8 step 7 |
-| Workbench model and fallback (Maxi, 23.11.2026, after the race) | The workbench stays on the local `qwen3.6-35b-a3b`, which answers faster (turn p50 0.90 s against 2.14 s). Claude Haiku 5.5 with effort `low` is the fallback: it hands fewer solvable calls to the team (5.5 % against about 20 %), and the netcup VPS has no graphics card for a local model. A faster model with the same results, speed tricks for open-weight serving and a field test without Maxi's PC are #920, low priority |
+| Workbench model and fallback (Maxi, 23.11.2026, after the race) | The workbench stays on the local `qwen3.6-35b-a3b`, which answers faster (turn p50 0.90 s against 2.14 s). Claude Haiku 5.5 with effort `low` is the fallback, for real calls only once its EU path and DPA exist and its host is in `VOICE_MODEL_HOSTS` (`voice` refuses it otherwise, in every `ENV`, #1158): it hands fewer solvable calls to the team (5.5 % against about 20 %), and the netcup VPS has no graphics card for a local model. A faster model with the same results, speed tricks for open-weight serving and a field test without Maxi's PC are #920, low priority |
 
 Open: the final operation model (T-5.3 measures it), the vendor contracts and DPAs (Maxi,
 in chat). D7 is decided (07.10.2026), see §1. T-10.10 (attached to T-5.3) compares the chain

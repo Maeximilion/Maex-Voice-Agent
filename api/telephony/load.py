@@ -499,6 +499,7 @@ class Inside:
                 "ACCESS_HOST": "router",
                 "ACCESS_USER": f"ai{n}",
                 "LLM_BASE_URL": "http://model:8080/v1",
+                "VOICE_MODEL_HOSTS": "model",
                 "LLM_MODEL": "load",
             },
         )

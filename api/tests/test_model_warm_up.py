@@ -753,6 +753,7 @@ def test_the_service_hands_it_to_the_line(
     follows another sends none."""
     its_database.setattr(settings, "llm_api_key", "")
     its_database.setattr(settings, "llm_base_url", "http://model:8080/v1")
+    its_database.setattr(settings, "voice_model_hosts", "model")
     its_database.setattr(settings, "llm_warm_up_after_seconds", after)
     made: list[dict] = []
 
@@ -781,6 +782,7 @@ def test_a_claude_model_keeps_its_own_client(
 ):
     its_database.setattr(settings, "llm_model", "claude-haiku-4-5")
     its_database.setattr(settings, "anthropic_api_key", "a-key")
+    its_database.setattr(settings, "voice_model_hosts", "api.anthropic.com")
     its_database.setattr(settings, "llm_warm_up_after_seconds", AFTER)
     made: list[dict] = []
 
