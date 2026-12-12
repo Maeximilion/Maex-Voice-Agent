@@ -507,42 +507,38 @@ class PickupScript:
         reopen, self._reopen = self._reopen, None
         if data.get("match_type") == "positions":
             unclear: str | None = None
-            # "heute aus" is a statement, not a question: it goes along
-            # directly, without a second search (review PR #133).
-            sold_out: list[str] = []
             before = len(self.cart)
             for part in data["positions"]:
                 if not part["ok"]:
-                    # Every unclear part is asked about, one after the other
-                    # (Codex PR #130, P1).
-                    if unclear:
-                        self._later.append(part["query"])
-                    else:
-                        unclear = part.get("say")
+                    # The result's `say` asks about every part not found
+                    # (#1115); the guest's answer is a search of its own.
+                    unclear = unclear or part.get("say")
                     continue
                 if unclear and part.get("match_type") not in CLEAR_MATCHES:
+                    # One choice at a time: offered again once the first is
+                    # made (Codex PR #130, P1).
                     self._later.append(part["query"])
                     continue
                 # Every clear part goes into the cart, also after a follow-up
-                # question; only the first one is spoken (Codex PR #130, P1).
+                # question (Codex PR #130, P1). "heute aus" is a statement
+                # the result's `say` carries (review PR #133).
                 said = self._take(part["query"], part)
-                if said and _is_sold_out(part):
-                    sold_out.append(said)
-                else:
+                if said and not _is_sold_out(part):
                     unclear = unclear or said
-            lead_say = data.get("say")
             if data.get("allergy") and (unclear or self._later):
-                # A dish of the sentence is still open: its question first, the
-                # scope once every dish of the sentence is known (Codex PR #1082).
+                # A dish of the sentence is still open: the scope is asked
+                # again once every dish of it is known (Codex PR #1082).
                 self._scope_waiting = (data["allergy"], before)
-                lead_say = _join(*(lead_say or "").split(SAY_ALLERGY_SCOPE)) or None
             elif data.get("allergy") and len(self.cart) > before:
                 self._allergy_scope = (data["allergy"], self.cart[before:])
             if (
                 self._allergy_for or self._group_for or self._allergy_scope
             ) and unclear:
-                self._after_allergy, unclear = unclear, None
-            lead = _join(self.take_carry(), lead_say, *sold_out, unclear)
+                # Asked again behind the allergy's or the group's question.
+                self._after_allergy = unclear
+            # Like a model, the script speaks the result's `say` word for word
+            # (#1115); `_next` may add a question of its own.
+            lead = _join(self.take_carry(), data.get("say"))
             return self._next(slots, {}, lead=lead)
         carried = self._carried_wish(reopen, data)
         if carried is not None:

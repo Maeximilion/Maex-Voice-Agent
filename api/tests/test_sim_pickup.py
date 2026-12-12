@@ -394,7 +394,8 @@ def test_zwei_rueckfragen_nacheinander_keine_faellt_weg(session, tenant):
     )
 
     text = said(turns)
-    assert "Nummer 12 Wan-Tan-Suppe oder Nummer 13 Pho Bo" in text
+    # The first question is the core's, in the split's own sentence (#1115).
+    assert "Nummer 12, Wan-Tan-Suppe oder Nummer 13, Pho Bo" in text
     assert "Nummer 47 Ente knusprig oder Nummer 48 Ente süß-sauer" in text
     [order] = orders(session)
     assert order.status == "confirmed"
@@ -419,7 +420,8 @@ def test_eindeutiges_nach_einer_rueckfrage_faellt_nicht_weg(session, tenant):
         now=NOW,
     )
 
-    assert "Nummer 12 Wan-Tan-Suppe oder Nummer 13 Pho Bo" in said(turns)
+    # The core's question, in the split's own sentence (#1115).
+    assert "Nummer 12, Wan-Tan-Suppe oder Nummer 13, Pho Bo" in said(turns)
     [order] = orders(session)
     assert order.status == "confirmed"
     assert sorted(p[0] for p in positions(session, order)) == ["13", "23"]
@@ -1597,12 +1599,45 @@ def test_mehrdeutig_mit_allergie_erst_die_wahl(session, tenant):
         "Nummer 12.",
         "Erdnüsse.",
     )
-    # The allergy turn hears the core's sentence only (#798); the choice and
-    # the question for the ingredient follow one at a time.
+    # The allergy turn hears the core's sentence only (#798): the split's own
+    # sentence, which asks for the choice (#1115); the question for the
+    # ingredient follows in the next turn.
     erste = " ".join(turns[1].say)
-    assert erste == SAY_ALLERGY_NOTED
+    assert "Meinen Sie Nummer 12, Wan-Tan-Suppe" in erste
+    assert "Worauf genau" not in erste
     assert "Worauf genau" in " ".join(turns[2].say)
-    _goes_to_the_team(session, turns)
+    # The choice was the core's question, so the soup is heard and taken
+    # with its note.
+    [order] = orders(session)
+    assert order.status == "confirmed"
+    assert [p[0] for p in positions(session, order)] == ["23", "12"]
+    assert _notes(session, order) == [None, "WICHTIG !!! Allergie: Erdnüsse"]
+
+
+def test_the_scope_after_a_dish_still_to_choose_is_asked_end_to_end(session, tenant):
+    """docs/24 (Codex PR #1082): a dish of the sentence still to choose is
+    asked first in the split's own sentence (#1115), the scope over all dishes
+    after it; the stand-in asks the scope again once the dish is chosen, and
+    the allergy goes onto every dish the answer names."""
+    _, turns = _bestellung(
+        session,
+        tenant,
+        "Die 23 und die 13 mit Erdnussallergie und eine Ente.",
+        "Die 47.",
+        "Fuer alle.",
+        "Ente.",
+    )
+
+    first = " ".join(turns[1].say)
+    assert first.index("Meinen Sie Nummer 47, Ente knusprig") < first.index(
+        SAY_ALLERGY_SCOPE
+    )
+    assert first.endswith(SAY_ALLERGY_SCOPE)
+    assert " ".join(turns[2].say) == SAY_ALLERGY_SCOPE
+    [order] = orders(session)
+    assert order.status == "confirmed"
+    assert [p[0] for p in positions(session, order)] == ["23", "13", "47"]
+    assert _notes(session, order) == ["WICHTIG !!! Allergie: Erdnuss"] * 3
 
 
 @pytest.mark.allergen_answers

@@ -29,7 +29,7 @@ from api.agent.loop import (
 from api.agent.state import ConversationState, note_guest_details
 from api.domain.menu import search_menu
 from api.domain.menu.importer import apply, parse
-from api.domain.menu.wishes import classify_wish
+from api.domain.menu.wishes import classify_wish, words_behind_gegen
 from api.models import Call, Callback, Order, OrderItem, Reservation
 from api.tests.test_agent_allergens_beyond import CALLER, CLOSED, run, state_for
 from api.tests.test_domain_draft_order import KARTE, NOW, _tenant, item
@@ -860,6 +860,243 @@ def test_a_second_allergy_the_model_leaves_out_twice_gets_the_guests_words(
 
     assert drafts_logged(session, state) == [None, "invalid_input", None]
     assert state.order_note is not None and "Sesam" in state.order_note
+
+
+NUT_FIRST = "Die 13 auf Müller bitte, ich habe eine Nussallergie."
+NUT_NOTE = "WICHTIG !!! Allergie: Nüsse"
+KIWI_TOO = "Und gegen Kiwi auch."
+
+
+def _nut_drafted(session, known_tenant) -> ConversationState:
+    state = state_for(session, known_tenant, phone=CALLER)
+    run(
+        session,
+        state,
+        NUT_FIRST,
+        search(),
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+    return state
+
+
+def test_a_second_allergy_behind_gegen_is_kept_and_refused_without_it(
+    session, known_tenant
+):
+    """Run G of #1119 (#1120 (a)): "Und gegen Kiwi auch." names no health
+    word, yet goes on with the allergy. It is kept, and the redraft with only
+    the nut note goes back with the guest's sentence in the hint."""
+    state = _nut_drafted(session, known_tenant)
+    both = f"{NUT_NOTE}. WICHTIG !!! Gast sagte: {KIWI_TOO}"
+
+    run(
+        session,
+        state,
+        KIWI_TOO,
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        draft(session, known_tenant, line_note=both),
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+
+    assert state.allergy_said == [NUT_FIRST, KIWI_TOO]
+    assert drafts_logged(session, state) == [None, "invalid_input", None]
+    assert state.cart[0].get("note") == both
+
+
+def test_a_second_allergy_behind_gegen_the_model_leaves_out_gets_the_guests_words(
+    session, known_tenant
+):
+    """The model leaves the kiwi out twice, as in 6 of 10 runs of run G: the
+    core writes the guest's words on the order, the kiwi reaches the kitchen."""
+    state = _nut_drafted(session, known_tenant)
+
+    run(
+        session,
+        state,
+        KIWI_TOO,
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        draft(session, known_tenant, line_note=NUT_NOTE),
+        LLMTurn(say=SAY_ALLERGY_NOTED),
+    )
+
+    assert drafts_logged(session, state) == [None, "invalid_input", None]
+    assert state.order_note is not None and KIWI_TOO.rstrip(".") in state.order_note
+
+
+def test_a_yes_after_the_second_allergy_confirms_no_draft_without_it(
+    session, known_tenant
+):
+    """The model only says the note goes to the kitchen and drafts nothing:
+    the draft read out before lacks the kiwi, so no yes confirms it (rule 3)."""
+    state = _nut_drafted(session, known_tenant)
+    assert state.stage == "readback_pending"
+
+    run(session, state, KIWI_TOO, LLMTurn(say=SAY_ALLERGY_NOTED))
+
+    assert state.allergy_said == [NUT_FIRST, KIWI_TOO]
+    assert state.stage != "readback_pending"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # A time, not an ingredient.
+        "Gegen sieben.",
+        "Ich hole es gegen 19 Uhr ab.",
+        # "Gegen nichts." denies.
+        "Gegen nichts.",
+        "Gegen Nachmittag.",
+        "Gegen halb acht.",
+        # A side swapped, not an allergy (/code-review max of #1120 (a)).
+        "Pommes gegen Reis, bitte.",
+        # A question back.
+        "Gegen Aufpreis?",
+        # No "gegen": nothing new is read (#1120 (b), no new word patterns).
+        "Auf den Namen Müller.",
+        "Ja.",
+    ],
+)
+def test_a_sentence_after_the_allergy_that_names_no_ingredient_is_not_kept(
+    session, known_tenant, said
+):
+    state = _nut_drafted(session, known_tenant)
+
+    run(session, state, said, LLMTurn(say="Gut."))
+
+    assert state.allergy_said == [NUT_FIRST]
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        [],
+        # A denial kept with a question states no allergy (#798, sweep of the
+        # /code-review max of #1120 (a)).
+        ["Haben Sie Pizza? Ich habe keine Allergie."],
+        ["Wir möchten die Stoßzeit meiden."],
+    ],
+)
+def test_gegen_without_an_allergy_before_is_not_kept(session, known_tenant, before):
+    """Nothing in the call stated an allergy: "Gegen Kiwi." alone is no
+    health fact the core may read into it."""
+    state = state_for(session, known_tenant, phone=CALLER)
+    state.allergy_said = list(before)
+
+    run(session, state, "Gegen Kiwi.", LLMTurn(say="Wie bitte?"))
+
+    assert state.allergy_said == before
+
+
+@pytest.mark.parametrize(
+    ("said", "words"),
+    [
+        (KIWI_TOO, {"kiwi"}),
+        # The speech engine drops commas: read up to the time or the denial.
+        ("Und gegen Kiwi und zwei Cola bitte.", {"kiwi"}),
+        ("und gegen kiwi auch und keine zwiebeln bitte", {"kiwi"}),
+        ("Und gegen Kiwi auch aber nicht schlimm", {"kiwi"}),
+        # A list over commas, and a comma behind it that names nothing.
+        ("Und gegen Kiwi, Mango und Ananas auch.", {"kiwi", "mango", "ananas"}),
+        ("Gegen Kiwi, passt so.", {"kiwi"}),
+        ("Und gegen Kiwi auch, die 15 bitte noch dazu.", {"kiwi"}),
+        # Whether it states or denies is not read (AGENTS.md #798): the
+        # guest's words reach the note (Codex review of PR #1240).
+        ("Aber gegen Kiwi nicht.", {"kiwi"}),
+        ("Und gegen Kiwi nicht mehr.", {"kiwi"}),
+        ("Gegen Nachmittag.", set()),
+    ],
+)
+def test_the_words_behind_gegen(said, words):
+    assert words_behind_gegen(said) == words
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        KIWI_TOO,
+        "Gegen Kiwi.",
+        "Aber gegen Kiwi auch.",
+        # The natural answer to the read-back's question.
+        "Ja, und gegen Kiwi auch.",
+        "Genau, und gegen Kiwi.",
+    ],
+)
+def test_the_net_asks_for_an_ingredient_named_behind_gegen(later):
+    """Kept as a follow-up or as the answer to "Wogegen?": the ingredient must
+    be on a health note, never only the first allergy (#1120 (a)). The model's
+    own words pass as well as the guest's: "auch" or "ja" are not asked for."""
+    state = _named()
+    state.allergy_said = [*state.allergy_said, later]
+
+    refused = guards.unnoted_allergy(state, _two((ALLERGY_NOTE, None)))
+    quoted = f"{ALLERGY_NOTE}. WICHTIG !!! Gast sagte: {later}"
+    own = "WICHTIG !!! Allergie: Nüsse, Kiwi"
+
+    assert refused is not None
+    assert later.rstrip(".") in (refused.hint or "")
+    assert guards.unnoted_allergy(state, _two((quoted, None))) is None
+    assert guards.unnoted_allergy(state, _two((own, None))) is None
+
+
+def test_each_word_behind_gegen_is_asked_for_next_to_an_allergen():
+    """ "Sesam und Kiwi": the sesame by its letter, the kiwi by its word; a
+    note with only the sesame lacks the kiwi (/code-review max of #1120 (a))."""
+    state = _named()
+    state.allergy_said = [*state.allergy_said, "Und gegen Sesam und Kiwi auch."]
+
+    sesame_only = _two(("WICHTIG !!! Allergie: Nüsse, Sesam", None))
+    both = _two(("WICHTIG !!! Allergie: Nüsse, Sesam, Kiwi", None))
+
+    assert guards.unnoted_allergy(state, sesame_only) is not None
+    assert guards.unnoted_allergy(state, both) is None
+
+
+def test_a_second_allergy_in_the_same_turn_behind_the_first_is_asked_for():
+    """Both said in one turn, the second as a sentence of its own without a
+    health word: the speech engine may join what run G heard as two turns."""
+    state = _named()
+    state.allergy_said = [f"{NUT_FIRST} {KIWI_TOO}"]
+
+    assert guards.unnoted_allergy(state, _two((NUT_NOTE, None))) is not None
+    kiwi = _two(("WICHTIG !!! Allergie: Nüsse und Kiwi", None))
+    assert guards.unnoted_allergy(state, kiwi) is None
+
+
+def test_a_yes_with_a_second_allergy_is_kept_and_confirms_nothing(
+    session, known_tenant
+):
+    """ "Ja, und gegen Kiwi auch." answers the read-back and names the kiwi:
+    kept, so the draft without it waits for a new read-back (rule 3)."""
+    state = _nut_drafted(session, known_tenant)
+    said = "Ja, und gegen Kiwi auch."
+
+    run(session, state, said, LLMTurn(say=SAY_ALLERGY_NOTED))
+
+    assert state.allergy_said == [NUT_FIRST, said]
+    assert state.stage != "readback_pending"
+
+
+def test_a_denial_takes_back_a_second_allergy_behind_gegen():
+    """ "Nein, keine Kiwiallergie." to the model's question takes the
+    follow-up back, the nut allergy stays (/code-review max of #1120 (a))."""
+    assert _taken_back([NUT_FIRST, KIWI_TOO], "Nein, keine Kiwiallergie.") == [
+        NUT_FIRST
+    ]
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Reis gegen Spiegelei tauschen",
+        "Pommes gegen Reis und Spiegelei",
+        "Bitte das Gemüse weglassen und gegen Spiegelei tauschen",
+    ],
+)
+def test_a_swap_with_gegen_still_orders_the_option(note):
+    """A swap orders the priced egg: "gegen" in front of an option name is no
+    removal (sweep of the /code-review max of #1120 (a), Codex review of
+    PR #1240)."""
+    assert guards._orders_one(note, {"spiegelei": False})
 
 
 def _peanut_drafted(session, known_tenant) -> ConversationState:

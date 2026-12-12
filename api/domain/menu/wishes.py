@@ -1702,6 +1702,71 @@ _NOT_AN_INGREDIENT = frozenset(
     # the speech engine drops the mark of a question back (audit of 30.10.2026).
     | {"ist", "stimmt", "passt"}
 )
+# The sentences of a text, for `words_behind_gegen`.
+_SENTENCE_END = re.compile(r"[.;!?]")
+# Words around an ingredient that name none ("auch", "bitte", "danke").
+_NOT_NAMED = (
+    _CLAUSE_WORDS | _NOT_AN_INGREDIENT | _NOTHING_FILL | {"und", "oder", "sowie"}
+)
+# Where the words behind "gegen" end: a time, "nicht", "kein" ("gegen
+# sieben", "Gegen nichts.", "auch aber nicht schlimm").
+_NAMED_UNTIL = _TIME_WORDS | _NOTHING | {"nicht", "uhr"}
+
+
+def words_behind_gegen(text: str) -> frozenset[str]:
+    """The guest's words behind "gegen" where a clause without a health word
+    goes on with an allergy ("Und gegen Kiwi auch.", "Ja, und gegen Kiwi und
+    Mango.", the answer "Gegen Kiwi."), casefolded, each word that names
+    something (#1120 (a), run G of #1119), and a list behind it over commas
+    ("Und gegen Kiwi, Mango und Ananas."). "gegen" counts where an answer
+    puts it (`_AGAINST`: at the start, behind "und", "aber", "sondern"), so
+    "Pommes gegen Reis" swaps a side. Read up to a time, a number or
+    "nicht"/"kein" (`_named_until`); none where one comes first ("Gegen
+    sieben.", "gegen Nachmittag", "Gegen nichts."). No reading of whether
+    the guest states or denies it ("Und gegen Kiwi nicht mehr." counts, AGENTS.md
+    #798): the note carries the guest's words, the safe side (Maxi,
+    11.12.2026).
+    shortcut: another person in front ("Und meine Tochter gegen Kiwi.") and
+    a word like "Rechnung" behind ("Gegen Rechnung.") read wrong; the model
+    and the guest's words on the note carry them (docs/24)."""
+    found: set[str] = set()
+    for sentence in _SENTENCE_END.split(text):
+        going = False
+        for clause in sentence.split(","):
+            if speaks_of_health(clause):
+                going = False
+                continue
+            against = next(
+                (m for m in _AGAINST.finditer(clause) if "gegen" in m.group().lower()),
+                None,
+            )
+            if against is None and not going:
+                continue
+            rest = clause if against is None else clause[against.end() :]
+            named = _named_until([w.casefold() for w in _WORD.findall(rest)])
+            going = bool(named)
+            found.update(named)
+    return frozenset(found)
+
+
+def _named_until(words: list[str]) -> list[str]:
+    """The words of `words` that name something, up to the first time,
+    number, "nicht" or "kein"."""
+    named: list[str] = []
+    for word in words:
+        folded = fold(word)
+        if (
+            folded in _NAMED_UNTIL
+            or word.isdigit()
+            or (folded not in _NOT_NAMED and parse_cardinal(word) is not None)
+        ):
+            return named
+        # "so" in "passt so" names nothing; "Ei" goes by its letter.
+        if len(word) > 2 and folded not in _NOT_NAMED:
+            named.append(word)
+    return named
+
+
 # Hesitation in front of an answer to "Wogegen?" ("Äh, Erdnüsse", "Ehm.",
 # "Mhm."): left out of the ingredient, and an answer of nothing else names
 # none (#207). The alternatives share no prefix that repeats.
