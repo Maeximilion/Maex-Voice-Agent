@@ -1084,10 +1084,12 @@ def _dish_in_wish(
     # An allergy was said in this sentence, also in front of the first piece
     # ("Pho Bo ich vertrage keine Milch und Garnelen", Codex PR #1242).
     allergic = mentions_allergy(split[0])
+    weak_here = False  # `weak` was found in this sentence
     for separator, piece in zip(split[1::2], split[2::2], strict=True):
         stop = bool(set(separator) & _SENTENCE_END)
         ends = ends or stop
         allergic = allergic and not stop
+        weak_here = weak_here and not stop
         piece = piece.strip()
         if not piece:
             continue
@@ -1107,6 +1109,10 @@ def _dish_in_wish(
         allergy = mentions_allergy(piece)
         orders = not allergy and _orders_more(f"{joiner} {head}", ends)
         allergic = allergic or allergy
+        # An allergy said after its list holds for the list too ("gegen
+        # Garnelen und Erdnüsse bin ich allergisch", Codex PR #1242).
+        if allergy and weak_here:
+            weak, weak_here = None, False
         if _starts_like_a_dish(session, tenant_id, head) or orders:
             return head.strip(_EDGE)
         # The piece's own removal counts too ("Nigiri ohne Wasabi").
@@ -1117,7 +1123,7 @@ def _dish_in_wish(
             and not allergic
             and _has_a_dish_word(session, tenant_id, head, own)
         ):
-            weak = head.strip(_EDGE)
+            weak, weak_here = head.strip(_EDGE), True
         ends = False
     return weak
 
