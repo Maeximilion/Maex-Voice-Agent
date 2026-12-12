@@ -379,6 +379,25 @@ def test_a_first_frame_that_is_no_media_start_is_closed(phone):
     assert core.seen == []
 
 
+def test_a_first_frame_that_is_another_event_than_media_start_is_closed(phone):
+    """A well-formed event that does not start the call opens no session: the
+    dialplan finds no ending and rings the team (rule 5)."""
+    client, core = phone
+    with connect(client) as ws:
+        ws.send_text(
+            recorded_event("asterisk_media_two_way.jsonl", "DTMF_END", digit="1")
+        )
+        assert ws.receive()["type"] == "websocket.close"
+    assert core.seen == []
+
+
+def test_a_connection_that_hangs_up_before_its_first_frame_leaves_no_session(phone):
+    client, core = phone
+    with connect(client):
+        pass
+    assert core.seen == []
+
+
 def test_the_call_and_the_caller_come_from_media_start_not_the_url(phone):
     """The URL carries nothing (Asterisk #2194 hands v() parameters to other
     calls, and logs the URL); a query is ignored."""
