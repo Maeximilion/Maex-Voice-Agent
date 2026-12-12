@@ -116,6 +116,13 @@ SAY_BAD_LINE = (
 # the agent's last sentence already parts ("bis dann" after a reservation, "bis
 # gleich" after a pickup), so it is never said twice.
 FAREWELL = "Danke für Ihren Anruf, auf Wiederhören."
+# How long a call may ring while the model loads (`agent/warm_up.py` `ring`),
+# counted from `on_call_started`, so the routing read is inside it. The dialplan
+# gives `voice` 10 s to answer before the team rings (`Dial(...,10,...)` in
+# `extensions.conf`); the 4 s left are for what the count does not see: the media
+# connection and the ear's opening before it, the first sentence's audio after
+# it. A test holds that margin to the dial timeout.
+RING_SECONDS = 6.0
 # After a team leg nobody answered, played by the dialplan from files the
 # process renders at its start (`app.announce`), so it is heard with `voice`
 # down too; by their file names. "noted" only once the card is written
@@ -224,15 +231,15 @@ class CallHandler:
         llm_factory: LLMFactory,
         now: datetime | None = None,
         fallback_team_phone: str | None = None,
-        warm_up: Callable[[], None] | None = None,
+        warm_up: Callable[[float], None] | None = None,
         clock: Callable[[], float] = time.monotonic,
     ):
         self._port = port
         self._tenant_id = tenant_id
         self._session_factory = session_factory
         self._llm_factory = llm_factory
-        # Wakes a model server that sleeps (`agent/warm_up.py`): returns at once
-        # and never raises.
+        # Wakes a model server that sleeps (`agent/warm_up.py`) and waits for it
+        # at most the seconds it is given; never raises.
         self._warm_up = warm_up
         # A fixed instant keeps a played call reproducible; without it every event
         # runs on the real clock.
@@ -271,6 +278,7 @@ class CallHandler:
                 return  # repeated start event: one call row, one greeting
             self._starting.add(session_id)
 
+        arrived = self._clock()
         session: Session | None = None
         routing: CallRouting | None = None
         try:
@@ -354,7 +362,7 @@ class CallHandler:
             # no greeting into a dead line, and the log is closed now.
             self._finish(live)
             return
-        self._guarded(live, lambda: self._open(live, routing))
+        self._guarded(live, lambda: self._open(live, routing, arrived))
 
     def on_user_turn(self, session_id: str, text: str) -> None:
         live = self._lookup(session_id)
@@ -464,7 +472,9 @@ class CallHandler:
                 rang=False,
             )
 
-    def on_team_missed(self, session_id: str, *, left: bool = False) -> bool:
+    def on_team_missed(
+        self, session_id: str, *, left: bool = False, rang: bool = True
+    ) -> bool:
         with self._lock:
             self._forget_old_named_phones()
             phone, summary, kitchen_note, _ = self._named_phones.pop(
@@ -475,6 +485,7 @@ class CallHandler:
             phone=phone,
             summary=summary,
             kitchen_note=kitchen_note,
+            rang=rang,
             left=left,
         )
 
@@ -518,7 +529,7 @@ class CallHandler:
 
     # -- the call ----------------------------------------------------------------
 
-    def _open(self, live: _LiveCall, routing: CallRouting) -> None:
+    def _open(self, live: _LiveCall, routing: CallRouting, arrived: float) -> None:
         if settings.recording_enabled and routing.mode == "shadow":
             # The AI takes no call in this mode, so the question comes before
             # the team rings, and its first sentence still names the AI (L2).
@@ -529,9 +540,10 @@ class CallHandler:
             # the agent says nothing at all.
             self._transfer(live, routing.team_phone)
             return
-        # First of all: the load runs beside everything up to the first turn.
+        # First of all: the call rings on while the model loads, so the first
+        # turn finds it loaded; at most until `RING_SECONDS` after its arrival.
         if self._warm_up is not None:
-            self._warm_up()
+            self._warm_up(RING_SECONDS - (self._clock() - arrived))
         live.llm = self._llm_factory(live.session)
         live.loop = ConversationLoop(
             live.session,

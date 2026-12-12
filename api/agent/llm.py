@@ -395,9 +395,12 @@ class ChatCompletionsLLM:
         try:
             # `timeout` counts per phase and per read, the clock for the answer
             # as a whole: a server that sends it in drops ends at about twice.
-            # Raw and uncompressed, so every drop comes to the clock.
-            # shortcut: headers sent in drops are not bounded by the clock; if a
-            # server does that, read the socket itself.
+            # Raw and uncompressed, so every drop of the body comes to the clock.
+            # shortcut: headers and chunk framing sent in drops are not bounded
+            # by the clock; if a server does that, read the socket itself. Until
+            # then such a warm-up holds each call that starts to the limit of
+            # its ring, and a one-slot server's first turn to its deadline
+            # (`warm_up.py`).
             began = time.monotonic()
             answer = b""
             with self._http.stream(

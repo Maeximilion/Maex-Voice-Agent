@@ -60,8 +60,9 @@ MISSED_WINDOW = timedelta(hours=2)
 # guest's concern as far as the transfer named it (the reason is the card's
 # label).
 SUMMARY_MISSED = "Ans Team weitergeleitet, dort hat niemand abgenommen."
-# Mode shadow with the recording question: the caller hung up before the line
-# handed the call on, and the team never rang (#252 no. 9).
+# Mode shadow with the recording question, or our own leg held for the model
+# (#1182): the caller hung up before the line handed the call on, and the team
+# never rang (#252 no. 9).
 SUMMARY_HUNG_UP = "Aufgelegt, bevor das Team klingelte."
 # The dialplan's `h` (#888 round 3): the caller hung up after the line handed
 # the call on and before a team leg answered, once the team rang

@@ -772,7 +772,7 @@ def test_fake_stops_feeding_turns_once_the_line_is_gone():
         def on_call_ended(self, session_id, speech=None, **_):
             self.events.append(("end", session_id))
 
-        def on_team_missed(self, session_id, *, left=False):
+        def on_team_missed(self, session_id, *, left=False, rang=True):
             return False
 
         def on_recording_stopped(self, session_id):

@@ -146,7 +146,7 @@ all three reach the team.
   the load either way. The fake server answers in the order of arrival; llama.cpp gives
   requests that came while it slept or loaded no fixed order, so there the turn may be
   answered first.
-- **A load longer than the greeting and the first sentence still eats into the turn.** At
+- **A load longer than the ring (#1182, at most 6 s), the greeting and the first sentence still eats into the turn.** At
   20 s the early callers reach the team as before, all three with the built request. The
   workbench's load takes 4 to 7 s
   from the page cache and 23 s from the disk (below); the 10.0 s above were the turn
@@ -204,6 +204,9 @@ got that far, the second turn; each is one run:
   request is answered up to a load of about 16 s (one word) and 15 s (built now), off up to
   about 7 s; of two requests (about 2.5 s more) up to about 14, 12.6 and 4.3 s. One slot;
   with more slots the turn evaluates the same beginning beside a warm-up still running.
+  Since 12.12.2026 (#1182) the call rings on until the warm-up is answered, at most 6 s
+  after `voice` got it, so a load that ran past that start gains up to 6 s more by the
+  same arithmetic (a first turn of one request up to about 21 s); not measured either.
 - **What it costs an awake server**, first turn (later turns are not established): the one-word request cost
   0.75 and 0.62 s on the first turn, because its small prompt does not match the slot, which
   is taken by LRU, with the prompt cache saved and restored (1.0 to 1.3 s, twice). The
