@@ -207,7 +207,7 @@ Das wichtigste Tool. Hier entsteht der meiste Fehler-Spielraum, deshalb strenge 
    answers the question), stays on none of them (Maxi,
    27.11.2026, #1067): the answer carries it as `allergy`, its `say` ends in
    „Gilt dies für alle Speisen oder für eine einzelne?" (a fixed sentence of
-   an allergy turn), and the guest's answer decides which dishes get the note. Trennt der Satz allein
+   an allergy turn; behind the question of a part still open, #1115), and the guest's answer decides which dishes get the note. Trennt der Satz allein
    nicht („die 23 und Pho Bo": „Pho Bo" ohne Menge), prüfen beide Wege mit der
    Karte (`position_parts` in `domain/menu/search.py`): trifft jedes Stück an
    den Trennern für sich eindeutig ein anderes Gericht, sind es mehrere
@@ -329,7 +329,24 @@ an allergy, where the allergen rules decide what the guest hears about a dish.
 Die
 Einleitung wechselt, gewählt aus dem Gesagten, nicht zufällig: ein Replay sagt
 dasselbe. Unklare Teile behalten ihr eigenes `say` und werden nacheinander
-gefragt. Über HTTP bleibt `say` bei eindeutigen Treffern leer.
+gefragt. The `say` of `positions` also carries the sentence of every part it
+did not take (not on the card, unclear, sold out), after the repeat (#1115,
+option A, Maxi 12.12.2026): a model speaks that `say` word for word, so a
+sentence only in its position is never heard („Gern, die 13, Pho Bo. Die
+Nummer 99 habe ich nicht auf der Karte. Können Sie das noch einmal sagen?").
+What tells comes first, in order (the repeat, a wish's note, a sold-out dish
+with what is left), then what asks, in order (a wish's group question, a part
+not on the card or unclear, the scope question of an allergy last), each
+sentence once, so the sentence ends in a question. Told or asked by where it
+comes from, never by a "?", which the guest's own words can carry. One
+question as a rule; several only when several parts are open, since a model
+keeps nothing of the result but `last_say` and a question held back would be
+lost (deep review of #1115); two parts that ask alike ask twice. One
+exception, as before #1115: beside an allergy on a dish without its
+ingredient, whose question the model asks, no part asks, or the guest's
+next words would be noted as the ingredient (Codex PR #139); an allergy that
+waits for its dishes is asked about with the scope, so the parts still ask.
+Über HTTP bleibt `say` bei eindeutigen Treffern leer.
 
 Die zweite Form hat bewusst keine Vorschläge: welche Gerichte gemeint sein
 könnten, ist nicht entscheidbar, solange die Nummer nicht feststeht. Der Agent

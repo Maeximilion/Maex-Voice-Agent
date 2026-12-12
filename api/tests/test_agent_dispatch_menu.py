@@ -297,6 +297,157 @@ def test_a_missing_number_next_to_a_name_is_said_and_not_swallowed(
     assert (missing["ok"], missing["error_code"]) == (False, "not_found")
     assert "99" in missing["say"]
     assert found["results"][0]["number"] == "13" and found["query"] == "Pho Bo"
+    # The split's own sentence names the missing number after the dish it
+    # took: a model speaks that sentence word for word (#1115, option A).
+    say = result.data["say"]
+    assert "13, Pho Bo" in say and say.endswith(missing["say"])
+
+
+def sell_out(session, tenant_id, number: str) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import update
+
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.tenant_id == tenant_id, MenuItem.number == number)
+        .values(sold_out_until=datetime(2030, 1, 1, tzinfo=ZoneInfo("UTC")))
+    )
+    session.commit()
+
+
+def test_a_sold_out_part_is_said_in_the_splits_sentence(session, tenant_id, call_id):
+    """#1115, eval abholung_0063: the sold-out sentence stood in its position
+    alone and was never said."""
+    sell_out(session, tenant_id, "13")
+    result = run(
+        session, tenant_id, call_id, "search_menu", {"query": "die 23 und die 13"}
+    )
+
+    _, out = result.data["positions"]
+    assert "heute leider aus" in out["say"]
+    say = result.data["say"]
+    assert say.index("die 23, Frühlingsrollen") < say.index(out["say"])
+
+
+def test_several_open_parts_tell_first_and_ask_in_order(session, tenant_id, call_id):
+    """#1115: every part not taken is said. What tells comes first, what asks
+    after it, in order, so the sentence ends in a question; none is held back,
+    as a model keeps nothing of this result for the next turn (deep review)."""
+    sell_out(session, tenant_id, "13")
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 98, die 13 und die 99"},
+    )
+
+    first, out, last = result.data["positions"]
+    assert result.data["say"] == f"{out['say']} {first['say']} {last['say']}"
+
+
+def test_a_question_mark_in_the_guests_words_asks_nothing(session, tenant_id, call_id):
+    """#1115 review: the repeat carries the guest's words, "?" included; it
+    is told, so the missing number is still said and asked."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 23 ohne Zwiebeln? Geht das? Und die 99"},
+    )
+
+    first, missing = result.data["positions"]
+    assert "?" in first["wish"]["text"]
+    assert result.data["say"].endswith(missing["say"])
+
+
+@pytest.mark.parametrize("sold_out", [False, True])
+def test_no_part_asks_beside_the_question_for_the_ingredient(
+    session, tenant_id, call_id, sold_out
+):
+    """#1115 deep review with Codex PR #139, P1: an allergy without its
+    ingredient makes the model ask what it is against; a part's question
+    beside it would have "Die 98." noted as the ingredient. It waits in its
+    position, as before #1115, also when the allergic dish is out."""
+    if sold_out:
+        sell_out(session, tenant_id, "13")
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 13 mit Allergie und die 99"},
+    )
+
+    missing = result.data["positions"][-1]
+    assert missing["error_code"] == "not_found" and "99" in missing["say"]
+    assert "99" not in (result.data["say"] or "")
+
+
+def test_a_waiting_allergy_without_its_ingredient_still_asks_the_open_part(
+    session, tenant_id, call_id
+):
+    """#1115 sweep: an allergy that waits for its dishes is asked about with
+    the scope, not the ingredient, so the open part asks before it."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 23 und die 13 mit Allergie und die 99"},
+    )
+
+    missing = result.data["positions"][-1]
+    assert result.data["say"].endswith(f"{missing['say']} {SAY_ALLERGY_SCOPE}")
+
+
+def test_two_parts_that_ask_alike_both_ask(session, tenant_id, call_id):
+    """#1115 sweep: two parts not on the card ask the same sentence; merged,
+    one of them would be lost, as nothing carries it to the next turn."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 98 und die 98"},
+    )
+
+    first, second = result.data["positions"]
+    assert first["say"] == second["say"]
+    assert result.data["say"] == f"{first['say']} {second['say']}"
+
+
+def test_the_same_sold_out_dish_twice_is_said_once(session, tenant_id, call_id):
+    """#1115 review: two parts with the same sentence say it once."""
+    sell_out(session, tenant_id, "13")
+    result = run(
+        session, tenant_id, call_id, "search_menu", {"query": "die 13 und die 13"}
+    )
+
+    assert [p["say"] for p in result.data["positions"]].count(
+        result.data["positions"][0]["say"]
+    ) == 2
+    assert result.data["say"] == result.data["positions"][0]["say"]
+
+
+def test_an_open_part_asks_before_the_allergy_scope(session, tenant_id, call_id):
+    """#1115 with #1082: a dish of the sentence is still open, so its question
+    comes first; the core still asks the scope (Maxi, 27.11.2026, #1067), last,
+    or nothing would ask it in the next turn (deep review)."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 99, die 23 und die 13 mit Erdnussallergie"},
+    )
+
+    missing = result.data["positions"][0]
+    assert result.data["allergy"]["text"] == "WICHTIG !!! Allergie: Erdnuss"
+    assert result.data["say"].endswith(f"{missing['say']} {SAY_ALLERGY_SCOPE}")
 
 
 def test_umgekehrte_reihenfolge(session, tenant_id, call_id):
@@ -381,20 +532,24 @@ def test_auch_ein_einzelnes_gericht_wird_wiederholt(session, tenant_id, call_id)
 
 
 def test_teil_ohne_treffer_behaelt_seinen_satz(session, tenant_id, call_id):
-    """Nur Eindeutiges wird wiederholt. Ein Teil ohne Treffer behaelt sein say."""
+    """Only what is clear is repeated. A part without a hit keeps its say, and
+    the split's sentence carries it behind the repeat (#1115)."""
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 23 und die 99"}
     )
+    missing = result.data["positions"][1]
+    assert "99" in missing["say"]
     assert "die 23, Frühlingsrollen" in result.data["say"]
-    assert "99" not in result.data["say"]
-    assert "99" in result.data["positions"][1]["say"]
+    assert result.data["say"].endswith(missing["say"])
 
 
-def test_nichts_eindeutig_nichts_zu_wiederholen(session, tenant_id, call_id):
+def test_nothing_clear_asks_every_open_part(session, tenant_id, call_id):
+    """Nothing clear to repeat: each open part asks, one after the other."""
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 98 und die 99"}
     )
-    assert result.data["say"] is None
+    first, second = result.data["positions"]
+    assert result.data["say"] == f"{first['say']} {second['say']}"
 
 
 def test_wiederholung_klingt_nicht_immer_gleich_ist_aber_reproduzierbar(
@@ -738,7 +893,8 @@ def test_ausverkauft_mit_wunsch_nur_einmal(session, tenant_id, call_id):
         "search_menu",
         {"query": "die 23 mit Pommes und Pho Bo"},
     )
-    assert "heute leider aus" not in (result.data["say"] or "")
+    # Once, from the part's own sentence (#1115), never also as a wish notice.
+    assert result.data["say"].count("heute leider aus") == 1
     assert "heute leider aus" in result.data["positions"][0]["say"]
     # An allergy of the sentence waits for its dishes; the dish's sold-out
     # sentence stays (Codex PR #1082).
@@ -751,6 +907,7 @@ def test_ausverkauft_mit_wunsch_nur_einmal(session, tenant_id, call_id):
     )
     assert allergy.data["allergy"] is not None
     assert "heute leider aus" in allergy.data["positions"][0]["say"]
+    assert allergy.data["say"].count("heute leider aus") == 1
 
 
 def test_eine_position_wird_nur_einmal_zerlegt(

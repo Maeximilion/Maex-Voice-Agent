@@ -280,11 +280,13 @@ SAY_ALLERGY_SCOPE = "Gilt dies für alle Speisen oder für eine einzelne?"
 class PositionsResult(BaseModel):
     match_type: str = "positions"
     positions: list[PositionResult]
-    # Repeats at once what was clearly understood (Maxi, PR #127). Open parts
-    # keep their own say; the agent asks about them one after the other.
+    # Repeats at once what was clearly understood (Maxi, PR #127), then the
+    # sentence of every part not taken, its questions last (#1115). Each
+    # part keeps its own say as well.
     say: str | None = None
     # The allergy of the sentence when it named several dishes: on no
-    # position, `say` asks SAY_ALLERGY_SCOPE, the answer decides its dishes.
+    # position, `say` asks SAY_ALLERGY_SCOPE, last, the answer decides its
+    # dishes.
     allergy: dict[str, Any] | None = None
 
 
@@ -352,6 +354,19 @@ def _search_menu(
     # about the allergy belong in the answer's sentence, otherwise they would
     # be lost in a list (Codex PR #139, P1).
     notices: list[str] = []
+    # The model speaks the result's own `say` word for word and keeps
+    # nothing from it but `last_say`, so the sentence of a part not taken
+    # (not on the card, unclear, sold out) must be in it, or it is never
+    # heard (#1115, option A, Maxi 12.12.2026). Told or asked by where it
+    # comes from, never by a "?": the repeat and a wish's sentence carry the
+    # guest's words.
+    told: list[str] = []
+    asked: list[str] = []
+    wish_asks: list[str] = []
+    # An allergy without its ingredient: the model asks what it is against,
+    # and the guest's next words answer that alone, so no part asks beside
+    # it (Codex PR #139, P1); those wait in their positions, as before #1115.
+    ingredient_asked = False
     scope = _allergy_to_place(founds, in_cart)
     allergy = None
     if scope is not None:
@@ -366,23 +381,37 @@ def _search_menu(
             positions.append(
                 PositionResult(query=part, ok=False, error_code=got.code, say=got.say)
             )
+            asked.append(got.say or "")
             continue
         found = got
         if _repeats(found):
             understood.append((found.match_type, found.results[0], found.wish))
-        # Sold out has its own sentence in the part; here only the sentences
-        # of the wishes, or "heute aus" would appear twice (review PR #139).
+        # Sold out has its own sentence in the part, told below; not again
+        # among the sentences of the wishes (review PR #139).
         sold_out = bool(found.results) and found.results[0].sold_out
         # Ambiguous: the choice comes first, asked in the part; the wish counts
         # afterwards. Otherwise the choice would appear twice (Codex and
         # review PR #139).
         settled = not sold_out and found.match_type in CLEAR_MATCHES
+        # A dish that is out as well: the model may still ask (#1115 sweep).
+        # Not an unclear one, whose choice comes first (Codex PR #139).
+        ingredient_asked |= (
+            found.match_type in CLEAR_MATCHES
+            and found.wish is not None
+            and found.wish.kind == "allergy"
+            and not found.wish.ingredient
+        )
         if (
             settled
             and found.wish is not None
             and found.wish.kind in ("unknown", "allergy", "open")
         ):
-            notices.append(found.say or "")
+            # The group of an option in two groups is asked (`say_for_wish`).
+            kind = found.wish.kind
+            (wish_asks if kind == "open" else notices).append(found.say or "")
+        elif not settled:
+            # Sold out tells what is left; several hits ask for the choice.
+            (told if sold_out else asked).append(found.say or "")
         positions.append(
             PositionResult(
                 query=part,
@@ -395,14 +424,29 @@ def _search_menu(
         )
     return PositionsResult(
         positions=positions,
-        say=_join(
-            say_understood(understood, req.query),
-            # Once: two allergies noted say the same sentence (notes only).
-            *dict.fromkeys(notices),
-            SAY_ALLERGY_SCOPE if allergy else None,
+        say=_told_then_asked(
+            [say_understood(understood, req.query), *notices, *told],
+            # The core asks the scope (Maxi, 27.11.2026, #1067), last: a dish
+            # still open first (Codex PR #1082).
+            [
+                # Each group question once, as before #1115.
+                *dict.fromkeys(wish_asks),
+                *([] if ingredient_asked else asked),
+                SAY_ALLERGY_SCOPE if allergy else None,
+            ],
         ),
         allergy=allergy.model_dump() if allergy else None,
     )
+
+
+def _told_then_asked(told: list[str | None], asked: list[str | None]) -> str | None:
+    """Every sentence that tells, in order and each once (the same dish
+    sold out twice, two notes), then every one that asks, in order, so the
+    sentence ends in a question the guest answers. One question as a rule
+    (one part open); several only when several parts are: none is held back
+    or merged, as nothing would carry it to the next turn (deep review of
+    #1115). Two parts that ask alike ask twice."""
+    return _join(*dict.fromkeys(s for s in told if s), *(s for s in asked if s))
 
 
 def _split_allergy(wish: Wish) -> tuple[Wish | None, Wish]:
