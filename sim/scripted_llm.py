@@ -327,7 +327,12 @@ class ScriptedLLM:
             ) and not _mentions_word(text, NO)
             if (
                 not yes
-                and speaks_of_health(text)
+                # The core kept it without a health word too ("Und gegen
+                # Kiwi auch.", #1120 (a)).
+                and (
+                    speaks_of_health(text)
+                    or text.strip() in state.get("allergy_said", [])
+                )
                 and state.get("stage") != "readback_pending"
             ):
                 # The guest spoke of their health at the read-back, and the
