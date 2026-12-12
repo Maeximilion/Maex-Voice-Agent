@@ -1406,3 +1406,90 @@ def test_the_menu_package_names_stay_importable():
 
     assert (is_sold_out, ItemNumber, search_menu) == (direct, number, search)
     assert price_check.__name__ == "api.domain.menu.price_check"
+
+
+# docs/24: on NTFS the file mode says nothing, the ACL decides who reads the log.
+
+
+def test_windows_write_restricts_the_acl_before_content(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        # The copy exists but is still empty when its ACL is set.
+        assert Path(cmd[1]).read_text(encoding="utf-8") == ""
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
+    monkeypatch.setenv("USERNAME", "maxi")
+    monkeypatch.setenv("USERDOMAIN", "WORKBENCH")
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    target = tmp_path / "protokoll.csv"
+    call_log._replace(target, "data")
+    assert calls == [
+        [
+            "icacls",
+            str(tmp_path / "protokoll.csv.tmp"),
+            "/inheritance:r",
+            "/grant:r",
+            "WORKBENCH\\maxi:F",
+        ]
+    ]
+    assert target.read_text(encoding="utf-8") == "data"
+
+
+def test_windows_acl_failure_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
+    monkeypatch.setenv("USERNAME", "maxi")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5),
+    )
+    target = tmp_path / "protokoll.csv"
+    with pytest.raises(OSError, match="icacls could not restrict"):
+        call_log._replace(target, "data")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_windows_acl_failure_ends_the_run_cleanly(tmp_path, monkeypatch, capsys):
+    """A failing icacls is an OSError the run reports, never a traceback."""
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
+    monkeypatch.setenv("USERNAME", "maxi")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 5),
+    )
+    csv_file = tmp_path / "protokoll.csv"
+    csv_file.write_text(HEADER + _row(), encoding="utf-8")
+    assert main([str(csv_file), "--cases", str(tmp_path / "entwuerfe")]) == 2
+    assert "icacls could not restrict" in capsys.readouterr().err
+    assert sorted(f.name for f in tmp_path.iterdir()) == ["protokoll.csv"]
+
+
+def test_windows_without_username_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(call_log, "_WINDOWS", True)
+    monkeypatch.delenv("USERNAME", raising=False)
+    target = tmp_path / "protokoll.csv"
+    with pytest.raises(OSError, match="USERNAME"):
+        call_log._replace(target, "data")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="NTFS ACL, Windows only")
+def test_salt_and_directory_acl_names_only_the_owner(tmp_path, eval_cases):
+    csv_file = tmp_path / "protokoll.csv"
+    csv_file.write_text(HEADER + _row(), encoding="utf-8")
+    assert main([str(csv_file), "--cases", str(tmp_path / "entwuerfe")]) == 0
+    user = os.environ["USERNAME"].lower()
+    for name in (".call_log_salt", ".call_log_ids.json"):
+        path = tmp_path / name
+        out = subprocess.run(
+            ["icacls", str(path)], capture_output=True, text=True, check=True
+        ).stdout
+        # Account names are localized (Everyone/Jeder): count the entries.
+        entries = [line for line in out.splitlines() if ":(" in line]
+        assert len(entries) == 1, out
+        assert user in entries[0].lower(), out
+        assert "(I)" not in entries[0], out

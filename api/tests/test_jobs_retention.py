@@ -644,6 +644,35 @@ def test_unsent_payload_goes_after_30_days_and_is_never_sent_without_it(
     assert counts["outbox_payloads"] == 2
 
 
+def test_an_unsent_callback_event_with_nothing_to_thin_still_fails_after_30_days(
+    session, tenant_id
+):
+    """A `callback.created` holds only what thinning keeps (#1158): it still
+    leaves the queue at 30 days, as every unsent event does. A failed one with
+    nothing to thin is no count."""
+    payload = {"callback_id": str(uuid.uuid4()), "call_id": str(uuid.uuid4())}
+    events = [
+        OutboxEvent(
+            tenant_id=tenant_id,
+            event_type="callback.created",
+            payload={**payload, "reason": "out_of_scope"},
+            status=status,
+            created_at=NOW - 31 * DAY,
+        )
+        for status in ("pending", "failed")
+    ]
+    session.add_all(events)
+    session.commit()
+
+    counts = purge(session, NOW)
+
+    stuck, failed = (_fresh(session, event) for event in events)
+    assert stuck.status == "failed" and "30" in stuck.last_error
+    assert stuck.payload == {**payload, "reason": "out_of_scope"}
+    assert failed.last_error is None
+    assert counts["outbox_payloads"] == 1
+
+
 def test_event_row_goes_after_90_days(session, tenant_id):
     old = _event(session, tenant_id, "sent", NOW - 91 * DAY, sent_at=NOW - 91 * DAY)
     young = _event(session, tenant_id, "sent", NOW - 89 * DAY, sent_at=NOW - 89 * DAY)
