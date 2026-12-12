@@ -43,7 +43,7 @@ class CapacityWindow:
     def contains(self, at: datetime) -> bool:
         # In the window's zone through `bound_clock`: a wish of the restaurant's
         # clock and a stored UTC row read the clock changes alike, so check_slot
-        # and confirm count a time in the same turn (docs/24).
+        # and confirm count a time in the same turn (plan #1181 item 33).
         local = bound_clock(at.astimezone(self.start.tzinfo))
         return self.start <= local < self.end
 

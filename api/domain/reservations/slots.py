@@ -295,7 +295,7 @@ def startable(at: datetime, service: Window, lead: timedelta, last: timedelta) -
     """Is `at` a start in `service`: `lead` after it opens, `last` before it
     closes. The close itself is never a start, also with no margin. Measured
     in real minutes (UTC): wall-clock arithmetic of one zone would put the
-    last start an hour off across a clock change (docs/24)."""
+    last start an hour off across a clock change (plan #1181 item 33)."""
     opens, closes = (real_time(bound).astimezone(UTC) for bound in service)
     start = at.astimezone(UTC)
     return opens + lead <= start <= closes - last and start < closes

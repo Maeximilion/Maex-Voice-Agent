@@ -1,4 +1,4 @@
-"""Weekly call windows across the clock changes in Europe/Berlin (docs/24).
+"""Weekly call windows across the clock changes in Europe/Berlin (plan #1181 item 33).
 
 The call-mode and call-limit windows are wall times of a weekday. On the autumn
 night (Sunday 2026-10-25, 03:00 CEST back to 02:00 CET) the hour 02:00 to 03:00

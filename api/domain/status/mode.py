@@ -83,7 +83,7 @@ def window_holds(local: datetime, starts: time, ends: str, zone: tzinfo) -> bool
     """Does a weekly window of `local`'s date hold at `local`? `ends` is the
     column read as text ("24:00:00" is the next midnight). Compared in Python
     through `bound_clock`, not as `local.time()` in SQL, which drops the fold:
-    a window ending in the repeated autumn hour would hold again (docs/24)."""
+    a window ending in the repeated autumn hour would hold again (plan #1181 item 33)."""
     at = bound_clock(local)
     return datetime.combine(local.date(), starts, zone) <= at < _end(local, ends, zone)
 
