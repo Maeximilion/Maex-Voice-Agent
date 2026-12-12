@@ -729,12 +729,8 @@ class CallHandler:
         live.silences += 1
         # The last thing the guest heard is this question now, not the
         # read-back: a "Ja" to it confirms nothing (rule 3), the core reads the
-        # draft out again first. A question about which dish was meant stays
-        # kept: the guest's "Ja" answers this one, so the model asks it again
-        # (#1244, #1110 item 47a, 4).
-        kept = live.state.kept_question
+        # draft out again first.
         note_said(live.state, question)
-        live.state.kept_question = kept
         # And the key terms follow it: the names asked about before would bend
         # a "Ja" into a dish (Codex PR #292).
         menu_size = self._menu_size(live)
