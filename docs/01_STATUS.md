@@ -189,7 +189,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.33 · 12.12.2026:** Opening hours: a window closing in the hour the autumn clock change repeats stays closed in that hour (open_window_at also compares in UTC); spring-gap close unchanged (plan #1181 item 32)
+- **v3.3.33 · 12.12.2026:** Opening hours on the autumn night: the repeated hour compares in UTC, so a window closing between 02:00 and 03:00 stays closed in it, and an opening there or `next_opening` reads its first pass; spring-gap bounds stay at the jump (plan #1181 item 32); docs/24 holds four same-class points elsewhere
 - **v3.3.32 · 12.12.2026:** #1158 follow-ups: a pending callback.created stops no erasure; the tablet names the callback period of cards never done
 - **v3.3.31 · 12.12.2026:** Call log files owner-only on Windows: `_replace` sets an owner-only ACL with icacls (docs/24 row closed)
 - **v3.3.30 · 12.12.2026:** README call flow read-back ends with its question (docs/24 row removed)
