@@ -662,6 +662,8 @@ def test_what_belongs_to_the_ordered_dish_stays_its_wish(menus, said, number):
         # The allergy's list runs on behind "und" (Codex, PR #1242).
         "Pho Bo ohne Koriander, ich bin allergisch gegen Erdnüsse und Garnelen",
         "Die 13 ohne Koriander, ich bin allergisch gegen Erdnüsse, Sesam und Garnelen.",
+        # The wish starts with the allergy itself (Codex, PR #1242).
+        "Pho Bo ich vertrage keine Milch und Garnelen",
     ],
 )
 def test_an_allergy_behind_a_removal_names_no_dish(menus, said):

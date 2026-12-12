@@ -1081,7 +1081,9 @@ def _dish_in_wish(
     # one ("Rind mit Zwiebeln und Garnelen" stays a wish, #1182 E).
     removed = says_a_removal(split[0])
     weak = None  # the first piece that only holds a later word of a name
-    allergic = False  # an allergy was said in this sentence
+    # An allergy was said in this sentence, also in front of the first piece
+    # ("Pho Bo ich vertrage keine Milch und Garnelen", Codex PR #1242).
+    allergic = mentions_allergy(split[0])
     for separator, piece in zip(split[1::2], split[2::2], strict=True):
         stop = bool(set(separator) & _SENTENCE_END)
         ends = ends or stop
