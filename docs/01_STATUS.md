@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.37
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.38
 
 ---
 
@@ -190,6 +190,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.38 · 12.12.2026:** Model warm-up while the call rings (plan #1181 item 40, Maxi's decision in #1182): with `LLM_WARM_UP_AFTER_SECONDS` on, the greeting that answers the line waits for the warm-up, at most until 6 s after the call arrived (`RING_SECONDS`, inside the dialplan's 10 s), so a sleeping model loads while the caller hears ringing; at the limit the call is answered as before. The 480 s trigger stays.
 - **v3.3.37 · 12.12.2026:** #1174: menu intake prompt v2 (no guessed aliases, sizes and choices as one required group with one default, surcharges worked out in code, placeholder example); its 12-page measurement is owed
 - **v3.3.36 · 12.12.2026:** Spring-gap bounds at the jump also for the silent-bridge alarm, the running night of a weekly save and the tables a date's change held before (plan #1181 item 35); the docs/24 row keeps the wording-only readers
 - **v3.3.35 · 12.12.2026:** Clock changes beyond the opening hours: call-mode and call-limit windows hold once in the repeated autumn hour; a close or opening the spring change skips is reported at the jump; a reservation wish and its stored row fall in the same capacity turn; slots and the last start in real minutes (plan #1181 item 33, the four docs/24 rows of #1237)

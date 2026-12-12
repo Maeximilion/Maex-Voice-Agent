@@ -3,8 +3,10 @@
 A local model server unloads an idle model (llama-server's
 `--sleep-idle-seconds`, Ollama's keep-alive), and the first request loads it
 again: often longer than a guest turn may take, so the first caller after a quiet
-spell went to the team. One request in the background while the greeting plays
-starts that load before the caller's turn. It is the part a call's first turn
+spell went to the team. One request in the background, sent the moment the call
+arrives, starts that load while the phone still rings; the call is answered once
+it is done, or at the latest when the ring may last no longer (`ring`, Maxi
+2026-12-12, #1182). It is the part a call's first turn
 begins with (system prompt, tool reference, answer format; nothing of a call) and
 asks for one token, so that turn finds it in the server's prompt cache. A turn
 that opens with a delivery wish shares it up to the answer format (`llm.py`).
@@ -12,7 +14,7 @@ that opens with a delivery wish shares it up to the answer format (`llm.py`).
 It is no part of the call: its own client and thread, no database session,
 nothing in the call log. One that fails changes nothing, and no turn waits for
 it: the server has the first turn's request wait for the load and answers it
-then, within the limits every turn has. One the server hangs on can hold the
+then, within the limits every turn has. Only the ringing waits for it, bounded. One the server hangs on can hold the
 only slot of a server; the first turn then waits behind it and goes to the team
 at its deadline (docs/22).
 
@@ -78,6 +80,9 @@ class ModelWarmUp:
         self._clock = clock
         self._lock = threading.Lock()
         self._running = False
+        # Set while no warm-up runs: what a ringing call waits for.
+        self._idle = threading.Event()
+        self._idle.set()
         self._answered_at: float | None = None
 
     def client(self) -> ChatCompletionsLLM:
@@ -111,6 +116,7 @@ class ModelWarmUp:
             send = not running and (ago is None or ago >= self._after_seconds)
             if send:
                 self._running = True
+                self._idle.clear()
         if not send:
             logger.info(
                 "model warm-up skipped",
@@ -133,8 +139,25 @@ class ModelWarmUp:
                 daemon=True,
             ).start()
         except Exception as exc:  # noqa: BLE001 - out of threads is no failed call
-            self._running = False
+            self._done()
             _log_failure(exc, call_id_var.get())
+
+    def ring(self, seconds: float) -> None:
+        """Wakes the model and waits, at most `seconds`, until no warm-up runs:
+        this call's or another call's. A model that answered within
+        `after_seconds` sends none and is not waited for. Never raises: at the
+        limit the call is answered while the load goes on."""
+        self.start()
+        if not self._idle.wait(max(0.0, seconds)):
+            logger.warning(
+                "the call is answered while the model still loads",
+                extra={"extra": {"rang_seconds": round(seconds, 1)}},
+            )
+
+    def _done(self) -> None:
+        with self._lock:
+            self._running = False
+            self._idle.set()
 
     def _run(self, call_id: str | None) -> None:
         llm: ChatCompletionsLLM | None = None
@@ -156,7 +179,7 @@ class ModelWarmUp:
         except Exception as exc:  # noqa: BLE001 - never the call
             _log_failure(exc, call_id)
         finally:
-            self._running = False
+            self._done()
             if llm is not None:
                 with contextlib.suppress(Exception):
                     llm.close()

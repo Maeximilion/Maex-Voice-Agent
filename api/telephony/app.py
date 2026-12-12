@@ -281,7 +281,7 @@ def voice_from_settings() -> Voice:
         tenant_id=tenant_id,
         session_factory=bounded_sessions(DB_TIMEOUT_MS),
         llm_factory=lambda _db: warm_up.client() if warm_up else client_from_settings(),
-        warm_up=warm_up.start if warm_up else None,
+        warm_up=warm_up.ring if warm_up else None,
     )
     return Voice(
         events=handler,

@@ -8,8 +8,10 @@ starts that load before the caller's first turn. It is no part of the call
 """
 
 import contextlib
+import itertools
 import json
 import logging
+import re
 import threading
 import time
 from types import SimpleNamespace
@@ -34,6 +36,7 @@ from api.config import Settings, settings
 from api.core.logging import bind_call_id, call_id_var
 from api.models import ServiceConfig
 from api.telephony import app as voice_app
+from api.telephony import handler as handler_module
 from api.telephony.adapters.fake import FakeTelephony
 from api.telephony.handler import SAY_OUTAGE
 from api.telephony.handler import logger as handler_logger
@@ -378,6 +381,74 @@ def test_several_calls_at_once_send_one(server, warm_up):
     assert server.closed == 1
 
 
+def test_a_ring_waits_until_the_model_has_answered(server, warm_up):
+    server.loaded.clear()
+    threading.Timer(0.3, server.loaded.set).start()
+    began = time.monotonic()
+
+    warm_up.ring(5)
+
+    assert 0.25 < time.monotonic() - began < 4
+    assert len(server.requests) == 1
+    assert warm_up._answered_at is not None  # it counts before the call goes on
+
+
+def test_a_ring_ends_at_its_limit_while_the_model_still_loads(server, warm_up, caplog):
+    server.loaded.clear()
+    began = time.monotonic()
+
+    warm_up.ring(0.2)
+
+    assert time.monotonic() - began < 2
+    assert server.asked.is_set() and not server.loaded.is_set()
+    assert "answered while the model still loads" in caplog.text
+
+
+@pytest.mark.parametrize("seconds", [0, -3])
+def test_a_ring_with_no_time_left_waits_for_nothing(server, warm_up, seconds):
+    server.loaded.clear()
+    began = time.monotonic()
+
+    warm_up.ring(seconds)
+
+    assert time.monotonic() - began < 1
+    assert server.asked.wait(5)  # the load goes on all the same
+
+
+def test_a_warm_model_is_not_waited_for(server, clock, warm_up):
+    warm_up.ring(5)
+    server.loaded.clear()  # a request now would hang
+    began = time.monotonic()
+
+    warm_up.ring(5)
+
+    assert time.monotonic() - began < 1
+    assert len(server.requests) == 1
+
+
+def test_a_ring_waits_for_the_warm_up_of_another_call(server, warm_up):
+    server.loaded.clear()
+    warm_up.start()
+    assert server.asked.wait(5)
+    threading.Timer(0.3, server.loaded.set).start()
+    began = time.monotonic()
+
+    warm_up.ring(5)
+
+    assert time.monotonic() - began > 0.25
+    assert len(server.requests) == 1
+
+
+def test_a_ring_ends_at_once_when_the_warm_up_fails(server, warm_up):
+    server.error = httpx.ConnectError("refused")
+    began = time.monotonic()
+
+    warm_up.ring(5)
+
+    assert time.monotonic() - began < 2
+    assert warm_up._answered_at is None
+
+
 @pytest.mark.parametrize(
     ("seconds", "requests"), [(0, 1), (AFTER - 1, 1), (AFTER, 2), (AFTER * 9, 2)]
 )
@@ -624,11 +695,19 @@ def test_a_process_out_of_threads_takes_the_call_without_it(
     def no_thread(self) -> None:
         raise RuntimeError("can't start new thread")
 
-    with monkeypatch.context() as patched:
-        patched.setattr(threading.Thread, "start", no_thread)
-        warm_up.start()
+    bind_call_id("the-call")
+    try:
+        with monkeypatch.context() as patched:
+            patched.setattr(threading.Thread, "start", no_thread)
+            warm_up.start()
+    finally:
+        bind_call_id(None)
 
-    assert "warm-up failed" in caplog.text
+    [line] = [r for r in caplog.records if "warm-up failed" in r.getMessage()]
+    assert line.__dict__["extra"]["call_id"] == "the-call"
+    began = time.monotonic()
+    warm_up.ring(5)  # nothing runs that a call could wait for
+    assert time.monotonic() - began < 1
     warm_up.start()
     idle()
     assert len(server.requests) == 1
@@ -769,7 +848,7 @@ def test_the_service_hands_it_to_the_line(
     client = given["llm_factory"](None)
     client.close()
     if after:
-        assert given["warm_up"].__func__ is ModelWarmUp.start
+        assert given["warm_up"].__func__ is ModelWarmUp.ring
         assert client.on_answer == given["warm_up"].__self__.answered
         assert client.on_failure == given["warm_up"].__self__.failed
     else:
@@ -810,11 +889,13 @@ class Line(FakeTelephony):
         super().__init__()
         self.server = server
         self.asked_before_the_greeting: bool | None = None
+        self.loaded_at_the_greeting: bool | None = None
 
     def say(self, session_id: str, text: str, interruptible: bool = False) -> None:
         if self.asked_before_the_greeting is None:
             # The thread is on its way, its request may still be a moment off.
             self.asked_before_the_greeting = self.server.asked.wait(2)
+            self.loaded_at_the_greeting = self.server.loaded.is_set()
         super().say(session_id, text, interruptible)
 
 
@@ -824,19 +905,61 @@ def started(handler, port, sid: str = "s-1") -> str:
     return sid
 
 
-def test_a_call_is_greeted_and_answered_while_the_model_still_loads(
+def ringing(handler, port, sid: str = "s-1") -> threading.Thread:
+    """A call whose start runs on, the way it does on the line's worker."""
+    caller = threading.Thread(target=started, args=(handler, port, sid))
+    caller.start()
+    return caller
+
+
+@pytest.fixture
+def short_ring(monkeypatch):
+    monkeypatch.setattr(handler_module, "RING_SECONDS", 0.3)
+
+
+def test_a_call_rings_while_the_model_loads_and_is_answered_once_it_answered(
     session,  # noqa: F811
     tenant,  # noqa: F811
     server,
     warm_up,
 ):
+    """Maxi, 2026-12-12 (#1182): the first sentence answers the line, so the
+    caller hears ringing, not silence, while the model loads."""
     server.loaded.clear()
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+
+    caller = ringing(handler, port)
+    assert server.asked.wait(5)
+    caller.join(0.3)
+    assert caller.is_alive() and port.says("s-1") == []
+    server.loaded.set()
+    caller.join(5)
+
+    assert not caller.is_alive()
+    assert port.loaded_at_the_greeting
+    assert port.says("s-1")[0].startswith(GREETING_START)
+    assert not port.transfers("s-1")
+
+
+def test_a_cold_model_holds_the_call_no_longer_than_the_ring_limit(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+    short_ring,
+):
+    """The model is still loading at the limit: the call is answered and
+    greeted as without a warm-up, never sent to the team for it."""
+    server.loaded.clear()
+    port = Line(server)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+    began = time.monotonic()
 
     sid = started(handler, port)
 
-    assert port.asked_before_the_greeting
+    assert time.monotonic() - began < 3
+    assert port.asked_before_the_greeting and not port.loaded_at_the_greeting
     assert port.says(sid)[0].startswith(GREETING_START)
     handler.on_user_turn(sid, "Ich haette gern einen Tisch morgen um 19 Uhr.")
     assert len(port.says(sid)) == 2 and not port.transfers(sid)
@@ -865,7 +988,7 @@ def test_it_sends_what_the_calls_first_turn_begins_with(
         session,
         tenant,
         port,
-        warm_up=warm_up.start,
+        warm_up=warm_up.ring,
         llm_factory=lambda _: warm_up.client(),
     )
     sid = started(handler, port)
@@ -903,7 +1026,7 @@ def test_a_first_turn_that_asks_for_delivery_shares_it_up_to_the_answer_format(
         session,
         tenant,
         port,
-        warm_up=warm_up.start,
+        warm_up=warm_up.ring,
         llm_factory=lambda _: warm_up.client(),
     )
     sid = started(handler, port)
@@ -927,7 +1050,7 @@ def test_it_is_the_same_for_every_caller(
     """Made of the prompt files alone, before the call has said anything: no
     number, no name, nothing of the restaurant's data."""
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
     for number, sid in enumerate(["+497215551234", "+497219998877", None]):
         clock.now += AFTER
         port.open(f"s-{number}", caller_id=sid)
@@ -946,7 +1069,7 @@ def test_it_is_the_same_for_every_caller(
     ]
 
 
-def test_a_second_call_is_greeted_while_the_first_ones_warm_up_runs(
+def test_a_second_call_rings_on_the_first_ones_warm_up_and_sends_none(
     session,  # noqa: F811
     tenant,  # noqa: F811
     server,
@@ -960,15 +1083,55 @@ def test_a_second_call_is_greeted_while_the_first_ones_warm_up_runs(
     session.commit()
     server.loaded.clear()
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
-    started(handler, port)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+    first = ringing(handler, port)
     assert server.asked.wait(5)
 
-    second = started(handler, port, "s-2")
+    second = ringing(handler, port, "s-2")
+    second.join(0.3)
+    assert second.is_alive() and port.says("s-2") == []
+    server.loaded.set()
+    first.join(5)
+    second.join(5)
 
-    assert port.says(second)[0].startswith(GREETING_START)
-    assert not port.transfers(second) and SAY_OUTAGE not in port.says(second)
+    for sid in ("s-1", "s-2"):
+        assert port.says(sid)[0].startswith(GREETING_START)
+        assert not port.transfers(sid) and SAY_OUTAGE not in port.says(sid)
     assert len(server.requests) == 1
+
+
+def test_the_ring_limit_counts_from_the_calls_arrival(
+    session,  # noqa: F811
+    tenant,  # noqa: F811
+    server,
+    warm_up,
+):
+    """Time the start of the call took already (the routing read) is time
+    the caller has rung."""
+    server.loaded.clear()
+    times = itertools.chain(
+        [100.0], itertools.repeat(100.0 + handler_module.RING_SECONDS - 0.1)
+    )
+    port = Line(server)
+    handler = handler_for(
+        session, tenant, port, warm_up=warm_up.ring, clock=lambda: next(times)
+    )
+    began = time.monotonic()
+
+    sid = started(handler, port)
+
+    assert time.monotonic() - began < 2
+    assert port.says(sid)[0].startswith(GREETING_START)
+
+
+def test_the_ring_limit_leaves_room_inside_the_dialplans_dial_timeout():
+    """`voice` has to answer within the dial timeout, or the team rings
+    (rule 5); after the limit come the first sentence's audio and the reads."""
+    dialplan = (
+        BASE.parent / "deploy" / "asterisk" / "conf" / "extensions.conf"
+    ).read_text()
+    [timeout] = re.findall(r"Dial\(WebSocket/voice/[^,]*,(\d+),", dialplan)
+    assert int(timeout) >= handler_module.RING_SECONDS + 3
 
 
 def test_the_turns_of_a_call_send_none(
@@ -977,7 +1140,7 @@ def test_the_turns_of_a_call_send_none(
 ):
     asked: list[int] = []
     port = FakeTelephony()
-    handler = handler_for(session, tenant, port, warm_up=lambda: asked.append(1))
+    handler = handler_for(session, tenant, port, warm_up=lambda _: asked.append(1))
 
     sid = started(handler, port)
     handler.on_user_turn(sid, "Ich haette gern einen Tisch morgen um 19 Uhr.")
@@ -995,6 +1158,7 @@ def test_a_turn_on_the_model_is_the_same_whatever_the_warm_up_did(
     warm_up,
     monkeypatch,
     caplog,
+    short_ring,
     outcome,
 ):
     """Through the client the service gives the call: one request of the guest's
@@ -1010,7 +1174,7 @@ def test_a_turn_on_the_model_is_the_same_whatever_the_warm_up_did(
         session,
         tenant,
         port,
-        warm_up=warm_up.start,
+        warm_up=warm_up.ring,
         llm_factory=lambda _: warm_up.client(),
     )
     sid = started(handler, port)
@@ -1040,6 +1204,7 @@ def test_the_request_holds_no_database_session(
     tenant,  # noqa: F811
     server,
     warm_up,
+    short_ring,
 ):
     server.loaded.clear()
     opened: list[int] = []
@@ -1050,7 +1215,7 @@ def test_the_request_holds_no_database_session(
 
     port = Line(server)
     handler = handler_for(
-        session, tenant, port, warm_up=warm_up.start, session_factory=sessions
+        session, tenant, port, warm_up=warm_up.ring, session_factory=sessions
     )
     started(handler, port)
 
@@ -1070,7 +1235,7 @@ def test_a_warm_up_that_fails_changes_nothing_on_the_call(
     else:
         server.error = httpx.ConnectError("refused")
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
 
     sid = started(handler, port)
     idle()
@@ -1087,7 +1252,7 @@ def test_the_next_call_sends_none_once_the_model_has_answered(
     warm_up,
 ):
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
     started(handler, port)
     idle()
     handler.on_call_ended("s-1", caller_hung_up=True)
@@ -1112,7 +1277,7 @@ def test_a_call_the_team_takes_wakes_no_model(
     monkeypatch.setattr(settings, "recording_enabled", recording)
     set_mode(session, tenant.id, mode)
     port = FakeTelephony()
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
 
     started(handler, port)
     idle()
@@ -1134,7 +1299,7 @@ def test_a_call_above_the_limit_wakes_no_model(
     )
     session.commit()
     port = FakeTelephony()
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
     started(handler, port)
     idle()
     clock.now += AFTER  # a warm-up would be due again
@@ -1158,7 +1323,7 @@ def test_a_caller_who_hung_up_before_the_call_was_open_wakes_no_model(
             return super().caller_id(session_id)
 
     port = Gone()
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
 
     started(handler, port)
     idle()
@@ -1177,7 +1342,7 @@ def test_a_call_whose_row_cannot_be_written_wakes_no_model(
             raise RuntimeError("the line broke")
 
     port = Broken()
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
 
     sid = started(handler, port)
     idle()
@@ -1194,7 +1359,7 @@ def test_the_recording_question_wakes_the_model_too(
 ):
     monkeypatch.setattr(settings, "recording_enabled", True)
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.start)
+    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
 
     started(handler, port)
 
