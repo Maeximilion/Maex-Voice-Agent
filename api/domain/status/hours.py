@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from api.core.time import bound_clock
+from api.core.time import bound_clock, real_time
 from api.models import OpeningHours, SpecialDay
 
 Window = tuple[datetime, datetime]
@@ -128,5 +128,5 @@ def next_opening(
                 if opens > at
             )
         if candidates:
-            return min(candidates)
+            return real_time(min(candidates))
     return None

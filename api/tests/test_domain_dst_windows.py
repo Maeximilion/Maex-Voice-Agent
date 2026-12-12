@@ -9,14 +9,23 @@ again in the second. In the spring gap (Sunday 2026-03-29) a window ending at
 
 import uuid
 from datetime import UTC, datetime, time
+from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import create_engine, text, update
+from sqlalchemy import create_engine, delete, text, update
 from sqlalchemy.orm import Session
 
+from api.core.time import bound_clock, real_time
 from api.domain.calls import call_routing
 from api.domain.status.mode import mode_at
-from api.models import CallLimitWindow, CallModeWindow, ServiceConfig, Tenant
+from api.domain.status.service import get_service_status
+from api.models import (
+    CallLimitWindow,
+    CallModeWindow,
+    OpeningHours,
+    ServiceConfig,
+    Tenant,
+)
 from scripts.seed import seed
 
 SUNDAY = 6
@@ -136,3 +145,80 @@ def test_a_call_limit_window_ending_in_the_repeated_hour_holds_only_once(
     # Spring: ends at the jump.
     assert call_routing(session, tenant_id, _utc(2026, 3, 29, 0, 59)).call_limit == 3
     assert call_routing(session, tenant_id, _utc(2026, 3, 29, 1, 0)).call_limit == 1
+
+
+def _pickup_hours(session, tenant_id, weekday: int, opens: time, closes: time) -> None:
+    session.execute(
+        delete(OpeningHours).where(
+            OpeningHours.tenant_id == tenant_id,
+            OpeningHours.weekday == weekday,
+            OpeningHours.service == "pickup",
+        )
+    )
+    session.add(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=weekday,
+            service="pickup",
+            opens_at=opens,
+            closes_at=closes,
+        )
+    )
+    session.commit()
+
+
+def test_a_close_in_the_spring_gap_is_reported_at_the_jump(session, tenant_id) -> None:
+    # Saturday 18:00 to 02:30: 02:30 never comes on 2026-03-29, the window
+    # ends at 03:00 CEST (01:00Z), where the order check closes it.
+    _pickup_hours(session, tenant_id, 5, time(18), time(2, 30))
+    status = get_service_status(session, tenant_id, now=_utc(2026, 3, 29, 0, 30))
+    assert status.is_open
+    assert status.closes_at == _utc(2026, 3, 29, 1, 0)
+    assert not get_service_status(
+        session, tenant_id, now=_utc(2026, 3, 29, 1, 0)
+    ).is_open
+
+
+def test_an_opening_in_the_spring_gap_is_announced_at_the_jump(
+    session, tenant_id
+) -> None:
+    _pickup_hours(session, tenant_id, SUNDAY, time(2, 30), time(5))
+    # Sunday 00:30 CET: everything closed, pickup opens at the jump.
+    status = get_service_status(session, tenant_id, now=_utc(2026, 3, 28, 23, 30))
+    assert not status.is_open
+    assert status.say is not None
+    assert "heute um 3 Uhr" in status.say
+
+
+BERLIN = ZoneInfo("Europe/Berlin")
+
+
+@pytest.mark.parametrize(
+    ("local", "expected_utc"),
+    [
+        # Spring gap in Berlin: 02:00 to 02:59 become 03:00 CEST (01:00Z).
+        (datetime(2026, 3, 29, 2, 30, tzinfo=BERLIN), _utc(2026, 3, 29, 1, 0)),
+        (datetime(2026, 3, 29, 2, 0, tzinfo=BERLIN), _utc(2026, 3, 29, 1, 0)),
+        # Real times stay, the repeated autumn hour at its first pass too.
+        (datetime(2026, 3, 29, 3, 0, tzinfo=BERLIN), _utc(2026, 3, 29, 1, 0)),
+        (datetime(2026, 3, 29, 1, 59, tzinfo=BERLIN), _utc(2026, 3, 29, 0, 59)),
+        (datetime(2026, 10, 25, 2, 30, tzinfo=BERLIN), _utc(2026, 10, 25, 0, 30)),
+        # A half-hour change: Lord Howe skips 02:00 to 02:29 on 2026-10-04.
+        (
+            datetime(2026, 10, 4, 2, 15, tzinfo=ZoneInfo("Australia/Lord_Howe")),
+            datetime(2026, 10, 3, 15, 30, tzinfo=UTC),
+        ),
+    ],
+)
+def test_real_time_moves_only_a_skipped_wall_time(local, expected_utc) -> None:
+    assert real_time(local).astimezone(UTC) == expected_utc
+
+
+def test_bound_clock_reads_only_the_second_pass_in_utc() -> None:
+    second = datetime(2026, 10, 25, 2, 10, fold=1, tzinfo=BERLIN)
+    assert bound_clock(second).tzinfo is UTC
+    assert bound_clock(second) == _utc(2026, 10, 25, 1, 10)
+    first = second.replace(fold=0)
+    assert bound_clock(first) is first
+    ordinary = datetime(2026, 11, 1, 2, 10, fold=1, tzinfo=BERLIN)
+    assert bound_clock(ordinary) is ordinary

@@ -47,6 +47,31 @@ def bound_clock(local: datetime) -> datetime:
     return local
 
 
+def real_time(local: datetime) -> datetime:
+    """A wall time the spring change skips, moved to the jump: the first real
+    time after it (02:30 on the spring night becomes 03:00 summer time, where a
+    window ending or opening at 02:30 ends or opens). Any other time comes
+    back as it is. For what is said and reported, not for comparing: the
+    windows compare through `bound_clock`, which puts such a bound at the jump
+    already."""
+    zone = local.tzinfo
+    early = local.replace(fold=1).astimezone(UTC)
+    late = local.replace(fold=0).astimezone(UTC)
+    if zone is None or early >= late:
+        return local
+    wall = local.replace(tzinfo=None)
+    # The first whole second of the gap whose wall time reaches `local`.
+    low, high = 0, int((late - early).total_seconds())
+    while low < high:
+        middle = (low + high) // 2
+        reading = (early + timedelta(seconds=middle)).astimezone(zone)
+        if reading.replace(tzinfo=None) >= wall:
+            high = middle
+        else:
+            low = middle + 1
+    return (early + timedelta(seconds=low)).astimezone(zone)
+
+
 def add_months(day: date, months: int) -> date:
     """The same day `months` later, or the last day of a month without it (a
     period in months under Regulation 1182/71, the deadline of Art. 12(3) GDPR)."""
