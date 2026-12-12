@@ -32,7 +32,6 @@ from api.agent.consent import (
     bare_recording_answer,
     consent_answer,
     is_yes,
-    kept_answer,
     only_stops_recording,
     read_back_parts,
     recording_answer,
@@ -156,26 +155,20 @@ SAY_NOBODY_REACHABLE = (
 # finding on #37). The model's own status lookup is no understanding. A
 # question of the core for the callback number is: the guest asked something
 # only the team can answer (Codex PR #437, P1).
-_HEARD: dict[str, Any] = dict.fromkeys(
-    (
-        "intent",
-        "stage",
-        "slots",
-        "reservation_id",
-        "order_id",
-        "readback",
-        "cart",
-        "known_item_ids",
-        "seen_items",
-        "allergy_said",
-        "callback_waits",
-        "remedy_offer",
-    ),
-    True,
-)
-# A question about which dish was meant counts by what it asks about: the same
-# question in other words is no progress (#1244).
-_HEARD["kept_question"] = {"items": True, "wish": True}
+_HEARD = {
+    "intent",
+    "stage",
+    "slots",
+    "reservation_id",
+    "order_id",
+    "readback",
+    "cart",
+    "known_item_ids",
+    "seen_items",
+    "allergy_said",
+    "callback_waits",
+    "remedy_offer",
+}
 # Turns in a row without any of it before the call goes to the team: the
 # ladder's budget for one piece of information (docs/05 §2).
 UNHEARD_TURNS = FAILURES_BEFORE_LEVEL_UP * LEVEL_UPS_BEFORE_END
@@ -569,7 +562,6 @@ class ConversationLoop:
             # report as understood (Codex PR #244, P2).
             self._ladder.record_success("phone")
         kept = _note_allergy_said(state, user_text)
-        _answer_kept_question(state, user_text, allergy=kept)
         if kept:
             # The draft read out before may not carry what the guest just
             # said: a yes must not confirm it (Codex PR #368, P1). The model
@@ -1310,7 +1302,7 @@ class ConversationLoop:
                 # below (#862, #940).
                 open_table = self._open_draft(state, call) or open_table
             read_back = state.reservation_id
-            apply_tool_result(state, call.name, result, call.args, said=user_text)
+            apply_tool_result(state, call.name, result, call.args)
             guards.note_tool(aturn, call.name, result, call.args)
             if (
                 refused is None
@@ -2477,50 +2469,6 @@ def _booked_say(
     if not name:
         return placed
     return placed.replace("Ihre Bestellung ist", SAY_FOR_NAME.format(name=name), 1)
-
-
-def _answer_kept_question(
-    state: ConversationState, text: str, *, allergy: bool
-) -> None:
-    """Reads the guest's sentence as the answer to the kept question (#1244)
-    before the model gets it, which then sees the answer in the state. Only
-    an answer to the very sentence the guest heard last counts: after "Sind
-    Sie noch da?" or a question talked over it is none, and the model asks
-    again. An allergy said into the question ends it: the dish is chosen
-    again with the allergy in mind (#1110 item 47a, 5). A no or a correction
-    takes the dishes back (a correction those it does not name), so no order
-    can carry them (`guards.take_cart`) until they are asked or found again."""
-    kept = state.kept_question
-    if kept is None:
-        return
-    if allergy:
-        state.kept_question = None
-        return
-    heard_last = kept.say is not None and kept.say == state.last_say
-    kept.answer = kept_answer(text, len(kept.items)) if heard_last else None
-    if kept.answer in ("no", "correction"):
-        # "Nein, die 13" to a question about the 12 and the 13 chooses the 13:
-        # a correction keeps the dishes it names again.
-        lowered = text.lower()
-        dropped = {
-            item_id
-            for item_id, (number, name) in kept.items.items()
-            if item_id in kept.new
-            and (kept.answer == "no" or not _names_again(lowered, number, name))
-        }
-        state.known_item_ids -= dropped
-        for item_id in dropped:
-            state.offered_items.pop(item_id, None)
-
-
-def _names_again(lowered: str, number: str, name: str) -> bool:
-    """Whether the guest's sentence names a dish of the question, by its name
-    or its card number as a word of its own ("die 13"). A number said in
-    words is missed: the dish is then found again by a search."""
-    return guards.names_dish(lowered, number.lower(), name.lower()) or (
-        bool(number)
-        and re.search(rf"(?<!\w){re.escape(number.lower())}(?!\w)", lowered) is not None
-    )
 
 
 def _note_allergy_said(state: ConversationState, text: str) -> bool:
