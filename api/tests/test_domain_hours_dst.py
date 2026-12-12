@@ -24,18 +24,18 @@ BERLIN = ZoneInfo("Europe/Berlin")
 PICKUP = "pickup"
 
 
-def _saturday_late(weekday: int = 5) -> HoursData:
+def _rows(*spans: tuple[int, time, time]) -> HoursData:
     return HoursData(
-        regular=(
-            OpeningHours(
-                weekday=weekday,
-                service=PICKUP,
-                opens_at=time(18),
-                closes_at=time(2, 30),
-            ),
+        regular=tuple(
+            OpeningHours(weekday=day, service=PICKUP, opens_at=opens, closes_at=closes)
+            for day, opens, closes in spans
         ),
         special={},
     )
+
+
+def _saturday_late() -> HoursData:
+    return _rows((5, time(18), time(2, 30)))
 
 
 def _utc(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
@@ -103,27 +103,10 @@ def test_autumn_special_day_hours_close_in_the_repeated_hour() -> None:
 
 def test_autumn_window_past_the_repeated_hour_stays_open_through_it() -> None:
     # Closes at 04:00 CET: the repeated hour lies inside the window both times.
-    data = HoursData(
-        regular=(
-            OpeningHours(
-                weekday=5, service=PICKUP, opens_at=time(18), closes_at=time(4)
-            ),
-        ),
-        special={},
-    )
+    data = _rows((5, time(18), time(4)))
     for now in (_utc(2026, 10, 25, 0, 20), _utc(2026, 10, 25, 1, 20)):
         assert open_window_at(data, now, PICKUP, BERLIN) is not None
     assert open_window_at(data, _utc(2026, 10, 25, 3, 0), PICKUP, BERLIN) is None
-
-
-def _rows(*spans: tuple[int, time, time]) -> HoursData:
-    return HoursData(
-        regular=tuple(
-            OpeningHours(weekday=day, service=PICKUP, opens_at=opens, closes_at=closes)
-            for day, opens, closes in spans
-        ),
-        special={},
-    )
 
 
 def test_autumn_back_to_back_windows_stay_open_through_the_repeated_hour() -> None:
