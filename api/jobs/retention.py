@@ -487,7 +487,9 @@ def _outbox_payloads(session: Session, now: datetime) -> int:
         .where(
             OutboxEvent.status != "sent",
             OutboxEvent.created_at < now - timedelta(days=days),
-            OutboxEvent.payload != thin,
+            # A pending `callback.created` may hold only what thinning keeps
+            # (#1158) and still has to leave the queue.
+            or_(OutboxEvent.payload != thin, OutboxEvent.status == "pending"),
         )
         .values(
             payload=thin,

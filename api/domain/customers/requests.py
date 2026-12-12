@@ -858,6 +858,8 @@ def _open_rows(
         )
 
     drafts = live(Order, orders) | live(Reservation, tables)
+    # A pending `callback.created` stops nothing: it carries ids and the reason
+    # only (#1158 D2), and an older one that holds more is thinned by `erase`.
     waiting = {
         value
         for payload in session.scalars(
@@ -866,7 +868,7 @@ def _open_rows(
             )
         )
         for key, value in payload.items()
-        if key in ("order_id", "reservation_id", "callback_id")
+        if key in ("order_id", "reservation_id")
     }
     return [
         *(
@@ -897,8 +899,7 @@ def _open_rows(
         *(
             OpenRow(Callback.__tablename__, callback.id)
             for callback in callbacks
-            if str(callback.id) in waiting
-            or (callback.status == "open" and callback.deleted_at is None)
+            if callback.status == "open" and callback.deleted_at is None
         ),
     ]
 
