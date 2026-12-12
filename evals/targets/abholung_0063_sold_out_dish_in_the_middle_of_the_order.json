@@ -56,6 +56,17 @@
     ],
     "customer_name": "Wolf",
     "confirmed": true,
-    "escalated": false
+    "escalated": false,
+    "turns": [
+      {
+        "line": 2,
+        "tools": [
+          "search_menu"
+        ],
+        "said": [
+          "Ente süß-sauer ist heute leider aus"
+        ]
+      }
+    ]
   }
 }

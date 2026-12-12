@@ -297,6 +297,77 @@ def test_a_missing_number_next_to_a_name_is_said_and_not_swallowed(
     assert (missing["ok"], missing["error_code"]) == (False, "not_found")
     assert "99" in missing["say"]
     assert found["results"][0]["number"] == "13" and found["query"] == "Pho Bo"
+    # The split's own sentence names the missing number after the dish it
+    # took: a model speaks that sentence word for word (#1115, option A).
+    say = result.data["say"]
+    assert "13, Pho Bo" in say and say.endswith(missing["say"])
+
+
+def sell_out(session, tenant_id, number: str) -> None:
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from sqlalchemy import update
+
+    session.execute(
+        update(MenuItem)
+        .where(MenuItem.tenant_id == tenant_id, MenuItem.number == number)
+        .values(sold_out_until=datetime(2030, 1, 1, tzinfo=ZoneInfo("UTC")))
+    )
+    session.commit()
+
+
+def test_a_sold_out_part_is_said_in_the_splits_sentence(session, tenant_id, call_id):
+    """#1115, eval abholung_0063: the sold-out sentence stood in its position
+    alone and was never said."""
+    sell_out(session, tenant_id, "13")
+    result = run(
+        session, tenant_id, call_id, "search_menu", {"query": "die 23 und die 13"}
+    )
+
+    _, out = result.data["positions"]
+    assert "heute leider aus" in out["say"]
+    say = result.data["say"]
+    assert say.index("die 23, Frühlingsrollen") < say.index(out["say"])
+
+
+def test_several_open_parts_say_every_statement_and_ask_one_question(
+    session, tenant_id, call_id
+):
+    """#1115: every part not taken is said, in order, with at most one
+    question in the whole sentence, at its end. A later part's question waits
+    in its position; the agent asks it next."""
+    sell_out(session, tenant_id, "13")
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 98, die 13 und die 99"},
+    )
+
+    first, out, last = result.data["positions"]
+    say = result.data["say"]
+    assert say == f"{out['say']} {first['say']}"
+    assert say.count("?") == 1
+    assert "99" not in say and "99" in last["say"]
+
+
+def test_an_open_part_asks_before_the_allergy_scope(session, tenant_id, call_id):
+    """#1115 with #1082: a dish of the sentence is still open, so its question
+    comes first; the scope waits until every dish is known."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 99, die 23 und die 13 mit Erdnussallergie"},
+    )
+
+    missing = result.data["positions"][0]
+    assert result.data["allergy"]["text"] == "WICHTIG !!! Allergie: Erdnuss"
+    assert result.data["say"].endswith(missing["say"])
+    assert SAY_ALLERGY_SCOPE not in result.data["say"]
 
 
 def test_umgekehrte_reihenfolge(session, tenant_id, call_id):
@@ -381,20 +452,25 @@ def test_auch_ein_einzelnes_gericht_wird_wiederholt(session, tenant_id, call_id)
 
 
 def test_teil_ohne_treffer_behaelt_seinen_satz(session, tenant_id, call_id):
-    """Nur Eindeutiges wird wiederholt. Ein Teil ohne Treffer behaelt sein say."""
+    """Only what is clear is repeated. A part without a hit keeps its say, and
+    the split's sentence carries it behind the repeat (#1115)."""
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 23 und die 99"}
     )
+    missing = result.data["positions"][1]
+    assert "99" in missing["say"]
     assert "die 23, Frühlingsrollen" in result.data["say"]
-    assert "99" not in result.data["say"]
-    assert "99" in result.data["positions"][1]["say"]
+    assert result.data["say"].endswith(missing["say"])
 
 
-def test_nichts_eindeutig_nichts_zu_wiederholen(session, tenant_id, call_id):
+def test_nothing_clear_asks_only_the_first_open_part(session, tenant_id, call_id):
+    """Nothing clear to repeat: the first open part asks, the second waits."""
     result = run(
         session, tenant_id, call_id, "search_menu", {"query": "die 98 und die 99"}
     )
-    assert result.data["say"] is None
+    first, second = result.data["positions"]
+    assert result.data["say"] == first["say"]
+    assert "99" in second["say"]
 
 
 def test_wiederholung_klingt_nicht_immer_gleich_ist_aber_reproduzierbar(
@@ -738,7 +814,8 @@ def test_ausverkauft_mit_wunsch_nur_einmal(session, tenant_id, call_id):
         "search_menu",
         {"query": "die 23 mit Pommes und Pho Bo"},
     )
-    assert "heute leider aus" not in (result.data["say"] or "")
+    # Once, from the part's own sentence (#1115), never also as a wish notice.
+    assert result.data["say"].count("heute leider aus") == 1
     assert "heute leider aus" in result.data["positions"][0]["say"]
     # An allergy of the sentence waits for its dishes; the dish's sold-out
     # sentence stays (Codex PR #1082).
@@ -751,6 +828,7 @@ def test_ausverkauft_mit_wunsch_nur_einmal(session, tenant_id, call_id):
     )
     assert allergy.data["allergy"] is not None
     assert "heute leider aus" in allergy.data["positions"][0]["say"]
+    assert allergy.data["say"].count("heute leider aus") == 1
 
 
 def test_eine_position_wird_nur_einmal_zerlegt(

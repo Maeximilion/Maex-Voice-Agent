@@ -507,9 +507,8 @@ class PickupScript:
         reopen, self._reopen = self._reopen, None
         if data.get("match_type") == "positions":
             unclear: str | None = None
-            # "heute aus" is a statement, not a question: it goes along
-            # directly, without a second search (review PR #133).
-            sold_out: list[str] = []
+            # The core's sentence of the part asked now, in the result's `say`.
+            asked: str | None = None
             before = len(self.cart)
             for part in data["positions"]:
                 if not part["ok"]:
@@ -518,7 +517,7 @@ class PickupScript:
                     if unclear:
                         self._later.append(part["query"])
                     else:
-                        unclear = part.get("say")
+                        unclear = asked = part.get("say")
                     continue
                 if unclear and part.get("match_type") not in CLEAR_MATCHES:
                     self._later.append(part["query"])
@@ -526,10 +525,12 @@ class PickupScript:
                 # Every clear part goes into the cart, also after a follow-up
                 # question; only the first one is spoken (Codex PR #130, P1).
                 said = self._take(part["query"], part)
-                if said and _is_sold_out(part):
-                    sold_out.append(said)
-                else:
-                    unclear = unclear or said
+                # "heute aus" is a statement, not a question: the result's
+                # `say` carries it, without a second search (review PR #133).
+                if said and not _is_sold_out(part) and not unclear:
+                    unclear, asked = said, part.get("say")
+            # Like a model, the script speaks the result's `say` word for word:
+            # it names every part not taken, with one question (#1115).
             lead_say = data.get("say")
             if data.get("allergy") and (unclear or self._later):
                 # A dish of the sentence is still open: its question first, the
@@ -541,8 +542,11 @@ class PickupScript:
             if (
                 self._allergy_for or self._group_for or self._allergy_scope
             ) and unclear:
-                self._after_allergy, unclear = unclear, None
-            lead = _join(self.take_carry(), lead_say, *sold_out, unclear)
+                # Its question waits behind the allergy's or the group's.
+                self._after_allergy = unclear
+                if asked and lead_say:
+                    lead_say = " ".join(lead_say.replace(asked, "").split()) or None
+            lead = _join(self.take_carry(), lead_say)
             return self._next(slots, {}, lead=lead)
         carried = self._carried_wish(reopen, data)
         if carried is not None:

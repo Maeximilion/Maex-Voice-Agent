@@ -329,7 +329,15 @@ an allergy, where the allergen rules decide what the guest hears about a dish.
 Die
 Einleitung wechselt, gewählt aus dem Gesagten, nicht zufällig: ein Replay sagt
 dasselbe. Unklare Teile behalten ihr eigenes `say` und werden nacheinander
-gefragt. Über HTTP bleibt `say` bei eindeutigen Treffern leer.
+gefragt. The `say` of `positions` also carries the sentence of every part it
+did not take (not on the card, unclear, sold out), after the repeat (#1115,
+option A, Maxi 12.12.2026): a model speaks that `say` word for word, so a
+sentence only in its position is never heard („Gern, die 13, Pho Bo. Die
+Nummer 99 habe ich nicht auf der Karte. Können Sie das noch einmal sagen?").
+At most one question in it, at its end: every statement in order, then the
+first sentence that asks; a later part that asks waits in its position and is
+asked next, and the scope question of an allergy waits behind an open part
+(Codex PR #1082). Über HTTP bleibt `say` bei eindeutigen Treffern leer.
 
 Die zweite Form hat bewusst keine Vorschläge: welche Gerichte gemeint sein
 könnten, ist nicht entscheidbar, solange die Nummer nicht feststeht. Der Agent

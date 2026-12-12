@@ -42,6 +42,18 @@
         "quantity": 1
       }
     ],
-    "customer_name": "Mueller"
+    "customer_name": "Mueller",
+    "turns": [
+      {
+        "line": 2,
+        "tools": [
+          "search_menu"
+        ],
+        "said": [
+          "Pho Bo",
+          "Die Nummer 99 habe ich nicht auf der Karte"
+        ]
+      }
+    ]
   }
 }

@@ -352,6 +352,10 @@ def _search_menu(
     # about the allergy belong in the answer's sentence, otherwise they would
     # be lost in a list (Codex PR #139, P1).
     notices: list[str] = []
+    # The sentences of the parts not taken (not on the card, unclear, sold
+    # out): the model speaks the result's own `say` word for word, so a part
+    # only in its position is never heard (#1115, option A, Maxi 12.12.2026).
+    untaken: list[str] = []
     scope = _allergy_to_place(founds, in_cart)
     allergy = None
     if scope is not None:
@@ -366,6 +370,7 @@ def _search_menu(
             positions.append(
                 PositionResult(query=part, ok=False, error_code=got.code, say=got.say)
             )
+            untaken.append(got.say or "")
             continue
         found = got
         if _repeats(found):
@@ -383,6 +388,8 @@ def _search_menu(
             and found.wish.kind in ("unknown", "allergy", "open")
         ):
             notices.append(found.say or "")
+        elif not settled:
+            untaken.append(found.say or "")
         positions.append(
             PositionResult(
                 query=part,
@@ -395,14 +402,26 @@ def _search_menu(
         )
     return PositionsResult(
         positions=positions,
-        say=_join(
+        say=_one_question(
             say_understood(understood, req.query),
             # Once: two allergies noted say the same sentence (notes only).
             *dict.fromkeys(notices),
+            *untaken,
+            # Behind an open part: its dish first, the scope once every dish
+            # is known (Codex PR #1082).
             SAY_ALLERGY_SCOPE if allergy else None,
         ),
         allergy=allergy.model_dump() if allergy else None,
     )
+
+
+def _one_question(*sentences: str | None) -> str | None:
+    """The sentences in order, with at most one question: every statement,
+    then the first sentence that asks, last, where the guest answers it. A
+    later one that asks waits in its position; the agent asks it next, one
+    part after the other (#1115)."""
+    asks = [s for s in sentences if s and "?" in s]
+    return _join(*(s for s in sentences if s not in asks), *asks[:1])
 
 
 def _split_allergy(wish: Wish) -> tuple[Wish | None, Wish]:
