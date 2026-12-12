@@ -341,9 +341,11 @@ sentence once, so the sentence ends in a question. Told or asked by where it
 comes from, never by a "?", which the guest's own words can carry. One
 question as a rule; several only when several parts are open, since a model
 keeps nothing of the result but `last_say` and a question held back would be
-lost (deep review of #1115). One exception, as before #1115: beside an
-allergy without its ingredient, whose question the model asks, no part asks,
-or the guest's next words would be noted as the ingredient (Codex PR #139).
+lost (deep review of #1115); two parts that ask alike ask twice. One
+exception, as before #1115: beside an allergy on a dish without its
+ingredient, whose question the model asks, no part asks, or the guest's
+next words would be noted as the ingredient (Codex PR #139); an allergy that
+waits for its dishes is asked about with the scope, so the parts still ask.
 Über HTTP bleibt `say` bei eindeutigen Treffern leer.
 
 Die zweite Form hat bewusst keine Vorschläge: welche Gerichte gemeint sein

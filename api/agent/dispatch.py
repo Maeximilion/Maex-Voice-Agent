@@ -373,7 +373,6 @@ def _search_menu(
         unplaced = founds[scope]
         assert isinstance(unplaced, SearchResult) and unplaced.wish is not None
         kept, allergy = _split_allergy(unplaced.wish)
-        ingredient_asked = not allergy.ingredient
         # The allergy's sentence about the dish goes, a sold-out one stays.
         say = unplaced.say if unplaced.results[0].sold_out else None
         founds[scope] = unplaced.model_copy(update={"wish": kept, "say": say})
@@ -394,8 +393,10 @@ def _search_menu(
         # afterwards. Otherwise the choice would appear twice (Codex and
         # review PR #139).
         settled = not sold_out and found.match_type in CLEAR_MATCHES
+        # A dish that is out as well: the model may still ask (#1115 sweep).
+        # Not an unclear one, whose choice comes first (Codex PR #139).
         ingredient_asked |= (
-            settled
+            found.match_type in CLEAR_MATCHES
             and found.wish is not None
             and found.wish.kind == "allergy"
             and not found.wish.ingredient
@@ -428,7 +429,8 @@ def _search_menu(
             # The core asks the scope (Maxi, 27.11.2026, #1067), last: a dish
             # still open first (Codex PR #1082).
             [
-                *wish_asks,
+                # Each group question once, as before #1115.
+                *dict.fromkeys(wish_asks),
                 *([] if ingredient_asked else asked),
                 SAY_ALLERGY_SCOPE if allergy else None,
             ],
@@ -438,12 +440,13 @@ def _search_menu(
 
 
 def _told_then_asked(told: list[str | None], asked: list[str | None]) -> str | None:
-    """Every sentence that tells, in order, then every one that asks, in
-    order, so the sentence ends in a question the guest answers; each once
-    (the same dish sold out twice, two notes). One question as a rule (one
-    part open); several only when several parts are: none is held back, as
-    nothing would carry it to the next turn (deep review of #1115)."""
-    return _join(*dict.fromkeys(s for s in [*told, *asked] if s))
+    """Every sentence that tells, in order and each once (the same dish
+    sold out twice, two notes), then every one that asks, in order, so the
+    sentence ends in a question the guest answers. One question as a rule
+    (one part open); several only when several parts are: none is held back
+    or merged, as nothing would carry it to the next turn (deep review of
+    #1115). Two parts that ask alike ask twice."""
+    return _join(*dict.fromkeys(s for s in told if s), *(s for s in asked if s))
 
 
 def _split_allergy(wish: Wish) -> tuple[Wish | None, Wish]:

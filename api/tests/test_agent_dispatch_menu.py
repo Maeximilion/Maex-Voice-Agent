@@ -364,27 +364,60 @@ def test_a_question_mark_in_the_guests_words_asks_nothing(session, tenant_id, ca
     assert result.data["say"].endswith(missing["say"])
 
 
-@pytest.mark.parametrize(
-    ("query", "scope"),
-    [
-        ("die 13 mit Allergie und die 99", False),
-        # The allergy waits for its dishes and still lacks its ingredient.
-        ("die 23 und die 13 mit Allergie und die 99", True),
-    ],
-)
+@pytest.mark.parametrize("sold_out", [False, True])
 def test_no_part_asks_beside_the_question_for_the_ingredient(
-    session, tenant_id, call_id, query, scope
+    session, tenant_id, call_id, sold_out
 ):
     """#1115 deep review with Codex PR #139, P1: an allergy without its
     ingredient makes the model ask what it is against; a part's question
     beside it would have "Die 98." noted as the ingredient. It waits in its
-    position, as before #1115."""
-    result = run(session, tenant_id, call_id, "search_menu", {"query": query})
+    position, as before #1115, also when the allergic dish is out."""
+    if sold_out:
+        sell_out(session, tenant_id, "13")
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 13 mit Allergie und die 99"},
+    )
 
     missing = result.data["positions"][-1]
     assert missing["error_code"] == "not_found" and "99" in missing["say"]
-    assert "99" not in result.data["say"]
-    assert (SAY_ALLERGY_SCOPE in result.data["say"]) is scope
+    assert "99" not in (result.data["say"] or "")
+
+
+def test_a_waiting_allergy_without_its_ingredient_still_asks_the_open_part(
+    session, tenant_id, call_id
+):
+    """#1115 sweep: an allergy that waits for its dishes is asked about with
+    the scope, not the ingredient, so the open part asks before it."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 23 und die 13 mit Allergie und die 99"},
+    )
+
+    missing = result.data["positions"][-1]
+    assert result.data["say"].endswith(f"{missing['say']} {SAY_ALLERGY_SCOPE}")
+
+
+def test_two_parts_that_ask_alike_both_ask(session, tenant_id, call_id):
+    """#1115 sweep: two parts not on the card ask the same sentence; merged,
+    one of them would be lost, as nothing carries it to the next turn."""
+    result = run(
+        session,
+        tenant_id,
+        call_id,
+        "search_menu",
+        {"query": "die 98 und die 98"},
+    )
+
+    first, second = result.data["positions"]
+    assert first["say"] == second["say"]
+    assert result.data["say"] == f"{first['say']} {second['say']}"
 
 
 def test_the_same_sold_out_dish_twice_is_said_once(session, tenant_id, call_id):
