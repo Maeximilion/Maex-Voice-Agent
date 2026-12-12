@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from api.domain.status.hours import HoursData, open_window_at
+from api.domain.status.hours import HoursData, next_opening, open_window_at
 from api.models import OpeningHours, SpecialDay
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -109,6 +109,63 @@ def test_autumn_window_past_the_repeated_hour_stays_open_through_it() -> None:
     for now in (_utc(2026, 10, 25, 0, 20), _utc(2026, 10, 25, 1, 20)):
         assert open_window_at(data, now, PICKUP, BERLIN) is not None
     assert open_window_at(data, _utc(2026, 10, 25, 3, 0), PICKUP, BERLIN) is None
+
+
+def _rows(*spans: tuple[int, time, time]) -> HoursData:
+    return HoursData(
+        regular=tuple(
+            OpeningHours(weekday=day, service=PICKUP, opens_at=opens, closes_at=closes)
+            for day, opens, closes in spans
+        ),
+        special={},
+    )
+
+
+def test_autumn_back_to_back_windows_stay_open_through_the_repeated_hour() -> None:
+    # Saturday's close and Sunday's opening are the same 02:30: the first
+    # 02:30 hands over, so the repeated hour lies in Sunday's window.
+    data = _rows((5, time(18), time(2, 30)), (6, time(2, 30), time(6)))
+    for now in (
+        _utc(2026, 10, 25, 0, 20),
+        _utc(2026, 10, 25, 1, 0),
+        _utc(2026, 10, 25, 1, 10),
+        _utc(2026, 10, 25, 1, 40),
+    ):
+        assert open_window_at(data, now, PICKUP, BERLIN) is not None, now
+    window = open_window_at(data, _utc(2026, 10, 25, 1, 10), PICKUP, BERLIN)
+    assert window is not None
+    assert window[0].astimezone(UTC) == _utc(2026, 10, 25, 0, 30)
+
+
+def test_autumn_opening_in_the_repeated_hour_holds_from_its_first_pass() -> None:
+    data = _rows((6, time(2, 15), time(5)))
+    assert open_window_at(data, _utc(2026, 10, 25, 0, 10), PICKUP, BERLIN) is None
+    assert open_window_at(data, _utc(2026, 10, 25, 0, 15), PICKUP, BERLIN) is not None
+    # 02:10 CET, second pass: open since 02:15 CEST.
+    assert open_window_at(data, _utc(2026, 10, 25, 1, 10), PICKUP, BERLIN) is not None
+
+
+def test_autumn_next_opening_is_never_in_the_past() -> None:
+    data = _rows((5, time(18), time(2, 30)), (6, time(18), time(23)))
+    at = _utc(2026, 10, 25, 1, 10)
+    assert open_window_at(data, at, PICKUP, BERLIN) is None
+    nxt = next_opening(data, at, (PICKUP,), BERLIN)
+    assert nxt is not None
+    assert nxt.astimezone(UTC) == _utc(2026, 10, 25, 17, 0)
+    # A 02:15 opening already passed at its first 02:15 is not announced again.
+    early = _rows((6, time(2, 15), time(2, 20)), (6, time(18), time(23)))
+    nxt = next_opening(early, at, (PICKUP,), BERLIN)
+    assert nxt is not None
+    assert nxt.astimezone(UTC) == _utc(2026, 10, 25, 17, 0)
+
+
+def test_zone_local_input_in_the_second_pass_is_read_as_its_instant() -> None:
+    # Reservations pass the wished time already in the restaurant's zone.
+    second_pass = datetime(2026, 10, 25, 2, 10, fold=1, tzinfo=BERLIN)
+    first_pass = datetime(2026, 10, 25, 2, 10, tzinfo=BERLIN)
+    data = _saturday_late()
+    assert open_window_at(data, second_pass, PICKUP, BERLIN) is None
+    assert open_window_at(data, first_pass, PICKUP, BERLIN) is not None
 
 
 def test_ordinary_night_is_unchanged() -> None:
