@@ -39,6 +39,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from itertools import pairwise
+from typing import Literal
 
 from api.domain.calls.consent import Answer
 from api.domain.ordering.readback import states_the_time
@@ -444,6 +445,48 @@ _NO = frozenset({"nein", "nee", "ne", "nö", "noe"})
 # "Lieber nicht", "Nein, bitte nicht", "Nicht nötig". "doch" is no part of a
 # no: "Nein, doch" takes it back.
 _NO_FILLER = (_FILLER - {"doch"}) | {"lieber", "besser", "nicht", "nötig", "noetig"}
+
+
+# The yes to a question about which dish was meant (#1244). Not the yes words
+# of a read-back: "Passt so", "Stimmt so" and "Danke" close a read-back and
+# decline an offer ("Möchten Sie beides?", #1110 item 47a), so behind this
+# question they decide nothing. "Gerne" is a yes here, the guest is asked.
+_KEPT_YES = frozenset(
+    {"ja", "jawohl", "jo", "jup", "jupp", "jep", "jap", "japp"}
+    | {"genau", "richtig", "korrekt", "exakt", "gern", "gerne"}
+)
+_KEPT_FILLER = frozenset({"bitte", "danke"})
+KeptAnswer = Literal["yes", "no", "correction"]
+
+
+def kept_answer(text: str, choices: int) -> KeptAnswer | None:
+    """The guest's answer to a kept question with `choices` dishes, None for
+    any other sentence: the model reads that one as it is.
+
+    - yes: a yes word and at most "bitte" or "danke"; it picks a dish only
+      when one was asked about.
+    - no: a no word and nothing but filler ("Nein danke", "Nee, lieber nicht").
+    - correction: a no word first, then something else ("Nein, die 17").
+
+    A question asked back is none of them."""
+    words = _plain_words(text)
+    if (
+        choices == 1
+        and any(word in _KEPT_YES for word in words)
+        and all(word in _KEPT_YES or word in _KEPT_FILLER for word in words)
+    ):
+        return "yes"
+    lowered = _lowered(text)
+    if "?" in lowered or asks(lowered):
+        return None
+    raw = _WORD.findall(lowered)
+    if not raw or raw[0] not in _NO:
+        return None
+    if not any(char.isdigit() for char in lowered) and all(
+        word in _NO or word in _NO_FILLER for word in raw
+    ):
+        return "no"
+    return "correction"
 
 
 def consent_answer(
