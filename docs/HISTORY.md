@@ -5423,3 +5423,11 @@ Closed without a code change (Orchestrator round 1 item 27, 11.12.2026): its tri
 | Point | Why still open | When due |
 |---|---|---|
 | `_marked` still compares every later number span with every marked span (`api/domain/menu/numberwords.py` `_marked`, used only by `find_item_number_ref`) | Chain round 4 item 29 (PR #1093) made `sole_item_number` and the helpers it shares with `find_item_number_ref` linear and left this one: the filter `not any(span.overlaps(s) for s in spans)` and the check against `mengen` run for every later span, so a sentence with very many marker words and numbers costs more than linear time. No docs/24 row was opened then; Maxi asked for one on #1067 (30.11.2026). Not seen on a spoken sentence, where the count of markers is small. | when `find_item_number_ref` shows up in a latency measurement, or a long input is to be read |
+
+## Open Points from Reviews (archive, Windows call log row fixed 12.12.2026)
+
+Fixed by Orchestrator round 1 item 30 (12.12.2026): on Windows `scripts/call_log.py` `_replace` now runs `icacls <copy> /inheritance:r /grant:r <domain>\<user>:F` on the copy right after it is created and before any content goes in; `os.replace` keeps that ACL on the call log, the salt and the ID directory. A failing `icacls` or a missing `USERNAME` stops the write and leaves no file. Checked on the Windows workbench: the ACL of the salt and the ID directory names the owner alone, without inherited entries.
+
+| Point | Why still open | When due |
+|---|---|---|
+| Call log files are not owner-only on Windows (`scripts/call_log.py` `_replace`) | Found 04.10.2026 while making the two file-mode tests skip on Windows: `touch(mode=0o600)` and `os.chmod` only toggle the read-only flag on NTFS, `st_mode` stays 0666 and access follows the ACL inherited from the folder. | before the call log is kept on a Windows machine with more than one user account, latest with the data protection officer's answer on the CSV (E10) |

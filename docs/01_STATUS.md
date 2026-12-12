@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.28
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.29
 
 ---
 
@@ -187,6 +187,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.29 · 12.12.2026:** Call log files owner-only on Windows: `_replace` sets an owner-only ACL with icacls (docs/24 row closed)
 - **v3.3.28 · 12.12.2026:** #1158 V2 and C2: voice sends callers' words only to a model host in VOICE_MODEL_HOSTS, in every ENV
 - **v3.3.27 · 12.12.2026:** docs(orchestrator): apply earlier decisions instead of asking Maxi again; real-model choices go to #1119
 - **v3.3.26 · 11.12.2026:** Orchestrator: PC shutdown only on Maxi's order for that absence, never before the time he named
