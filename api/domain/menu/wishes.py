@@ -1922,10 +1922,10 @@ _MAY_GO_ON = (
 # What a plain "kein X" clause behind an allergy may not hold: another
 # person or a new clause ("..., kein Sesam, und mein Mann ..."), an order or
 # denial verb, a word that names nothing ("keine Ahnung"), a question ("ist
-# da kein Sesam drin").
+# da kein Sesam drin", "kein Sesam enthalten", Codex PR #1232).
 _NOT_PLAIN = (
     _MAY_GO_ON | _POSSESSIVES | _ORDER_VERBS | _DENIAL_VERBS | _NOT_A_PIECE
-) | {"drin"}
+) | {"drin", "darin", "enthalten", "dabei"}
 # What the note guard reads as a promise about the dish ("keine Spuren",
 # "erdnussfrei", "garantiert"): such a clause is not put on the note.
 # shortcut: the stems of `guards._SAFE` and `_ALWAYS`, which the domain may
@@ -1935,8 +1935,10 @@ _PROMISE = re.compile(
     r"|getrennt|unbedenklich|bedenkenlos|eigene)"
 )
 # Where a "kein X" clause ends: a closing word ("kein Sesam, danke", "...
-# das wars") or "bitte".
-_CLAUSE_STOPS = (_AFTER_DENIAL - {"oder"}) | {"bitte"}
+# das wars"), "bitte", or an addition or swap, which is no word for the
+# allergy note: its price would be lost ("kein Sesam und mit Nudeln", Codex
+# PR #1232).
+_CLAUSE_STOPS = (_AFTER_DENIAL - {"oder"}) | {"bitte"} | _ADD | _INSTEAD | _SWAP
 _AND = frozenset({"und", "oder", "sowie"})
 
 
@@ -1992,6 +1994,7 @@ def _kein_behind(text: str) -> list[str]:
             if words[end] in _AND and (
                 follows in _KEIN
                 or follows in _AFTER_REMOVAL
+                or follows in _CLAUSE_STOPS
                 or follows.isdigit()
                 or parse_cardinal(follows) is not None
             ):
@@ -2002,8 +2005,11 @@ def _kein_behind(text: str) -> list[str]:
         clause = words[j:end]
         noun = _noun_after(words, j + 1, words[j])
         said = text[tokens[j].start() : tokens[end - 1].end()]
+        # A clause in a question is asked, not said ("kein Sesam enthalten?").
+        mark = _SENTENCE_END.search(text, tokens[j].start())
         if (
             opens
+            and (mark is None or mark.group() != "?")
             and not of_allergy
             and noun < end
             and not _NOT_PLAIN & set(clause)

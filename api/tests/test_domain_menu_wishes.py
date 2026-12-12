@@ -1974,6 +1974,15 @@ def test_removal_after_the_allergy_is_kept(said, text, note):
             "ich habe eine Erdnussallergie, keine Cashews und auch eine Sesamallergie",
             "Erdnuss und Sesam, keine Cashews",
         ),
+        # It ends before an addition or a swap (Codex PR #1232).
+        (
+            "ich habe eine Erdnussallergie, kein Sesam und mit Nudeln",
+            "Erdnuss, kein Sesam",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keinen Reis sondern Nudeln",
+            "Erdnuss, keinen Reis",
+        ),
         # A new sentence opens a clause as a comma does.
         (
             "ich habe eine Erdnussallergie, kein Sesam. Keine Zwiebeln.",
@@ -2039,6 +2048,18 @@ def test_a_kein_behind_the_allergy_stays_on_the_note(said, ingredient):
         ),
         (
             "ich habe eine Erdnussallergie, keine richtige Allergie",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # A question, and an addition the allergy note would carry without
+        # its price (Codex PR #1232).
+        (
+            "ich habe eine Erdnussallergie, kein Sesam enthalten?",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # Mid-text; one at the very end loses its mark in `_clean` and goes
+        # on the note, as an ingredient question does (Maxi, 01.12.2026).
+        (
+            "ich habe eine Erdnussallergie, kein Sesam? Und die 14",
             "WICHTIG !!! Allergie: Erdnuss",
         ),
         # Named in the ingredient already.
