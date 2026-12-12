@@ -9,7 +9,6 @@ rule 5).
 """
 
 import contextlib
-import itertools
 import json
 import logging
 import re
@@ -21,6 +20,7 @@ import httpx
 import pytest
 from sqlalchemy import event, select, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from api.agent import warm_up as warm_up_module
 from api.agent.llm import (
@@ -926,6 +926,21 @@ def started(handler, port, sid: str = "s-1") -> str:
     return sid
 
 
+@pytest.fixture
+def own_sessions(session):  # noqa: F811
+    """A session each time, as the service makes them (`bounded_sessions`):
+    calls that start on threads of their own never share one."""
+    made: list[Session] = []
+
+    def factory() -> Session:
+        made.append(Session(session.get_bind()))
+        return made[-1]
+
+    yield factory
+    for each in made:
+        each.close()
+
+
 def ringing(handler, port, sid: str = "s-1") -> threading.Thread:
     """A call whose start runs on, the way it does on the line's worker."""
     caller = threading.Thread(target=started, args=(handler, port, sid))
@@ -943,12 +958,15 @@ def test_a_call_rings_while_the_model_loads_and_is_answered_once_it_answered(
     tenant,  # noqa: F811
     server,
     warm_up,
+    own_sessions,
 ):
     """Maxi, 2026-12-12 (#1182): the first sentence answers the line, so the
     caller hears ringing, not silence, while the model loads."""
     server.loaded.clear()
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+    handler = handler_for(
+        session, tenant, port, warm_up=warm_up.ring, session_factory=own_sessions
+    )
 
     caller = ringing(handler, port)
     assert server.asked.wait(5)
@@ -1095,6 +1113,7 @@ def test_a_second_call_rings_on_the_first_ones_warm_up_and_sends_none(
     tenant,  # noqa: F811
     server,
     warm_up,
+    own_sessions,
 ):
     session.execute(
         update(ServiceConfig)
@@ -1104,7 +1123,9 @@ def test_a_second_call_rings_on_the_first_ones_warm_up_and_sends_none(
     session.commit()
     server.loaded.clear()
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+    handler = handler_for(
+        session, tenant, port, warm_up=warm_up.ring, session_factory=own_sessions
+    )
     first = ringing(handler, port)
     assert server.asked.wait(5)
 
@@ -1126,6 +1147,7 @@ def test_a_caller_who_hangs_up_while_it_rings_gets_the_dialplans_card(
     tenant,  # noqa: F811
     server,
     warm_up,
+    own_sessions,
 ):
     """The dialplan's `h` reports a caller gone while our leg rang (`ai=1`,
     #1182) at once, while the call still waits for the model: one card that
@@ -1133,7 +1155,9 @@ def test_a_caller_who_hangs_up_while_it_rings_gets_the_dialplans_card(
     keeps its outcome."""
     server.loaded.clear()
     port = Line(server)
-    handler = handler_for(session, tenant, port, warm_up=warm_up.ring)
+    handler = handler_for(
+        session, tenant, port, warm_up=warm_up.ring, session_factory=own_sessions
+    )
     caller = ringing(handler, port)
     assert server.asked.wait(5)
 
@@ -1155,14 +1179,22 @@ def test_the_ring_limit_counts_from_the_calls_arrival(
     warm_up,
 ):
     """Time the start of the call took already (the routing read) is time
-    the caller has rung."""
+    the caller has rung: here the read takes all but 0.1 s of the limit."""
     server.loaded.clear()
-    times = itertools.chain(
-        [100.0], itertools.repeat(100.0 + handler_module.RING_SECONDS - 0.1)
-    )
+    now = [100.0]
+
+    def slow_read():
+        now[0] = 100.0 + handler_module.RING_SECONDS - 0.1
+        return session
+
     port = Line(server)
     handler = handler_for(
-        session, tenant, port, warm_up=warm_up.ring, clock=lambda: next(times)
+        session,
+        tenant,
+        port,
+        warm_up=warm_up.ring,
+        clock=lambda: now[0],
+        session_factory=slow_read,
     )
     began = time.monotonic()
 
