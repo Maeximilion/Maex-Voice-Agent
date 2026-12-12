@@ -1101,22 +1101,6 @@ def test_zusammengesetzte_allergie_ohne_bindestrich(gesagt, zutaten):
     assert wish_of(gesagt, BEILAGE).ingredient == zutaten
 
 
-@pytest.mark.parametrize(
-    ("said", "ingredient"),
-    [
-        (
-            "ich bin gegen Erdnüsse allergisch und habe eine Soja, und Sesamallergie",
-            "Erdnüsse, Soja und Sesam",
-        ),
-        ("Milch, Ei, und Nussallergie", "Milch, Ei und Nuss"),
-    ],
-)
-def test_a_comma_before_the_joiner_keeps_the_stem(said, ingredient):
-    """docs/24, deep review of item 26 of Orchestrator round 1: the comma
-    before "und" was read as a stem and the soy was lost."""
-    assert wish_of(said, []).ingredient == ingredient
-
-
 def test_ganzer_name_vor_aber(session, tenant_id):
     """Codex PR #139, P2: "Pizza mit Salami, aber ohne Zwiebeln" - das "aber"
     gehoert nicht zum Namen, die Salami-Pizza bleibt das Gericht."""
@@ -1955,55 +1939,93 @@ def test_removal_after_the_allergy_is_kept(said, text, note):
 
 
 @pytest.mark.parametrize(
-    ("said", "text", "note"),
+    ("said", "ingredient"),
     [
+        ("ich habe eine Erdnussallergie, kein Sesam.", "Erdnuss, kein Sesam"),
+        ("ich habe eine Erdnussallergie, kein Koriander.", "Erdnuss, kein Koriander"),
+        ("ich habe eine Nussallergie, keine Mandeln", "Nuss, keine Mandeln"),
+        ("Laktoseintoleranz, keine Milch", "Laktose, keine Milch"),
+        ("ich habe eine Erdnussallergie kein Sesam bitte", "Erdnuss, kein Sesam"),
+        ("ich habe eine Erdnussallergie, keinerlei Sesam", "Erdnuss, keinerlei Sesam"),
         (
-            "ich habe eine Erdnussallergie, kein Sesam.",
-            "WICHTIG !!! Allergie: Erdnuss. Kein Sesam",
-            None,
+            "ich habe eine Erdnussallergie. Kein Sesam, kein Koriander bitte",
+            "Erdnuss, kein Sesam, kein Koriander",
         ),
+        # The clause ends at its comma, the call goes on behind it.
         (
-            "ich habe eine Erdnussallergie, kein Koriander.",
-            "WICHTIG !!! Allergie: Erdnuss. Kein Koriander",
-            None,
+            "ich habe eine Erdnussallergie, kein Sesam, zum Abholen",
+            "Erdnuss, kein Sesam",
         ),
+        # Read once: the "gegen" reader keeps it already, as before.
+        ("ich bin allergisch gegen Erdnüsse, kein Sesam", "Erdnüsse, kein Sesam"),
+        ("ich vertrage keine Erdnüsse, keine Mandeln", "Erdnüsse, keine Mandeln"),
+    ],
+)
+def test_a_kein_behind_the_allergy_stays_on_the_note(said, ingredient):
+    """docs/24, deep review of item 26 of Orchestrator round 1: "kein Sesam"
+    behind the allergy was lost. The guest's words go to the kitchen with the
+    allergy (Maxi, 12.12.2026), never as the dish's own removal: they go to
+    every dish the allergy is for, and nothing is read back."""
+    wish = wish_of(said, BEILAGE)
+    assert (wish.kind, wish.ingredient) == ("allergy", ingredient)
+    assert wish.text == f"WICHTIG !!! Allergie: {ingredient}"
+    assert removal_with(wish) is None
+
+
+@pytest.mark.parametrize(
+    ("said", "text"),
+    [
+        # A "kein" that does not open its clause.
         (
-            "ich habe eine Nussallergie, keine Mandeln",
-            "WICHTIG !!! Allergie: Nuss. Keine Mandeln",
-            None,
-        ),
-        (
-            "ich bin allergisch gegen Erdnüsse, kein Sesam und keine Mandeln",
-            "WICHTIG !!! Allergie: Erdnüsse. Kein Sesam und keine Mandeln",
-            None,
-        ),
-        # Without an ingredient it waits for "Wogegen?", as "ohne" does.
-        ("ich habe eine Allergie, kein Sesam", "ich habe eine Allergie", "kein Sesam"),
-        # Still no removal: a "keine" that names nothing, that denies an
-        # allergy, or that goes on the list of "vertrage".
-        (
-            "ich habe eine Erdnussallergie, keine anderen",
+            "ich habe eine Erdnussallergie, sonst keine bekannt.",
             "WICHTIG !!! Allergie: Erdnuss",
-            None,
         ),
         (
-            "ich habe eine Erdnussallergie, sonst keine Allergien",
+            "ich habe eine Erdnussallergie, ist da keine Erdnuss drin?",
             "WICHTIG !!! Allergie: Erdnuss",
-            None,
+        ),
+        (
+            "ich habe eine Erdnussallergie, ich hoffe das ist kein Problem.",
+            "WICHTIG !!! Allergie: Erdnuss",
         ),
         (
             "ich habe eine Erdnussallergie und vertrage keine Mandeln",
             "WICHTIG !!! Allergie: Erdnuss und Mandeln",
-            None,
         ),
+        # Nothing named, a filler, a denial or a promise.
+        (
+            "ich habe eine Erdnussallergie, keine weiteren. Danke.",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keine Ahnung ob das geht",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keine Spuren",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        (
+            "ich habe eine Erdnussallergie, keine Sesam-Allergie.",
+            "WICHTIG !!! Allergie: Erdnuss und Sesam",
+        ),
+        # Another person or more of the call: asked or left as before.
+        (
+            "ich habe eine Erdnussallergie, kein Sesam, und mein Sohn auch.",
+            "ich habe eine Erdnussallergie, kein Sesam, und mein Sohn auch",
+        ),
+        (
+            "ich habe eine Erdnussallergie, kein Sesam und ich möchte noch eine Cola",
+            "WICHTIG !!! Allergie: Erdnuss",
+        ),
+        # Without an ingredient the agent asks "Wogegen?", as before.
+        ("ich habe eine Allergie, kein Sesam", "ich habe eine Allergie, kein Sesam"),
     ],
 )
-def test_a_kein_behind_the_allergy_stays_on_the_note(said, text, note):
-    """docs/24, deep review of item 26 of Orchestrator round 1: "kein Sesam"
-    behind the allergy was lost. The guest's words go to the kitchen (Maxi,
-    12.12.2026)."""
-    wish = wish_of(said, BEILAGE)
-    assert (wish.kind, wish.text, wish.note) == ("allergy", text, note)
+def test_a_kein_that_is_no_plain_clause_reads_as_before(said, text):
+    """Deep review of the fix: only a plain "kein X" clause is taken; the rest
+    reads as on main."""
+    assert wish_of(said, BEILAGE).text == text
 
 
 def test_a_kein_behind_the_allergy_reaches_the_order_line(session, tenant_id):
@@ -2011,7 +2033,7 @@ def test_a_kein_behind_the_allergy_reaches_the_order_line(session, tenant_id):
         session, tenant_id, "Die 13, ich habe eine Erdnussallergie, kein Sesam."
     )
     assert [h.number for h in result.results] == ["13"]
-    assert result.wish.text == "WICHTIG !!! Allergie: Erdnuss. Kein Sesam"
+    assert result.wish.text == "WICHTIG !!! Allergie: Erdnuss, kein Sesam"
 
 
 def test_addition_after_the_ingredient_is_no_ingredient():

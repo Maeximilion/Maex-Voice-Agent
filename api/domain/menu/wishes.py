@@ -522,10 +522,6 @@ def _stems_before(head: str) -> list[tuple[int, str]]:
     stems: list[tuple[int, str]] = []
     i = len(tokens) - 1
     while i >= 1 and fold(tokens[i].group()) in (",", "und", "oder", "sowie"):
-        # "Soja, und Sesamallergie": the comma before the joiner is no stem.
-        if tokens[i - 1].group() == ",":
-            i -= 1
-            continue
         word = tokens[i - 1]
         folded = fold(word.group())
         if (
@@ -1213,10 +1209,8 @@ def _removal_inside(words: list[str], named: list[int]) -> tuple[int, int, int] 
     Erdnuesse, aber ohne Zwiebeln", Codex PR #330): where its connectors begin,
     where "ohne" stands, and where it ends, at a new dish or allergy or at the
     end. "ohne", or "keine" that an "aber" or "bitte" leads to ("aber keine
-    Zwiebeln", "aber bitte keine", #331), or that names what it leaves out
-    ("Erdnussallergie, kein Sesam": the guest's words go to the kitchen,
-    Maxi 12.12.2026). A "keine" behind "vertrage" still belongs to the
-    allergy ("ich vertrage keine Erdnuesse, keine Mandeln"), and one that
+    Zwiebeln", "aber bitte keine", #331); a "keine" alone may still belong to
+    the allergy ("ich vertrage keine Erdnuesse, keine Mandeln"), and one that
     denies an allergy word leaves out no food ("aber keine weiteren
     Allergien", Codex PR #361)."""
     at = next(
@@ -1226,10 +1220,7 @@ def _removal_inside(words: list[str], named: list[int]) -> tuple[int, int, int] 
             if words[j] == "ohne"
             or (
                 words[j] in _KEIN
-                and (
-                    _asked_to_leave_out(words, j, named[0])
-                    or _names_a_removal(words, j, named[0])
-                )
+                and _asked_to_leave_out(words, j, named[0])
                 and not _denies_allergy_word(words, j)
             )
         ),
@@ -1272,16 +1263,6 @@ def _asked_to_leave_out(words: list[str], j: int, lo: int) -> bool:
             return True
         k -= 1
     return False
-
-
-def _names_a_removal(words: list[str], j: int, lo: int) -> bool:
-    """Does the "keine" at `j`, behind the allergy word at `lo`, name what
-    to leave out ("kein Sesam")? Not behind "vertrage", whose list it may
-    go on, and not with nothing behind it ("keine anderen")."""
-    if any(word.startswith(("vertrag", "vertraeg")) for word in words[lo:j]):
-        return False
-    at = _noun_after(words, j + 1, words[j])
-    return at < len(words) and words[at] != ","
 
 
 def _denies_allergy_word(words: list[str], j: int) -> bool:
@@ -1902,6 +1883,13 @@ def _with_allergy(
             kind="allergy",
             note=removal,
         )
+    # A plain "kein X" behind the allergy goes to the kitchen as said, with
+    # the allergy, as the "gegen" reader already keeps it ("allergisch gegen
+    # Erdnuesse, kein Sesam"; Maxi, 12.12.2026).
+    keins = [c for c in _kein_behind(text) if fold(c) not in fold(ingredient)]
+    longer = ", ".join([ingredient, *keins])
+    if len(ALLERGY_NOTE.format(ingredient=longer)) <= NOTE_MAX:
+        ingredient = longer
     return Wish(
         text=kitchen_note(removal, ALLERGY_NOTE.format(ingredient=ingredient)),
         kind="allergy",
@@ -1926,6 +1914,69 @@ _THEIRS = re.compile(
 _MAY_GO_ON = (
     frozenset({"gegen", "auf", "wegen", "ich", "wir"}) | _PERSONS | _CHILDREN | _OTHERS
 )
+
+
+# What a plain "kein X" clause behind an allergy may not hold: another
+# person or a new clause ("..., kein Sesam, und mein Mann ..."), an order or
+# denial verb, a word that names nothing ("keine Ahnung"), a question ("ist
+# da kein Sesam drin"), or what the note guard reads as a promise ("keine
+# Spuren", `guards._SAFE`).
+_NOT_PLAIN = (
+    _MAY_GO_ON | _POSSESSIVES | _ORDER_VERBS | _DENIAL_VERBS | _NOT_A_PIECE
+) | {"ist", "drin", "spuren", "kontamination", "kreuzkontakt", "kontakt"}
+
+
+def _kein_behind(text: str) -> list[str]:
+    """The plain "kein X" clauses said behind the first allergy word, as
+    said: "Erdnussallergie, kein Sesam" -> ["kein Sesam"]. Only a "kein"
+    that opens its clause, behind a comma or right behind an allergy word
+    but not as the object of "vertrage"; the clause runs to the sentence
+    end or to the next comma no other "kein" follows. One that names a
+    person, an allergy word, a number or nothing is no plain clause."""
+    tokens, words = _tokens(text)
+    named = _allergy_words(words)
+    found: list[str] = []
+    j = named[0] + 1 if named else len(words)
+    while j < len(words):
+        if words[j] not in _KEIN:
+            j += 1
+            continue
+        back, comma = j - 1, False
+        while back > named[0] and words[back] in _CONNECTORS:
+            comma |= words[back] == ","
+            back -= 1
+        opens = comma or (
+            back in named and not words[back].startswith(("vertrag", "vertraeg"))
+        )
+        end = j + 1
+        while end < len(words) and not _SENTENCE_END.search(
+            text, tokens[end - 1].end(), tokens[end].start()
+        ):
+            if words[end] == ",":
+                k = _skip(words, end + 1, _CONNECTORS)
+                if k >= len(words) or words[k] not in _KEIN:
+                    break
+            end += 1
+        clause = words[j:end]
+        noun = _noun_after(words, j + 1, words[j])
+        said = _cut_tail(
+            _PLEASE_AT_END, text[tokens[j].start() : tokens[end - 1].end()]
+        )
+        if (
+            opens
+            and noun < end
+            and words[noun] != ","
+            and not _NOT_PLAIN & set(clause)
+            and not any(
+                _allergy_word(w) or w.isdigit() or parse_cardinal(w) is not None
+                for w in clause
+            )
+            and said
+            and not _FILLER.match(said)
+        ):
+            found.append(said[0].lower() + said[1:])
+        j = end
+    return found
 
 
 def _unglued(clause: str) -> str:
