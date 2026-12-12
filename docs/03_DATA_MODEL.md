@@ -65,7 +65,7 @@ A weekly window with a limit of its own for concurrent AI calls (D16: weekdays 1
 |---|---|---|
 | tenant_id | UUID FK | |
 | weekday | SMALLINT 0 to 6 | Monday is 0, in the restaurant's clock |
-| starts_at, ends_at | TIME, starts_at < ends_at | the window; the end is not in it, and one across midnight is two rows. A window to midnight ends at `24:00`; only `max_calls` is read, so the end never reaches Python |
+| starts_at, ends_at | TIME, starts_at < ends_at | the window; the end is not in it, and one across midnight is two rows. A window to midnight ends at `24:00`, so the end is read as text and becomes the next midnight (`domain/status/mode.py` `window_holds`, as for `call_mode_windows`) |
 | max_calls | INT ≥ 1 | the limit while the window holds; where windows overlap, the lowest counts |
 
 ### `call_mode_windows`

@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.34
+> Status: 12.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.35
 
 ---
 
@@ -189,6 +189,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.35 · 12.12.2026:** Clock changes beyond the opening hours: call-mode and call-limit windows hold once in the repeated autumn hour; a close or opening the spring change skips is reported at the jump; a reservation wish and its stored row fall in the same capacity turn; slots and the last start in real minutes (plan #1181 item 33, the four docs/24 rows of #1237)
 - **v3.3.34 · 12.12.2026:** Opening hours on the autumn night: the repeated hour compares in UTC, so a window closing between 02:00 and 03:00 stays closed in it, and an opening there or `next_opening` reads its first pass; spring-gap bounds stay at the jump (plan #1181 item 32); docs/24 holds four same-class points elsewhere
 - **v3.3.33 · 12.12.2026:** Tests: 28 new tests for uncovered call-path branches, no behaviour change
 - **v3.3.32 · 12.12.2026:** #1158 follow-ups: a pending callback.created stops no erasure; the tablet names the callback period of cards never done

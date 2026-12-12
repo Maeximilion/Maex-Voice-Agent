@@ -20,6 +20,7 @@ from sqlalchemy import Text, cast, select
 from sqlalchemy.orm import Session
 
 from api.core import time as clock
+from api.core.time import bound_clock, real_time
 from api.domain.status.hours import weekday_of
 from api.models import CallModeWindow, ServiceConfig, Tenant
 from api.models.tenants import WINDOW_MODES
@@ -60,23 +61,38 @@ def mode_at(
         ).where(
             CallModeWindow.tenant_id == tenant.id,
             CallModeWindow.weekday == weekday_of(session, tenant.id, local.date()),
-            CallModeWindow.starts_at <= local.time(),
-            CallModeWindow.ends_at > local.time(),
         )
     ).all()
     # shortcut: a window across midnight is two rows, and the 00:00 row ends a tap
     # made in the first; join the rows when the tablet gets a window editor.
     chosen = config.call_mode_chosen_at
+    # Real times: a bound the spring change skips counts from the jump, where
+    # the window starts or ends, for the tap as for the planned end.
     planned = [
-        (mode, _end(local, ends, zone))
+        (mode, real_time(_end(local, ends, zone)))
         for starts, ends, mode in windows
-        if chosen is None or datetime.combine(local.date(), starts, zone) > chosen
+        if window_holds(local, starts, ends, zone)
+        and (
+            chosen is None
+            or real_time(datetime.combine(local.date(), starts, zone)) > chosen
+        )
     ]
     if not planned:
         return ModeNow(config.call_mode, None)
     mode = min((m for m, _ in planned), key=CAUTION.index)
     # Of overlapping windows of that mode the latest end, whatever the row order.
     return ModeNow(mode, max(until for m, until in planned if m == mode))
+
+
+def window_holds(local: datetime, starts: time, ends: str, zone: tzinfo) -> bool:
+    """Does a weekly window of `local`'s date hold at `local`? `ends` is the
+    column read as text ("24:00:00" is the next midnight). Compared in Python
+    through `bound_clock`, not as `local.time()` in SQL, which drops the fold:
+    a window ending in the repeated autumn hour would hold again (plan #1181 item 33)."""
+    # In `zone` itself: bounds and time compare by wall clock only as one object.
+    local = local.astimezone(zone)
+    at = bound_clock(local)
+    return datetime.combine(local.date(), starts, zone) <= at < _end(local, ends, zone)
 
 
 def _end(local: datetime, ends: str, zone: tzinfo) -> datetime:
