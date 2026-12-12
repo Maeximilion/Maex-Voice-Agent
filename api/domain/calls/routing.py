@@ -11,13 +11,13 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import Text, cast, select
 from sqlalchemy.orm import Session
 
 from api.core.errors import NotFound
-from api.core.time import to_local, utcnow
+from api.core.time import to_local, tz, utcnow
 from api.domain.status.hours import weekday_of
-from api.domain.status.mode import mode_at
+from api.domain.status.mode import mode_at, window_holds
 from api.domain.status.staff_changes import team_phone_at
 from api.models import CallLimitWindow, ServiceConfig, Tenant
 
@@ -107,14 +107,21 @@ def _call_limit(
     """The limit at `now` in the restaurant's clock: the lowest of the windows
     that hold it, else `max_concurrent_calls`."""
     local = to_local(now, tenant.timezone)
-    limits = session.scalars(
-        select(CallLimitWindow.max_calls).where(
+    windows = session.execute(
+        select(
+            CallLimitWindow.starts_at,
+            cast(CallLimitWindow.ends_at, Text),
+            CallLimitWindow.max_calls,
+        ).where(
             CallLimitWindow.tenant_id == tenant.id,
             CallLimitWindow.weekday == weekday_of(session, tenant.id, local.date()),
-            CallLimitWindow.starts_at <= local.time(),
-            CallLimitWindow.ends_at > local.time(),
         )
     ).all()
+    limits = [
+        max_calls
+        for starts, ends, max_calls in windows
+        if window_holds(local, starts, ends, tz(tenant.timezone))
+    ]
     return min(limits, default=config.max_concurrent_calls)
 
 

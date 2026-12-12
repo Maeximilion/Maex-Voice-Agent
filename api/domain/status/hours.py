@@ -7,12 +7,13 @@ nach opens_at (z. B. 18:00 bis 01:00), reicht das Fenster in den Folgetag.
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from api.core.time import bound_clock
 from api.models import OpeningHours, SpecialDay
 
 Window = tuple[datetime, datetime]
@@ -95,27 +96,12 @@ def windows_for_day(
     )
 
 
-def _clock(local: datetime) -> datetime:
-    """`local` as window bounds of its zone are compared with it.
-
-    Datetimes of one zone compare by wall clock, blind to offset and fold, and
-    the bounds are built with fold 0: a bound in the hour the autumn change
-    repeats means its first pass. In the second pass the wall clock would put
-    a 02:30 close ahead again, so that hour compares in UTC. Everywhere else
-    the wall clock is right, also for a bound in the spring gap, which it puts
-    at the jump (in UTC a 02:30 close would hold until 03:30 summer time).
-    """
-    if local.fold and local.utcoffset() != local.replace(fold=0).utcoffset():
-        return local.astimezone(UTC)
-    return local
-
-
 def open_window_at(
     data: HoursData, now: datetime, service: str, zone: ZoneInfo
 ) -> Window | None:
     """Das Fenster, in dem now liegt. Prüft auch den Vortag, weil Fenster über Mitternacht reichen."""
     local = now.astimezone(zone)
-    at = _clock(local)
+    at = bound_clock(local)
     for day in (local.date() - timedelta(days=1), local.date()):
         for opens, closes in windows_for_day(data, day, service, zone):
             if opens <= at < closes:
@@ -131,7 +117,7 @@ def next_opening(
     days: int = LOOKAHEAD_DAYS,
 ) -> datetime | None:
     local = now.astimezone(zone)
-    at = _clock(local)
+    at = bound_clock(local)
     candidates: list[datetime] = []
     for offset in range(days + 1):
         day = local.date() + timedelta(days=offset)

@@ -1,0 +1,138 @@
+"""Weekly call windows across the clock changes in Europe/Berlin (docs/24).
+
+The call-mode and call-limit windows are wall times of a weekday. On the autumn
+night (Sunday 2026-10-25, 03:00 CEST back to 02:00 CET) the hour 02:00 to 03:00
+comes twice; a window ending in it ended at its first pass and must not hold
+again in the second. In the spring gap (Sunday 2026-03-29) a window ending at
+02:30 ends at the jump to 03:00 CEST.
+"""
+
+import uuid
+from datetime import UTC, datetime, time
+
+import pytest
+from sqlalchemy import create_engine, text, update
+from sqlalchemy.orm import Session
+
+from api.domain.calls import call_routing
+from api.domain.status.mode import mode_at
+from api.models import CallLimitWindow, CallModeWindow, ServiceConfig, Tenant
+from scripts.seed import seed
+
+SUNDAY = 6
+
+
+def _utc(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
+    return datetime(year, month, day, hour, minute, tzinfo=UTC)
+
+
+@pytest.fixture
+def session(migrated_db_url):
+    engine = create_engine(migrated_db_url)
+    with Session(engine) as s:
+        yield s
+    engine.dispose()
+
+
+@pytest.fixture
+def tenant_id(session) -> uuid.UUID:
+    return uuid.UUID(
+        seed(session, tenant_name="Testbetrieb", timezone="Europe/Berlin").tenant_id
+    )
+
+
+def _mode_window(session, tenant_id, starts: time, ends: time, mode: str) -> None:
+    session.add(
+        CallModeWindow(
+            tenant_id=tenant_id,
+            weekday=SUNDAY,
+            starts_at=starts,
+            ends_at=ends,
+            call_mode=mode,
+        )
+    )
+    session.commit()
+
+
+def _mode(session, tenant_id, now: datetime):
+    return mode_at(
+        session,
+        session.get(Tenant, tenant_id),
+        session.get(ServiceConfig, tenant_id),
+        now,
+    )
+
+
+def test_a_mode_window_ending_in_the_repeated_hour_holds_only_once(
+    session, tenant_id
+) -> None:
+    _mode_window(session, tenant_id, time(0), time(2, 30), "primary")
+    first = _mode(session, tenant_id, _utc(2026, 10, 25, 0, 20))  # 02:20 CEST
+    assert first.mode == "primary"
+    assert first.planned_until is not None
+    assert first.planned_until.astimezone(UTC) == _utc(2026, 10, 25, 0, 30)
+    # 02:00 to 02:29 CET, the second pass: the team's own choice holds.
+    for minute in (0, 10, 29):
+        assert _mode(session, tenant_id, _utc(2026, 10, 25, 1, minute)).mode == (
+            "shadow"
+        )
+
+
+def test_a_mode_window_from_the_repeated_hour_holds_from_its_first_pass(
+    session, tenant_id
+) -> None:
+    _mode_window(session, tenant_id, time(0), time(2, 30), "primary")
+    _mode_window(session, tenant_id, time(2, 30), time(5), "overflow")
+    assert _mode(session, tenant_id, _utc(2026, 10, 25, 0, 40)).mode == "overflow"
+    # 02:10 CET, second pass: the 02:30 window began at its first 02:30.
+    second = _mode(session, tenant_id, _utc(2026, 10, 25, 1, 10))
+    assert second.mode == "overflow"
+    assert second.planned_until is not None
+    assert second.planned_until.astimezone(UTC) == _utc(2026, 10, 25, 4, 0)
+
+
+def test_a_mode_window_ending_in_the_spring_gap_ends_at_the_jump(
+    session, tenant_id
+) -> None:
+    _mode_window(session, tenant_id, time(0), time(2, 30), "primary")
+    assert _mode(session, tenant_id, _utc(2026, 3, 29, 0, 59)).mode == "primary"
+    assert _mode(session, tenant_id, _utc(2026, 3, 29, 1, 0)).mode == "shadow"
+
+
+def test_a_window_to_midnight_still_holds_to_midnight(session, tenant_id) -> None:
+    _mode_window(session, tenant_id, time(22), time(23), "primary")
+    session.execute(
+        text("UPDATE call_mode_windows SET ends_at = '24:00' WHERE tenant_id = :t"),
+        {"t": tenant_id},
+    )
+    session.commit()
+    # Sunday 2026-11-01, 23:59 CET.
+    held = _mode(session, tenant_id, _utc(2026, 11, 1, 22, 59))
+    assert held.mode == "primary"
+    assert held.planned_until is not None
+    assert held.planned_until.astimezone(UTC) == _utc(2026, 11, 1, 23, 0)
+
+
+def test_a_call_limit_window_ending_in_the_repeated_hour_holds_only_once(
+    session, tenant_id
+) -> None:
+    session.execute(
+        update(ServiceConfig)
+        .where(ServiceConfig.tenant_id == tenant_id)
+        .values(call_mode="primary", max_concurrent_calls=1)
+    )
+    session.add(
+        CallLimitWindow(
+            tenant_id=tenant_id,
+            weekday=SUNDAY,
+            starts_at=time(0),
+            ends_at=time(2, 30),
+            max_calls=3,
+        )
+    )
+    session.commit()
+    assert call_routing(session, tenant_id, _utc(2026, 10, 25, 0, 20)).call_limit == 3
+    assert call_routing(session, tenant_id, _utc(2026, 10, 25, 1, 10)).call_limit == 1
+    # Spring: ends at the jump.
+    assert call_routing(session, tenant_id, _utc(2026, 3, 29, 0, 59)).call_limit == 3
+    assert call_routing(session, tenant_id, _utc(2026, 3, 29, 1, 0)).call_limit == 1

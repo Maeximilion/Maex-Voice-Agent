@@ -32,6 +32,21 @@ def to_utc(dt: datetime, tz_name: str | None = None) -> datetime:
     return dt.astimezone(UTC)
 
 
+def bound_clock(local: datetime) -> datetime:
+    """`local` as the bounds of its zone's weekly windows compare with it.
+
+    Datetimes of one zone compare by wall clock, blind to offset and fold, and
+    window bounds are built with fold 0: a bound in the hour the autumn change
+    repeats means its first pass. In the second pass the wall clock would put
+    a 02:30 end ahead again, so that hour compares in UTC. Everywhere else the
+    wall clock is right, also for a bound in the spring gap, which it puts at
+    the jump (in UTC a 02:30 end would hold until 03:30 summer time).
+    """
+    if local.fold and local.utcoffset() != local.replace(fold=0).utcoffset():
+        return local.astimezone(UTC)
+    return local
+
+
 def add_months(day: date, months: int) -> date:
     """The same day `months` later, or the last day of a month without it (a
     period in months under Regulation 1182/71, the deadline of Art. 12(3) GDPR)."""
