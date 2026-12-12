@@ -5426,7 +5426,7 @@ Closed without a code change (Orchestrator round 1 item 27, 11.12.2026): its tri
 
 ## Open Points from Reviews (archive, "kein X" behind an allergy fixed 12.12.2026)
 
-Orchestrator round 1 (plan #1181), decided by Maxi on 12.12.2026 with his rule of 11.12.2026 that everything the guest says about ingredients goes on the kitchen note: a "kein X" or "keine X" behind the allergy that names what it leaves out is now a removal on the note ("WICHTIG !!! Allergie: Erdnuss. Kein Sesam"), as "ohne" already was. A "keine" behind "vertrage" stays part of its list, and one that names nothing ("keine anderen") or denies an allergy word ("keine weiteren Allergien") stays off the note, as before. The comma before "und" in a compound list ("Soja, und Sesamallergie") is no longer read as a stem, so the soy reaches the note.
+Orchestrator round 1 (plan #1181), decided by Maxi on 12.12.2026 with his rule of 11.12.2026 that everything the guest says about ingredients goes on the kitchen note: a plain "kein X" clause behind the allergy now joins the ingredient as said ("WICHTIG !!! Allergie: Erdnuss, kein Sesam"), the shape the "gegen" reader already gave ("allergisch gegen Erdnüsse, kein Sesam"), so it goes to every dish the allergy is for. A first approach that read it as the dish's own removal was dropped after its `/code-review max`: it swallowed the clauses behind it and pinned the words to one dish. The comma before "und" in a compound list stays open, now in the row "Allergy wording seen in the deep review of the "kein X" fix" of `docs/24`.
 
 | Point | Why still open | When due |
 |---|---|---|
