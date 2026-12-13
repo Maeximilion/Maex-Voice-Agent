@@ -1,5 +1,6 @@
 """search_menu: Nummer, Alias, unscharf, Nachfrage, nie raten (T-4.3, docs/04 §search_menu)."""
 
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -1925,7 +1926,7 @@ def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
 def menus(session, tenant_id):
     """Two dishes apart only by their number, the bare name an alias of the
     first (#1272)."""
-    rows = "80;Menü 1;Mittagstisch;9,50;;ja\n81;Menü 2;Mittagstisch;10,50;;ja\n"
+    rows = "80;Menü 1;Mittagstisch;9,50;;ja\n81;Menü 2;Mittagstisch;10,50;;ja\n82;Menü 5;Mittagstisch;11,50;;ja\n"
     plan = parse(
         {
             MENU_FILE: KARTE[MENU_FILE] + rows,
@@ -1944,11 +1945,29 @@ def test_a_spoken_number_beside_an_alias_asks_like_the_digit(session, menus, sai
     digit = suche(session, menus, "Menü 2")
     result = suche(session, menus, said)
 
-    assert result.match_type not in CLEAR_MATCHES or nummern(result) == ["81"]
+    assert result.match_type == "ambiguous"
+    assert {"80", "81"} <= set(nummern(result))
     assert (result.match_type, nummern(result)) == (
         digit.match_type,
         nummern(digit),
     )
+
+
+def test_a_decomposed_spoken_number_counts_in_the_alias_step(session, menus):
+    """The alias match reads the NFC query, so the numbers must too."""
+    said = unicodedata.normalize("NFD", "Menü fünf")
+    assert said != "Menü fünf"
+    assert suche(session, menus, said).match_type == "ambiguous"
+
+
+def test_a_spoken_quantity_before_the_alias_asks_which_menu(session, menus):
+    """ "zwei Menü" reads as dish number 2 (as "2 Menü"): ask, never guess."""
+    assert suche(session, menus, "zwei Menü").match_type == "ambiguous"
+
+
+@pytest.mark.parametrize("said", ["Menü 1", "Menü eins", "Menü 01"])
+def test_the_number_of_the_alias_dish_still_finds_it(session, menus, said):
+    assert nummern(suche(session, menus, said)) == ["80"]
 
 
 @pytest.mark.parametrize(

@@ -1249,6 +1249,7 @@ def _said_numbers(text: str) -> set[str]:
     whole sentence and word by word: `find_numbers` joins neighbours ("zwei
     Hundert-Blumen-Tee" is 200, the tea's 100 is said as well). A number more
     only lets another dish join the question (#1272)."""
+    text = unicodedata.normalize("NFC", text)  # as the alias match reads it
     readings = (text, *text.split())
     return _digits(text) | {str(n) for part in readings for n in find_numbers(part)}
 
