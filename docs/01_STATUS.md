@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.56
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.57
 
 ---
 
@@ -174,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.57 · 13.12.2026:** CI and ops fixes from the repo audit: outside-PR closer fails on a failed listing, docker-smoke runs for the sanitiser check, make fmt covers deploy/sanitiser, restore advice names voice.
 - **v3.3.56 · 13.12.2026:** `team_missed` and the price check lock with FOR NO KEY UPDATE: a missed team leg no longer deadlocks with the call's card, and a price check no longer holds up order lines (repo audit of 13.12.2026).
 - **v3.3.55 · 13.12.2026:** An unknown tool name from the model is logged as unknown_tool in calls.tool_calls, so a guest's sentence never lands there (repo audit 13.12.2026).
 - **v3.3.54 · 13.12.2026:** Repo audit cleanup: dead settings and code deleted, one CSV writer (csv_form), one euro formatter (keeps the sign below one euro), voice no longer loads the T-10.3 kit (key_terms)
