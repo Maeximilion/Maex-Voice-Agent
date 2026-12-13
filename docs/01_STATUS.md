@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.48
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.49
 
 ---
 
@@ -174,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.49 · 13.12.2026:** An exact alias of one dish beside another dish named the same now asks which is meant (repo audit menu-1).
 - **v3.3.48 · 13.12.2026:** The model answer parser takes a blank args or slots field as absent instead of ending the call
 - **v3.3.47 · 13.12.2026:** A re-run of scripts/seed.py keeps the opening hours and capacity a tenant already has instead of replacing them with placeholders.
 - **v3.3.46 · 13.12.2026:** The tablet entry refuses a wall time the autumn clock change repeats, as the agent path does.
