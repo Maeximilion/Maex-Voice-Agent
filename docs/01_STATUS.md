@@ -181,7 +181,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.64 · 13.12.2026:** A complaint remedy books only on a plain yes (consent.kept_answer), not on the read-back's yes (#1248)
+- **v3.3.65 · 13.12.2026:** A complaint remedy books only on a plain yes (consent.kept_answer), not on the read-back's yes (#1248)
+- **v3.3.64 · 13.12.2026:** Merge gate hook reads the PR over REST and accepts the REST merge for cloud sessions (#1274); T-3.16 marked done, its tablet checks moved to T-3.5
 - **v3.3.63 · 13.12.2026:** Row locks on referenced rows take FOR NO KEY UPDATE, four kept plain on purpose, guard test; window_burn and wake_cost deleted (#1266 decisions 1 and 2); STATUS upkeep found no row older than 14 days
 - **v3.3.62 · 13.12.2026:** scripts/pr_checks.py waits for CI over REST where GraphQL is refused; /ship step 2 names it
 - **v3.3.61 · 13.12.2026:** scripts/codex_review.py falls back to REST review threads where GraphQL is refused (cloud sessions)
