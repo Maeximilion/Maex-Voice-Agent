@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.67
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.68
 
 ---
 
@@ -181,7 +181,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.67 · 13.12.2026:** Batch review #1254 fixes (#1273): the monitor commits its alarm pass before the heartbeat, so a missing `job_heartbeats` no longer repeats every alarm; `/health` answers `schema_behind` instead of `database_down` when only the heartbeat read fails; `team_missed` without a number waits for a card the core is still writing, so the call is not marked `abandoned` beside it
+- **v3.3.68 · 13.12.2026:** #1284 an objection recorded at the yes keeps the order uncounted; one retention alarm per failure
+- **v3.3.67 · 13.12.2026:** #1283 merge gate and CI scripts fail closed on a jq error, a queued run, a truncated listing, a renamed file and a concurrent ledger write
 - **v3.3.66 · 13.12.2026:** A delivery confirmed on a number with an objection counts no order and starts no 24 months: its customer row goes 90 days after it was written, as a draft's row (L12, #1275 item 6)
 - **v3.3.65 · 13.12.2026:** A complaint remedy books only on a plain yes (consent.kept_answer), not on the read-back's yes (#1248)
 - **v3.3.64 · 13.12.2026:** Merge gate hook reads the PR over REST and accepts the REST merge for cloud sessions (#1274); T-3.16 marked done, its tablet checks moved to T-3.5
