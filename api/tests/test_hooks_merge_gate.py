@@ -4,8 +4,11 @@ PR #339 was merged straight after a fix round without the status bump (docs/HIST
 so the gate blocks `gh pr merge` until CI, the sync with `main`, the bump and a clean
 review hold on the head commit. Every test builds a bare origin whose `main` carries a
 status version and a pull ref `refs/pull/7/head` for the branch, and a stand-in gh that
-answers `pr view` and the comments call from files. Needs bash, git and jq; under
-`make test` (api container) the tests are skipped, in CI a missing tool is a failure.
+answers the REST reads (the PR, its check runs, workflow runs, commit statuses and
+comments, page by page) from files. Since #1274 the gate reads REST only, so cloud
+sessions, which refuse GraphQL, pass it too, and it also takes the REST merge over
+`gh api`. Needs bash, git and jq; under `make test` (api container) the tests are
+skipped, in CI a missing tool is a failure.
 """
 
 import hashlib
@@ -22,10 +25,36 @@ from api.tests.test_scripts_backup import BASH
 
 HOOK = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "merge_gate.sh"
 CODEX = "chatgpt-codex-connector[bot]"
-GREEN = [
-    {"name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"},
-    {"name": "docs", "status": "COMPLETED", "conclusion": "SKIPPED"},
-]
+
+
+def check(
+    name: str,
+    conclusion: str | None = "success",
+    *,
+    id: int = 1,
+    status: str = "completed",
+    suite: int = 1,
+    app: str = "github-actions",
+) -> dict:
+    """A check run as the REST check-runs listing gives it."""
+    return {
+        "id": id,
+        "name": name,
+        "status": status,
+        "conclusion": conclusion if status == "completed" else None,
+        "check_suite": {"id": suite},
+        "app": {"slug": app},
+    }
+
+
+GREEN = [check("test", id=1), check("docs", "skipped", id=2)]
+# Workflow name per check suite id, as the workflow runs listing gives it.
+FLOWS = {1: "CI", 2: "Nightly", 3: "PR title"}
+# The REST merge, braces doubled for str.format.
+REST = (
+    "gh api -X PUT repos/{{owner}}/{{repo}}/pulls/7/merge "
+    "-f sha={sha} -f merge_method=merge"
+)
 
 
 @pytest.fixture
@@ -43,9 +72,26 @@ def gate(tmp_path):
     fake.mkdir()
     gh = tmp_path / "bin" / "gh"
     gh.parent.mkdir()
+    # `pr view` only for scripts/dependency_check.sh; the gate itself reads REST. Page
+    # n > 1 of a listing comes from `<name>.<n>.json`. The timeline answers with the
+    # comments, which hold no cross-reference.
     gh.write_text(
-        '#!/bin/sh\necho "$*" >> "$FAKE/asked"\n'
-        'case "$1" in pr) cat "$FAKE/pr.json" ;; api) cat "$FAKE/comments.json" ;; esac\n',
+        """#!/bin/sh
+echo "$*" >> "$FAKE/asked"
+[ "$1" = pr ] && exec cat "$FAKE/view.json"
+for a; do case $a in repos/*) path=$a ;; esac; done
+case $path in
+  */check-runs*) f=check-runs ;;
+  */actions/runs*) f=runs ;;
+  */status) f=status ;;
+  */comments* | */timeline*) f=comments ;;
+  */pulls/*) f=pr ;;
+  *) echo "unexpected gh $*" >&2; exit 1 ;;
+esac
+page=$(echo "$path" | sed -n 's/.*[?&]page=\\([0-9]*\\).*/\\1/p')
+[ "${page:-1}" = 1 ] || f=$f.$page
+exec cat "$FAKE/$f.json"
+""",
         encoding="utf-8",
     )
     gh.chmod(0o755)
@@ -150,20 +196,45 @@ def gate(tmp_path):
 
     current = {"sha": head}
 
-    def pr(checks=GREEN, branch="feature", sha=None, number=7, base="main") -> None:
-        current["sha"] = sha or head
-        body = {
-            "number": number,
-            "url": f"{origin.as_posix()}/pull/{number}",
-            "headRefOid": current["sha"],
-            "headRefName": branch,
-            "baseRefName": base,
-            "statusCheckRollup": checks,
-        }
-        (fake / "pr.json").write_text(json.dumps(body), encoding="utf-8")
+    def write(name: str, body) -> None:
+        (fake / f"{name}.json").write_text(json.dumps(body), encoding="utf-8")
 
-    def comments(*items: dict) -> None:
-        (fake / "comments.json").write_text(json.dumps(list(items)), encoding="utf-8")
+    def pr(
+        checks=GREEN,
+        branch="feature",
+        sha=None,
+        number=7,
+        base="main",
+        statuses=(),
+        more_checks=None,
+    ) -> None:
+        """`more_checks`: a second page of check runs; the first then holds 100."""
+        current["sha"] = sha or head
+        url = f"{origin.as_posix()}/pull/{number}"
+        write(
+            "pr",
+            {
+                "number": number,
+                "html_url": url,
+                "head": {"sha": current["sha"], "ref": branch},
+                "base": {"ref": base},
+            },
+        )
+        write("view", {"url": url, "headRefOid": current["sha"]})
+        write("check-runs", {"total_count": len(checks), "check_runs": list(checks)})
+        (fake / "check-runs.2.json").unlink(missing_ok=True)
+        if more_checks is not None:
+            write("check-runs.2", {"check_runs": more_checks})
+        flows = [{"name": n, "check_suite_id": s} for s, n in FLOWS.items()]
+        write("runs", {"workflow_runs": flows})
+        write("status", {"state": "pending", "statuses": list(statuses)})
+
+    def comments(*items: dict, page_two: list | None = None) -> None:
+        """`page_two`: a second page of comments; the first then needs 100."""
+        write("comments", list(items))
+        (fake / "comments.2.json").unlink(missing_ok=True)
+        if page_two is not None:
+            write("comments.2", page_two)
 
     def codex(sha: str, open_findings: bool | None = False, at: str = "08:00") -> dict:
         state = {
@@ -236,6 +307,9 @@ def test_other_commands_pass_without_asking_github(gate):
         "git merge origin/main",
         "gh pr view 7 && git merge origin/main",
         "gh pr view 7 --json mergeable,mergeStateStatus",
+        "gh api repos/{{owner}}/{{repo}}/pulls/7 --jq .mergeable",
+        "gh api repos/{{owner}}/{{repo}}/pulls/7 --jq .merged",
+        'gh api repos/{{owner}}/{{repo}}/issues/7/comments -f body="Merge gate: abc"',
     ):
         assert gate.run(command).returncode == 0
     mention = gate.run('git commit -m "docs: gh pr merge needs a gate"')
@@ -245,76 +319,91 @@ def test_other_commands_pass_without_asking_github(gate):
 
 
 def test_a_pending_or_failed_check_blocks(gate):
-    gate.pr(
-        checks=[*GREEN, {"name": "lint", "status": "IN_PROGRESS", "conclusion": ""}]
-    )
+    gate.pr(checks=[*GREEN, check("lint", status="in_progress", id=3)])
     done = gate.run()
     assert done.returncode == 2
-    assert "lint: in_progress" in done.stderr
+    assert "CI / lint: in_progress" in done.stderr
 
-    gate.pr(checks=[{"context": "ci/legacy", "state": "FAILURE"}])
+    # A legacy commit status counts too.
+    gate.pr(statuses=[{"context": "ci/legacy", "state": "failure"}])
     assert "ci/legacy: failure" in gate.run().stderr
+    gate.pr(statuses=[{"context": "ci/legacy", "state": "pending"}])
+    assert "ci/legacy: pending" in gate.run().stderr
+    gate.pr(statuses=[{"context": "ci/legacy", "state": "success"}])
+    assert gate.run().returncode == 0
+
+    # A check of an app outside GitHub Actions goes by the app's name.
+    gate.pr(checks=[*GREEN, check("scan", "failure", id=4, suite=9, app="guard")])
+    assert "guard / scan: failure" in gate.run().stderr
 
     gate.pr(checks=[])
     assert "no check reported yet" in gate.run().stderr
 
 
-def test_a_check_that_ran_twice_counts_by_the_run_that_started_last(gate):
-    def run(conclusion: str, started: str, completed: str) -> dict:
-        return {
-            "name": "title",
-            "workflowName": "PR title",
-            "status": "COMPLETED",
-            "conclusion": conclusion,
-            "startedAt": f"2026-10-21T{started}:00Z",
-            "completedAt": f"2026-10-21T{completed}:00Z",
-        }
+def test_a_check_that_ran_twice_counts_by_its_newest_run(gate):
+    """The newest run has the higher id, whatever order the runs finished in."""
 
-    replaced = run("CANCELLED", "08:00", "08:03")  # cancelled after its successor won
-    gate.pr(checks=[*GREEN, run("SUCCESS", "08:01", "08:02"), replaced])
-    assert gate.run().returncode == 0
+    def title(conclusion: str | None, id: int, status: str = "completed") -> dict:
+        return check("title", conclusion, id=id, status=status, suite=3)
 
-    gate.pr(
-        checks=[
-            *GREEN,
-            run("SUCCESS", "08:00", "08:01"),
-            run("FAILURE", "08:02", "08:03"),
-        ]
-    )
-    done = gate.run()
-    assert done.returncode == 2
-    assert "title: failure" in done.stderr
-
-    # The same job name in another workflow is a check of its own.
-    other = {**run("FAILURE", "07:00", "07:01"), "workflowName": "Nightly"}
-    gate.pr(checks=[*GREEN, run("SUCCESS", "08:01", "08:02"), other])
-    assert gate.run().returncode == 2
-
-    # A rerun still queued has no start time yet and is the newest run.
-    queued = {"name": "title", "workflowName": "PR title", "status": "QUEUED"}
-    gate.pr(checks=[*GREEN, run("SUCCESS", "08:00", "08:01"), queued])
-    done = gate.run()
-    assert done.returncode == 2
-    assert "title: queued" in done.stderr
-
-    # A run cancelled before it started is the oldest, not the newest.
-    unstarted = {**queued, "status": "COMPLETED", "conclusion": "CANCELLED"}
-    gate.pr(checks=[*GREEN, unstarted, run("SUCCESS", "08:00", "08:01")])
-    assert gate.run().returncode == 0
-
-    # Two runs that started in the same second go by their job id, in either order.
-    def job(conclusion: str, number: int) -> dict:
-        url = f"https://github.com/o/r/actions/runs/1/job/{number}"
-        return {**run(conclusion, "08:00", "08:02"), "detailsUrl": url}
-
+    # Cancelled after its successor won: the cancelled run is still the older one.
     for checks in (
-        [job("SUCCESS", 900), job("CANCELLED", 899)],
-        [job("CANCELLED", 899), job("SUCCESS", 900)],
+        [title("success", 11), title("cancelled", 10)],
+        [title("cancelled", 10), title("success", 11)],
     ):
         gate.pr(checks=[*GREEN, *checks])
         assert gate.run().returncode == 0
-    gate.pr(checks=[*GREEN, job("SUCCESS", 899), job("FAILURE", 900)])
+
+    gate.pr(checks=[*GREEN, title("success", 10), title("failure", 11)])
+    done = gate.run()
+    assert done.returncode == 2
+    assert "PR title / title: failure" in done.stderr
+
+    # The same job name in another workflow is a check of its own.
+    other = check("title", "failure", id=5, suite=2)
+    gate.pr(checks=[*GREEN, title("success", 11), other])
+    done = gate.run()
+    assert done.returncode == 2
+    assert "Nightly / title: failure" in done.stderr
+
+    # A rerun still queued is the newest run.
+    gate.pr(checks=[*GREEN, title("success", 10), title(None, 12, status="queued")])
+    done = gate.run()
+    assert done.returncode == 2
+    assert "PR title / title: queued" in done.stderr
+
+
+def test_every_page_of_check_runs_and_comments_counts(gate):
+    """`--paginate` can stop after the first page behind the cloud proxy, so the
+    gate asks page by page while a page is full."""
+    full = [check(f"job {i}", id=100 + i) for i in range(100)]
+    gate.pr(checks=full, more_checks=[check("late", "failure", id=300)])
+    done = gate.run()
+    assert done.returncode == 2
+    assert "CI / late: failure" in done.stderr
+
+    gate.pr(checks=full, more_checks=[check("late", id=300)])
+    assert gate.run().returncode == 0
+    assert "page=2" in gate.asked.read_text("utf-8")
+
+    # Codex's state on the second page of comments.
+    chatter = {
+        "user": {"login": "someone"},
+        "author_association": "NONE",
+        "updated_at": "2026-10-21T07:00:00Z",
+        "body": "note",
+    }
+    gate.comments(*[chatter] * 100, page_two=[gate.codex(gate.head)])
+    assert gate.run().returncode == 0
+    gate.comments(*[chatter] * 99, gate.codex(gate.head, open_findings=True))
     assert gate.run().returncode == 2
+
+
+def test_a_failed_read_blocks(gate):
+    (gate.asked.parent / "status.json").unlink()
+    done = gate.run()
+    assert done.returncode == 2
+    assert "the commit statuses could not be read" in done.stderr
 
 
 def test_a_branch_behind_main_blocks(gate):
@@ -611,3 +700,85 @@ def test_a_dependabot_pr_needs_a_current_qualification_report(gate):
     done = gate.run()
     assert done.returncode == 2
     assert "the report is stale" in done.stderr
+
+
+def test_the_rest_merge_passes_on_a_ready_pr(gate):
+    """#1274, Maxi's option A on #1276 (13.12.2026): where GraphQL is refused, a
+    session merges over REST; the words may come in any order."""
+    for command in (
+        REST,
+        "gh api --method PUT repos/{{owner}}/{{repo}}/pulls/7/merge "
+        "--raw-field merge_method=merge --field sha={sha}",
+        "gh api repos/{{owner}}/{{repo}}/pulls/7/merge "
+        "-F sha={sha} -X PUT -F merge_method=merge",
+    ):
+        done = gate.run(command)
+        assert done.returncode == 0, (command, done.stderr)
+
+
+def test_the_rest_merge_meets_the_same_checks(gate):
+    gate.comments(gate.codex(gate.head, open_findings=True))
+    assert "no clean review" in gate.run(REST).stderr
+    gate.comments(gate.codex(gate.head))
+
+    gate.pr(checks=[*GREEN, check("lint", "failure", id=3)])
+    assert "CI / lint: failure" in gate.run(REST).stderr
+
+    gate.pr(base="release")
+    assert "targets release" in gate.run(REST).stderr
+
+    gate.pr()
+    gate.land_on_main("later")
+    assert "behind main" in gate.run(REST).stderr
+
+
+def test_the_rest_merge_must_name_the_current_head(gate):
+    done = gate.run(REST.replace("{sha}", "0" * 40))
+    assert done.returncode == 2
+    assert "the PR's head is" in done.stderr
+
+
+PUT = "gh api -X PUT repos/{{owner}}/{{repo}}/pulls/7/merge"
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f"{PUT} -f merge_method=merge",
+        f"{PUT} -f sha=abc1234 -f merge_method=merge",
+        f"{PUT} -f sha={{sha}} -f merge_method=squash",
+        f"{PUT} -f sha={{sha}} -f merge_method=rebase",
+        f"{PUT} -f sha={{sha}}",
+        f"{PUT} -f sha={{sha}} -f sha={{sha}} -f merge_method=merge",
+        f"{PUT} -f sha={{sha}} -f merge_method=merge -f commit_title=x",
+        f"{PUT} -f sha={{sha}} -f merge_method=merge --input body.json",
+        f"{PUT} -f sha={{sha}} -f merge_method=merge -H Accept:x",
+        f"{PUT} -f sha={{sha}} -f merge_method=merge --hostname example.com",
+        f"{PUT} -f sha={{sha}} -f merge_method=merge -X POST",
+        "gh api repos/{{owner}}/{{repo}}/pulls/7/merge -f sha={sha} -f merge_method=merge",
+        "gh api -X POST repos/{{owner}}/{{repo}}/pulls/7/merge -f sha={sha} -f merge_method=merge",
+        "gh api -X put repos/{{owner}}/{{repo}}/pulls/7/merge -f sha={sha} -f merge_method=merge",
+        "gh api --method=PUT repos/{{owner}}/{{repo}}/pulls/7/merge -f sha={sha} -f merge_method=merge",
+        "gh api -X PUT repos/someone/fork/pulls/7/merge -f sha={sha} -f merge_method=merge",
+        "gh api -X PUT repos/{{owner}}/{{repo}}/pulls/feature/merge -f sha={sha} -f merge_method=merge",
+        "gh api -X PUT /repos/{{owner}}/{{repo}}/pulls/7/merge -f sha={sha} -f merge_method=merge",
+        "gh api -X PUT 'repos/{{owner}}/{{repo}}/pulls/7/merge' -f sha={sha} -f merge_method=merge",
+        "gh api -X POST repos/{{owner}}/{{repo}}/merges -f base=main -f head=feature",
+        "gh api -X POST repos/{{owner}}/{{repo}}/merge-upstream -f branch=main",
+        "gh api graphql -f query='mutation {{ mergePullRequest(input: {{}}) {{ x }} }}'",
+        "gh api graphql -f query='mutation {{ enablePullRequestAutoMerge(input: {{}}) }}'",
+        "gh api graphql -f query='mutation {{ enqueuePullRequest(input: {{}}) }}'",
+        f"cd .. && {REST}",
+        f"{REST} && true",
+        f"{REST}\ngh pr view 7",
+        f"GH_REPO=someone/fork {REST}",
+        f"GH {REST[3:]}",
+        f"gh.exe {REST[3:]}",
+        f'git commit -m "{PUT}"',
+    ],
+)
+def test_every_other_gh_api_merge_is_blocked(gate, command):
+    done = gate.run(command)
+    assert done.returncode == 2
+    assert ONE_FORM in done.stderr
+    assert not gate.asked.exists()
