@@ -399,6 +399,24 @@ def test_every_page_of_check_runs_and_comments_counts(gate):
     assert gate.run().returncode == 2
 
 
+def test_a_listing_past_ten_full_pages_blocks(gate):
+    """Codex on #1277: a newer review on page eleven must not go unread, so ten
+    full pages block instead of passing on what they hold."""
+    chatter = {
+        "user": {"login": "someone"},
+        "author_association": "NONE",
+        "updated_at": "2026-10-21T07:00:00Z",
+        "body": "note",
+    }
+    gate.comments(gate.codex(gate.head), *[chatter] * 99)
+    page = json.dumps([chatter] * 100)
+    for n in range(2, 11):
+        (gate.asked.parent / f"comments.{n}.json").write_text(page, encoding="utf-8")
+    done = gate.run()
+    assert done.returncode == 2
+    assert "comments could not be read: more than 1000 items" in done.stderr
+
+
 def test_a_failed_read_blocks(gate):
     (gate.asked.parent / "status.json").unlink()
     done = gate.run()

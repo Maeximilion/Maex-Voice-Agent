@@ -124,7 +124,8 @@ fail=""
 
 # Every item of a listing as one JSON line each, page by page: --paginate can stop after the
 # first page without an error behind the cloud proxy (scripts/pr_checks.py). $2 is the list
-# in a page ("." for a page that is the list), $3 what to keep of an item.
+# in a page ("." for a page that is the list), $3 what to keep of an item. Past ten full
+# pages it fails: a newer review or check on page eleven must not go unread.
 pages() {
   local p out sep='?' all=""
   [[ $1 != *\?* ]] || sep='&'
@@ -134,9 +135,13 @@ pages() {
       return 1
     }
     all+=$(jq -c "$2[] | $3" <<<"$out")$'\n' || return 1
-    (($(jq "$2 | length" <<<"$out") == 100)) || break
+    (($(jq "$2 | length" <<<"$out") == 100)) || {
+      printf '%s' "$all"
+      return 0
+    }
   done
-  printf '%s' "$all"
+  printf 'more than 1000 items, the gate reads ten pages of 100'
+  return 1
 }
 
 # A check that ran twice on one head counts by its newest run, the one with the higher id: a
