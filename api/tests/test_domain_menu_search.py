@@ -1922,6 +1922,36 @@ def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
 
 
 @pytest.fixture
+def lunch(session, tenant_id):
+    """Two dishes named apart by a number, the alias "Menü" on the first."""
+    rows = "80;Menü 1;Hauptgerichte;9,00;;ja\n81;Menü 2;Hauptgerichte;10,00;;ja\n"
+    plan = parse(
+        {
+            MENU_FILE: KARTE[MENU_FILE] + rows,
+            ALIASES_FILE: KARTE[ALIASES_FILE] + "80;Menü\n",
+        }
+    )
+    assert plan.ok, plan.errors
+    apply(session, tenant_id, plan, now=NOW)
+    return tenant_id
+
+
+@pytest.mark.parametrize("said", ["Menü 2", "Menü zwei", "Menü 02"])
+def test_an_alias_dish_is_not_taken_when_a_spoken_number_names_another(
+    session, lunch, said
+):
+    """#1272: the digit check read digits only, so "Menü zwei" took the alias
+    dish 80 without asking while "Menü 2" asked."""
+    result = suche(session, lunch, said)
+    assert not (result.match_type in CLEAR_MATCHES and nummern(result) == ["80"])
+
+
+@pytest.mark.parametrize("said", ["Menü 1", "Menü eins", "Menü 01"])
+def test_the_number_of_the_alias_dish_still_finds_it(session, lunch, said):
+    assert nummern(suche(session, lunch, said)) == ["80"]
+
+
+@pytest.fixture
 def duck(session, tenant_id):
     """The alias of one dish is the exact name of another (audit menu-1)."""
     rows = "51;Entenbrust;Hauptgerichte;16,90;;ja\n52;Ente;Hauptgerichte;13,90;;ja\n"

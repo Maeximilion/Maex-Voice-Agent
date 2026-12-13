@@ -49,6 +49,7 @@ from api.domain.menu.numberwords import (
     CardFormat,
     canonical_card,
     could_hold_item_number,
+    find_numbers,
     fold,
     sole_item_number,
     spoken_card,
@@ -1257,17 +1258,18 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     # "Ente" of one dish beside a dish named "Ente", audit menu-1). After an
     # exact hit the name must keep its numbers: "der Sake 100 ml" is not the
     # "Sake 200 ml".
-    # shortcut: digits only, a number word in a dish name is not compared; upgrade
-    # when a menu names dishes apart by number words.
+    # shortcut: digits only in a dish name, a number word there is not compared;
+    # upgrade when a menu names dishes apart by number words. The guest's side
+    # counts spoken numbers too ("Menü zwei"), and leading zeros do not count.
     loose_hit = bool(loose - exact)
-    numbers = set(re.findall(r"\d+", query))
+    numbers = {int(n) for n in re.findall(r"\d+", query)} | set(find_numbers(query))
     matched_ids |= {
         item_id
         for item_id, name in session.execute(
             select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
         )
         if normalize_query(name) == text
-        and (loose_hit or set(re.findall(r"\d+", name)) <= numbers)
+        and (loose_hit or {int(n) for n in re.findall(r"\d+", name)} <= numbers)
     }
     return list(
         session.scalars(
