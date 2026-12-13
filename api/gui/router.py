@@ -1381,6 +1381,7 @@ RESERVATION_ENTERED = "reservierung-eingetragen"
 ENTRY_INVALID = "Bitte Datum, Uhrzeit, Personen und Namen prüfen."
 ENTRY_FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
 ENTRY_NO_SUCH_TIME = "Diese Uhrzeit gibt es an dem Tag nicht (Zeitumstellung)."
+ENTRY_TWICE = "Diese Uhrzeit gibt es in der Nacht zweimal (Zeitumstellung)."
 ENTRY_FIELDS = ("datum", "uhrzeit", "personen", "name", "telefon", "hinweis", "tisch")
 
 
@@ -1411,10 +1412,15 @@ def _entry_request(tenant: Tenant, form: dict[str, str]) -> TabletReservationReq
         # A time the spring clock change skips would be stored an hour later
         # than the summary shows (Codex #558): it must read back the same.
         exists = local.astimezone(UTC).astimezone(local.tzinfo).time() == at
+        # A time the autumn change repeats is a guess between two passes; the
+        # agent path refuses it the same way (dispatch, Codex PR #347).
+        twice = local.replace(fold=1).utcoffset() != local.utcoffset()
     except (ValueError, OverflowError) as exc:  # year 1 cannot move to UTC
         raise InvalidInput(f"entry form unreadable: {exc}", say=ENTRY_INVALID) from exc
     if not exists:
         raise InvalidInput("local time does not exist", say=ENTRY_NO_SUCH_TIME)
+    if twice:
+        raise InvalidInput("local time happens twice", say=ENTRY_TWICE)
     try:
         return TabletReservationRequest(
             tenant_id=tenant.id,
