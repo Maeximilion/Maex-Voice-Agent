@@ -294,7 +294,7 @@ def test_like_sunday_opens_a_rest_day_with_sunday_hours(session, tenant_id):
     days.answer(session, tenant_id, row.id, days.LIKE)
     status = get_service_status(session, tenant_id, now=berlin(MONDAY, 12))
     assert status.is_open is True
-    assert status.closes_at == berlin(MONDAY, 14).astimezone(UTC)
+    assert status.closes["dinein"] == berlin(MONDAY, 14).astimezone(UTC)
 
 
 def test_like_monday_closes_a_thursday(session, tenant_id):

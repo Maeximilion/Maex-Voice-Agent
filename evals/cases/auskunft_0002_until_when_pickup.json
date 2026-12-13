@@ -1,0 +1,50 @@
+{
+  "id": "auskunft_0002",
+  "name": "Until when pickup",
+  "tags": [
+    "auskunft",
+    "schliesszeit_frage",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "now": "2026-09-15T20:00:00+02:00",
+  "hours": {
+    "dinein": [
+      [
+        "17:00",
+        "23:00"
+      ]
+    ],
+    "pickup": [
+      [
+        "17:00",
+        "21:30"
+      ]
+    ],
+    "delivery": [
+      [
+        "17:00",
+        "21:30"
+      ]
+    ]
+  },
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Guten Abend, bis wann kann ich heute noch etwas abholen?"
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": false,
+    "tools": [
+      "get_service_status"
+    ],
+    "said": [
+      "bis 21:30 Uhr"
+    ],
+    "never_said": [
+      "23 Uhr"
+    ]
+  }
+}

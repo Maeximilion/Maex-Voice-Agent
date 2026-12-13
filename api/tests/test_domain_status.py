@@ -42,7 +42,12 @@ def tenant_id(session) -> uuid.UUID:
 def test_dienstag_abend_ist_offen(session, tenant_id):
     status = get_service_status(session, tenant_id, now=berlin(DIENSTAG, 18, 30))
     assert status.is_open is True
-    assert status.closes_at == berlin(DIENSTAG, 22).astimezone(UTC)
+    ten = berlin(DIENSTAG, 22).astimezone(UTC)
+    assert (
+        status.closes["dinein"],
+        status.closes["pickup"],
+        status.closes["delivery"],
+    ) == (ten, ten, ten)
     assert status.pickup_enabled is True and status.delivery_enabled is True
     assert (status.pickup_wait_minutes, status.delivery_wait_minutes) == (30, 60)
     assert status.call_mode == "shadow"
@@ -51,7 +56,7 @@ def test_dienstag_abend_ist_offen(session, tenant_id):
 
 def test_montag_ist_ruhetag_und_say_nennt_die_naechste_oeffnung(session, tenant_id):
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 12))
-    assert status.is_open is False and status.closes_at is None
+    assert status.is_open is False and _closes(status) == (None, None, None)
     assert status.pickup_enabled is False and status.delivery_enabled is False
     assert (
         status.say
@@ -90,7 +95,8 @@ def test_fenster_ueber_mitternacht_gilt_am_folgetag(session, tenant_id):
     status = get_service_status(session, tenant_id, now=berlin(DIENSTAG, 0, 30))
     assert status.is_open is True
     assert status.pickup_enabled is True and status.delivery_enabled is False
-    assert status.closes_at == berlin(DIENSTAG, 1).astimezone(UTC)
+    assert status.closes["pickup"] == berlin(DIENSTAG, 1).astimezone(UTC)
+    assert status.closes["dinein"] is None and status.closes["delivery"] is None
 
 
 def test_sondertag_geschlossen_schlaegt_wochentag(session, tenant_id):
@@ -121,7 +127,7 @@ def test_sondertag_mit_sonderzeiten_oeffnet_den_ruhetag(session, tenant_id):
     session.commit()
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 13))
     assert status.is_open is True
-    assert status.closes_at == berlin(MONTAG, 15).astimezone(UTC)
+    assert status.closes["dinein"] == berlin(MONTAG, 15).astimezone(UTC)
     assert (
         get_service_status(session, tenant_id, now=berlin(MONTAG, 16)).is_open is False
     )
@@ -139,7 +145,7 @@ def test_sommerzeit_umstellung_rechnet_schliesszeit_in_utc_richtig(
 ):
     status = get_service_status(session, tenant_id, now=berlin(day, 12))
     assert status.is_open is True
-    assert status.closes_at == datetime(
+    assert status.closes["pickup"] == datetime(
         day.year, day.month, day.day, 14 - utc_offset_hours, tzinfo=UTC
     )
 
@@ -219,7 +225,7 @@ def test_pausierte_lieferung_als_einziger_service_zaehlt_nicht_als_offen(
     session.get(ServiceConfig, tenant_id).delivery_enabled = False
     session.commit()
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 18, 30))
-    assert status.is_open is False and status.closes_at is None
+    assert status.is_open is False and _closes(status) == (None, None, None)
     assert status.pickup_enabled is False and status.delivery_enabled is False
     assert (
         status.say
@@ -265,11 +271,14 @@ def test_unbekannter_mandant_ist_not_found(session, tenant_id):
         get_service_status(session, uuid.uuid4(), now=berlin(DIENSTAG, 18))
 
 
-def test_closes_at_is_the_end_of_ordering_not_of_the_tables(session, tenant_id):
-    """Repo audit 13.12.2026: dine-in until 23:00, pickup and delivery until
-    21:30. A guest asking at 20:00 how long they can order heard 23 Uhr, and
-    draft_order refused the 22:15 order. Dine-in is the answer only once no
-    order service takes an order."""
+def _closes(status):
+    return (status.closes["dinein"], status.closes["pickup"], status.closes["delivery"])
+
+
+def test_each_service_names_its_own_close(session, tenant_id):
+    """#1271: dine-in until 23:00, pickup until 21:30, delivery until 22:15.
+    One close for all made a guest who asks at 20:00 about eating in hear
+    21:30 (the end of ordering), or a pickup guest hear 23:00 before #1255."""
     session.add_all(
         OpeningHours(
             tenant_id=tenant_id,
@@ -281,22 +290,33 @@ def test_closes_at_is_the_end_of_ordering_not_of_the_tables(session, tenant_id):
         for service, closes in (
             ("dinein", time(23)),
             ("pickup", time(21, 30)),
-            ("delivery", time(21, 30)),
+            ("delivery", time(22, 15)),
         )
     )
     session.commit()
 
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
-    assert status.closes_at == berlin(MONTAG, 21, 30).astimezone(UTC)
+    assert _closes(status) == (
+        berlin(MONTAG, 23).astimezone(UTC),
+        berlin(MONTAG, 21, 30).astimezone(UTC),
+        berlin(MONTAG, 22, 15).astimezone(UTC),
+    )
 
-    # Only dine-in still open: its close is the one left to name.
+    # Pickup over, delivery still on: a closed service names no close.
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 22))
     assert status.is_open is True and status.pickup_enabled is False
-    assert status.closes_at == berlin(MONTAG, 23).astimezone(UTC)
+    assert _closes(status) == (
+        berlin(MONTAG, 23).astimezone(UTC),
+        None,
+        berlin(MONTAG, 22, 15).astimezone(UTC),
+    )
 
-    # Both order services switched off while their hours run.
-    config = session.get(ServiceConfig, tenant_id)
-    config.pickup_enabled = config.delivery_enabled = False
+
+def test_a_switched_off_service_names_no_close(session, tenant_id):
+    """Pickup paused by the team while its hours run: no close to promise,
+    as `pickup_enabled` is false. Dine-in has no switch."""
+    session.get(ServiceConfig, tenant_id).pickup_enabled = False
     session.commit()
-    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
-    assert status.closes_at == berlin(MONTAG, 23).astimezone(UTC)
+    status = get_service_status(session, tenant_id, now=berlin(DIENSTAG, 18, 30))
+    ten = berlin(DIENSTAG, 22).astimezone(UTC)
+    assert _closes(status) == (ten, None, ten)

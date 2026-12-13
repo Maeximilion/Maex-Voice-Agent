@@ -21,6 +21,7 @@ from sim.scripted_llm import (
     GREETING,
     QUESTIONS,
     SAY_ASK_AGAIN,
+    SAY_CLOSED_NOW,
     SAY_PHONE_AGAIN,
     ScriptedLLM,
     _address_answer,
@@ -588,3 +589,47 @@ def test_a_closed_pickup_names_the_pickup(llm, data, say, heard):
     again = llm.next_turn("", START, "Die 23.")
     assert again.tool_call is None
     assert again.say.endswith(heard)
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Bis wann haben Sie heute offen?",
+            "Wir haben heute bis 23 Uhr geöffnet.",
+        ),
+        (
+            "Bis wann kann ich abholen?",
+            "Abholen können Sie heute bis 21:30 Uhr.",
+        ),
+        (
+            "Bis wann liefern Sie noch?",
+            "Liefern können wir heute bis 21:05 Uhr.",
+        ),
+    ],
+)
+def test_a_close_question_is_answered_from_its_service(llm, question, answer):
+    """#1271: the close of the service asked for, never another's."""
+    closes = {
+        "dinein": "2026-09-15T23:00+02:00",
+        "pickup": "2026-09-15T21:30+02:00",
+        "delivery": "2026-09-15T21:05+02:00",
+    }
+    state = dict(START)
+    turn = llm.next_turn("", state, question)
+    assert turn.tool_call is not None and turn.tool_call.name == "get_service_status"
+    turn = llm.next_turn(
+        "", state, tool_result("get_service_status", data={"closes": closes})
+    )
+    assert turn.say is not None and turn.say.endswith(answer)
+
+
+def test_a_close_question_for_a_closed_service_promises_no_time(llm):
+    llm.next_turn("", dict(START), "Bis wann kann ich abholen?")
+    turn = llm.next_turn(
+        "",
+        dict(START),
+        tool_result("get_service_status", data={"closes": {"pickup": None}}),
+    )
+    assert turn.say is not None and turn.say.endswith(SAY_CLOSED_NOW)
+    assert "Uhr" not in turn.say

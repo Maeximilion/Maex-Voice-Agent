@@ -429,6 +429,22 @@ def test_main_records_into_the_stack_database(monkeypatch, given, sha):
             }
             for line in (0, 2, True)
         ),
+        # Hours a case sets (#1271): a known service, clock pairs only.
+        *(
+            {
+                "id": "x",
+                "hours": hours,
+                "transcript": [{"role": "customer", "text": "Hallo"}],
+                "expected": {},
+            }
+            for hours in (
+                {"lunch": [["11:00", "14:00"]]},
+                {"pickup": ["17:00", "21:30"]},
+                {"pickup": [["17:00"]]},
+                {"pickup": [["17 Uhr", "21:30"]]},
+                [["17:00", "21:30"]],
+            )
+        ),
         {"id": "x", "transcript": [{"role": "customer", "text": "Hallo"}]},
         {"id": "x", "transcript": [], "expected": {}},
         {

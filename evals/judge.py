@@ -13,7 +13,7 @@ import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from typing import Any
 
 from sqlalchemy import func, select
@@ -43,6 +43,7 @@ from api.models import (
 )
 from api.models.calls import CONSENT_ANSWERS
 from api.models.orders import ORDER_TYPES
+from api.models.tenants import SERVICES
 from evals.recorder import DRAFT_TOOLS
 from sim.replay import customer_lines
 from sim.session import Turn
@@ -67,6 +68,7 @@ CASE_KEYS = frozenset(
         "notices",
         "sold_out",
         "zone_off_after",
+        "hours",
         "repeat_confirm",
         "recording",
         "pending",
@@ -150,6 +152,16 @@ class CaseError(ValueError):
     """Der Fall selbst ist kaputt - der Lauf bricht ab, statt ihn zu werten."""
 
 
+def _window(value: object) -> bool:
+    """A pair of clock times "HH:MM", as `hours` gives a window."""
+    if not (isinstance(value, list) and len(value) == 2):
+        return False
+    try:
+        return all(isinstance(t, str) and time.fromisoformat(t) for t in value)
+    except ValueError:
+        return False
+
+
 def validate_case(case: dict[str, Any], source: str) -> None:
     for key in ("id", "transcript", "expected"):
         if key not in case:
@@ -182,6 +194,19 @@ def validate_case(case: dict[str, Any], source: str) -> None:
     ):
         raise CaseError(
             f"{source}: zone_off_after is a customer line number before the last"
+        )
+    hours = case.get("hours", {})
+    if not (
+        isinstance(hours, dict)
+        and set(hours) <= set(SERVICES)
+        and all(
+            isinstance(windows, list) and all(_window(w) for w in windows)
+            for windows in hours.values()
+        )
+    ):
+        raise CaseError(
+            f"{source}: hours maps a service of {SERVICES} to windows "
+            '[["HH:MM", "HH:MM"], ...]'
         )
     tools = case["expected"].get("tools", [])
     if not isinstance(tools, list) or not all(_valid_tool(t) for t in tools):

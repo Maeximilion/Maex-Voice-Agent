@@ -49,7 +49,7 @@ def test_antwort_folgt_der_huelle(client):
     assert body["ok"] is True and "say" in body
     assert set(body["data"]) == {
         "is_open",
-        "closes_at",
+        "closes",
         "pickup_enabled",
         "delivery_enabled",
         "reservations_enabled",

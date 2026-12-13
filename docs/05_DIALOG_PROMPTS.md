@@ -125,6 +125,8 @@ sonst                      → PLZ → Straße (buchstabieren) → Hausnummer �
 ### Auskunft
 Öffnungszeiten, Liefergebiet, Wartezeit → aus `get_service_status` und `check_delivery`. Danach: „Möchten Sie gleich bestellen?"
 
+Until when open (#1271): the status names one close per service. A general question or one about eating in gets `closes.dinein`, a question about pickup or delivery the close of that service (`prompts/tools_v3.md`). Cases `auskunft_0001` and `auskunft_0002`.
+
 ### Beschwerde, Mensch-Wunsch, Storno
 ```text
 sofort → transfer_to_team

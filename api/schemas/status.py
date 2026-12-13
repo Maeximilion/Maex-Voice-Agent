@@ -12,7 +12,8 @@ class SoldOutItem(BaseModel):
 
 class ServiceStatus(BaseModel):
     is_open: bool
-    closes_at: datetime | None
+    # Each service's close while it takes guests now, else None (#1271).
+    closes: dict[str, datetime | None]
     pickup_enabled: bool
     delivery_enabled: bool
     reservations_enabled: bool

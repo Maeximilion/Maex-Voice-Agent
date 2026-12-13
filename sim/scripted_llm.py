@@ -188,6 +188,15 @@ _HOUSE_AGAIN = re.compile(r"\bnein\W+(\d+\s?[a-z]?)\b")
 _CITY = re.compile(r"\b(?:in|nach)\s+([A-ZÄÖÜ][\wäöüß-]+)")
 # An objection to recognition goes to the team, by the prompt's rule.
 _OBJECTION = re.compile(r"widersprech|widerspruch|wiedererkannt", re.IGNORECASE)
+# "Bis wann haben Sie offen?": answered from the close of the service asked
+# for, as `prompts/tools_v3.md` tells a model (#1271).
+_CLOSE_QUESTION = re.compile(r"\bbis\s+wann\b", re.IGNORECASE)
+SAY_CLOSED_NOW = "Das geht heute leider nicht mehr."
+CLOSE_ANSWERS = {
+    "dinein": "Wir haben heute bis {} geöffnet.",
+    "pickup": "Abholen können Sie heute bis {}.",
+    "delivery": "Liefern können wir heute bis {}.",
+}
 # A price question for one card number ("Was kostet die 13?", #928): the
 # number right after the question, so a street number or the next sentence is
 # none ("Was kostet die Lieferung? Ich nehme die 12").
@@ -250,6 +259,8 @@ class ScriptedLLM:
         self._allergy_talk = False
         # The card number of this turn's price question, until it is answered.
         self._price_for: str | None = None
+        # The service a close question asked about, until the status answers.
+        self._close_for: str | None = None
 
     def next_turn(
         self,
@@ -296,6 +307,17 @@ class ScriptedLLM:
             else _PRICE_QUESTION.search(text)
         )
         self._price_for = price.group(1) if price else None
+        if price is None and self._pickup is None and _CLOSE_QUESTION.search(text):
+            # Asked again even when known: the close may have passed (tools_v3).
+            self._status_checked = True
+            self._close_for = (
+                "pickup"
+                if _mentions_stem(text, PICKUP)
+                else "delivery"
+                if _mentions_stem(text, DELIVERY)
+                else "dinein"
+            )
+            return LLMTurn(tool_call=ToolCall("get_service_status"))
         if self._price_for:
             return LLMTurn(
                 tool_call=ToolCall("search_menu", {"query": self._price_for})
@@ -595,6 +617,11 @@ class ScriptedLLM:
         if name == "create_callback":
             self._out_of_scope_request = None
             return LLMTurn(say=say or SAY_HANDOVER)
+        if name == "get_service_status" and self._close_for:
+            service, self._close_for = self._close_for, None
+            return LLMTurn(
+                say=_join(self._greeting_once(), _close_answer(service, data))
+            )
         if name == "get_service_status":
             if self._out_of_scope_request:
                 return self._out_of_scope(slots, {})
@@ -1059,6 +1086,19 @@ def _drop_phone(match: re.Match[str]) -> str:
     "13    " sah sonst aus wie eine Nummer (Eval-Suite T-5.2)."""
     raw = match.group(1)
     return " " if sum(c.isdigit() for c in raw) >= 7 else match.group(0)
+
+
+def _close_answer(service: str, data: dict[str, Any]) -> str:
+    """The close of `service` as the model gets it, in local time."""
+    closes = (data.get("closes") or {}).get(service)
+    if not closes:
+        # shortcut: no fallback to another service's close, as the prompt
+        # gives a model for dine-in; add it when a case needs it.
+        return SAY_CLOSED_NOW
+    local = datetime.fromisoformat(closes)
+    minute = "" if local.minute == 0 else f":{local.minute:02d}"
+    clock = f"{local.hour}{minute} Uhr"
+    return CLOSE_ANSWERS[service].format(clock)
 
 
 def _join(*parts: str | None) -> str | None:
