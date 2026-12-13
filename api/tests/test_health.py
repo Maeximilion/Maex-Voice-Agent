@@ -316,3 +316,23 @@ def test_a_heartbeat_that_cannot_be_read_is_no_dead_database(
     r = client.get("/health")
 
     assert (r.status_code, r.json()["status"]) == (503, "schema_behind")
+
+
+def test_a_heartbeat_read_that_fails_otherwise_stays_database_down(
+    heartbeat_health, monkeypatch
+):
+    """#1273: only an undefined table or column means the schema is behind; a
+    timeout or a lost connection after a good `select 1` is no migration."""
+    from sqlalchemy.exc import OperationalError
+
+    from api.jobs import monitor
+
+    def timeout(*_args):
+        raise OperationalError("select", {}, Exception("statement timeout"))
+
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(monitor, "silent", timeout)
+
+    r = client.get("/health")
+
+    assert (r.status_code, r.json()["status"]) == (503, "database_down")

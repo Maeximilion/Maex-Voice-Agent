@@ -17,7 +17,7 @@ from typing import cast, get_args
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from api.core.errors import SAY_ON_FAILURE, NotFound
@@ -182,7 +182,13 @@ def team_missed(
         # (`create_callback` returns it, one open card per call). Its writer
         # holds this lock until it commits, the call's row it does not: wait
         # for it, or the call counts as lost beside its card (#1273).
-        _lock_call(session, tenant_id, call.id)
+        try:
+            # A savepoint: a wait that runs out (statement timeout) must not
+            # leave the call "transferred" below.
+            with session.begin_nested():
+                _lock_call(session, tenant_id, call.id)
+        except OperationalError:
+            logger.warning("team_missed: the card of the call is still being written")
         number = _open_card_phone(session, call)
     if call is None or number is None:
         if call is not None and rang and call.outcome != "error":

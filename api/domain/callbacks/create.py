@@ -328,6 +328,9 @@ def _lock_call(session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID) -> No
     - wer einen Rückruf anlegt, haelt vorher diese Sperre fuer denselben Anruf,
     - die Datenbank faehrt READ COMMITTED (api/db.py), sonst sieht der Wartende
       den fremden Commit nicht und legt trotzdem ein zweites Mal an.
+    Readers: `create_callback`, the board's writers and `team_missed` (which
+    waits on it for a card the core is writing, #1273). Lock order: the call's
+    row first, then this advisory key.
     Behind it stands the partial unique index `uq_callbacks_open_per_call`
     (migration 047, #981): a writer without this lock meets it at the insert,
     and `create_callback` answers that conflict as a replay.

@@ -89,7 +89,10 @@ def check_health(client: httpx.Client, url: str) -> str:
         body = answer.json()
     except ValueError:
         body = {}
-    if answer.status_code == 503 and body.get("status") == "database_down":
+    if answer.status_code == 503 and body.get("status") in (
+        "database_down",
+        "schema_behind",
+    ):
         # The API runs: the database check right after names what is wrong.
         return f"{url} answers, its database does not"
     if answer.status_code != 200 or body.get("status") != "ok":

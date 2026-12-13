@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.68
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.69
 
 ---
 
@@ -181,6 +181,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.69 · 13.12.2026:** #1273 the monitor's pass apart from its heartbeat, /health schema_behind, a missed leg waits for the call's card
 - **v3.3.68 · 13.12.2026:** #1284 an objection recorded at the yes keeps the order uncounted; one retention alarm per failure
 - **v3.3.67 · 13.12.2026:** #1283 merge gate and CI scripts fail closed on a jq error, a queued run, a truncated listing, a renamed file and a concurrent ledger write
 - **v3.3.66 · 13.12.2026:** A delivery confirmed on a number with an objection counts no order and starts no 24 months: its customer row goes 90 days after it was written, as a draft's row (L12, #1275 item 6)

@@ -666,6 +666,21 @@ def test_a_report_waits_for_the_call_log_and_reads_what_it_wrote(
         engine.dispose()
 
 
+def _wait_for_advisory_waiter(engine) -> None:
+    """Until a session waits on an advisory lock: proof of waiting, not a sleep."""
+    for _ in range(100):
+        with Session(engine) as probe:
+            if probe.scalar(
+                text(
+                    "select count(*) from pg_locks"
+                    " where locktype = 'advisory' and not granted"
+                )
+            ):
+                return
+        threading.Event().wait(0.05)
+    raise AssertionError("nobody waits on the advisory lock")
+
+
 def test_a_report_without_a_number_waits_for_the_card_the_core_is_writing(
     migrated_db_url,
 ):
@@ -706,8 +721,7 @@ def test_a_report_without_a_number_waits_for_the_card_the_core_is_writing(
             card_id = card.id
             worker = threading.Thread(target=report)
             worker.start()
-            worker.join(timeout=0.5)
-            assert worker.is_alive()  # waits for the card
+            _wait_for_advisory_waiter(engine)
             core.commit()
         worker.join(timeout=10)
 
@@ -718,6 +732,38 @@ def test_a_report_without_a_number_waits_for_the_card_the_core_is_writing(
             assert len(cards(check, call_id)) == 1
     finally:
         engine.dispose()
+
+
+def test_a_wait_for_the_card_that_runs_out_marks_the_call_abandoned(migrated_db_url):
+    """#1273: the wait is bounded by the statement timeout. A writer that holds
+    the lock longer must not leave the call "transferred" (counted as handed
+    over) beside no card: the old path marks it abandoned."""
+    engine = create_engine(migrated_db_url)
+    quick = create_engine(
+        migrated_db_url, connect_args={"options": "-c statement_timeout=300"}
+    )
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(setup, tenant_id, caller_id=None).id
+
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            with Session(quick) as reporter:
+                task = team_missed(reporter, tenant_id, "1760000000.1", now=REPORTED)
+            core.rollback()
+
+        assert task is None
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "abandoned"
+    finally:
+        engine.dispose()
+        quick.dispose()
 
 
 # -- the kitchen marker of a guest who spoke of an allergy (#956) ---------------

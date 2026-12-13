@@ -14,6 +14,7 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 
@@ -119,14 +120,15 @@ def _probe(session: Session) -> str:
     try:
         # Its alarms die with the dispatcher, so only this can tell (infra-1).
         silent = monitor.silent(session, utcnow(), _started)
-    except Exception as exc:  # noqa: BLE001 - the database answers, its schema not
-        # A missing job_heartbeats (a late migration, a restore from before
-        # 049): no reason to restore a backup, as database_down says (#1273).
+    except Exception as exc:  # noqa: BLE001 - the database answers, the read fails
         logger.error(
             "health: the dispatcher's heartbeat cannot be read",
             extra={"extra": {"error": error_text(exc)}},
         )
-        return "schema_behind"
+        # A missing job_heartbeats (a late migration, a restore from before
+        # 049) is no reason to restore a backup, as database_down says; a
+        # timeout or a lost connection is not a migration either (#1273).
+        return "schema_behind" if isinstance(exc, ProgrammingError) else "database_down"
     if silent:
         logger.error("health: no monitor pass of the dispatcher")
         return "dispatcher_silent"
@@ -138,7 +140,8 @@ def health(session: Session = Depends(health_db)) -> JSONResponse:
     """The off-site uptime check and the container's healthcheck read this,
     and nothing else would see a dead customer database (docs/02 section 5,
     #1130) or a silent dispatcher, whose alarms are gone with it: 503 when
-    either is the case."""
+    either is the case. 503 `schema_behind`: the database answers but a table
+    of the heartbeat is missing (a migration to run, #1273)."""
     bind, now = session.get_bind(), monotonic()
     seen = _health_seen[-1] if _health_seen else None
     if seen is not None and seen[0] is not bind:
