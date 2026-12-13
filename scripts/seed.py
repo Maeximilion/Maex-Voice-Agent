@@ -1,8 +1,9 @@
 """Testkonfiguration für einen Mandanten anlegen. Aufruf: python -m scripts.seed [--tenant-name N]
 
-Idempotent: zweimal ausführen ergibt denselben Zustand. Mandant und service_config
-werden nur angelegt, wenn sie fehlen (der Live-Schalter gehört dem Team, nicht dem
-Skript); Öffnungszeiten und Kapazität werden deterministisch ersetzt.
+Idempotent: running it twice gives the same state. The tenant and its service_config
+are only created where they are missing; placeholder opening hours and capacity are
+only written for a tenant this run created. The live switch, the weekly hours and
+the capacity belong to the team: a re-run never puts the placeholders back.
 
 Die Werte sind Platzhalter, bis die Ist-Aufnahme (C1) die echten liefert. Im Betrieb
 kommen Öffnungszeiten und Kapazität ausschließlich aus der Datenbank (CLAUDE.md §2).
@@ -14,7 +15,7 @@ import sys
 from dataclasses import asdict, dataclass
 from datetime import time
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.config import settings
@@ -58,9 +59,11 @@ def seed(session: Session, tenant_name: str, timezone: str) -> SeedResult:
             )
         )
 
-    session.execute(delete(OpeningHours).where(OpeningHours.tenant_id == tenant.id))
-    session.execute(delete(Capacity).where(Capacity.tenant_id == tenant.id))
-    open_days = [d for d in range(7) if d not in CLOSED_WEEKDAYS]
+    # Placeholders only for a tenant this run created: an existing tenant's hours and
+    # capacity are the team's, even an empty week (every span closed in the GUI).
+    open_days = (
+        [d for d in range(7) if d not in CLOSED_WEEKDAYS] if tenant_created else []
+    )
     hours = [
         OpeningHours(tenant_id=tenant.id, weekday=d, opens_at=o, closes_at=c, service=s)
         for d in open_days

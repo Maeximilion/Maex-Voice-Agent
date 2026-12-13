@@ -60,9 +60,12 @@ def get_service_status(
     windows = {s: open_window_at(data, now, s, zone) for s in SERVICES}
     active = [w for w in (windows[s] for s in enabled) if w is not None]
     is_open = bool(active)
+    # The tool serves orders (a table asks check_slot): its close is the end of
+    # ordering, dine-in only once no order service takes one (repo audit 13.12.2026).
+    ordering = [w for s, w in windows.items() if switched_on.get(s) and w is not None]
     # A close the spring change skips is reported at the jump, where it holds.
     closes_at = (
-        real_time(max(closes for _, closes in active)).astimezone(UTC)
+        real_time(max(closes for _, closes in ordering or active)).astimezone(UTC)
         if is_open
         else None
     )
