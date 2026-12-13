@@ -18,7 +18,7 @@
 # The dump always goes into a new database first. --replace then renames the current
 # database to <name>_before_restore_<time> and the new one into its place: nothing is
 # dropped, the way back is a rename. That copy is dropped by hand within
-# BACKUP_KEEP_DAYS days (docs/13 §4). Stop api and dispatcher before, a database with
+# BACKUP_KEEP_DAYS days (docs/13 §4). Stop api, dispatcher and voice before, a database with
 # open sessions cannot be renamed. Afterwards, before anything takes a call: migrate.sh
 # where the code is newer, then the replay of the erasure ledger it prints (#1085).
 #
@@ -168,7 +168,7 @@ if [ "$exists" = 1 ]; then
     fi
     sessions="$(pg_sql "$maintenance" "select count(*) from pg_stat_activity where datname = '$PGDATABASE' and backend_type = 'client backend'")"
     [ "$sessions" = 0 ] ||
-        die 1 "$sessions session(s) still connected to $PGDATABASE, stop api and dispatcher first (docker compose stop api dispatcher); nothing changed"
+        die 1 "$sessions session(s) still connected to $PGDATABASE, stop api, dispatcher and voice first (docker compose stop api dispatcher voice); nothing changed"
     # One statement string is one transaction: both renames or none.
     swap="alter database \"$PGDATABASE\" rename to \"$previous\"; $swap"
 fi
