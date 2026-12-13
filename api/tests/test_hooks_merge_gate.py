@@ -207,8 +207,10 @@ exec cat "$FAKE/$f.json"
         base="main",
         statuses=(),
         more_checks=None,
+        flow_runs=None,
     ) -> None:
-        """`more_checks`: a second page of check runs; the first then holds 100."""
+        """`more_checks`: a second page of check runs; the first then holds 100.
+        `flow_runs`: extra workflow runs, each `(id, suite, workflow name, status)`."""
         current["sha"] = sha or head
         url = f"{origin.as_posix()}/pull/{number}"
         write(
@@ -225,7 +227,14 @@ exec cat "$FAKE/$f.json"
         (fake / "check-runs.2.json").unlink(missing_ok=True)
         if more_checks is not None:
             write("check-runs.2", {"check_runs": more_checks})
-        flows = [{"name": n, "check_suite_id": s} for s, n in FLOWS.items()]
+        flows = [
+            {"id": s, "name": n, "check_suite_id": s, "status": "completed"}
+            for s, n in FLOWS.items()
+        ]
+        flows += [
+            {"id": i, "name": n, "check_suite_id": s, "status": st}
+            for i, s, n, st in flow_runs or ()
+        ]
         write("runs", {"workflow_runs": flows})
         write("status", {"state": "pending", "statuses": list(statuses)})
 
@@ -252,8 +261,11 @@ exec cat "$FAKE/$f.json"
             "body": body,
         }
 
-    def run(command: str | None = None, folder: Path = checkout):
-        """`folder` is the hook input's cwd, where the command would run."""
+    def run(
+        command: str | None = None, folder: Path = checkout, shims: Path | None = None
+    ):
+        """`folder` is the hook input's cwd, where the command would run. `shims`: a
+        folder of stand-in tools that come first on the PATH."""
         assert BASH is not None  # checked at the top of this fixture
         sha = current["sha"]
         command = (command or "gh pr merge 7 --merge --match-head-commit {sha}").format(
@@ -270,11 +282,21 @@ exec cat "$FAKE/$f.json"
             [BASH, hook.as_posix()],
             input=payload,
             cwd=tmp_path,
-            env=env,
+            env={**env, "PATH": f"{shims}{os.pathsep}{env['PATH']}"} if shims else env,
             capture_output=True,
             encoding="utf-8",
             timeout=60,
         )
+
+    def renamed() -> str:
+        """A branch that moves a code file onto README.md."""
+        git(work, "switch", "-q", "-c", "side-14", "main")
+        git(work, "mv", "work.txt", "README.md")
+        git(work, "commit", "-q", "-m", "move")
+        git(work, "push", "-q", "origin", "HEAD:refs/pull/14/head")
+        sha = git(work, "rev-parse", "HEAD")
+        git(work, "switch", "-q", "feature")
+        return sha
 
     pr()
     comments(codex(head))
@@ -293,6 +315,7 @@ exec cat "$FAKE/$f.json"
         land_on_main=land_on_main,
         land_file_on_main=land_file_on_main,
         stacked=stacked,
+        renamed=renamed,
         asked=fake / "asked",
     )
 
@@ -812,3 +835,56 @@ def test_every_other_gh_api_merge_is_blocked(gate, command):
     assert done.returncode == 2
     assert ONE_FORM in done.stderr
     assert not gate.asked.exists()
+
+
+def shim(tmp_path: Path, tool: str, args: str) -> Path:
+    """A folder with a `tool` that fails when its arguments match the case pattern `args`, else runs the real one."""
+    real = shutil.which(tool)
+    folder = tmp_path / f"shim-{tool}"
+    folder.mkdir()
+    script = folder / tool
+    script.write_text(
+        f'#!/bin/sh\ncase "$*" in {args}) echo "stand-in failure" >&2; exit 1;; esac\nexec {real} "$@"\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    return folder
+
+
+def test_a_jq_error_in_the_ci_summary_blocks(gate, tmp_path):
+    """The CI summary read an empty result as green; a jq error left it empty."""
+    done = gate.run(shims=shim(tmp_path, "jq", "*group_by*"))
+    assert done.returncode == 2
+    assert "the CI summary could not be computed" in done.stderr
+
+
+def test_a_queued_workflow_run_without_a_check_run_blocks(gate):
+    """A PR body edit re-runs pr-title on the head; until its check run exists the
+    old green "title" must not count."""
+    old = check("title", id=10, suite=3)
+    gate.pr(checks=[*GREEN, old], flow_runs=[(30, 4, "PR title", "queued")])
+    done = gate.run()
+    assert done.returncode == 2
+    assert "PR title (workflow run): queued" in done.stderr
+
+    # An older run of the workflow that is still queued is history.
+    gate.pr(checks=[*GREEN, old], flow_runs=[(1, 5, "PR title", "queued")])
+    assert gate.run().returncode == 0
+
+
+def test_a_file_moved_onto_readme_is_no_weekly_exemption(gate):
+    weekly = "chore/readme-weekly-2026-10-25"
+    sha = gate.renamed()
+    gate.pr(sha=sha, number=14, branch=weekly)
+    gate.comments(gate.codex(sha))
+    done = gate.run()
+    assert done.returncode == 2
+    assert "not bumped" in done.stderr
+
+
+def test_a_failing_diff_blocks_the_weekly_branch(gate, tmp_path):
+    gate.pr(sha=gate.generated, number=8, branch="chore/readme-weekly-2026-10-25")
+    gate.comments(gate.codex(gate.generated))
+    done = gate.run(shims=shim(tmp_path, "git", "diff*"))
+    assert done.returncode == 2
+    assert "could not be listed" in done.stderr

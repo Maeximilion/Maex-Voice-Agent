@@ -147,12 +147,14 @@ pages() {
 # A check that ran twice on one head counts by its newest run, the one with the higher id: a
 # cancelled run can finish after the run that replaced it, and a queued rerun is newer than
 # both. A check is keyed by its workflow and job name, by its app and name outside Actions.
+# A workflow's newest run on the head (higher id) that is not completed counts as pending, also
+# before its check runs exist: a queued rerun must not leave the old green check standing.
 # The combined status lists the newest status per context already, 30 to a page by default.
 runs=$(pages "repos/{owner}/{repo}/commits/$head/check-runs?filter=all" .check_runs \
   '{id, name, status, conclusion, suite: .check_suite.id, app: .app.slug}') ||
   block "- the check runs could not be read: $runs"
 flows=$(pages "repos/{owner}/{repo}/actions/runs?head_sha=$head" .workflow_runs \
-  '{flow: .name, suite: .check_suite_id}') ||
+  '{flow: .name, suite: .check_suite_id, wid: .id, wstatus: .status}') ||
   block "- the workflow runs could not be read: $flows"
 statuses=$(pages "repos/{owner}/{repo}/commits/$head/status" .statuses '{context, state}') ||
   block "- the commit statuses could not be read: $statuses"
@@ -160,10 +162,12 @@ checks=$(jq -rs '(map(select(.flow)) | map({key: "\(.suite)", value: .flow}) | f
   | [(map(select(.id)) | map(.key = "\($flow["\(.suite)"] // .app // "app") / \(.name)")
       | group_by(.key) | map(max_by(.id))[]
       | {key, result: (if .status == "completed" then .conclusion else .status end)}),
+     (map(select(.flow)) | group_by(.flow) | map(max_by(.wid))[] | select(.wstatus != "completed")
+      | {key: "\(.flow) (workflow run)", result: .wstatus}),
      (.[] | select(.context) | {key: .context, result: .state})]
   | if length == 0 then "no check reported yet"
     else .[] | select(.result | IN("success", "skipped", "neutral") | not) | "\(.key): \(.result)" end' \
-  <<<"$runs$flows$statuses")
+  <<<"$runs$flows$statuses") || block "${fail}- the CI summary could not be computed"
 [ -z "$checks" ] || fail+="- CI is not green on ${head:0:7}: ${checks//$'\n'/, }"$'\n'
 
 main=refs/merge-gate/main
@@ -175,7 +179,17 @@ if git fetch -q "$repo" "+refs/heads/main:$main" "refs/pull/$n/head" 2>/dev/null
     [ "$(git merge-tree --write-tree "$main" "$head" 2>/dev/null)" = "$(git rev-parse "$head^{tree}")" ]; } ||
     fail+="- the branch is behind main: merge origin/main into it, then get CI and the review on the new head"$'\n'
   generated='^(README\.md|\.github/assets/[^/]+\.svg|\.github/assets/png-sources\.json)$'
-  if [[ $branch != chore/readme-weekly-* ]] || git diff --name-only "$main...$head" | grep -Evq "$generated"; then
+  # --no-renames, as scripts/ci_changes.py: a file moved onto README.md must list its old path
+  # too. A diff that fails is a block, not an exemption.
+  exempt=""
+  if [[ $branch == chore/readme-weekly-* ]]; then
+    if changed=$(git diff --no-renames --name-only "$main...$head"); then
+      grep -Evq "$generated" <<<"$changed" || exempt=1
+    else
+      fail+="- the changed files of ${head:0:7} could not be listed, so the weekly README exemption is unchecked"$'\n'
+    fi
+  fi
+  if [ -z "$exempt" ]; then
     # Only the header line that scripts/status_bump.py writes ("> Status: <date> · ... · Status
     # version: x.y.z"), never the same words elsewhere in the file.
     v() { git show "$1:docs/01_STATUS.md" 2>/dev/null | tr -d '\r' |

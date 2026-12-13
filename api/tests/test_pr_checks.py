@@ -34,8 +34,8 @@ def _run(
     }
 
 
-def _workflow(suite, name):
-    return {"check_suite_id": suite, "name": name}
+def _workflow(suite, name, status="completed"):
+    return {"id": suite, "check_suite_id": suite, "name": name, "status": status}
 
 
 WORKFLOWS = [
@@ -225,3 +225,32 @@ def test_a_legacy_status_on_the_second_page_counts(capsys):
 
     assert pr_checks.main(["1268"], gh=gh) == 1
     assert "status / ci/late: failure" in capsys.readouterr().out
+
+
+def test_a_queued_workflow_run_without_a_check_run_is_pending(capsys):
+    """A PR body edit re-runs pr-title on the same head; until its check run
+    exists the old green "title" must not count as the answer."""
+    runs = [_run(10, "title", 1), _run(12, "pytest (1)", 3)]
+    flows = [*WORKFLOWS, _workflow(6, "pr-title", status="queued")]
+
+    assert pr_checks.main(["1268"], gh=_gh(runs, workflow_runs=flows)) == 2
+    assert "running (2 passed, 1 pending)" in capsys.readouterr().out
+
+
+def test_only_the_newest_workflow_run_of_a_name_counts(capsys):
+    """An older run of a workflow that is still queued is history."""
+    runs = [_run(11, "title", 2)]
+    flows = [_workflow(1, "pr-title", status="queued"), _workflow(2, "pr-title")]
+
+    assert pr_checks.main(["1268"], gh=_gh(runs, workflow_runs=flows)) == 0
+    assert capsys.readouterr().out == "checks 9be2990: passed (1 passed)\n"
+
+
+def test_a_tenth_full_page_is_an_error_not_a_pass(capsys):
+    """More than 1000 check runs: the list is truncated, so it must not pass."""
+
+    def gh(path):
+        return {"check_runs": [_run(1, "job", 3)] * 100}
+
+    with pytest.raises(pr_checks.GhError):
+        pr_checks._pages(gh, f"{R}/commits/x/check-runs?filter=all", "check_runs")
