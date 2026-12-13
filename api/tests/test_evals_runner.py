@@ -2714,3 +2714,36 @@ def test_the_baseline_is_a_run_with_the_same_allergen_switch(tmp_path, monkeypat
         path.write_text(json.dumps(data), encoding="utf-8")
     assert previous_run(tmp_path, "scripted", [], allergen_answers=True) is not None
     assert previous_run(tmp_path, "scripted", [], allergen_answers=False) is not None
+
+
+def test_a_case_hours_key_sets_the_evening_close_of_that_service_only(
+    migrated_db_url, tmp_path
+):
+    from datetime import time
+
+    from api.models import OpeningHours
+
+    case = fall(
+        "hours_key",
+        ["Hallo"],
+        {},
+        hours={"dinein": "23:00"},
+    )
+    run(migrated_db_url, write_cases(tmp_path / "c", case), tmp_path / "r")
+
+    engine = create_engine(migrated_db_url)
+    with Session(engine) as session:
+        tenant = session.scalars(
+            select(Tenant).where(Tenant.name == f"{runner.TENANT} hours_key")
+        ).one()
+        rows = session.scalars(
+            select(OpeningHours).where(
+                OpeningHours.tenant_id == tenant.id,
+                OpeningHours.opens_at == time(17),
+            )
+        ).all()
+    engine.dispose()
+    closes = {(r.service, r.closes_at) for r in rows}
+    assert ("dinein", time(23)) in closes
+    assert {s for s, c in closes if c == time(23)} == {"dinein"}
+    assert {c for s, c in closes if s != "dinein"} == {time(22)}
