@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from sqlalchemy import create_engine, inspect, select
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from api.dashboard import intakes
 from api.dashboard.config import settings
@@ -556,6 +556,24 @@ def test_a_file_whose_row_does_not_commit_is_deleted(
         assert db.scalars(select(MenuIntakeFile)).all() == []
     assert _in(volume, str(intake_id)) == []
     assert list((volume / str(intake_id) / "out").iterdir()) == []
+
+
+def test_a_file_whose_row_the_database_refuses_is_deleted(sessions, volume, clock):
+    """The session does not autoflush: the row's INSERT must fail inside the
+    cleanup, not in the commit that keeps files of an unknown outcome."""
+    intake_id = _two_sessions(sessions, clock)
+    file_id = uuid.uuid4()
+    with sessions() as db:
+        intake = intakes.find(db, "alpha", str(intake_id))
+        assert intake is not None
+        part = volume / str(intake_id) / "in" / f"{file_id}.part"
+        part.write_bytes(JPEG)
+        too_large = intakes.MAX_BYTES + 1  # ck_menu_intake_files_size
+        with pytest.raises(IntegrityError):
+            intakes.admit(
+                db, intake, file_id, part, "jpeg", too_large, "maxi", clock.at
+            )
+    assert _in(volume, str(intake_id)) == []
 
 
 def test_a_file_whose_commit_answer_got_lost_is_kept(sessions, volume, clock):

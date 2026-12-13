@@ -255,6 +255,8 @@ def admit(
             },
             target=intake.customer_key,
         )
+        # No autoflush: a refused row must fail here, inside the cleanup.
+        db.flush()
     except BaseException:
         db.rollback()
         part.unlink(missing_ok=True)
