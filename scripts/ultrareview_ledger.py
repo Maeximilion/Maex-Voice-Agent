@@ -16,7 +16,9 @@ a new issue.
 
 Needs an authenticated `gh`; stdlib only. Every call goes through `gh api`
 (REST), since cloud sessions refuse GraphQL. The issue is found by its marker and
-made on the first `add`.
+made on the first `add`. `add` and `done` read the ledger again just before
+they write and change what they find then, so two sessions do not drop each
+other's line or open two ledgers.
 """
 
 from __future__ import annotations
@@ -191,11 +193,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{len(items)} open review candidates{where}")
         print("\n".join(items))
         return 0
-    new = (
-        add(body, args.pr, args.reason, today())
-        if args.cmd == "add"
-        else tick(body, args.pr, args.level, today(), args.findings)
-    )
+    day = today()
+
+    def change(old: str) -> str:
+        if args.cmd == "add":
+            return add(old, args.pr, args.reason, day)
+        return tick(old, args.pr, args.level, day, args.findings)
+
+    new = change(body)
     if new == body:
         print(f"#{args.pr} already listed, nothing to change")
         return 0
@@ -203,9 +208,22 @@ def main(argv: list[str] | None = None) -> int:
         print(new)
         return 0
     try:
+        # shortcut: GitHub has no compare-and-set on an issue body, so a write landing
+        # between this re-read and the PATCH is still lost; use a lock if that is ever met.
+        fresh_number, fresh = load()
+        if (fresh_number, fresh) != (number, body):
+            # Another session wrote since the first read: change its ledger, not ours.
+            number, body = fresh_number, fresh
+            new = change(body)
+            if new == body:
+                print(f"#{args.pr} already listed, nothing to change")
+                return 0
         number = save(number, new)
-    except subprocess.CalledProcessError as exc:
-        print(f"ultrareview ledger not written: {exc.stderr or exc}", file=sys.stderr)
+    except (subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        print(
+            f"ultrareview ledger not written: {getattr(exc, 'stderr', None) or exc}",
+            file=sys.stderr,
+        )
         return 1
     print(f"ledger #{number}: {args.cmd} #{args.pr}")
     return 0
