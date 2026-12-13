@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.60
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.61
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 13.12.2026 | **`scripts/codex_review.py` reads the review threads where GraphQL is refused.** The threads came only over GraphQL, which Claude Code's cloud sessions refuse, so `/ship` step 2 ended with exit 4 there as soon as Codex had findings. `gh_threads` still asks GraphQL first (it works wherever gh is logged in) and falls back to the cloud proxy's `pulls/{n}/ccr/review_threads` (resolved state and comment ids) plus `pulls/{n}/comments` (author, place, text, review id), mapped to the GraphQL shape; when both fail the error names both. Two of the three new tests were red against the old script. Checked live on #1265: GraphQL refused, the REST path read its one resolved Codex thread with author and review id, the script said clean. |
 | 13.12.2026 | **The review ledger reads and writes over REST only.** `scripts/ultrareview_ledger.py` failed in cloud sessions (`/start` step 5d, exit 1), because `gh issue list` and `gh issue create` use GraphQL, which those sessions refuse. `load()` now pages `GET repos/{owner}/{repo}/issues` (label `code-review`, open, 100 per page, at most two pages as the old `--limit 200`) and skips pull requests the endpoint lists; `save()` opens a new ledger with `POST` and a JSON body on stdin; the edit stays the `PATCH` it was. Checked live: `list` reads ledger #1254 (9 open candidates), `--dry-run add` builds the body; the `POST` path is covered by the test only, a live run would open an issue. STATUS upkeep looked at the same day: no done or decided row was older than 14 days, so nothing moved (D40, decided 30.11.2026, is the first candidate from 14.12.2026). |
 | 13.12.2026 | **#1244 step 1 again: the kept question, rebuilt from the deep review's findings (design 1+ of #1110).** The search's own question about which dish was meant ("Meinen Sie Nummer S7, Sushi Lachs?") is kept for the one turn that answers it when the model's sentence holds it word for word, with the guest's sentence and the wish (`state.KeptQuestion`, `state.search_question`, `loop._keep_question`); the core reads the answer first (`consent.kept_answer`: a plain yes to one dish, a no, a correction; sounds in front read, "ne" and a no taken back are none) only when the question was the one question of the sentence the guest heard last, and the model gets `kept_question` with no id. The five design rules of the review hold: nothing shrinks `known_item_ids`; only the search's question counts, once answered never again; the committed question owns its answer turn (a search in it stages nothing in the state, no cart clears it, the phone line's own sentences between question and answer leave it); an allergy on any path, a read-back and a cancelled order end it; the ladder does not count it, and the late read-back guard spares a re-ask. Red first: the two regressions of #1245 (a circling call that never reached the team, a "Nein" that made the next sentence non-interruptible) fail on its tree and pass here. Every one of the 31 findings is fixed by the design or answered in the PR. `/code-review max` ran before the PR (six angles, verifiers, a sweep); its confirmed findings are fixed here with tests. |
 | 13.12.2026 | **#1245 (#1244 step 1, the kept question) reverted after its deep review (Maxi, 13.12.2026).** The local `/code-review max` of the merged PR verified 31 findings, two of them regressions on `main`: a call circling around one dish the search cannot resolve no longer reached the team (`_HEARD` counted the question while a no shrank the known dishes), and after a guest's "Nein" the next sentence could not be interrupted (`handler._handle` read the shrunk set as a named dish). The findings are the spec of the redo on #1244; the remedy offer's "Danke, passt so." is filed as #1248. |
@@ -177,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.61 · 13.12.2026:** scripts/codex_review.py falls back to REST review threads where GraphQL is refused (cloud sessions)
 - **v3.3.60 · 13.12.2026:** The review ledger script uses REST only (`gh api`), so `/start` step 5d runs in cloud sessions; STATUS upkeep found no row older than 14 days
 - **v3.3.59 · 13.12.2026:** /health answers 503 dispatcher_silent after 15 minutes without a monitor pass (migration 049, job_heartbeats), so the uptime check sees a dead or hung dispatcher
 - **v3.3.58 · 13.12.2026:** #1244 step 1 again: the kept question, built on the deep review's design rules
