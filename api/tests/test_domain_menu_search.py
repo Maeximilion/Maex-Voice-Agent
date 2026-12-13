@@ -1,5 +1,6 @@
 """search_menu: Nummer, Alias, unscharf, Nachfrage, nie raten (T-4.3, docs/04 §search_menu)."""
 
+import contextlib
 import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -1957,10 +1958,15 @@ def test_a_huge_number_in_the_query_does_not_crash_the_alias_step(
     found = _alias_items(session, lunch, "Menü " + zeros)
     assert [i.number for i in found] == ["80"] or zeros.startswith("0")
     suche(session, lunch, "Menü " + zeros)  # must not raise
-    suche(session, lunch, "Nummer " + zeros)
-    suche(session, lunch, "die " + zeros + " Pho")
-    suche(session, lunch, "die 1, die " + zeros + " Pho")
-    suche(session, lunch, "die " + zeros + ", die " + zeros)
+    for said in (
+        "Nummer " + zeros,
+        "die " + zeros + " Pho",
+        "die 1, die " + zeros + " Pho",
+        "die " + zeros + ", die " + zeros,
+    ):
+        # An unknown or ambiguous dish is an answer; a ValueError is not.
+        with contextlib.suppress(NotFound, Ambiguous):
+            suche(session, lunch, said)
 
 
 def test_a_decomposed_spoken_number_counts_in_the_alias_step(session, lunch):

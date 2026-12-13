@@ -28,6 +28,7 @@ the search.
 """
 
 import re
+import unicodedata
 import uuid
 import zlib
 from collections.abc import Callable, Sequence
@@ -1268,7 +1269,7 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     loose_hit = bool(loose - exact)
     # Digit strings are compared, not converted; find_numbers bounds its own.
     numbers = {_digits(n) for n in re.findall(r"\d+", query)} | {
-        str(n) for n in find_numbers(text)
+        str(n) for n in find_numbers(unicodedata.normalize("NFC", query))
     }
     matched_ids |= {
         item_id
