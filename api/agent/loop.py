@@ -32,6 +32,7 @@ from api.agent.consent import (
     bare_recording_answer,
     consent_answer,
     is_yes,
+    kept_answer,
     only_stops_recording,
     read_back_parts,
     recording_answer,
@@ -55,6 +56,7 @@ from api.agent.state import (
     ADDRESS_SLOTS,
     ALLERGY_SAID_MAX,
     ConversationState,
+    KeptQuestion,
     RemedyOffer,
     apply_state_patch,
     apply_tool_result,
@@ -65,6 +67,7 @@ from api.agent.state import (
     note_intent,
     order_dropped,
     party_size_said,
+    search_question,
 )
 from api.config import settings
 from api.core.envelope import SAY_ON_FAILURE
@@ -569,6 +572,9 @@ class ConversationLoop:
             draft_replaced(
                 state, "create_reservation" if state.reservation_id else "draft_order"
             )
+        # The search's question asked last turn: its answer for the model
+        # (#1244). An allergy took it away above.
+        answering = _answer_kept_question(state, user_text)
         # A sentence that only asks for a person or the agent's name (#649).
         only_asks = rest is not None and not escalation.asks_more(rest)
         # Read past that question: "Spreche ich mit einem Menschen?" holds the
@@ -667,6 +673,10 @@ class ConversationLoop:
             pending=pending,
             asked_before=asked_before,
         )
+        if answering is not None and state.kept_question is answering:
+            # Its answer had its turn, which ended on a sentence of the core:
+            # nobody asked it again (one owner per turn, #1244).
+            state.kept_question = None
         if not result.ended:
             unchanged = state.model_dump(include=_HEARD) == heard
             self._unheard = self._unheard + 1 if unchanged else 0
@@ -744,6 +754,9 @@ class ConversationLoop:
         # ... for a sentence about a dish of the call (#928), and with no
         # allergen word in it.
         dish_back = dish_only = False
+        # The search's questions of this turn about which dish was meant: the
+        # one the turn ends with is kept (`_keep_question`, #1244).
+        staged: list[KeptQuestion] = []
         zone = self._local_now(state).tzinfo
         assert zone is not None  # `to_local` gives an aware time
         for hop in range(MAX_TOOL_HOPS):
@@ -1159,6 +1172,7 @@ class ConversationLoop:
                 # What the guest hears decides which offered dishes count as
                 # put to them (guards.py, rule 2).
                 guards.note_said(state, say)
+                _keep_question(state, staged, say, allergy=kept)
                 return TurnResult(
                     state=state, say=[say], ended=state.stage in ENDED_STAGES
                 )
@@ -1304,6 +1318,10 @@ class ConversationLoop:
             read_back = state.reservation_id
             apply_tool_result(state, call.name, result, call.args)
             guards.note_tool(aturn, call.name, result, call.args)
+            if call.name == "search_menu" and (
+                question := search_question(result, user_text)
+            ):
+                staged.append(question)
             if (
                 refused is None
                 and open_table is not None
@@ -2471,6 +2489,56 @@ def _booked_say(
     return placed.replace("Ihre Bestellung ist", SAY_FOR_NAME.format(name=name), 1)
 
 
+def _answer_kept_question(state: ConversationState, text: str) -> KeptQuestion | None:
+    """Reads the guest's sentence as the answer to the search's question kept
+    from the turn before (#1244), and returns that question. The model gets
+    the answer in the state and decides; the core takes nothing back by it,
+    so a misread answer costs no dish (design rule of the redo of #1245).
+    Only the sentence the guest heard last is answered: after "Sind Sie noch
+    da?" or a question talked over there is no answer, and the model, which
+    sees the question, asks it again."""
+    kept = state.kept_question
+    if kept is None:
+        return None
+    # The whole sentence heard, not `last_say`, which keeps only the end of a
+    # long one; after a talk-over only the part heard (`guards.note_unheard`).
+    heard = state.last_said if state.unheard_say is None else state.last_say
+    kept.answer = kept_answer(text, kept.choices) if kept.alone_in(heard) else None
+    return kept
+
+
+def _keep_question(
+    state: ConversationState,
+    staged: list[KeptQuestion],
+    say: str,
+    *,
+    allergy: bool,
+) -> None:
+    """At the end of a model's turn, after `guards.note_said`: the question
+    the guest will answer next. The one search question of the turn if `say`
+    holds it word for word as its one question; with none, the question of
+    the turn before asked again if the guest gave it no answer. Never a question answered:
+    it had its turn (#1245 review, findings 1 and 31). None with two
+    questions in the turn (findings 41 and 19), while a draft waits for its
+    yes (the read-back is what the guest answers, finding 15), or when
+    the guest's sentence spoke of an allergy: a dish and an allergy are one
+    question for both, step 3's."""
+    old = state.kept_question
+    asks = {question.say: question for question in staged}
+    if asks:
+        question = next(iter(asks.values())) if len(asks) == 1 else None
+    else:
+        question = old if old is not None and old.answer is None else None
+    state.kept_question = (
+        question.model_copy(update={"answer": None})
+        if question is not None
+        and not allergy
+        and state.readback is None
+        and question.alone_in(say)
+        else None
+    )
+
+
 def _note_allergy_said(state: ConversationState, text: str) -> bool:
     """Keeps the guest's sentence when it speaks of their health
     (`escalation.arms_the_net`), goes on with an allergy named before ("Und
@@ -2505,6 +2573,10 @@ def _note_allergy_said(state: ConversationState, text: str) -> bool:
         ):
             kept.remove(plain)
         state.allergy_said = kept
+        # An allergy said into the question about which dish was meant ends
+        # it, on every path (`heard_over` too): the dish is chosen again with
+        # the allergy in mind (#1110 item 47a, 5; #1245 review, finding 13).
+        state.kept_question = None
     # An answer to the model's question ("Gegen Erdnüsse.") is new health
     # information too: a read-back before it lacks it (Codex PR #788, P1).
     return armed or asked or unheard
