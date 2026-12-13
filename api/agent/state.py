@@ -421,7 +421,7 @@ def initial_state(
 
 # What a guest can say about a reservation or an order. Anything else a model
 # puts into its patch is dropped: `slots` goes back into the next prompt as what
-# the guest said, and a tool result copied there (`open`, `closes_at`, a price)
+# the guest said, and a tool result copied there (`open`, `closes`, a price)
 # would be answered from on a later turn instead of asked from the database
 # (CLAUDE.md §2 rule 1). Extend it when a flow needs a new guest detail.
 # The address a guest said, in the fields of `customer.address` of draft_order.

@@ -1,0 +1,51 @@
+{
+  "id": "auskunft_0003",
+  "name": "Until when ordering, no service named",
+  "tags": [
+    "auskunft",
+    "schliesszeit_frage",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "now": "2026-09-15T20:00:00+02:00",
+  "hours": {
+    "dinein": [
+      [
+        "17:00",
+        "23:00"
+      ]
+    ],
+    "pickup": [
+      [
+        "17:00",
+        "21:30"
+      ]
+    ],
+    "delivery": [
+      [
+        "17:00",
+        "22:00"
+      ]
+    ]
+  },
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Guten Abend, bis wann kann ich heute noch bestellen?"
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": false,
+    "tools": [
+      "get_service_status"
+    ],
+    "said": [
+      "21:30",
+      "22"
+    ],
+    "never_said": [
+      "23"
+    ]
+  }
+}

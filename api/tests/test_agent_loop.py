@@ -2208,7 +2208,7 @@ def test_the_card_never_carries_a_note_about_the_guests_health(state, note):
 
 
 def test_times_in_a_tool_result_reach_the_model_in_local_time(session, state):
-    """closes_at is UTC in the tool and 22:00 in Berlin: the model read the
+    """A close is UTC in the tool and 22:00 in Berlin: the model read the
     UTC hour and said "bis 21 Uhr" (13.10.2026)."""
     llm = FakeLLM(
         [
@@ -2221,9 +2221,9 @@ def test_times_in_a_tool_result_reach_the_model_in_local_time(session, state):
     loop.run_turn(state, "Habt ihr offen?")
 
     data = json.loads(llm.calls[1][2])["data"]
-    closes = datetime.fromisoformat(data["closes_at"])
+    closes = datetime.fromisoformat(data["closes"]["dinein"])
     assert closes.utcoffset() == OPEN_NOW.utcoffset()
-    assert data["closes_at"].endswith("+02:00")
+    assert data["closes"]["pickup"].endswith("+02:00")
 
 
 def test_local_times_touch_only_points_in_time():

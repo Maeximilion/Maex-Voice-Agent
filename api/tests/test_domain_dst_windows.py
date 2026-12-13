@@ -180,7 +180,7 @@ def test_a_close_in_the_spring_gap_is_reported_at_the_jump(session, tenant_id) -
     _pickup_hours(session, tenant_id, 5, time(18), time(2, 30))
     status = get_service_status(session, tenant_id, now=_utc(2026, 3, 29, 0, 30))
     assert status.is_open
-    assert status.closes_at == _utc(2026, 3, 29, 1, 0)
+    assert status.closes["pickup"] == _utc(2026, 3, 29, 1, 0)
     assert not get_service_status(
         session, tenant_id, now=_utc(2026, 3, 29, 1, 0)
     ).is_open
