@@ -56,7 +56,7 @@ def _gh(check_runs, workflow_runs=WORKFLOWS, statuses=(), head=HEAD):
         f"{R}/actions/runs?head_sha={head}&per_page=100&page=1": {
             "workflow_runs": list(workflow_runs)
         },
-        f"{R}/commits/{head}/status": {"statuses": list(statuses)},
+        f"{R}/commits/{head}/status?per_page=100&page=1": {"statuses": list(statuses)},
     }
 
     def gh(path):
@@ -210,3 +210,18 @@ def test_gh_output_is_read_as_utf8(monkeypatch):
 
     assert pr_checks.gh_api("repos/x/pulls/1") == body
     assert seen["encoding"] == "utf-8"
+
+
+def test_a_legacy_status_on_the_second_page_counts(capsys):
+    """Codex on #1277: the combined status pages its statuses, 30 by default."""
+    ok = [{"context": f"ci/{i}", "state": "success"} for i in range(100)]
+    late = {"context": "ci/late", "state": "failure"}
+    base = _gh([_run(41, "t", 3)], statuses=ok)
+
+    def gh(path):
+        if path == f"{R}/commits/{HEAD}/status?per_page=100&page=2":
+            return {"statuses": [late]}
+        return base(path)
+
+    assert pr_checks.main(["1268"], gh=gh) == 1
+    assert "status / ci/late: failure" in capsys.readouterr().out
