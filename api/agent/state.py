@@ -6,12 +6,14 @@ Gesprächsdauer, der Verlauf schon.
 """
 
 import json
+import re
 import uuid
 from contextlib import suppress
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
+from api.agent.consent import KeptAnswer
 from api.agent.dispatch import ToolResult
 from api.agent.guest_details import (
     clean_name,
@@ -87,6 +89,63 @@ class RemedyOffer(BaseModel):
     order: str
 
 
+# A word as it is heard, or a question mark: what a question is found by in
+# a sentence. Case and the other marks are not spoken.
+_HEARD_WORD = re.compile(r"\w+|\?")
+
+
+class KeptQuestion(BaseModel):
+    """The search's own question about which dish the guest meant ("Meinen Sie
+    Nummer S7, Sushi Lachs?"), kept with what was read once the guest heard
+    it, for the turn that answers it (#1244, step 1 of design 1+ of #1110).
+    The model reads the answer; the core reads it first and tells the model.
+    Nothing of it lets a dish into an order or takes one back: which dishes
+    may enter an order stays `known_item_ids`, the read-back stays the guard."""
+
+    # How many dishes it offers: a plain yes picks one only out of one.
+    choices: int
+    # The question as the search said it (`search._ambiguous`).
+    say: str
+    # The wish the search read next to the dish, in the guest's words.
+    wish: str | None = None
+    # The guest's sentence that led to the search.
+    said: str | None = None
+    # How the guest answered it in this turn (`consent.kept_answer`).
+    answer: KeptAnswer | None = None
+
+    def _end(self, text: str) -> tuple[list[str], int] | None:
+        """The words of `text` and where the question ends in them, its last
+        time said; None if `text` does not hold it as the search said it."""
+        want = [word for word in _HEARD_WORD.findall(self.say.lower()) if word != "?"]
+        heard = _HEARD_WORD.findall(text.lower())
+        words = [at for at, word in enumerate(heard) if word != "?"]
+        size = len(want)
+        for start in range(len(words) - size, -1, -1):
+            if size and [heard[at] for at in words[start : start + size]] == want:
+                return heard, words[start + size - 1] + 1
+        return None
+
+    def asked_in(self, text: str) -> bool:
+        """Does `text` hold the question word for word? Only the search's own
+        sentence counts: another one that names its dish may ask how many,
+        with what or whether more is wanted (#1245 review, finding 1)."""
+        return self._end(text) is not None
+
+    def heard_last(self, last_say: str | None) -> bool:
+        """Is the question what the guest heard last: in `last_say`, with
+        nothing behind it that asks? A sentence that only tells may follow,
+        as in the core's split say (#1115). After the phone line's "Sind Sie
+        noch da?" or a question talked over, the guest answers that."""
+        found = self._end(last_say or "")
+        if found is None:
+            return False
+        heard, end = found
+        rest = heard[end:]
+        while rest and rest[0] == "?":
+            rest = rest[1:]
+        return "?" not in rest
+
+
 class ConversationState(BaseModel):
     call_id: uuid.UUID
     tenant_id: uuid.UUID
@@ -121,6 +180,9 @@ class ConversationState(BaseModel):
     # until the sentence that ends the turn shows which of them were named.
     known_item_ids: set[str] = Field(default_factory=set)
     offered_items: dict[str, tuple[str, str]] = Field(default_factory=dict)
+    # The search's question about which dish was meant, from the end of the
+    # turn that asked it to the end of the turn that answers it (#1244).
+    kept_question: KeptQuestion | None = None
     # The order as it stands, lines in the form of `items` of draft_order. The
     # model writes it (`LLMTurn.cart`), the core takes it only with dishes it
     # knows (`guards.take_cart`), and it goes back with every turn: a model
@@ -283,6 +345,16 @@ class ConversationState(BaseModel):
             data["order_id"] = str(self.order_id)
         if self.allergy_said:
             data["allergy_said"] = list(self.allergy_said)
+        if (kept := self.kept_question) is not None:
+            # The question by its words, which name the dishes, never by id.
+            data["kept_question"] = {
+                "asked": kept.say,
+                **{
+                    key: value
+                    for key in ("said", "wish", "answer")
+                    if (value := getattr(kept, key)) is not None
+                },
+            }
         if self.order_note:
             data["order_note"] = self.order_note
         if self.table_note:
@@ -609,6 +681,7 @@ def order_dropped(state: ConversationState) -> None:
     _drop_readback(state, "draft_order")
     state.cart = []
     state.order_note = None
+    state.kept_question = None
 
 
 def order_corrected(state: ConversationState) -> None:
@@ -752,6 +825,9 @@ def _to_read_out(state: ConversationState, result: ToolResult) -> None:
     the draft before it does not count for this one."""
     state.readback = result.data.get("readback")
     state.readback_heard = False
+    # The draft read out is what the guest answers next, not a question
+    # before it (#1114; #1245 review, finding 15).
+    state.kept_question = None
 
 
 def _note_search(state: ConversationState, data: dict[str, Any]) -> None:
@@ -793,6 +869,39 @@ def _note_search(state: ConversationState, data: dict[str, Any]) -> None:
                     str(h.get("number") or ""),
                     str(h.get("name") or ""),
                 )
+
+
+def search_question(result: ToolResult, said: str | None) -> KeptQuestion | None:
+    """The question a `search_menu` result asks about which dish was meant
+    (#1244): its one unclear part, with the dishes it offers, its wish and
+    the guest's sentence. None for a clear result, a failed one, or one with
+    two unclear parts: one question for a whole sentence is step 3's. Kept
+    only once the turn ends with it said (`loop._keep_question`)."""
+    if not result.ok:
+        return None
+    data = result.data
+    parts = (
+        [part for part in data.get("positions") or [] if part.get("ok")]
+        if data.get("match_type") == "positions"
+        else [{**data, "say": result.say}]
+    )
+    unclear = [
+        part
+        for part in parts
+        if part.get("match_type") == "ambiguous"
+        and part.get("results")
+        and part.get("say")
+    ]
+    if len(unclear) != 1:
+        return None
+    part = unclear[0]
+    wish = part.get("wish")
+    return KeptQuestion(
+        choices=len(part["results"]),
+        say=part["say"],
+        wish=wish.get("text") if isinstance(wish, dict) else None,
+        said=said,
+    )
 
 
 def _seen(hit: dict[str, Any]) -> dict[str, Any]:

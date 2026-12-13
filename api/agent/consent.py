@@ -39,6 +39,7 @@ import re
 import unicodedata
 from collections.abc import Callable
 from itertools import pairwise
+from typing import Literal
 
 from api.domain.calls.consent import Answer
 from api.domain.ordering.readback import states_the_time
@@ -444,6 +445,65 @@ _NO = frozenset({"nein", "nee", "ne", "nö", "noe"})
 # "Lieber nicht", "Nein, bitte nicht", "Nicht nötig". "doch" is no part of a
 # no: "Nein, doch" takes it back.
 _NO_FILLER = (_FILLER - {"doch"}) | {"lieber", "besser", "nicht", "nötig", "noetig"}
+
+
+# The answer to the search's question about which dish was meant (#1244). Its
+# yes words are not those of a read-back: "Passt so", "Stimmt so" and "Danke"
+# close a read-back and decline an offer (#1110 item 47a), so behind this
+# question they decide nothing. "Gerne" alone is a yes here: the guest is
+# asked, and "Ich hätte gerne ..." holds more words.
+_KEPT_YES = frozenset(
+    {"ja", "jawohl", "jo", "jup", "jupp", "jep", "jap", "japp"}
+    | {"genau", "richtig", "korrekt", "exakt", "gern", "gerne"}
+)
+# No "ne": in speech it is mostly the short "eine" ("Ne Ente bitte").
+_KEPT_NO = frozenset({"nein", "nee", "nö", "noe"})
+# What a plain yes may carry ("Ja bitte", "Ja, die").
+_KEPT_POLITE = frozenset(
+    {"bitte", "danke", "dankeschön", "dankeschoen", "vielen", "dank"}
+    | {"das", "die", "den", "der"}
+)
+# What a plain no may carry besides. Narrower than `_NO_FILLER`: "Nein, gut
+# so" says more than a no. Never part of a yes: "Ja, lieber nicht" declines.
+_KEPT_FILLER = _KEPT_POLITE | {"lieber", "nicht"}
+# Sounds in front of the answer ("Ach nein", "Äh, ja"), as
+# `escalation._AROUND` reads them around a decline. Not "na": "Na ja" doubts.
+_KEPT_SOUNDS = frozenset({"ach", "oh", "also", "äh", "ähm", "aeh", "hm", "hmm"})
+KeptAnswer = Literal["yes", "no", "correction"]
+
+
+def kept_answer(text: str, choices: int) -> KeptAnswer | None:
+    """The guest's answer to the search's question about `choices` dishes,
+    None for any other sentence: the model reads that one as it is. Nothing
+    hangs on it but what the model is told (#1244).
+
+    - yes: a yes word and at most "bitte" or "danke"; only to a question
+      about one dish.
+    - no: a no word first and nothing but filler ("Nein danke", "Nee, lieber
+      nicht").
+    - correction: a no word first, then something else ("Nein, die 17").
+
+    A sound in front counts for nothing. A question asked back, a no taken
+    back ("Nein, doch") or a yes behind the no is none of them."""
+    lowered = _lowered(text)
+    if "?" in lowered:
+        return None
+    words = _WORD.findall(lowered)
+    while words and words[0] in _KEPT_SOUNDS:
+        words.pop(0)
+    if not words:
+        return None
+    digits = any(char.isdigit() for char in lowered)
+    if words[0] not in _KEPT_NO:
+        plain = not digits and all(w in _KEPT_YES or w in _KEPT_POLITE for w in words)
+        yes = choices == 1 and plain and any(w in _KEPT_YES for w in words)
+        return "yes" if yes and not asks(" ".join(words)) else None
+    rest = words[1:]
+    if "doch" in rest or _KEPT_YES & set(rest) or asks(" ".join(rest)):
+        return None
+    if not digits and all(w in _KEPT_NO or w in _KEPT_FILLER for w in rest):
+        return "no"
+    return "correction"
 
 
 def consent_answer(

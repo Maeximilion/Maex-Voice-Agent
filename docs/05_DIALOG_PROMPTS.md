@@ -644,6 +644,28 @@ transcript:
   when `service` is missing, again on a question about closing time or waiting time (the
   state keeps only the flags, Codex PR #291), and not for a table: `check_slot` knows
   the opening hours.
+- `kept_question`: `{"asked": "Meinen Sie Nummer S7, Sushi Lachs?", "said": "…", "wish": "…",
+  "answer": "yes"}` for the one turn that answers the search's own question about which dish
+  was meant (#1244, step 1 of design 1+ of #1110; `state.KeptQuestion`). It is kept when the
+  model's sentence that ends a turn holds that question word for word (case and marks aside),
+  as `search._ambiguous` said it and the prompt asks the model to speak it; another sentence
+  that names the dish (how many, with what, more?) is no such question, and a turn with two
+  unclear searches or an allergy in the guest's sentence keeps none (one question for both is
+  step 3's). `asked` is the question, whose words name the dishes, never an id; `said` the
+  guest's sentence that led to the search; `wish` what the search read next to the dish. The
+  core reads the guest's next sentence before the model (`consent.kept_answer`), only when the
+  question is what they heard last, with nothing behind it that asks: `yes` is a plain yes
+  ("Ja", "Gerne", "Genau") to a question about one dish, never "Passt so", "Stimmt so" or
+  "Danke", which close a read-back and decline an offer (#1110 item 47a); `no` ("Nein danke",
+  "Ach nein") and `correction` ("Nein, die 23"). Anything else has no `answer`: a yes to two
+  dishes, a question asked back, a no taken back ("Nein, doch"). The answer tells the model
+  and nothing more: it takes no dish back, so which dishes an order may carry is still
+  `known_item_ids`, and the read-back with its yes stays the guard. The question is over at
+  the end of the turn that answers it; asked again word for word after a turn without an
+  answer (the phone line's "Sind Sie noch da?", the recording notice, a question talked over),
+  it is kept again, but never once answered. An allergy said into it, on any path, a
+  read-back and a cancelled order end it. It is no progress on the understanding ladder (§2):
+  a guest who gives an answer gives a dish to the order or to the next search.
 
 **Answer format of the own core (T-2.4)** — a real model behind `agent/llm.py` gets the
 system prompt, the compact state and one input per call, never a transcript. It answers
