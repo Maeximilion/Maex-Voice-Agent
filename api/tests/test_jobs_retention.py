@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from api.config import Settings, settings
 from api.domain.calls import recordings
-from api.jobs.retention import MIGRATION_CLOSED, purge
+from api.jobs.retention import MIGRATION_CLOSED, STEP_FAILED, purge
 from api.models import (
     Address,
     AuditLog,
@@ -1140,6 +1140,12 @@ def test_one_failing_period_does_not_stop_the_others(session, tenant_id, caplog)
     assert [r.extra["step"] for r in failed] == by_zone
     passes = [r for r in caplog.records if r.getMessage() == "Retention pass"]
     assert passes[-1].extra["failed"] == by_zone
+    # The monitor's alarm reads this (repo audit of 13.12.2026, failure-1).
+    assert session.execute(
+        select(AuditLog.tenant_id, AuditLog.at, AuditLog.payload).where(
+            AuditLog.action == STEP_FAILED
+        )
+    ).all() == [(tenant_id, NOW, {"steps": by_zone})]
 
 
 def test_cold_path_runs_the_job_in_its_own_loop(migrated_db_url, session, tenant_id):
