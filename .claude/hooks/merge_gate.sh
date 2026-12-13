@@ -147,16 +147,15 @@ pages() {
 # A check that ran twice on one head counts by its newest run, the one with the higher id: a
 # cancelled run can finish after the run that replaced it, and a queued rerun is newer than
 # both. A check is keyed by its workflow and job name, by its app and name outside Actions.
-# The combined status lists the newest status per context already.
+# The combined status lists the newest status per context already, 30 to a page by default.
 runs=$(pages "repos/{owner}/{repo}/commits/$head/check-runs?filter=all" .check_runs \
   '{id, name, status, conclusion, suite: .check_suite.id, app: .app.slug}') ||
   block "- the check runs could not be read: $runs"
 flows=$(pages "repos/{owner}/{repo}/actions/runs?head_sha=$head" .workflow_runs \
   '{flow: .name, suite: .check_suite_id}') ||
   block "- the workflow runs could not be read: $flows"
-statuses=$(gh api "repos/{owner}/{repo}/commits/$head/status" 2>&1) ||
+statuses=$(pages "repos/{owner}/{repo}/commits/$head/status" .statuses '{context, state}') ||
   block "- the commit statuses could not be read: $statuses"
-statuses=$(jq -c '.statuses[] | {context, state}' <<<"$statuses")
 checks=$(jq -rs '(map(select(.flow)) | map({key: "\(.suite)", value: .flow}) | from_entries) as $flow
   | [(map(select(.id)) | map(.key = "\($flow["\(.suite)"] // .app // "app") / \(.name)")
       | group_by(.key) | map(max_by(.id))[]

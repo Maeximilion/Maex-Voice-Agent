@@ -83,7 +83,7 @@ for a; do case $a in repos/*) path=$a ;; esac; done
 case $path in
   */check-runs*) f=check-runs ;;
   */actions/runs*) f=runs ;;
-  */status) f=status ;;
+  */status | */status?*) f=status ;;
   */comments* | */timeline*) f=comments ;;
   */pulls/*) f=pr ;;
   *) echo "unexpected gh $*" >&2; exit 1 ;;
@@ -415,6 +415,18 @@ def test_a_listing_past_ten_full_pages_blocks(gate):
     done = gate.run()
     assert done.returncode == 2
     assert "comments could not be read: more than 1000 items" in done.stderr
+
+
+def test_a_failed_status_on_the_second_page_blocks(gate):
+    """Codex on #1277: the combined status lists 30 contexts to a page by default,
+    so the gate reads its statuses page by page as well."""
+    ok = [{"context": f"ci/{i}", "state": "success"} for i in range(100)]
+    gate.pr(statuses=ok)
+    page_two = {"statuses": [{"context": "ci/late", "state": "failure"}]}
+    (gate.asked.parent / "status.2.json").write_text(json.dumps(page_two), "utf-8")
+    done = gate.run()
+    assert done.returncode == 2
+    assert "ci/late: failure" in done.stderr
 
 
 def test_a_failed_read_blocks(gate):

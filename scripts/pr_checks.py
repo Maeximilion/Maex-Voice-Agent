@@ -65,8 +65,9 @@ def _pages(gh: Gh, path: str, key: str) -> list[dict[str, Any]]:
     """Every item under `key`, page by page: `--paginate` can stop after the
     first page without an error behind the cloud proxy."""
     items: list[dict[str, Any]] = []
+    sep = "&" if "?" in path else "?"
     for page in range(1, 11):
-        batch = gh(f"{path}&per_page=100&page={page}")[key]
+        batch = gh(f"{path}{sep}per_page=100&page={page}")[key]
         items.extend(batch)
         if len(batch) < 100:
             break
@@ -128,7 +129,8 @@ def look(pr: int, gh: Gh = gh_api) -> tuple[str, str, str, list[str]]:
         gh, f"{REPO}/commits/{head}/check-runs?filter=all", "check_runs"
     )
     workflow_runs = _pages(gh, f"{REPO}/actions/runs?head_sha={head}", "workflow_runs")
-    statuses = gh(f"{REPO}/commits/{head}/status")["statuses"]
+    # The combined status pages its statuses too, 30 by default.
+    statuses = _pages(gh, f"{REPO}/commits/{head}/status", "statuses")
     checks = latest(check_runs, workflow_runs, statuses)
     state, failed = summarize(checks)
     counts: dict[str, int] = {}
