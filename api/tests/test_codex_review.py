@@ -371,3 +371,99 @@ def test_threads_are_read_over_every_page(monkeypatch):
     assert (
         "after: $endCursor" in query and "pageInfo { hasNextPage endCursor }" in query
     )
+
+
+def _gh_stub(graphql_error: str | None, rest: dict[str, list] | None):
+    """A subprocess.run stand-in: GraphQL fails with `graphql_error` (or answers
+    nothing), REST paths answer from `rest` one item per line (gh's --jq), a path
+    missing there fails like a 404."""
+    seen: list[str] = []
+
+    def run(args, **kwargs):
+        class Done:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        done = Done()
+        if args[2] == "graphql":
+            seen.append("graphql")
+            if graphql_error:
+                done.returncode, done.stderr = 1, graphql_error
+            return done
+        path = next(a for a in args[2:] if a.startswith("repos/"))
+        seen.append(path)
+        if rest is None or path not in rest:
+            done.returncode, done.stderr = 1, f"gh: Not Found (HTTP 404) {path}"
+        else:
+            done.stdout = "".join(json.dumps(item) + "\n" for item in rest[path])
+        return done
+
+    return run, seen
+
+
+def _rest_comment(cid: int, login: str, review: int, body: str = "x") -> dict:
+    return {
+        "id": cid,
+        "user": {"login": login},
+        "path": "api/agent/state.py",
+        "line": None,
+        "original_line": 12,
+        "body": body,
+        "pull_request_review_id": review,
+    }
+
+
+def test_threads_fall_back_to_rest_when_graphql_is_refused(monkeypatch):
+    """Cloud sessions refuse GraphQL (403); their proxy serves the thread state
+    over REST. Only unresolved threads that Codex opened count, each as its first
+    comment in the GraphQL shape, review id included so `look` can tell new ones."""
+    rest = {
+        "repos/{owner}/{repo}/pulls/1267/comments?per_page=100": [
+            _rest_comment(11, "chatgpt-codex-connector[bot]", 900, "P1 open"),
+            _rest_comment(12, "Maeximilion", 901, "answer"),
+            _rest_comment(21, "chatgpt-codex-connector[bot]", 800),
+            _rest_comment(31, "Maeximilion", 902),
+        ],
+        "repos/{owner}/{repo}/pulls/1267/ccr/review_threads": [
+            {"resolved": False, "outdated": False, "comment_ids": [11, 12]},
+            {"resolved": True, "outdated": True, "comment_ids": [21]},
+            {"resolved": False, "outdated": False, "comment_ids": [31]},
+            {"resolved": False, "outdated": False, "comment_ids": [99]},
+        ],
+    }
+    run, seen = _gh_stub("GitHub GraphQL is not available (HTTP 403)", rest)
+    monkeypatch.setattr(codex_review.subprocess, "run", run)
+
+    found = codex_review.gh_threads(1267)
+
+    assert seen[0] == "graphql"
+    assert found == [
+        {
+            "databaseId": 11,
+            "path": "api/agent/state.py",
+            "line": None,
+            "originalLine": 12,
+            "body": "P1 open",
+            "author": {"login": "chatgpt-codex-connector"},
+            "pullRequestReview": {"databaseId": 900},
+        }
+    ]
+
+
+def test_graphql_that_works_is_not_followed_by_rest(monkeypatch):
+    run, seen = _gh_stub(None, None)
+    monkeypatch.setattr(codex_review.subprocess, "run", run)
+
+    assert codex_review.gh_threads(1267) == []
+    assert seen == ["graphql"]
+
+
+def test_both_thread_sources_failing_exits_4_with_both_reasons(capsys, monkeypatch):
+    run, _ = _gh_stub("GraphQL refused (HTTP 403)", None)
+    monkeypatch.setattr(codex_review.subprocess, "run", run)
+    gh = _gh(_summary(HEAD, "completed", True), [_review(HEAD)])
+
+    assert codex_review.main(["371"], gh=gh) == 4
+    err = capsys.readouterr().err
+    assert "GraphQL refused" in err and "REST fallback" in err and "404" in err

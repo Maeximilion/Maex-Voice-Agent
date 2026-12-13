@@ -9,7 +9,8 @@
 Prints one line, `codex <head>: <state>`, plus the unresolved findings when
 there are any. Exit 0 clean, 1 findings, 2 not done yet (running, or no review
 of this head started), 3 stalled, 4 an API call failed. Needs an authenticated
-`gh`, stdlib only.
+`gh`, stdlib only. The review threads come over GraphQL; where Claude Code's
+cloud sessions refuse GraphQL, over the REST route their proxy serves.
 
 Codex starts by itself on "PR opened" and on every push ("New commits") and is
 done in 4 to 8 minutes, so `@codex review` after a push only duplicates it. A
@@ -61,7 +62,8 @@ EXIT = {
     "stalled": 3,
     "declined": 3,
 }
-# Unresolved review threads, first comment each (REST cannot tell resolved).
+# Unresolved review threads, first comment each (plain REST cannot tell
+# resolved; the cloud proxy's `ccr/review_threads` can, see `_rest_threads`).
 THREADS = """
 query($owner: String!, $name: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
@@ -113,8 +115,8 @@ def gh_api(path: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in res.stdout.splitlines() if line.strip()]
 
 
-def gh_threads(pr: int) -> list[dict[str, Any]]:
-    """The first comment of every unresolved review thread by Codex, over all
+def _graphql_threads(pr: int) -> list[dict[str, Any]]:
+    """Every review thread over GraphQL, each with its first comment, over all
     pages: past the first 100 threads a new finding must not go unseen (Codex
     PR #373)."""
     res = subprocess.run(
@@ -140,7 +142,54 @@ def gh_threads(pr: int) -> list[dict[str, Any]]:
     )
     if res.returncode != 0:
         raise GhError(res.stderr.strip() or f"gh api graphql exited {res.returncode}")
-    nodes = [json.loads(line) for line in res.stdout.splitlines() if line.strip()]
+    return [json.loads(line) for line in res.stdout.splitlines() if line.strip()]
+
+
+def _rest_threads(pr: int, gh: Gh = gh_api) -> list[dict[str, Any]]:
+    """The same threads in the same shape without GraphQL, which Claude Code's
+    cloud sessions refuse: their proxy serves `ccr/review_threads` (resolved
+    state and comment ids per thread), and the review comments carry author,
+    place, text and review id. That route exists only behind the proxy, so it
+    is the fallback, not the first try."""
+    by_id = {c["id"]: c for c in gh(f"{REPO}/pulls/{pr}/comments?per_page=100")}
+    nodes = []
+    for thread in gh(f"{REPO}/pulls/{pr}/ccr/review_threads"):
+        ids = thread.get("comment_ids") or []
+        first = by_id.get(ids[0]) if ids else None
+        comments = []
+        if first is not None:
+            comments.append(
+                {
+                    "databaseId": first["id"],
+                    "path": first.get("path"),
+                    "line": first.get("line"),
+                    "originalLine": first.get("original_line"),
+                    "body": first.get("body", ""),
+                    # GraphQL names a bot without the "[bot]" REST adds.
+                    "author": {"login": first["user"]["login"].removesuffix("[bot]")},
+                    "pullRequestReview": {
+                        "databaseId": first.get("pull_request_review_id")
+                    },
+                }
+            )
+        nodes.append(
+            {"isResolved": thread["resolved"], "comments": {"nodes": comments}}
+        )
+    return nodes
+
+
+def gh_threads(pr: int) -> list[dict[str, Any]]:
+    """The first comment of every unresolved review thread by Codex: GraphQL
+    first (it works wherever gh is logged in), REST when GraphQL is refused."""
+    try:
+        nodes = _graphql_threads(pr)
+    except GhError as graphql_error:
+        try:
+            nodes = _rest_threads(pr)
+        except GhError as rest_error:
+            raise GhError(
+                f"{graphql_error}; REST fallback: {rest_error}"
+            ) from rest_error
     return [
         t["comments"]["nodes"][0]
         for t in nodes
