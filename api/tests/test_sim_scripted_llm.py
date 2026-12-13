@@ -18,6 +18,7 @@ from api.agent.guards import HINT_GUEST_NAME, HINT_GUEST_PHONE, HINT_PARTY_SIZE
 from api.core.errors import SAY_ON_FAILURE
 from sim.scripted_llm import (
     _PRICE_QUESTION,
+    CLOSE_ANSWERS,
     GREETING,
     QUESTIONS,
     SAY_ASK_AGAIN,
@@ -633,3 +634,83 @@ def test_a_close_question_for_a_closed_service_promises_no_time(llm):
     )
     assert turn.say is not None and turn.say.endswith(SAY_CLOSED_NOW)
     assert "Uhr" not in turn.say
+
+
+def _close_turn(llm, question, closes, say=None, state=None):
+    state = state if state is not None else dict(START)
+    first = llm.next_turn("", state, question)
+    assert first.tool_call is not None and first.tool_call.name == "get_service_status"
+    result = tool_result("get_service_status", data={"closes": closes}, say=say)
+    return first, llm.next_turn("", state, result)
+
+
+def test_an_order_question_names_the_order_services_not_the_tables(llm):
+    """Review of #1271: "bis wann bestellen" is the end of ordering (#1255),
+    not dine-in's 23:00."""
+    _, turn = _close_turn(
+        llm,
+        "Bis wann kann ich heute noch bestellen?",
+        {
+            "dinein": "2026-09-15T23:00+02:00",
+            "pickup": "2026-09-15T21:30+02:00",
+            "delivery": "2026-09-15T22:00+02:00",
+        },
+    )
+    assert "21:30 Uhr" in turn.say and "22 Uhr" in turn.say
+    assert "23 Uhr" not in turn.say
+
+
+def test_open_question_with_the_tables_closed_names_pickup_and_delivery(llm):
+    """Dine-in over, pickup and delivery still on: the restaurant is open."""
+    _, turn = _close_turn(
+        llm,
+        "Bis wann haben Sie heute offen?",
+        {"dinein": None, "pickup": "2026-09-15T22:00+02:00", "delivery": None},
+    )
+    assert turn.say.endswith("Abholen können Sie heute bis 22 Uhr.")
+
+
+def test_a_close_question_between_two_windows_reads_the_status_sentence(llm):
+    """15:00, lunch over, dinner from 17:00: the core's sentence names the
+    next opening, the stand-in must not end the day."""
+    reopens = "Wir haben gerade geschlossen. Wir öffnen wieder heute um 17 Uhr."
+    _, turn = _close_turn(
+        llm,
+        "Bis wann haben Sie heute offen?",
+        {"dinein": None, "pickup": None, "delivery": None},
+        say=reopens,
+    )
+    assert turn.say.endswith(reopens)
+
+
+def test_a_close_question_keeps_the_details_said_with_it(llm):
+    """The table details in the same sentence reach the state."""
+    first, _ = _close_turn(
+        llm,
+        "Einen Tisch fuer vier Personen morgen um 19 Uhr. Bis wann haben Sie offen?",
+        {"dinein": "2026-09-15T23:00+02:00", "pickup": None, "delivery": None},
+    )
+    assert (first.state_patch or {}).get("party_size") == 4
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Ich moechte die 23 zum Abholen, bis wann ist das fertig?",
+        "Bis wann wird das geliefert?",
+    ],
+)
+def test_bis_wann_about_an_order_is_no_close_question(llm, sentence):
+    turn = llm.next_turn("", dict(START), sentence)
+    turn = llm.next_turn(
+        "", dict(START), tool_result("get_service_status", data={"closes": {}})
+    )
+    said = turn.say or ""
+    assert SAY_CLOSED_NOW not in said
+    assert not any(a.split("{}")[0] in said for a in CLOSE_ANSWERS.values())
+
+
+def test_a_read_back_waits_for_its_yes_before_a_close_question(llm):
+    state = {**START, "stage": "readback_pending"}
+    turn = llm.next_turn("", state, "Ja, passt. Bis wann haben Sie eigentlich offen?")
+    assert turn.tool_call is None or turn.tool_call.name != "get_service_status"

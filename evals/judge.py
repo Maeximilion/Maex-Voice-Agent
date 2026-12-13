@@ -153,11 +153,15 @@ class CaseError(ValueError):
 
 
 def _window(value: object) -> bool:
-    """A pair of clock times "HH:MM", as `hours` gives a window."""
+    """A pair of clock times "HH:MM", as `hours` gives a window. Read back as
+    written: `fromisoformat` also takes "17", "21:30Z" and, from 3.14, "24:00"."""
     if not (isinstance(value, list) and len(value) == 2):
         return False
     try:
-        return all(isinstance(t, str) and time.fromisoformat(t) for t in value)
+        return all(
+            isinstance(t, str) and time.fromisoformat(t).strftime("%H:%M") == t
+            for t in value
+        )
     except ValueError:
         return False
 

@@ -442,6 +442,9 @@ def test_main_records_into_the_stack_database(monkeypatch, given, sha):
                 {"pickup": ["17:00", "21:30"]},
                 {"pickup": [["17:00"]]},
                 {"pickup": [["17 Uhr", "21:30"]]},
+                {"pickup": [["17", "21:30"]]},
+                {"pickup": [["17:00", "21:30Z"]]},
+                {"pickup": [["17:00", "24:00"]]},
                 [["17:00", "21:30"]],
             )
         ),

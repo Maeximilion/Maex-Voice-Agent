@@ -311,6 +311,31 @@ def test_each_service_names_its_own_close(session, tenant_id):
         berlin(MONTAG, 22, 15).astimezone(UTC),
     )
 
+    # Only the tables left: open, and no order service names a close.
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 22, 20))
+    assert status.is_open is True and status.delivery_enabled is False
+    assert _closes(status) == (berlin(MONTAG, 23).astimezone(UTC), None, None)
+
+
+def test_open_for_orders_while_the_tables_are_closed(session, tenant_id):
+    """Review of #1271: dine-in ends at 21:00, pickup runs to 22:00. Open,
+    with no dine-in close; tools_v3 sends "bis wann offen" to pickup and
+    delivery then, or a guest would hear closed while orders are taken."""
+    session.add_all(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=0,
+            opens_at=time(17),
+            closes_at=closes,
+            service=service,
+        )
+        for service, closes in (("dinein", time(21)), ("pickup", time(22)))
+    )
+    session.commit()
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 21, 30))
+    assert status.is_open is True and status.pickup_enabled is True
+    assert _closes(status) == (None, berlin(MONTAG, 22).astimezone(UTC), None)
+
 
 def test_a_switched_off_service_names_no_close(session, tenant_id):
     """Pickup paused by the team while its hours run: no close to promise,
