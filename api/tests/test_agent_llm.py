@@ -178,6 +178,27 @@ def test_parse_turn_takes_a_tool_call_without_args():
     )
 
 
+@pytest.mark.parametrize("blank", ['""', '"  "'])
+def test_parse_turn_takes_blank_args_and_slots_as_absent(blank):
+    """A model that fills every unused field with "" must not end the call:
+    args and slots count a blank string as absent, like tool and say do
+    (repo audit 13.12.2026, agent-1)."""
+    turn = parse_turn(
+        '{"say": "Für wie viele Personen?", "tool": "", '
+        f'"args": {blank}, "slots": {blank}, "not_understood": ""}}'
+    )
+
+    assert turn.say == "Für wie viele Personen?"
+    assert turn.tool_call is None
+    assert turn.state_patch is None
+
+
+def test_parse_turn_takes_a_tool_call_with_blank_args():
+    turn = parse_turn('{"tool": "get_service_status", "args": ""}')
+
+    assert turn.tool_call == ToolCall(name="get_service_status")
+
+
 @pytest.mark.parametrize(
     "content",
     [
