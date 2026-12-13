@@ -47,7 +47,7 @@ OPEN_NOW = datetime(2026, 9, 15, 18, 0, tzinfo=BERLIN)  # the team answers
 CLOSED = datetime(2026, 9, 15, 8, 0, tzinfo=BERLIN)  # nobody answers
 CALLER = "+4972215551234"
 # Invented for these tests, no rule of any restaurant.
-OFFER = "Testangebot, stimmt das so für Sie?"
+OFFER = "Testangebot, möchten Sie das?"
 GRANTED = "Testzusage."
 COMPLAINT = "Ich bin unzufrieden, das Essen war kalt."
 # The caller's order the complaint is about, an hour before the earliest call.
@@ -549,6 +549,70 @@ def test_anything_but_a_plain_yes_goes_to_the_team(session, tenant_id, state, an
     assert_went_to_the_team(result, session, state)
 
 
+@pytest.mark.parametrize(
+    "answer", ["Ja", "Ja, gerne", "Gerne", "Genau", "Ja bitte", "Danke, ja"]
+)
+def test_a_plain_yes_books_the_remedy(session, tenant_id, state, answer):
+    rule(session, tenant_id)
+    agent = loop(session)
+    agent.run_turn(state, COMPLAINT)
+
+    result = agent.run_turn(state, answer)
+
+    assert result.say == [GRANTED]
+    assert len(booked(session)) == 1
+
+
+# Behind "... Möchten Sie das?" these words decline or say nothing: "Danke,
+# passt so." means "no need" (#1248). The read-back's yes (`is_yes`) takes all
+# but "Danke" as assent. A sound in front hedges (G0 review #1130 finding 7),
+# an article was cut off before its noun: the yes to a dish lets both pass.
+DECLINES = [
+    "Danke, passt so.",
+    "Stimmt so.",
+    "Passt so",
+    "Danke",
+    "Okay",
+    "Ach ja",
+    "Oh ja",
+    "Äh, ja",
+    "Ach genau",
+    "Ja, die",
+    "Ja, das",
+]
+
+
+@pytest.mark.parametrize("answer", DECLINES)
+def test_what_closes_a_read_back_books_no_remedy(session, tenant_id, state, answer):
+    rule(session, tenant_id)
+    agent = loop(session)
+    agent.run_turn(state, COMPLAINT)
+
+    result = agent.run_turn(state, answer)
+
+    assert result.say == [SAY_ESCALATION]
+    assert_went_to_the_team(result, session, state)
+
+
+@pytest.mark.parametrize("answer", DECLINES)
+def test_what_closes_a_read_back_leaves_the_offer_on_the_card(
+    session, tenant_id, state, answer
+):
+    rule(session, tenant_id)
+    agent = loop(session, now=CLOSED)
+    agent.run_turn(state, COMPLAINT)
+
+    agent.run_turn(state, answer)
+
+    card = cards(session, state)[0]
+    assert card.summary.startswith("Kunde hat sich beschwert, Angebot nicht gebucht:")
+    assert "Testregel" in card.summary
+    assert "3 Euro 45" in card.summary
+    assert answer in card.summary
+    assert "Gast hat zugestimmt" not in card.summary
+    assert booked(session) == []
+
+
 def test_a_declined_offer_reaches_the_team_with_what_was_offered(
     session, tenant_id, state
 ):
@@ -586,7 +650,7 @@ def test_an_allergy_named_in_the_answer_stays_off_the_card(session, tenant_id, s
 
 
 def test_a_yes_with_an_allergy_marks_the_card(session, tenant_id, state):
-    """A yes with more behind it is no yes (`is_yes`): the complaint goes to
+    """A yes with more behind it is no yes (`accepts_offer`): the complaint goes to
     the team, and its card tells the team to ask about the kitchen note,
     never which allergy (L13, #940). A plain yes carries no allergy, and an
     offer is made only in a call without one (`_offer_remedy`), so the card
