@@ -28,6 +28,7 @@ from sqlalchemy import create_engine, event, select, text, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from api.agent.dispatch import ToolResult
 from api.agent.escalation import check
 from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
@@ -3435,3 +3436,82 @@ def test_an_allergy_said_into_another_protected_sentence_is_kept_without_a_turn(
     assert len(port.says("s-1")) == said
     assert state.allergy_said == ["Ich habe eine Nussallergie."]
     assert state.allergy_talk
+
+
+KEPT_QUESTION = "Meinen Sie Nummer S7, Sushi Lachs?"
+
+
+@pytest.fixture
+def unsure_search(monkeypatch):
+    """Every search is unsure and offers S7, as `search._ambiguous` asks."""
+    import api.agent.loop as loop_module
+    from api.agent import dispatch as dispatch_module
+
+    real = dispatch_module.dispatch
+
+    def dispatch(session, call_id, tenant_id, name, args, *rest, **more):
+        if name != "search_menu":
+            return real(session, call_id, tenant_id, name, args, *rest, **more)
+        hit = {"menu_item_id": "s7", "number": "S7", "name": "Sushi Lachs"}
+        return ToolResult(
+            ok=True,
+            data={"match_type": "ambiguous", "results": [{**hit, "sold_out": False}]},
+            say=KEPT_QUESTION,
+        )
+
+    monkeypatch.setattr(loop_module, "dispatch", dispatch)
+
+
+def kept_question_asked(session, tenant, port, *more):
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall(name="search_menu", args={"query": "sieben"})),
+            LLMTurn(say=KEPT_QUESTION),
+            *more,
+        ]
+    )
+    handler = handler_for(session, tenant, port, llm_factory=lambda s: llm)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "Die sieben, bitte.")
+    assert handler._live["s-1"].state.kept_question is not None
+    return handler, llm
+
+
+def test_a_no_to_the_kept_question_leaves_the_next_sentence_open(
+    session, tenant, unsure_search
+):
+    """Finding 12 of the deep review of #1245, its regression: a no takes no
+    dish back, so the agent's next sentence names no dish anew and the guest
+    may talk over it, as over any other (#1244)."""
+    port = FakeTelephony()
+    again = "Welches Gericht darf es sein?"
+    handler, _ = kept_question_asked(session, tenant, port, LLMTurn(say=again))
+
+    handler.on_user_turn("s-1", "Nein.")
+
+    assert port.says("s-1")[-1] == again
+    assert again in port.interruptible("s-1")
+
+
+def test_a_kept_question_outlives_are_you_still_there(session, tenant, unsure_search):
+    """#1110 item 47a, 4: the guest says nothing after the question and
+    answers "Sind Sie noch da?" with "Ja". The question stays kept, and that
+    "Ja" chooses no dish: the model gets it without an answer, asks again,
+    and the yes to that counts."""
+    port = FakeTelephony()
+    handler, llm = kept_question_asked(
+        session, tenant, port, LLMTurn(say=KEPT_QUESTION), LLMTurn(say="Gerne.")
+    )
+
+    handler.on_silence("s-1")
+    handler.on_user_turn("s-1", "Ja")
+
+    assert port.says("s-1")[-2] == STILL_THERE[0]
+    sent = llm.calls[-1][1]["kept_question"]
+    assert sent["asked"] == KEPT_QUESTION
+    assert "answer" not in sent
+
+    handler.on_user_turn("s-1", "Ja")
+
+    assert llm.calls[-1][1]["kept_question"]["answer"] == "yes"

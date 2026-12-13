@@ -644,6 +644,34 @@ transcript:
   when `service` is missing, again on a question about closing time or waiting time (the
   state keeps only the flags, Codex PR #291), and not for a table: `check_slot` knows
   the opening hours.
+- `kept_question`: `{"asked": "Meinen Sie Nummer S7, Sushi Lachs?", "guest_said": "…", "wish":
+  "…", "answer": "yes"}` for the one turn that answers the search's own question about which
+  dish was meant (#1244, step 1 of design 1+ of #1110; `state.KeptQuestion`). It is kept when
+  the model's sentence that ends a turn holds that question word for word (case, commas and
+  Unicode form aside, closed by its own question mark), as `search._ambiguous` said it and the prompt asks the model to speak
+  it, as the one question of the sentence: sentences that tell may stand around it, another
+  question (a part not on the card, a wish's group, a second dish) may be what the guest
+  answers, and then none is kept. Another sentence that names the dish (how many, with what,
+  more?) is no such question, and a turn with two unclear searches, a refused search that asks
+  (`ok: false`), a draft that waits for its yes or an allergy in the guest's sentence keeps none (one question for a whole
+  sentence, and for a dish with an allergy, is step 3's). `asked` is the question, whose words
+  name the dishes, never an id; `guest_said` the start (at most 300 characters) of the guest's
+  sentence that led to the search; `wish` what the search read next to the dish. The core
+  reads the guest's next sentence before the model (`consent.kept_answer`), only when the
+  question was the one question of the whole sentence they heard last: `yes` is a plain yes
+  ("Ja", "Gerne", "Genau") to a question about one dish, never "Passt so", "Stimmt so" or
+  "Danke", which close a read-back and decline an offer (#1110 item 47a); `no` ("Nein danke",
+  "Ach nein", "Nein, das wars") and `correction` ("Nein, die 23", "Nein, ich hätte gerne die
+  Ente"). Anything else has no `answer`: a yes to two dishes, a question asked back (by its mark
+  or the word order `consent.asks` reads), a no taken back ("Nein, doch"). The answer tells the model
+  and nothing more: it takes no dish back, so which dishes an order may carry is still
+  `known_item_ids`, and the read-back with its yes stays the guard. The question is over at
+  the end of the turn that answers it; asked again word for word after a turn without an
+  answer (the phone line's "Sind Sie noch da?", the recording notice, a question talked over),
+  it is kept again, but never once answered; asking it so is no late read-back
+  (`guards.late_read_back`), any other question is. An allergy said into it, on any path, a
+  read-back and a cancelled order end it. It is no progress on the understanding ladder (§2):
+  a guest who gives an answer gives a dish to the order or to the next search.
 
 **Answer format of the own core (T-2.4)** — a real model behind `agent/llm.py` gets the
 system prompt, the compact state and one input per call, never a transcript. It answers

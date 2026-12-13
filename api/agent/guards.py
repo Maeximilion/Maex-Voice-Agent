@@ -1372,7 +1372,8 @@ def late_read_back(
     the loop also spares a sentence about the guest's health, `kept`),
     answers the question about a dish the domain refused as gone
     (`answers_gone_dish`: the guest may want something else for it, #1184
-    deep review), shows
+    deep review), asks the search's question about a dish again that
+    waits for its answer (`state.kept_question`, #1244), shows
     a delivery or a table the intent did not catch (an address, a stored
     customer, a party size or time, a table draft), and every call once a
     draft exists or the call is closing (`CLOSING_STAGES`).
@@ -1384,6 +1385,14 @@ def late_read_back(
         "?" not in say
         or asked_tools
         or answers_gone_dish
+        # The search's question about which dish was meant waits for its
+        # answer: asking it again is the next step (#1244; #1245 review,
+        # finding 17).
+        or (
+            state.kept_question is not None
+            and state.kept_question.answer is None
+            and state.kept_question.alone_in(say)
+        )
         or state.intent != "pickup"
         or not state.cart
         or state.readback is not None
