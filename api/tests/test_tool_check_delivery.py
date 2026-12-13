@@ -20,7 +20,7 @@ from api.domain.delivery import (
 )
 from api.main import app
 from api.models import Call, DeliveryZone
-from api.tests.conftest import p95_ms
+from api.tests.conftest import LATENZ_BUDGET_MS, p95_ms
 from scripts.seed import seed
 
 AUTH = {"Authorization": f"Bearer {settings.agent_api_token}"}
@@ -293,4 +293,5 @@ def test_the_tool_stays_in_its_budget(client, session, tenant_id):
     http, body = client
     zone(session, tenant_id)
 
-    p95_ms(lambda: http.post("/v1/tools/check_delivery", json=body, headers=AUTH))
+    p95 = p95_ms(lambda: http.post("/v1/tools/check_delivery", json=body, headers=AUTH))
+    assert p95 < LATENZ_BUDGET_MS, f"p95 {p95:.1f} ms over the budget of docs/04 §1"

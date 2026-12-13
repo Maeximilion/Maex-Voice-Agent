@@ -14,7 +14,7 @@ from api.db import get_db
 from api.domain.ordering import draft_order
 from api.domain.ordering.correction import ADDRESS_OUT_OF_ZONE, RowEdit
 from api.events.types import ORDER_CONFIRMED
-from api.gui.orders_view import ADDRESS_TAKEN
+from api.gui.orders_view import ADDRESS_TAKEN, euro
 from api.main import app
 from api.models import (
     Address,
@@ -884,3 +884,13 @@ def test_a_card_taken_after_midnight_names_its_business_day(client, db, tenant_i
 
     html = client.get("/gui/fragments/bestellungen").text
     assert "Vom 14.09., nicht als in der Kasse markiert" in html
+
+
+@pytest.mark.parametrize(
+    ("cents", "shown"),
+    [(-50, "-0,50 €"), (-150, "-1,50 €"), (5, "0,05 €"), (0, "0,00 €")],
+)
+def test_the_one_euro_formatter_keeps_the_sign_below_one_euro(cents, shown):
+    """Calls, figures and the data view share this one formatter (repo audit
+    13.12.2026): floor division printed -50 cents as "-1,50 €"."""
+    assert euro(cents) == shown

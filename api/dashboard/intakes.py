@@ -216,7 +216,8 @@ def admit(
 ) -> None:
     """Keep a received file: under the intake's row lock, so two uploads at
     once cannot pass the file cap together, and only while the intake lives.
-    A file whose row does not commit is deleted again, original or part."""
+    A file whose row fails before the commit is deleted again, original or
+    part; one whose commit raises is kept, as that row may exist."""
     final = part.with_name(str(file_id))
     try:
         locked = lock_row(db, intake.id)
@@ -254,7 +255,8 @@ def admit(
             },
             target=intake.customer_key,
         )
-        db.commit()
+        # No autoflush: a refused row must fail here, inside the cleanup.
+        db.flush()
     except BaseException:
         db.rollback()
         part.unlink(missing_ok=True)
@@ -263,6 +265,12 @@ def admit(
         for made in (folder(intake) / "out").glob(f"{file_id}*"):
             made.unlink(missing_ok=True)
         raise
+    # Outside the cleanup: a commit that raises may still have reached the
+    # server (its answer lost), and its row must not lose its file
+    # (importer.CommitOutcomeUnknownError keeps the same doubt).
+    # shortcut: a commit that truly failed leaves its file in the intake's
+    # folder until the intake goes; check the row if such orphans ever pile up.
+    db.commit()
 
 
 def _result(intake: MenuIntake, file_id: uuid.UUID) -> tuple[int | None, str | None]:

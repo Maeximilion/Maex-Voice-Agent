@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.46
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.57
 
 ---
 
@@ -174,7 +174,18 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.46 · 13.12.2026:** CI and ops fixes from the repo audit: outside-PR closer fails on a failed listing, docker-smoke runs for the sanitiser check, make fmt covers deploy/sanitiser, restore advice names voice.
+- **v3.3.57 · 13.12.2026:** CI and ops fixes from the repo audit: outside-PR closer fails on a failed listing, docker-smoke runs for the sanitiser check, make fmt covers deploy/sanitiser, restore advice names voice.
+- **v3.3.56 · 13.12.2026:** `team_missed` and the price check lock with FOR NO KEY UPDATE: a missed team leg no longer deadlocks with the call's card, and a price check no longer holds up order lines (repo audit of 13.12.2026).
+- **v3.3.55 · 13.12.2026:** An unknown tool name from the model is logged as unknown_tool in calls.tool_calls, so a guest's sentence never lands there (repo audit 13.12.2026).
+- **v3.3.54 · 13.12.2026:** Repo audit cleanup: dead settings and code deleted, one CSV writer (csv_form), one euro formatter (keeps the sign below one euro), voice no longer loads the T-10.3 kit (key_terms)
+- **v3.3.53 · 13.12.2026:** Dashboard intake upload keeps its file when the commit raises, since the row may have committed (repo audit failure-2).
+- **v3.3.52 · 13.12.2026:** Menu review: a confirmed price or surcharge edited afterwards is unconfirmed again, and a resent or stale review form confirms no open price (server side).
+- **v3.3.51 · 13.12.2026:** Eval cases refuse unknown top-level keys and a dead zone_off_after, two tool latency tests assert their budget, three no-confirm cases gained a check a do-nothing agent fails (repo audit 13.12.2026).
+- **v3.3.50 · 13.12.2026:** get_service_status closes_at names the end of ordering (pickup and delivery), dine-in only when no order service is open
+- **v3.3.49 · 13.12.2026:** An exact alias of one dish beside another dish named the same now asks which is meant (repo audit menu-1).
+- **v3.3.48 · 13.12.2026:** The model answer parser takes a blank args or slots field as absent instead of ending the call
+- **v3.3.47 · 13.12.2026:** A re-run of scripts/seed.py keeps the opening hours and capacity a tenant already has instead of replacing them with placeholders.
+- **v3.3.46 · 13.12.2026:** The tablet entry refuses a wall time the autumn clock change repeats, as the agent path does.
 - **v3.3.45 · 13.12.2026:** A failing step of the deletion job now writes an audit row and the monitor pushes "Retention step failed" to the operator once a day (repo audit of 13.12.2026, failure-1).
 - **v3.3.44 · 13.12.2026:** Revert #1245 after its deep review; redo of #1244 step 1
 - **v3.3.43 · 12.12.2026:** docs/24 sweep of 12.12.2026: every open review point checked against main by 8 checkers and 8 skeptics; repo-audit leftover (c) archived as fixed by #788 and #860, the early-echo row records its #1119 item D measurement and waits for a call log, the broken trigger cell of the allergy-before-dish row restored

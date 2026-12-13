@@ -15,7 +15,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from api.config import settings
 
@@ -202,6 +202,12 @@ class _Envelope(BaseModel):
     # (`guards.take_cart`), not treated as an outage like a broken envelope.
     cart: Any = None
     not_understood: str | None = None
+
+    @field_validator("args", "slots", mode="before")
+    @classmethod
+    def _blank_is_absent(cls, value: Any) -> Any:
+        # Only a blank string: any other shape that is no object stays an error.
+        return None if isinstance(value, str) and not value.strip() else value
 
 
 def parse_turn(content: str) -> LLMTurn:

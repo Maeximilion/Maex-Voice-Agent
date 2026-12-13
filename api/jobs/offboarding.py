@@ -32,15 +32,13 @@ Exit code: 0 written or unchanged, 1 folder refused, 2 no tenant with that key.
 """
 
 import argparse
-import csv
 import hashlib
-import io
 import json
 import os
 import re
 import sys
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -50,6 +48,7 @@ from sqlalchemy.orm import Session
 
 from api.core.time import to_local, utcnow
 from api.db import SessionLocal
+from api.domain.menu.csv_form import csv_text
 from api.domain.menu.importer import (
     ALIASES_FILE,
     ALLERGENS_FILE,
@@ -108,15 +107,6 @@ def _clock(value: datetime | None, zone: str) -> str:
     if value is None:
         return ""
     return to_local(value, zone).strftime("%Y-%m-%d %H:%M %Z")
-
-
-def _csv(header: Sequence[str], rows: Iterable[Sequence[str]]) -> str:
-    """Semicolon, as docs/14 and a German spreadsheet expect; UTF-8 without BOM."""
-    out = io.StringIO()
-    writer = csv.writer(out, delimiter=";", lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(rows)
-    return out.getvalue()
 
 
 def menu_files(session: Session, tenant_id: uuid.UUID) -> dict[str, tuple[str, int]]:
@@ -192,7 +182,7 @@ def menu_files(session: Session, tenant_id: uuid.UUID) -> dict[str, tuple[str, i
         alias_rows += [[item.number, alias] for alias in aliases.get(item.id, [])]
     return {
         MENU_FILE: (
-            _csv(
+            csv_text(
                 (
                     "number",
                     "name",
@@ -207,7 +197,7 @@ def menu_files(session: Session, tenant_id: uuid.UUID) -> dict[str, tuple[str, i
             len(menu),
         ),
         OPTIONS_FILE: (
-            _csv(
+            csv_text(
                 (
                     "number",
                     "group_name",
@@ -222,10 +212,10 @@ def menu_files(session: Session, tenant_id: uuid.UUID) -> dict[str, tuple[str, i
             len(option_rows),
         ),
         ALLERGENS_FILE: (
-            _csv(("number", "allergen_codes", "confirmed_by"), allergen_rows),
+            csv_text(("number", "allergen_codes", "confirmed_by"), allergen_rows),
             len(allergen_rows),
         ),
-        ALIASES_FILE: (_csv(("number", "alias"), alias_rows), len(alias_rows)),
+        ALIASES_FILE: (csv_text(("number", "alias"), alias_rows), len(alias_rows)),
     }
 
 
@@ -303,7 +293,7 @@ def order_files(
     ]
     return {
         ORDERS_FILE: (
-            _csv(
+            csv_text(
                 (
                     "order_id",
                     "created",
@@ -329,7 +319,7 @@ def order_files(
             len(rows),
         ),
         ORDER_ITEMS_FILE: (
-            _csv(
+            csv_text(
                 (
                     "order_id",
                     "number",
@@ -395,7 +385,7 @@ def reservation_file(
         "deleted",
         "call_id",
     )
-    return {RESERVATIONS_FILE: (_csv(header, rows), len(rows))}
+    return {RESERVATIONS_FILE: (csv_text(header, rows), len(rows))}
 
 
 def _digest(content: str) -> str:

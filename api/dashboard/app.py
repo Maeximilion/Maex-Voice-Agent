@@ -1163,6 +1163,7 @@ def _review_context(
         "warned": found,
         "unconfirmed": review.unconfirmed(draft),
         "imported": False,
+        "seen": review.seen(draft),
     }
 
 
@@ -1219,7 +1220,7 @@ def review_save(
     _checked(request, form)
     intake = _intake(db, key, intake_id)
     pages = _pages(db, intake)
-    draft = review.from_form(form, len(pages))
+    draft = review.from_form(form, len(pages), review.from_json(intake.draft))
     action = form.get("action", "save")
     said = None
     if action.startswith("add:"):
@@ -1292,7 +1293,7 @@ def review_import(
     intake = _intake(db, key, intake_id)
     stack = _stack(db, intake.customer_key)
     pages = _pages(db, intake)
-    draft = review.from_form(form, len(pages))
+    draft = review.from_form(form, len(pages), review.from_json(intake.draft))
     _store(db, intake, draft)
     if not operator.fresh(now()):
         raise _to_step_up(request, form)
