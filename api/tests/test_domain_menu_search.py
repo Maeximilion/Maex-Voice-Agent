@@ -1924,8 +1924,8 @@ def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
 
 @pytest.fixture
 def menus(session, tenant_id):
-    """Two dishes apart only by their number, the bare name an alias of the
-    first (#1272)."""
+    """Three dishes apart only by their number, the bare name an alias of the
+    first; 82 lets "Menü fünf" ask (#1272)."""
     rows = "80;Menü 1;Mittagstisch;9,50;;ja\n81;Menü 2;Mittagstisch;10,50;;ja\n82;Menü 5;Mittagstisch;11,50;;ja\n"
     plan = parse(
         {
@@ -1951,6 +1951,22 @@ def test_a_spoken_number_beside_an_alias_asks_like_the_digit(session, menus, sai
         digit.match_type,
         nummern(digit),
     )
+
+
+@pytest.mark.parametrize(
+    ("said", "parts"),
+    [
+        ("Menü zwei und Frühlingsrollen", ["Menü zwei", "Frühlingsrollen"]),
+        ("Frühlingsrollen und Menü zwei", ["Frühlingsrollen", "Menü zwei"]),
+        ("Menü 2 und Pho Bo", ["Menü 2", "Pho Bo"]),
+        ("Menü eins und Pho Bo", ["Menü eins", "Pho Bo"]),
+    ],
+)
+def test_an_alias_that_asks_stays_a_position_of_its_own(session, menus, said, parts):
+    """#1272 review: an alias piece that asks which dish ("Menü zwei") went
+    back to the whole sentence, whose name search found the other dish alone
+    and dropped the Menü without a question."""
+    assert position_parts(session, menus, said, now=NOW) == parts
 
 
 def test_a_decomposed_spoken_number_counts_in_the_alias_step(session, menus):
@@ -1991,6 +2007,8 @@ def test_the_guest_s_numbers_count_every_reading(said, numbers):
     ("name", "digits"),
     [
         ("Menü 02", {"2"}),
+        ("Menü 0", {"0"}),
+        ("Menü 00", {"0"}),
         ("Menü \uff12", {"2"}),
         ("Acht Schätze", set()),
         ("Pizza 20/5", {"20", "5"}),

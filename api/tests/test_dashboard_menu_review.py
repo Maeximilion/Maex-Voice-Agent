@@ -10,6 +10,7 @@ import pytest
 from alembic import command
 from sqlalchemy import create_engine, inspect, select
 
+from api.dashboard import app as web
 from api.dashboard import customers, review
 from api.dashboard.models import MenuIntake
 from api.domain.menu import importer
@@ -333,19 +334,24 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
 def test_rows_edited_after_the_check_are_checked_again(
     client, factors, clock, sessions, stack, volume
 ):
+    """#1288 review: a name edited after the check keeps every price tick, so
+    the changed rows refuse the import, not an open price."""
     _signed_in(client, factors, clock)
     intake = _intake(client, volume)
     draft = _confirmed(review.loaded({importer.MENU_FILE: EXTRACTED}, pages=2))
+    _post(client, intake, draft, "save")
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
         "checked": _hidden(checked.text, "checked"),
         "once": _hidden(checked.text, "once"),
     }
-    draft.items[0].price = "1,00"
+    draft.items[0].name += " Spezial"
 
     edited = _post(client, intake, draft, "import", "/import", **fields)
 
     assert edited.status_code == 409
+    assert web.MENU_CHANGED in edited.text
+    assert review.unconfirmed(review.from_json(_stored(sessions, intake).draft)) == 0
     assert len(stack) == 1
     assert _stored(sessions, intake).deleted_at is None
 
@@ -437,20 +443,29 @@ def test_a_tick_stays_with_its_dish_number_on_a_fresh_page():
             review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
             review.Item(number="13", name="Pho Ga", price="9,50", price_ok=True),
         ],
-        [review.Option("12", "Groesse", "gross", "2,00", price_ok=True)],
+        [
+            review.Option("12", "Groesse", "gross", "2,00", price_ok=True),
+            review.Option("12", "Groesse", "klein", "1,00", price_ok=True),
+            review.Option("12", "Beilage", "Reis", "1,00", price_ok=True),
+        ],
     )
     posted = review.Draft(
         [
             review.Item(number="21", name="Bun Bo Hue", price="9,50", price_ok=True),
             review.Item(number="13", name="Pho Gà", price="9,50", price_ok=True),
         ],
-        [review.Option("47", "Groesse", "gross", "2,00", price_ok=True)],
+        [
+            review.Option("47", "Groesse", "gross", "2,00", price_ok=True),
+            review.Option("12", "Extra", "klein", "1,00", price_ok=True),
+            review.Option("12", "Beilage", "Nudeln", "1,00", price_ok=True),
+        ],
     )
 
     draft = review.from_form(_fields(posted) | {"seen": review.seen(stored)}, 2, stored)
 
     assert [i.price_ok for i in draft.items] == [False, True]
-    assert [o.price_ok for o in draft.options] == [False]
+    # An option's tick confirms its surcharge for its group and name too.
+    assert [o.price_ok for o in draft.options] == [False, False, False]
 
 
 def test_a_stale_form_keeps_a_tick_only_for_the_same_row():
@@ -460,6 +475,7 @@ def test_a_stale_form_keeps_a_tick_only_for_the_same_row():
         [
             review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
             review.Item(number="13", name="Pho Ga", price="9,50", price_ok=True),
+            review.Item(number="15", name="Bun Cha", price="9,50", price_ok=True),
         ],
         [review.Option("13", "Groesse", "gross", "2,00", price_ok=True)],
     )
@@ -467,13 +483,15 @@ def test_a_stale_form_keeps_a_tick_only_for_the_same_row():
         [
             review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
             review.Item(number="14", name="Bun Bo", price="9,50", price_ok=True),
+            # Same number and price, another name: not the row the tick was for.
+            review.Item(number="15", name="Bun Rieu", price="9,50", price_ok=True),
         ],
         [review.Option("14", "Groesse", "gross", "2,00", price_ok=True)],
     )
 
     stale = review.from_form(_fields(older), 2, stored)
 
-    assert [i.price_ok for i in stale.items] == [True, False]
+    assert [i.price_ok for i in stale.items] == [True, False, False]
     assert [o.price_ok for o in stale.options] == [False]
 
 

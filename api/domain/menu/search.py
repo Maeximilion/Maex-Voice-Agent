@@ -514,9 +514,13 @@ def _position_parts(
                 # "Ist zwölf und Pho Bo": the number that went through a heard
                 # letter needs a question and is a position of its own, as the
                 # S12 said clearly would be. Kept whole, the sentence would find
-                # Pho Bo alone and drop the first dish (Codex PR #257).
+                # Pho Bo alone and drop the first dish (Codex PR #257). So is an
+                # exact alias that asks which dish ("Menü zwei und Pho Bo", #1272).
                 ref, _ = sole_item_number(piece, card)
-                if not (found.results and ref is not None and ref.heard):
+                if not found.results or not (
+                    (ref is not None and ref.heard)
+                    or _alias_items(session, tenant_id, piece)
+                ):
                     return whole(pieces[i + 1 :])
             elif i and _part_of_a_wish(
                 session,
