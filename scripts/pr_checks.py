@@ -20,7 +20,9 @@ started and the next one cancelled (`pr-title` on #1268: "title" cancelled, then
 "title" passed) leaves both runs on the head; the cancelled one is history. A
 check is keyed by its workflow and job name for GitHub Actions, by its app and
 name otherwise, so two workflows with a job of the same name (`fill`) stay
-apart. Legacy commit statuses count too, the newest per context.
+apart. Legacy commit statuses count too, the newest per context. A workflow's
+newest run on the head that is not completed counts as pending, also before
+its check runs exist; a listing of ten full pages is an error (exit 4).
 
 Needs an authenticated `gh`; stdlib only.
 """
@@ -63,15 +65,16 @@ def gh_api(path: str) -> Any:
 
 def _pages(gh: Gh, path: str, key: str) -> list[dict[str, Any]]:
     """Every item under `key`, page by page: `--paginate` can stop after the
-    first page without an error behind the cloud proxy."""
+    first page without an error behind the cloud proxy. Ten full pages fail:
+    a truncated list must not read as passed."""
     items: list[dict[str, Any]] = []
     sep = "&" if "?" in path else "?"
     for page in range(1, 11):
         batch = gh(f"{path}{sep}per_page=100&page={page}")[key]
         items.extend(batch)
         if len(batch) < 100:
-            break
-    return items
+            return items
+    raise GhError(f"more than 1000 items under {key}, read ten pages of 100")
 
 
 def latest(
@@ -96,6 +99,18 @@ def latest(
         )
         for key, run in newest.items()
     }
+    # A workflow's newest run on the head that is not completed is pending, also
+    # while its check runs do not exist yet (a rerun that is only queued).
+    newest_flow: dict[str, dict[str, Any]] = {}
+    for flow in workflow_runs:
+        if (
+            flow["name"] not in newest_flow
+            or flow["id"] > newest_flow[flow["name"]]["id"]
+        ):
+            newest_flow[flow["name"]] = flow
+    for name, flow in newest_flow.items():
+        if flow["status"] != "completed":
+            result[f"{name} / (workflow run)"] = ("pending", flow.get("html_url") or "")
     # The combined status lists the newest status per context already.
     for status in statuses:
         # States: success, pending, failure, error.
