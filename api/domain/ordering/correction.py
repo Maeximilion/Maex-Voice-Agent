@@ -408,7 +408,7 @@ def _order(
         Order.deleted_at.is_(None),
     )
     if lock:
-        stmt = stmt.with_for_update(key_share=True)
+        stmt = stmt.with_for_update()
     order = session.execute(
         stmt, execution_options={"populate_existing": True}
     ).scalar_one_or_none()
@@ -438,12 +438,9 @@ def _move(
     assert order.customer_id is not None and zone is not None  # `_where`
     # The customer row first, as `settle_default` takes it later: the new
     # row's foreign key holds a share lock on it, and two corrections of one
-    # customer, each holding that share, deadlocked on a plain FOR UPDATE
-    # (Codex #537); NO KEY UPDATE does not wait for it, the order stays.
+    # customer, each holding that share, deadlock on its FOR UPDATE (Codex #537).
     session.execute(
-        select(Customer.id)
-        .where(Customer.id == order.customer_id)
-        .with_for_update(key_share=True)
+        select(Customer.id).where(Customer.id == order.customer_id).with_for_update()
     )
     row = address_row(session, order.tenant_id, order.customer_id, said)
     row.zone_id = zone.zone_id

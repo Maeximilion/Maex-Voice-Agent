@@ -243,7 +243,7 @@ def set_sold_out(
             MenuItem.id == menu_item_id,
             MenuItem.active.is_(True),
         )
-        .with_for_update(key_share=True)
+        .with_for_update()
     ).first()
     if item is None:
         raise NotFound("Gericht unbekannt")

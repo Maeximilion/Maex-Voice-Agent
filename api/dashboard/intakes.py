@@ -107,7 +107,7 @@ def lock_row(db: Session, intake_id: uuid.UUID) -> MenuIntake | None:
     return db.scalar(
         select(MenuIntake)
         .where(MenuIntake.id == intake_id)
-        .with_for_update(key_share=True)
+        .with_for_update()
         .execution_options(populate_existing=True)
     )
 

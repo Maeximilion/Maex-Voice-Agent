@@ -570,9 +570,7 @@ def reset_account(db: Session, name: str, password: str) -> Factors:
     Run only on the operator host. Commits."""
     name = _checked(name, password)
     account = db.scalars(
-        select(OperatorAccount)
-        .where(OperatorAccount.name == name)
-        .with_for_update(key_share=True)
+        select(OperatorAccount).where(OperatorAccount.name == name).with_for_update()
     ).first()
     if account is None:
         raise LookupError(f"No account named {name}.")
@@ -734,7 +732,7 @@ def _count_attempt(
     account = db.scalars(
         select(OperatorAccount)
         .where(OperatorAccount.name == name)
-        .with_for_update(key_share=True)
+        .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
     device = _device(db, account.id, device_token) if account else None

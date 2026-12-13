@@ -100,7 +100,7 @@ def confirm_order(
     # Zeilensperre bis zum Ende der Transaktion: zwei gleichzeitige Aufrufe auf
     # dieselbe Bestellung vergeben keinen zweiten Code und kein zweites Ereignis.
     order = session.execute(
-        select(Order).where(Order.id == req.entity_id).with_for_update(key_share=True),
+        select(Order).where(Order.id == req.entity_id).with_for_update(),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
 

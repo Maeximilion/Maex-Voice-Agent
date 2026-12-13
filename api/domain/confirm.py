@@ -78,9 +78,7 @@ def _confirm_reservation(
     # Zeilensperre bis zum Ende der Transaktion: zwei gleichzeitige Aufrufe auf
     # denselben Entwurf dürfen nicht zweimal in die Outbox schreiben.
     reservation = session.execute(
-        select(Reservation)
-        .where(Reservation.id == req.entity_id)
-        .with_for_update(key_share=True),
+        select(Reservation).where(Reservation.id == req.entity_id).with_for_update(),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
 
@@ -190,9 +188,7 @@ def confirm_tablet(
         raise NotFound("Mandant unbekannt")
     now = now or utcnow()
     reservation = session.execute(
-        select(Reservation)
-        .where(Reservation.id == reservation_id)
-        .with_for_update(key_share=True),
+        select(Reservation).where(Reservation.id == reservation_id).with_for_update(),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
     # Only the tablet's own drafts: an agent's draft waits for its caller's yes.

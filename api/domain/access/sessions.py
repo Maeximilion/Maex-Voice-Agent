@@ -187,7 +187,7 @@ def locked_account(session: Session, tenant_id: uuid.UUID) -> GuiAccount | None:
     return session.scalars(
         select(GuiAccount)
         .where(GuiAccount.tenant_id == tenant_id)
-        .with_for_update(key_share=True)
+        .with_for_update()
         .execution_options(populate_existing=True)
     ).first()
 

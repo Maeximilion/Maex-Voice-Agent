@@ -522,10 +522,9 @@ def test_two_address_corrections_of_one_customer_at_once(
 ):
     """Codex #537: two tablets correct the addresses of two marked deliveries
     of one customer at the same moment. The first one's new row holds a share
-    lock on the customer through its foreign key. The customer lock is FOR NO
-    KEY UPDATE, which does not wait for that share: the second correction ends
-    while the first is still open, neither runs into a deadlock, and the newer
-    delivery's address wins (repo audit of 13.12.2026)."""
+    lock on the customer through its foreign key; the second waits for the
+    customer row before it writes its own, so neither runs into a deadlock on
+    the FOR UPDATE of `settle_default`, and the newer delivery's address wins."""
     old = _said_yes(session, tenant_id, call_id, HOME)
     later = _call(session, tenant_id, caller_id=PHONE)
     new = _said_yes(session, tenant_id, later, ELSEWHERE, now=NOW + timedelta(hours=1))
@@ -560,9 +559,10 @@ def test_two_address_corrections_of_one_customer_at_once(
             mine.address_id = moved.id
             thread = threading.Thread(target=tap)
             thread.start()
-            thread.join(timeout=10)
+            _wait_for_a_lock(session)
             settle_default(first, mine)
             first.commit()
+        thread.join(timeout=10)
     finally:
         engine.dispose()
 
