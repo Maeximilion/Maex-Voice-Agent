@@ -1922,6 +1922,40 @@ def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
 
 
 @pytest.fixture
+def menus(session, tenant_id):
+    """Two dishes apart only by their number, the bare name an alias of the
+    first (#1272)."""
+    rows = "80;Menü 1;Mittagstisch;9,50;;ja\n81;Menü 2;Mittagstisch;10,50;;ja\n"
+    plan = parse(
+        {
+            MENU_FILE: KARTE[MENU_FILE] + rows,
+            ALIASES_FILE: KARTE[ALIASES_FILE] + "80;Menü\n",
+        }
+    )
+    assert plan.ok, plan.errors
+    apply(session, tenant_id, plan, now=NOW)
+    return tenant_id
+
+
+@pytest.mark.parametrize("said", ["Menü zwei", "Menü 02", "einmal das Menü zwei"])
+def test_a_spoken_number_beside_an_alias_asks_like_the_digit(session, menus, said):
+    """#1272: the exact alias compared digits only, so "Menü zwei" took the
+    alias dish 80 without the question "Menü 2" gets, and "02" was not "2"."""
+    digit = suche(session, menus, "Menü 2")
+    result = suche(session, menus, said)
+
+    assert result.match_type not in CLEAR_MATCHES or nummern(result) == ["81"]
+    assert (result.match_type, nummern(result)) == (
+        digit.match_type,
+        nummern(digit),
+    )
+
+
+def test_the_bare_alias_still_takes_its_dish(session, menus):
+    assert nummern(suche(session, menus, "Menü")) == ["80"]
+
+
+@pytest.fixture
 def duck(session, tenant_id):
     """The alias of one dish is the exact name of another (audit menu-1)."""
     rows = "51;Entenbrust;Hauptgerichte;16,90;;ja\n52;Ente;Hauptgerichte;13,90;;ja\n"
