@@ -199,7 +199,7 @@ def _order(session: Session, event: OutboxEvent) -> Order | None:
     return session.scalar(
         select(Order)
         .where(Order.id == _order_id(event), Order.tenant_id == event.tenant_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
         # Nach dem Warten auf die Sperre den Stand der Datenbank, nicht den alten.
         .execution_options(populate_existing=True)
     )

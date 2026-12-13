@@ -408,7 +408,7 @@ def _order(
         Order.deleted_at.is_(None),
     )
     if lock:
-        stmt = stmt.with_for_update()
+        stmt = stmt.with_for_update(key_share=True)
     order = session.execute(
         stmt, execution_options={"populate_existing": True}
     ).scalar_one_or_none()

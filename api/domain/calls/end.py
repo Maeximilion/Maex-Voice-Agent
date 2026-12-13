@@ -29,7 +29,7 @@ def end_call(
     # Zeilensperre bis Transaktionsende, wie in domain/confirm.py: zwei gleichzeitige
     # /end-Aufrufe (Plattform-Retry) duerfen das Ergebnis nur einmal schreiben.
     call = session.execute(
-        select(Call).where(Call.id == req.call_id).with_for_update(),
+        select(Call).where(Call.id == req.call_id).with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
     if call is None or call.tenant_id != req.tenant_id:
