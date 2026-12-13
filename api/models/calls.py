@@ -44,6 +44,8 @@ class Call(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
         _in("outcome", OUTCOMES, "ck_calls_outcome"),
         _in("line_note", LINE_NOTES, "ck_calls_line_note"),
         Index("ix_calls_tenant_started", "tenant_id", "started_at"),
+        # The call of a platform session (migration 050).
+        Index("ix_calls_tenant_external_session", "tenant_id", "external_session_id"),
     )
 
     external_session_id: Mapped[str] = mapped_column(Text, nullable=False)
