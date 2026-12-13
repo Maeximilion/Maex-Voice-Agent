@@ -116,7 +116,8 @@ class KeptQuestion(BaseModel):
 
     def alone_in(self, text: str | None) -> bool:
         """Does `text` hold the question word for word (case, marks and the
-        Unicode form aside), as the one question in it? Only the search's own
+        Unicode form aside) and closed by its own question mark, as the one
+        question in it? Only the search's own
         sentence counts: another that names its dish may ask how many, with
         what or whether more is wanted (#1245 review, finding 1). Sentences
         that tell may stand around it, as in the core's split say (#1115);
@@ -128,9 +129,11 @@ class KeptQuestion(BaseModel):
         size = len(want)
         for start in range(len(words) - size, -1, -1):
             if size and [heard[at] for at in words[start : start + size]] == want:
+                # Its own mark right behind it: without it, its words may be
+                # the head of a longer choice ("... oder Nummer 7, ...").
                 end = words[start + size - 1] + 1
                 own = end < len(heard) and heard[end] == "?"
-                return heard.count("?") == int(own)
+                return own and heard.count("?") == 1
         return False
 
 

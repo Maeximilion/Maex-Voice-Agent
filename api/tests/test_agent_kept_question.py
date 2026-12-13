@@ -300,6 +300,10 @@ def test_the_prompt_carries_no_id():
         "Einmal Nummer S7, Sushi Lachs. Noch etwas?",
         # Its question in other words: kept only as the search said it.
         "Meinten Sie die Nummer S7, Sushi Lachs?",
+        # Codex on #1265: its words as the head of a longer choice, with or
+        # without the mark, ask about two dishes.
+        "Meinen Sie Nummer S7, Sushi Lachs oder Nummer 7, Gebratene Nudeln.",
+        "Meinen Sie Nummer S7, Sushi Lachs oder Nummer 7, Gebratene Nudeln?",
     ],
 )
 def test_a_sentence_that_does_not_ask_it_keeps_nothing(say):

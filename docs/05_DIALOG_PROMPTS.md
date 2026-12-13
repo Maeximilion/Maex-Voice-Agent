@@ -647,8 +647,8 @@ transcript:
 - `kept_question`: `{"asked": "Meinen Sie Nummer S7, Sushi Lachs?", "guest_said": "…", "wish":
   "…", "answer": "yes"}` for the one turn that answers the search's own question about which
   dish was meant (#1244, step 1 of design 1+ of #1110; `state.KeptQuestion`). It is kept when
-  the model's sentence that ends a turn holds that question word for word (case, marks and
-  Unicode form aside), as `search._ambiguous` said it and the prompt asks the model to speak
+  the model's sentence that ends a turn holds that question word for word (case, commas and
+  Unicode form aside, closed by its own question mark), as `search._ambiguous` said it and the prompt asks the model to speak
   it, as the one question of the sentence: sentences that tell may stand around it, another
   question (a part not on the card, a wish's group, a second dish) may be what the guest
   answers, and then none is kept. Another sentence that names the dish (how many, with what,
