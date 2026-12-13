@@ -1947,7 +1947,50 @@ def test_an_exact_alias_never_wins_over_a_dish_with_that_name(session, duck, sai
 
 def test_a_named_dish_beside_an_alias_of_another_is_no_named_dish(session, duck):
     """Audit menu-1: the wish search took the alias dish the same way."""
-    assert search_module._named_dish(session, duck, "Ente") is None
+    assert len(search_module._named_dishes(session, duck, "Ente")) == 2
+
+
+@pytest.fixture
+def pizza(session, tenant_id):
+    """A clear "Pizza" and two dishes for the whole "Pizza mit Salami": 61 and
+    62 by a shared alias, 63 by its exact name."""
+    rows = (
+        "60;Pizza;Hauptgerichte;8,00;;ja\n"
+        "61;Pizza Salami klein;Hauptgerichte;9,00;;ja\n"
+        "62;Pizza Salami groß;Hauptgerichte;11,00;;ja\n"
+        "63;Pizza mit Schinken;Hauptgerichte;10,00;;ja\n"
+        "64;Pizza Schinken spezial;Hauptgerichte;12,00;;ja\n"
+    )
+    aliases = (
+        "60;Pizza\n61;Pizza mit Salami\n62;Pizza mit Salami\n64;Pizza mit Schinken\n"
+    )
+    plan = parse(
+        {
+            MENU_FILE: KARTE[MENU_FILE] + rows,
+            ALIASES_FILE: KARTE[ALIASES_FILE] + aliases,
+        }
+    )
+    assert plan.ok, plan.errors
+    apply(session, tenant_id, plan, now=NOW)
+    return tenant_id
+
+
+@pytest.mark.parametrize(
+    ("said", "numbers"),
+    [
+        ("Pizza mit Salami", ["61", "62"]),
+        ("Pizza mit Schinken", ["63", "64"]),
+        ("Pizza mit Salami ohne Zwiebeln", ["61", "62"]),
+    ],
+)
+def test_a_whole_name_of_several_dishes_asks_instead_of_a_wish(
+    session, pizza, said, numbers
+):
+    """Codex PR #1261: the whole phrase names several dishes; the wish search
+    took the plain Pizza with the wish "mit Salami" instead of asking."""
+    result = suche(session, pizza, said)
+    assert result.match_type == "ambiguous"
+    assert nummern(result) == numbers
 
 
 def test_an_alias_equal_to_its_own_name_stays_one_dish(session, duck):
