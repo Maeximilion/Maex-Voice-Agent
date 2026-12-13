@@ -34,11 +34,11 @@ import json
 import sys
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Any, cast
 
-from sqlalchemy import CursorResult, create_engine, func, select, update
+from sqlalchemy import CursorResult, create_engine, delete, func, select, update
 from sqlalchemy.orm import Session
 
 from api.agent.dispatch import dispatch
@@ -54,6 +54,7 @@ from api.models import (
     DeliveryZone,
     EvalRun,
     MenuItem,
+    OpeningHours,
     RecognitionObjection,
     ServiceConfig,
     Tenant,
@@ -207,6 +208,32 @@ def _sell_out(
     session.commit()
 
 
+def _set_hours(
+    session: Session, tenant_id: uuid.UUID, hours: dict[str, list[list[str]]]
+) -> None:
+    """`"hours": {"pickup": [["17:00", "21:30"]]}` replaces the hours of each
+    service named, the same windows on every weekday (#1271). Validated by
+    `judge.validate_case`."""
+    for service, windows in hours.items():
+        session.execute(
+            delete(OpeningHours).where(
+                OpeningHours.tenant_id == tenant_id, OpeningHours.service == service
+            )
+        )
+        session.add_all(
+            OpeningHours(
+                tenant_id=tenant_id,
+                weekday=day,
+                service=service,
+                opens_at=time.fromisoformat(opens),
+                closes_at=time.fromisoformat(closes),
+            )
+            for day in range(7)
+            for opens, closes in windows
+        )
+    session.commit()
+
+
 def _seed_customers(
     session: Session, tenant_id: uuid.UUID, case: dict[str, Any]
 ) -> None:
@@ -323,6 +350,7 @@ def run_case(
                 .values(**case["switches"])
             )
             session.commit()
+        _set_hours(session, tenant.id, case.get("hours", {}))
         notices.set_notices(
             session,
             tenant.id,
