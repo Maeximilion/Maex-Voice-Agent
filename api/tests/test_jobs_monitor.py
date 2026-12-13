@@ -758,6 +758,41 @@ def test_a_retention_failure_over_a_day_ago_stays_quiet(
     assert run(session).sent == []
 
 
+def test_a_retention_failure_alarms_once_across_the_business_day_boundary(
+    session, tenant_id, monkeypatch
+):
+    """#1284: the alarm is keyed by the business day (from 05:00), so the window
+    must be that day too, or one failure pushes under two keys."""
+    from api.jobs.retention import purge
+
+    _break_a_retention_step(monkeypatch)
+    failed = datetime(2026, 10, 29, 20, 0, tzinfo=BERLIN)
+    purge(session, failed)
+
+    pushes = run(session, now=failed + timedelta(minutes=5))
+    assert pushes.titles() == ["Retention step failed"]
+    # A pass at 06:00 on the next business day sees the same row inside 24 hours.
+    assert run(session, now=datetime(2026, 10, 30, 6, 0, tzinfo=BERLIN)).sent == []
+
+    purge(session, datetime(2026, 10, 30, 5, 30, tzinfo=BERLIN))
+    again = run(session, now=datetime(2026, 10, 30, 6, 0, tzinfo=BERLIN))
+    assert again.titles() == ["Retention step failed"]
+
+
+def test_a_failure_just_before_the_day_turns_alarms_at_the_first_pass(
+    session, tenant_id, monkeypatch
+):
+    """A failure at 04:59 is seen first at 05:01, in the next business day."""
+    from api.jobs.retention import purge
+
+    _break_a_retention_step(monkeypatch)
+    purge(session, datetime(2026, 10, 30, 4, 59, tzinfo=BERLIN))
+
+    pushes = run(session, now=datetime(2026, 10, 30, 5, 1, tzinfo=BERLIN))
+    assert pushes.titles() == ["Retention step failed"]
+    assert run(session, now=datetime(2026, 10, 30, 5, 6, tzinfo=BERLIN)).sent == []
+
+
 # --- Print bridge ------------------------------------------------------------
 
 
