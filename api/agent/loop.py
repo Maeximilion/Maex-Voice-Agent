@@ -1538,10 +1538,13 @@ class ConversationLoop:
         return TurnResult(state=state, say=[rule.offer_say])
 
     def _offer_answered(self, state: ConversationState, user_text: str) -> TurnResult:
-        """The answer to a rule the core offered. Only a yes as strict as for a
-        booking, to the offer as the last thing the guest heard, books it
-        (rule 3): a card tells the team what to carry out, with the audit row
-        in its transaction, and the money moves when the team does it.
+        """The answer to a rule the core offered. Only a plain yes
+        (`kept_answer`: "Ja", "Ja, gerne", "Gerne", "Genau"), to the offer as
+        the last thing the guest heard, books it (rule 3). The read-back's yes
+        (`is_yes`) is not enough: behind "Möchten Sie das?" "Danke, passt
+        so." declines (#1248). A card tells the team what to carry out, with
+        the audit row in its transaction, and the money moves when the team
+        does it.
         Anything else, a card that cannot be written too, goes to the team,
         with what was offered and the guest's words on the card: the team
         must not offer it again."""
@@ -1550,7 +1553,10 @@ class ConversationLoop:
         note_guest_details(state, user_text)
         # As in `_callback_answered`: an allergy in the answer marks the card.
         _note_allergy_said(state, user_text)
-        if state.last_say == last_words(offer.offer_say) and is_yes(user_text):
+        if (
+            state.last_say == last_words(offer.offer_say)
+            and kept_answer(user_text, 1) == "yes"
+        ):
             note_remedy(
                 self._session,
                 state.tenant_id,

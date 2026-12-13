@@ -549,6 +549,52 @@ def test_anything_but_a_plain_yes_goes_to_the_team(session, tenant_id, state, an
     assert_went_to_the_team(result, session, state)
 
 
+@pytest.mark.parametrize("answer", ["Ja", "Ja, gerne", "Gerne", "Genau"])
+def test_a_plain_yes_books_the_remedy(session, tenant_id, state, answer):
+    rule(session, tenant_id)
+    agent = loop(session)
+    agent.run_turn(state, COMPLAINT)
+
+    result = agent.run_turn(state, answer)
+
+    assert result.say == [GRANTED]
+    assert len(booked(session)) == 1
+
+
+# Behind "... Möchten Sie das?" these words decline: "Danke, passt so." means
+# "no need" (#1248). The read-back's yes (`is_yes`) takes them as assent.
+DECLINES = ["Danke, passt so.", "Stimmt so.", "Passt so", "Danke", "Okay"]
+
+
+@pytest.mark.parametrize("answer", DECLINES)
+def test_what_closes_a_read_back_books_no_remedy(session, tenant_id, state, answer):
+    rule(session, tenant_id)
+    agent = loop(session)
+    agent.run_turn(state, COMPLAINT)
+
+    result = agent.run_turn(state, answer)
+
+    assert result.say == [SAY_ESCALATION]
+    assert_went_to_the_team(result, session, state)
+
+
+@pytest.mark.parametrize("answer", DECLINES)
+def test_what_closes_a_read_back_leaves_the_offer_on_the_card(
+    session, tenant_id, state, answer
+):
+    rule(session, tenant_id)
+    agent = loop(session, now=CLOSED)
+    agent.run_turn(state, COMPLAINT)
+
+    agent.run_turn(state, answer)
+
+    card = cards(session, state)[0]
+    assert "Testregel" in card.summary
+    assert "3 Euro 45" in card.summary
+    assert answer in card.summary
+    assert booked(session) == []
+
+
 def test_a_declined_offer_reaches_the_team_with_what_was_offered(
     session, tenant_id, state
 ):

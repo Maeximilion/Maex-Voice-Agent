@@ -500,8 +500,11 @@ KeptAnswer = Literal["yes", "no", "correction"]
 
 def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     """The guest's answer to the search's question about `choices` dishes,
-    None for any other sentence: the model reads that one as it is. Nothing
-    hangs on it but what the model is told (#1244).
+    None for any other sentence: the model reads that one as it is. Behind
+    that question nothing hangs on it but what the model is told (#1244); its
+    yes with `choices` 1 also books a complaint rule's remedy, which costs
+    money (`loop._offer_answered`, #1248), so a word added to the yes must
+    be a plain yes to an offer too.
 
     - yes: a yes word and at most "bitte" or "danke"; only to a question
       about one dish.
