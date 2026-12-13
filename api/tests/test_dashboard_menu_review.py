@@ -308,6 +308,8 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
             {importer.MENU_FILE: EXTRACTED, importer.ALIASES_FILE: ALIASES}, pages=2
         )
     )
+    # A tick counts for a price the page showed (#1272): the rows are saved first.
+    _post(client, intake, draft, "save")
 
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
@@ -316,6 +318,7 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
     }
     imported = _post(client, intake, draft, "import", "/import", **fields)
 
+    assert 'value="import"' in checked.text
     assert imported.status_code == 200, imported.text
     assert "The intake's files and these rows are deleted." in imported.text
     sent = stack[-1]["body"]
@@ -423,6 +426,31 @@ def test_a_tick_on_an_open_price_counts_only_for_the_price_shown():
     assert review.unconfirmed(after_edit) == 2
     assert [i.price_ok for i in unchanged.items] == [True]
     assert [o.price_ok for o in unchanged.options] == [True]
+
+
+def test_a_tick_stays_with_its_dish_number_on_a_fresh_page():
+    """#1272 review: a stored tick confirmed 9,50 for dish 12. The row edited
+    into dish 21 keeps the price text but is another dish: the tick goes. A
+    fixed typo in the name keeps it."""
+    stored = review.Draft(
+        [
+            review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
+            review.Item(number="13", name="Pho Ga", price="9,50", price_ok=True),
+        ],
+        [review.Option("12", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+    posted = review.Draft(
+        [
+            review.Item(number="21", name="Bun Bo Hue", price="9,50", price_ok=True),
+            review.Item(number="13", name="Pho Gà", price="9,50", price_ok=True),
+        ],
+        [review.Option("47", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+
+    draft = review.from_form(_fields(posted) | {"seen": review.seen(stored)}, 2, stored)
+
+    assert [i.price_ok for i in draft.items] == [False, True]
+    assert [o.price_ok for o in draft.options] == [False]
 
 
 def test_a_stale_form_keeps_a_tick_only_for_the_same_row():
@@ -678,6 +706,8 @@ def test_a_row_the_review_refuses_blocks_the_import(
     # An option row without a surcharge: the importer would store it as 0,00.
     # The mock stack passes the check, so only the review's own rule stops it.
     draft.options.append(review.Option("12", "Extra", "Ei", "", price_ok=True))
+    # Saved first, so the ticks count and only the refused row blocks (#1272).
+    _post(client, intake, draft, "save")
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
         "checked": _hidden(checked.text, "checked"),
@@ -687,6 +717,7 @@ def test_a_row_the_review_refuses_blocks_the_import(
     refused = _post(client, intake, draft, "import", "/import", **fields)
 
     assert 'value="import"' not in checked.text
+    assert "0 prices still open" in checked.text
     assert refused.status_code == 409
     assert "Fix the problems marked on the rows first" in refused.text
     assert [s["body"]["dry_run"] for s in stack] == [True]

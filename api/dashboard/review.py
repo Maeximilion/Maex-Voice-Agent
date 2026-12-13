@@ -96,8 +96,12 @@ class Draft:
 type Row = Item | Option
 
 
-def _price(row: Row) -> str:
-    return row.price if isinstance(row, Item) else row.delta
+def _key(row: Row) -> tuple[str, ...]:
+    """What a price tick confirms: the price of this dish's number, for an
+    option also its group and name."""
+    if isinstance(row, Item):
+        return (row.number, row.price)
+    return (row.number, row.group, row.option, row.delta)
 
 
 def _text(value: Any) -> str:
@@ -156,15 +160,16 @@ def seen(draft: Draft) -> str:
 
 
 def _ticked(form: dict[str, str], at: str, fresh: bool, was: Row, now: Row) -> bool:
-    """A price box counts only for the price the page showed, the one stored at
-    that index: a box ticked and then left while its price is edited, or a
-    price typed and ticked in one go, confirms nothing (hard rule 1, #1272).
+    """A price box counts only for the price the page showed for that dish, the
+    one stored at that index: a box ticked and then left while its price or
+    dish number is edited, or a price typed and ticked in one go, confirms
+    nothing (hard rule 1, #1272).
     A tick on a price stored open counts only from a page showing the stored
     rows: a second click on Save, a resent post or an older tab does not
     confirm the price the first post opened again. An older tab keeps a
     stored tick only when its whole row is the stored one: another dish may
     stand at that index now, at the same price (#1272)."""
-    if form.get(at + "price_ok") != "on" or _price(was) != _price(now):
+    if form.get(at + "price_ok") != "on" or _key(was) != _key(now):
         return False
     return fresh or (was.price_ok and replace(was, price_ok=False) == now)
 

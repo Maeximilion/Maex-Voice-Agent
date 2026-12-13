@@ -1954,17 +1954,28 @@ def test_a_spoken_number_beside_an_alias_asks_like_the_digit(session, menus, sai
 @pytest.mark.parametrize(
     ("said", "numbers"),
     [
-        ("Menü zwei", {2}),
-        ("Menü 02", {2}),
-        ("Sake 1000 ml", {1000}),
-        ("Wein 2019", {2019}),
+        ("Menü zwei", {"2"}),
+        ("Menü 02", {"2"}),
+        ("Sake 1000 ml", {"1000"}),
         ("zweimal Menü", set()),
+        ("zwei Hundert-Blumen-Tee", {"2", "100", "200"}),
+        ("Pizza 20, 5", {"20", "5"}),
     ],
 )
-def test_the_alias_check_reads_numbers_as_words_and_digits(said, numbers):
-    """#1272: number words count, leading zeros do not, and the digits from
-    1000 up that `find_numbers` does not read are still compared."""
-    assert search_module._numbers(said) == numbers
+def test_the_guest_s_numbers_count_every_reading(said, numbers):
+    """#1272: number words count, leading zeros do not, digits from 1000 up
+    count, and a number joined with its neighbour counts alone too."""
+    assert search_module._said_numbers(said) == numbers
+
+
+@pytest.mark.parametrize(
+    ("name", "digits"),
+    [("Menü 02", {"2"}), ("Acht Schätze", set()), ("Pizza 20/5", {"20", "5"})],
+)
+def test_a_dish_name_counts_its_digits_only(name, digits):
+    """#1272 review: a number word in a name lets the dish join the question,
+    as before; only digits keep a dish out."""
+    assert search_module._digits(name) == digits
 
 
 def test_the_bare_alias_still_takes_its_dish(session, menus):

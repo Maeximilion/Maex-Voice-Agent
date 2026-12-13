@@ -1234,11 +1234,18 @@ def _whole_dish(
     }
 
 
-def _numbers(text: str) -> set[int]:
-    """The numbers in a sentence or a dish name, said as words or digits:
-    "zwei", "2" and "02" are one number. Digits count as well, because
-    `find_numbers` reads no number from 1000 up ("Sake 1000 ml", #1272)."""
-    return set(find_numbers(text)) | {int(d) for d in re.findall(r"\d+", text)}
+def _digits(text: str) -> set[str]:
+    """The numbers written as digits, without leading zeros: "02" is "2"."""
+    return {d.lstrip("0") or "0" for d in re.findall(r"\d+", text)}
+
+
+def _said_numbers(text: str) -> set[str]:
+    """Every number the guest may mean, as digits or words, read over the
+    whole sentence and word by word: `find_numbers` joins neighbours ("zwei
+    Hundert-Blumen-Tee" is 200, the tea's 100 is said as well). A number more
+    only lets another dish join the question (#1272)."""
+    readings = (text, *text.split())
+    return _digits(text) | {str(n) for part in readings for n in find_numbers(part)}
 
 
 def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[MenuItem]:
@@ -1264,17 +1271,19 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     # is "sake ml" like the alias "der Sake 100 ml", #676) and exact (the alias
     # "Ente" of one dish beside a dish named "Ente", audit menu-1). After an
     # exact hit the name must keep its numbers: "der Sake 100 ml" is not the
-    # "Sake 200 ml". Numbers are compared as said, word or digits, so "Menü
-    # zwei" and "Menü 02" ask like "Menü 2" (#1272).
+    # "Sake 200 ml". The guest's numbers count as words too, so "Menü zwei"
+    # and "Menü 02" ask like "Menü 2" (#1272).
+    # shortcut: a dish name counts its digits only, a number word in a name
+    # ("Acht Schätze") lets the dish join the question; upgrade when a menu
+    # names dishes apart by number words.
     loose_hit = bool(loose - exact)
-    numbers = _numbers(query)
+    numbers = _said_numbers(query)
     matched_ids |= {
         item_id
         for item_id, name in session.execute(
             select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
         )
-        if normalize_query(name) == text
-        and (loose_hit or _numbers(name) <= numbers)
+        if normalize_query(name) == text and (loose_hit or _digits(name) <= numbers)
     }
     return list(
         session.scalars(
