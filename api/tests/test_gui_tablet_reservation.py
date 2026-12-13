@@ -245,6 +245,21 @@ def test_a_time_the_clock_change_skips_is_refused(client, engine, tenant_id):
     assert drafts(engine) == []
 
 
+def test_a_time_the_clock_change_repeats_is_refused(client, engine, tenant_id):
+    """02:30 on the last Sunday of October happens twice in Berlin; storing the
+    first pass would be a guess, as the agent path refuses it too."""
+    body = client.post(
+        "/gui/reservierung",
+        content=entry(datum="2027-10-31", uhrzeit="02:30"),
+        headers=TYPED,
+    )
+
+    assert body.status_code == 409
+    assert "Diese Uhrzeit gibt es in der Nacht zweimal (Zeitumstellung)." in body.text
+    assert 'value="02:30"' in body.text
+    assert drafts(engine) == []
+
+
 def test_a_table_held_that_evening_is_refused_in_the_form(
     client, engine, tenant_id, tables
 ):

@@ -1,9 +1,10 @@
 """Seed: Mandant, Live-Schalter, Öffnungszeiten, Kapazität. Idempotent und mandantenfähig."""
 
 import json
+from datetime import time
 
 import pytest
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from api.config import settings
@@ -91,6 +92,50 @@ def test_seed_ueberschreibt_live_schalter_nicht(session):
         False,
         55,
     )
+
+
+def test_seed_keeps_hours_and_capacity_the_owner_edited(session):
+    """A re-run on a live tenant must not put the placeholders back over the
+    owner's weekly hours and capacity, like the live switch above."""
+    result = seed(session, tenant_name="Testbetrieb", timezone="Europe/Berlin")
+    hours = session.scalars(
+        select(OpeningHours).where(OpeningHours.tenant_id == result.tenant_id)
+    ).first()
+    hours.closes_at = time(23, 15)
+    hours_id = hours.id
+    capacity = session.scalars(
+        select(Capacity).where(Capacity.tenant_id == result.tenant_id)
+    ).first()
+    capacity.max_guests = 7
+    capacity_id = capacity.id
+    session.commit()
+
+    again = seed(session, tenant_name="Testbetrieb", timezone="Europe/Berlin")
+    session.expire_all()
+
+    assert session.get(OpeningHours, hours_id).closes_at == time(23, 15)
+    assert session.get(Capacity, capacity_id).max_guests == 7
+    assert (again.opening_hours, again.capacity) == (0, 0)
+    assert _counts(session, result.tenant_id) == {
+        "tenants": 1,
+        "opening_hours": ERWARTETE_OEFFNUNGSZEITEN,
+        "capacity": ERWARTETE_KAPAZITAET,
+    }
+
+
+def test_seed_never_puts_placeholders_on_an_existing_tenant_without_rows(session):
+    """An existing tenant whose team closed every weekly span has no hours rows; a
+    re-run must not open it again on placeholder hours, nor refill its capacity."""
+    result = seed(session, tenant_name="Testbetrieb", timezone="Europe/Berlin")
+    for model in (OpeningHours, Capacity):
+        session.execute(delete(model).where(model.tenant_id == result.tenant_id))
+    session.commit()
+
+    again = seed(session, tenant_name="Testbetrieb", timezone="Europe/Berlin")
+
+    assert (again.opening_hours, again.capacity) == (0, 0)
+    counts = _counts(session, result.tenant_id)
+    assert (counts["opening_hours"], counts["capacity"]) == (0, 0)
 
 
 def test_seed_zweiter_mandant_laesst_den_ersten_unberuehrt(session):
