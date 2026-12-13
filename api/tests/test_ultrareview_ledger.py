@@ -70,19 +70,32 @@ def test_a_hand_written_line_of_another_shape_is_kept(monkeypatch):
     assert "Note by Maxi" in ledger.add(body, 544, "x", DAY)
 
 
+def _method(cmd: list[str]) -> str:
+    """The REST method of a `gh api` call; the ledger never uses gh porcelain."""
+    assert cmd[1] == "api", cmd
+    return cmd[cmd.index("-X") + 1]
+
+
+def _field(cmd: list[str], name: str) -> str:
+    return next(a for a in cmd if a.startswith(f"{name}="))[len(name) + 1 :]
+
+
 def test_add_creates_the_issue_on_the_first_run_and_edits_it_after(monkeypatch):
     calls = []
     issues: list[dict] = []
 
     def fake_run(cmd, input=None, **_):
         calls.append(cmd)
-        if cmd[1:3] == ["issue", "list"]:
+        method = _method(cmd)
+        if method == "GET":
             out = json.dumps(issues)
-        elif cmd[1:3] == ["issue", "create"]:
-            issues.append({"number": 900, "title": ledger.TITLE, "body": input})
-            out = "https://github.com/o/r/issues/900\n"
+        elif method == "POST":
+            sent = json.loads(input)
+            assert sent["labels"] == list(ledger.LABELS)
+            issues.append({"number": 900, "title": sent["title"], "body": sent["body"]})
+            out = json.dumps({"number": 900})
         else:
-            issues[0]["body"] = next(a for a in cmd if a.startswith("body="))[5:]
+            issues[0]["body"] = _field(cmd, "body")
             out = "{}"
         return subprocess.CompletedProcess(cmd, 0, out, "")
 
@@ -92,11 +105,43 @@ def test_add_creates_the_issue_on_the_first_run_and_edits_it_after(monkeypatch):
     assert ledger.main(["add", "544", "a booking"]) == 0
     assert ledger.main(["done", "544", "--level", "ultra"]) == 0
 
-    assert [c[1:3] for c in calls if c[1:3] != ["issue", "list"]] == [
-        ["issue", "create"],
-        ["api", "-X"],
-    ]
+    assert [_method(c) for c in calls if _method(c) != "GET"] == ["POST", "PATCH"]
+    assert issues[0]["title"] == ledger.TITLE
     assert ledger.open_items(issues[0]["body"]) == []
+
+
+def test_load_skips_pull_requests_and_reads_the_second_page(monkeypatch):
+    """The issues endpoint lists pull requests too, and a full first page means
+    the ledger may sit on the next one."""
+    filler = [{"number": n, "body": "other"} for n in range(1, ledger.PER_PAGE)]
+    pr = {"number": 999, "body": ledger.fresh_body(), "pull_request": {}}
+    pages = {"1": [pr, *filler], "2": [{"number": 1254, "body": ledger.fresh_body()}]}
+    asked = []
+
+    def fake_run(cmd, **_):
+        assert _method(cmd) == "GET"
+        assert _field(cmd, "state") == "open"
+        assert _field(cmd, "labels") == "code-review"
+        asked.append(_field(cmd, "page"))
+        return subprocess.CompletedProcess(cmd, 0, json.dumps(pages[asked[-1]]), "")
+
+    monkeypatch.setattr(ledger.subprocess, "run", fake_run)
+
+    assert ledger.load() == (1254, ledger.fresh_body())
+    assert asked == ["1", "2"]
+
+
+def test_load_stops_after_a_short_page_and_starts_fresh(monkeypatch):
+    asked = []
+
+    def fake_run(cmd, **_):
+        asked.append(_field(cmd, "page"))
+        return subprocess.CompletedProcess(cmd, 0, json.dumps([{"number": 5}]), "")
+
+    monkeypatch.setattr(ledger.subprocess, "run", fake_run)
+
+    assert ledger.load() == (None, ledger.fresh_body())
+    assert asked == ["1"]
 
 
 def test_a_failing_gh_is_reported_not_raised(monkeypatch, capsys):
@@ -141,17 +186,21 @@ def test_a_closed_ledger_stays_closed_and_the_next_add_opens_a_new_one(monkeypat
     patched: list[list[str]] = []
 
     def fake_run(cmd, input=None, **_):
-        if cmd[1:3] == ["issue", "list"]:
-            state = cmd[cmd.index("--state") + 1]
+        method = _method(cmd)
+        if method == "GET":
+            state = _field(cmd, "state")
             out = json.dumps(
                 [i for i in issues if state == "all" or i["state"] == state.upper()]
             )
-        elif cmd[1:3] == ["issue", "create"]:
-            issues.append({"number": 901, "state": "OPEN", "title": "", "body": input})
-            out = "https://github.com/o/r/issues/901\n"
+        elif method == "POST":
+            sent = json.loads(input)
+            issues.append(
+                {"number": 901, "state": "OPEN", "title": "", "body": sent["body"]}
+            )
+            out = json.dumps({"number": 901})
         else:
             patched.append(cmd)
-            issues[-1]["body"] = next(a for a in cmd if a.startswith("body="))[5:]
+            issues[-1]["body"] = _field(cmd, "body")
             out = "{}"
         return subprocess.CompletedProcess(cmd, 0, out, "")
 

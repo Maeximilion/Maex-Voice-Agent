@@ -14,7 +14,8 @@ a new issue.
     python3 scripts/ultrareview_ledger.py list
     ... --dry-run   print the new body instead of writing it
 
-Needs an authenticated `gh`; stdlib only. The issue is found by its marker and
+Needs an authenticated `gh`; stdlib only. Every call goes through `gh api`
+(REST), since cloud sessions refuse GraphQL. The issue is found by its marker and
 made on the first `add`.
 """
 
@@ -41,6 +42,8 @@ INTRO = (
     "new one."
 )
 LEVELS = ("ultra", "max", "xhigh", "high")
+PER_PAGE = 100
+PAGES = 2  # the old `--limit 200`
 LINE = re.compile(r"^- \[(?P<mark>[ x])\] #(?P<pr>\d+) (?P<text>.*)$")
 
 
@@ -114,32 +117,43 @@ def _gh(*args: str, stdin: str | None = None) -> str:
 
 def load() -> tuple[int | None, str]:
     """The ledger issue's number and body; None and a fresh body before the first add."""
-    # The label list, not `--search`: the search index lags a new issue by
-    # seconds, and a second `add` in that time would open a duplicate.
-    # Open ledgers only: a closed one is finished, the next `add` starts a new one.
-    out = _gh(
-        "issue", "list", "--state", "open", "--label", LABELS[1],
-        "--json", "number,title,body", "--limit", "200",
-    )  # fmt: skip
-    for issue in json.loads(out):
-        if MARKER in (issue.get("body") or ""):
-            return issue["number"], issue["body"]
+    # REST only: `gh issue list` and `gh issue create` use GraphQL, which cloud
+    # sessions refuse. The label list, not the search API: the search index lags
+    # a new issue by seconds, and a second `add` in that time would open a
+    # duplicate. Open ledgers only: a closed one is finished, the next `add`
+    # starts a new one. Pages by number, since `--paginate` can stop after the
+    # first page without an error.
+    for page in range(1, PAGES + 1):
+        out = _gh(
+            "api", "-X", "GET", "repos/{owner}/{repo}/issues",
+            "-f", "state=open", "-f", f"labels={LABELS[1]}",
+            "-f", f"per_page={PER_PAGE}", "-f", f"page={page}",
+        )  # fmt: skip
+        issues = json.loads(out)
+        for issue in issues:
+            # The issues endpoint lists pull requests too.
+            if "pull_request" in issue:
+                continue
+            if MARKER in (issue.get("body") or ""):
+                return issue["number"], issue["body"]
+        if len(issues) < PER_PAGE:
+            break
     return None, fresh_body()
 
 
 def save(number: int | None, body: str) -> int:
     if number is None:
-        url = _gh(
-            "issue",
-            "create",
-            "--title",
-            TITLE,
-            "--body-file",
+        payload = json.dumps({"title": TITLE, "body": body, "labels": list(LABELS)})
+        out = _gh(
+            "api",
+            "-X",
+            "POST",
+            "repos/{owner}/{repo}/issues",
+            "--input",
             "-",
-            *(arg for label in LABELS for arg in ("--label", label)),
-            stdin=body,
-        ).strip()
-        return int(url.rsplit("/", 1)[-1])
+            stdin=payload,
+        )
+        return int(json.loads(out)["number"])
     # `gh issue edit` fails in this repo (projects classic); REST works.
     _gh(
         "api",
