@@ -198,10 +198,10 @@ def test_the_status_and_the_order_check_close_in_the_repeated_hour(session) -> N
     assert service_open_at(session, tenant_id, before, BERLIN, PICKUP)
     status = get_service_status(session, tenant_id, now=before)
     assert status.is_open
-    assert status.closes_at == _utc(2026, 10, 25, 0, 30)
+    assert status.closes["pickup"] == _utc(2026, 10, 25, 0, 30)
 
     repeated = _utc(2026, 10, 25, 1, 10)
     assert not service_open_at(session, tenant_id, repeated, BERLIN, PICKUP)
     status = get_service_status(session, tenant_id, now=repeated)
     assert not status.is_open
-    assert status.closes_at is None
+    assert status.closes["pickup"] is None

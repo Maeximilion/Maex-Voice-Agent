@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 
 from api.core.errors import Ambiguous, Conflict, FieldErrors, InvalidInput, NotFound
 from api.domain.confirm import confirm
-from api.domain.customers import find_customer
-from api.domain.customers.contact import note_contact
+from api.domain.customers import contact, find_customer
+from api.domain.customers.contact import note_contact, note_order
 from api.domain.customers.personal import thin_payload
 from api.domain.customers.phone import number_or_none
 from api.domain.customers.requests import (
@@ -2192,3 +2192,60 @@ def test_details_missing_and_a_day_ahead_are_named_together(session, tenant_id):
     with pytest.raises(FieldErrors) as refused:
         _once(session, tenant_id, note="", received_on=date(2026, 12, 24))
     assert set(refused.value.faults) == {"note", "received"}
+
+
+# --- note_order under an objection recorded at the yes (#1284) ---------------
+
+
+def _counted(session, tenant_id, phone=PHONE):
+    row = Customer(
+        tenant_id=tenant_id,
+        phone=phone,
+        name="Mueller",
+        created_at=PAST,
+        last_contact_at=PAST,
+        last_order_at=PAST,
+        order_count=1,
+    )
+    session.add(row)
+    session.flush()
+    order = _order(session, tenant_id, phone=phone, status="confirmed", customer=row)
+    return row, order
+
+
+def test_an_objection_recorded_after_the_read_leaves_the_order_uncounted(
+    session, tenant_id, monkeypatch
+):
+    """The read said no objection; the team recorded one before the UPDATE ran."""
+    row, order = _counted(session, tenant_id)
+    monkeypatch.setattr(contact, "objected", lambda *_: False)
+    session.add(RecognitionObjection(tenant_id=tenant_id, phone=PHONE))
+    session.flush()
+
+    note_order(session, order, NOW)
+    session.refresh(row)
+
+    assert (row.order_count, row.last_order_at, row.last_contact_at) == (1, PAST, PAST)
+
+
+def test_an_order_without_an_objection_is_counted(session, tenant_id):
+    row, order = _counted(session, tenant_id)
+
+    note_order(session, order, NOW)
+    session.refresh(row)
+
+    assert (row.order_count, row.last_order_at, row.last_contact_at) == (2, NOW, NOW)
+
+
+def test_an_objection_of_another_tenant_or_number_does_not_block_the_count(
+    session, tenant_id
+):
+    row, order = _counted(session, tenant_id)
+    session.add(RecognitionObjection(tenant_id=_tenant(session, "Zwei"), phone=PHONE))
+    session.add(RecognitionObjection(tenant_id=tenant_id, phone=OTHER_PHONE))
+    session.flush()
+
+    note_order(session, order, NOW)
+    session.refresh(row)
+
+    assert row.order_count == 2

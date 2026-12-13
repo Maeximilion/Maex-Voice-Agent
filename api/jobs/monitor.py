@@ -373,12 +373,13 @@ def _due(
             )
         )
 
-    steps = _retention_failed(session, tenant, now)
-    if steps:
+    retention = _retention_failed(session, tenant, now)
+    if retention:
+        failed_day, steps = retention
         due.append(
             (
                 "retention_failed",
-                day.isoformat(),
+                failed_day.isoformat(),
                 "Retention step failed",
                 "Personal data may outlive its period. Failed in the last 24 "
                 f"hours: {', '.join(steps)}. The dispatcher's log names why "
@@ -478,16 +479,23 @@ def _recordings_overdue(session: Session, tenant: Tenant, now: datetime) -> int:
     )
 
 
-def _retention_failed(session: Session, tenant: Tenant, now: datetime) -> list[str]:
-    """The deletion job's steps that failed in the last 24 hours, sorted."""
-    payloads = session.scalars(
-        select(AuditLog.payload).where(
+def _retention_failed(
+    session: Session, tenant: Tenant, now: datetime
+) -> tuple[date, list[str]] | None:
+    """The deletion job's steps that failed in the last 24 hours, sorted, with
+    the business day of the newest failure: the alarm is keyed by that day, so
+    one failure pushes once however many passes see it."""
+    rows = session.execute(
+        select(AuditLog.at, AuditLog.payload).where(
             AuditLog.tenant_id == tenant.id,
             AuditLog.action == STEP_FAILED,
             AuditLog.at > now - timedelta(hours=24),
         )
-    )
-    return sorted({step for payload in payloads for step in payload["steps"]})
+    ).all()
+    if not rows:
+        return None
+    day = business_day(max(at for at, _ in rows), tenant.timezone)
+    return day, sorted({step for _, payload in rows for step in payload["steps"]})
 
 
 def _day_report(session: Session, tenant: Tenant, day: date) -> Alarm:

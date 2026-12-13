@@ -95,7 +95,7 @@ SCENARIOS = (
     "reservierung_0001_tisch_fuer_vier",
     "reservierung_0036_eight_guests_are_booked_by_the_agent",
 )
-CASE_KEYS_NOT_PLAYED = ("now", "switches", "sold_out", "notices", "customers")
+CASE_KEYS_NOT_PLAYED = ("now", "switches", "sold_out", "notices", "customers", "hours")
 
 
 @dataclass

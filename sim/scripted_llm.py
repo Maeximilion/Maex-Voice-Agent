@@ -188,6 +188,20 @@ _HOUSE_AGAIN = re.compile(r"\bnein\W+(\d+\s?[a-z]?)\b")
 _CITY = re.compile(r"\b(?:in|nach)\s+([A-ZÄÖÜ][\wäöüß-]+)")
 # An objection to recognition goes to the team, by the prompt's rule.
 _OBJECTION = re.compile(r"widersprech|widerspruch|wiedererkannt", re.IGNORECASE)
+# "Bis wann haben Sie offen?", "Bis wann kann ich bestellen?": answered from
+# the close of the service asked for, as `prompts/tools_v3.md` tells a model
+# (#1271). "Bis wann ist das fertig?" asks a wait, no close.
+_CLOSE_QUESTION = re.compile(
+    r"\bbis\s+wann\b[^.?!]*\b(?:offen|ge(?:ö|oe)ffnet|kann|k(?:ö|oe)nnen|liefern|abholen|bestellen)\b",
+    re.IGNORECASE,
+)
+ORDER_SERVICES = ("pickup", "delivery")
+SAY_CLOSED_NOW = "Das geht heute leider nicht mehr."
+CLOSE_ANSWERS = {
+    "dinein": "Wir haben heute bis {} geöffnet.",
+    "pickup": "Abholen können Sie heute bis {}.",
+    "delivery": "Liefern können wir heute bis {}.",
+}
 # A price question for one card number ("Was kostet die 13?", #928): the
 # number right after the question, so a street number or the next sentence is
 # none ("Was kostet die Lieferung? Ich nehme die 12").
@@ -250,6 +264,8 @@ class ScriptedLLM:
         self._allergy_talk = False
         # The card number of this turn's price question, until it is answered.
         self._price_for: str | None = None
+        # The service a close question asked about, until the status answers.
+        self._close_for: str | None = None
 
     def next_turn(
         self,
@@ -301,6 +317,26 @@ class ScriptedLLM:
                 tool_call=ToolCall("search_menu", {"query": self._price_for})
             )
         patch = self._extract(text, state.get("slots", {}))
+        if (
+            self._pickup is None
+            and state.get("stage") != "readback_pending"
+            and _asks_a_close(text)
+            and not _mentions_stem(text, OUT_OF_SCOPE)
+        ):
+            # Asked again even when known: the close may have passed (tools_v3).
+            # `_status_checked` stays: an order later still asks for its flags.
+            self._close_for = (
+                "pickup"
+                if _mentions_stem(text, PICKUP)
+                else "delivery"
+                if _mentions_stem(text, DELIVERY)
+                else "order"
+                if _mentions_stem(text, ORDER_WORD)
+                else "dinein"
+            )
+            return LLMTurn(
+                tool_call=ToolCall("get_service_status"), state_patch=patch or None
+            )
         slots = {**state.get("slots", {}), **patch}
 
         if (
@@ -595,6 +631,13 @@ class ScriptedLLM:
         if name == "create_callback":
             self._out_of_scope_request = None
             return LLMTurn(say=say or SAY_HANDOVER)
+        if name == "get_service_status" and self._close_for:
+            # Answered once, also when the call failed (the error turn below).
+            asked, self._close_for = self._close_for, None
+            if result.get("ok"):
+                return LLMTurn(
+                    say=_join(self._greeting_once(), _close_answer(asked, data, say))
+                )
         if name == "get_service_status":
             if self._out_of_scope_request:
                 return self._out_of_scope(slots, {})
@@ -1059,6 +1102,45 @@ def _drop_phone(match: re.Match[str]) -> str:
     "13    " sah sonst aus wie eine Nummer (Eval-Suite T-5.2)."""
     raw = match.group(1)
     return " " if sum(c.isdigit() for c in raw) >= 7 else match.group(0)
+
+
+def _asks_a_close(text: str) -> bool:
+    """A close question, judged on its own clause: "bis wann kann ich
+    reservieren" asks a table, "bis wann kann es fertig sein" a wait."""
+    found = _CLOSE_QUESTION.search(text)
+    if found is None:
+        return False
+    clause = re.split(r"[.?!]", text[found.start() :])[0]
+    return not _mentions_stem(clause, (*RESERVATION_WORDS, "fertig"))
+
+
+def _close_answer(asked: str, data: dict[str, Any], say: str | None) -> str:
+    """The closes asked about, as the model gets them, in local time: an order
+    question names pickup and delivery, and so does an open question while
+    the tables are closed (tools_v3). None open: the core's sentence, which
+    names the next opening."""
+    closes = data.get("closes") or {}
+    if asked == "order" or (asked == "dinein" and not closes.get("dinein")):
+        services: tuple[str, ...] = ORDER_SERVICES
+    else:
+        services = (asked,)
+    said = [
+        CLOSE_ANSWERS[s].format(_spoken_clock(closes[s]))
+        for s in services
+        if closes.get(s)
+    ]
+    if said:
+        return " ".join(said)
+    if not data.get("is_open") and say:
+        return say
+    # Open, but not for this: the core's sentence is only a side note then.
+    return _join(SAY_CLOSED_NOW, say) or SAY_CLOSED_NOW
+
+
+def _spoken_clock(moment: str) -> str:
+    local = datetime.fromisoformat(moment)
+    minute = "" if local.minute == 0 else f":{local.minute:02d}"
+    return f"{local.hour}{minute} Uhr"
 
 
 def _join(*parts: str | None) -> str | None:
