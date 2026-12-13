@@ -3,7 +3,8 @@
 Reads `git diff --no-renames --name-only` on stdin and prints two lines for
 ci.yml. `image=false` when every file lies in docs/, .claude/, scripts/ or is
 Markdown at the top level, else `image=true`: ci.yml skips docker-smoke and
-voice-image on false, since those images build ./api only. `asterisk=true` when
+voice-image on false, since those images build ./api only. The one script
+docker-smoke runs, scripts/sanitiser_image_check.sh, counts as inside. `asterisk=true` when
 a file reaches the own Asterisk image or its check (deploy/asterisk/image/,
 deploy/asterisk/conf/, the check script or ci.yml), else false: the job
 asterisk-image compiles Asterisk, minutes a pull request should spend only when
@@ -16,7 +17,9 @@ Usage: git diff --no-renames --name-only BASE HEAD | python3 scripts/ci_changes.
 import re
 import sys
 
-OUTSIDE_IMAGE = re.compile(r"^(docs/|\.claude/|scripts/|[^/]+\.md$)")
+OUTSIDE_IMAGE = re.compile(
+    r"^(docs/|\.claude/|scripts/(?!sanitiser_image_check\.sh$)|[^/]+\.md$)"
+)
 ASTERISK_IMAGE = re.compile(
     r"^(deploy/asterisk/image/|deploy/asterisk/conf/"
     r"|scripts/asterisk_image_check\.sh$|\.github/workflows/ci\.yml$)"

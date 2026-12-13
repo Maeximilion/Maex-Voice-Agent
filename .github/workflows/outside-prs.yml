@@ -27,6 +27,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Close pull requests from outside users
+        # Explicitly bash: only then does GitHub set pipefail, so a failed listing
+        # fails the run instead of closing nothing in green.
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}

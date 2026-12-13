@@ -701,6 +701,8 @@ def test_restore_replace_refuses_while_a_session_is_connected(
 
     assert done.returncode == 1
     assert "session" in done.stderr and "nothing changed" in done.stderr
+    # voice holds a session too; advice without it fails the retry the same way.
+    assert "docker compose stop api dispatcher voice" in done.stderr
     assert _note(db) == "after"
     assert _databases_like(f"{name}_") == []
 

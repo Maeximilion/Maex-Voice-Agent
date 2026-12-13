@@ -163,7 +163,7 @@ def team_missed(
         )
         .order_by(Call.started_at.desc())
         .limit(1)
-        .with_for_update(),
+        .with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
     # Without a number left, an open card of the call still counts: the core
