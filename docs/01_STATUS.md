@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.66
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.67
 
 ---
 
@@ -182,7 +182,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.66 · 13.12.2026:** Exact-alias check counts the guest's spoken numbers, dish names by digits; a menu review tick counts only for the price and dish number the page showed (#1272)
+- **v3.3.67 · 13.12.2026:** Exact-alias check counts the guest's spoken numbers, dish names by digits; a menu review tick counts only for the price and dish number the page showed (#1272)
+- **v3.3.66 · 13.12.2026:** A delivery confirmed on a number with an objection counts no order and starts no 24 months: its customer row goes 90 days after it was written, as a draft's row (L12, #1275 item 6)
 - **v3.3.65 · 13.12.2026:** A complaint remedy books only on a plain yes (consent.kept_answer), not on the read-back's yes (#1248)
 - **v3.3.64 · 13.12.2026:** Merge gate hook reads the PR over REST and accepts the REST merge for cloud sessions (#1274); T-3.16 marked done, its tablet checks moved to T-3.5
 - **v3.3.63 · 13.12.2026:** Row locks on referenced rows take FOR NO KEY UPDATE, four kept plain on purpose, guard test; window_burn and wake_cost deleted (#1266 decisions 1 and 2); STATUS upkeep found no row older than 14 days
