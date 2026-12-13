@@ -1251,17 +1251,24 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     matched_ids = exact | loose
     if not matched_ids:
         return []
-    if loose - exact:
-        # Matched without its numbers: "Sake 200 ml" is "sake ml" like the
-        # alias "der Sake 100 ml". A dish named so once normalised is just as
-        # meant, so the search asks instead of taking the alias's dish (#676).
-        matched_ids |= {
-            item_id
-            for item_id, name in session.execute(
-                select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
-            )
-            if normalize_query(name) == text
-        }
+    # A dish named so once normalised is just as meant as the alias's dish, so
+    # the search asks instead of taking the alias's dish: loose ("Sake 200 ml"
+    # is "sake ml" like the alias "der Sake 100 ml", #676) and exact (the alias
+    # "Ente" of one dish beside a dish named "Ente", audit menu-1). After an
+    # exact hit the name must keep its numbers: "der Sake 100 ml" is not the
+    # "Sake 200 ml".
+    # shortcut: digits only, a number word in a dish name is not compared; upgrade
+    # when a menu names dishes apart by number words.
+    loose_hit = bool(loose - exact)
+    numbers = set(re.findall(r"\d+", query))
+    matched_ids |= {
+        item_id
+        for item_id, name in session.execute(
+            select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
+        )
+        if normalize_query(name) == text
+        and (loose_hit or set(re.findall(r"\d+", name)) <= numbers)
+    }
     return list(
         session.scalars(
             select(MenuItem)
@@ -1292,8 +1299,9 @@ def say_for_wish(hit: MenuHit, wish: Wish) -> str | None:
 def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem | None:
     """Das eine aktive Gericht, das genau so heisst oder diesen Alias hat."""
     by_alias = _alias_items(session, tenant_id, text)
-    if len(by_alias) == 1:
-        return by_alias[0]
+    if by_alias:
+        # Several: a duplicate alias or a dish named like another's alias.
+        return by_alias[0] if len(by_alias) == 1 else None
     said = normalize_query(text)
     # The menu's names once per session, not again for every search with a wish
     # (review PR #139); active is checked on the hit.

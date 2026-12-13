@@ -1921,6 +1921,41 @@ def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
     assert nummern(suche(session, sake, "der Sake 100 ml")) == ["70"]
 
 
+@pytest.fixture
+def duck(session, tenant_id):
+    """The alias of one dish is the exact name of another (audit menu-1)."""
+    rows = "51;Entenbrust;Hauptgerichte;16,90;;ja\n52;Ente;Hauptgerichte;13,90;;ja\n"
+    plan = parse(
+        {
+            MENU_FILE: KARTE[MENU_FILE] + rows,
+            ALIASES_FILE: KARTE[ALIASES_FILE] + "51;Ente\n51;Entenbrust\n",
+        }
+    )
+    assert plan.ok, plan.errors
+    apply(session, tenant_id, plan, now=NOW)
+    return tenant_id
+
+
+@pytest.mark.parametrize("said", ["Ente", "2x Ente", "einmal die Ente, bitte"])
+def test_an_exact_alias_never_wins_over_a_dish_with_that_name(session, duck, said):
+    """Audit menu-1: "Ente" is an alias of 51 and the name of 52; the search
+    took 51 as a single alias hit and never offered 52."""
+    result = suche(session, duck, said)
+    assert result.match_type == "ambiguous"
+    assert nummern(result) == ["51", "52"]
+
+
+def test_a_named_dish_beside_an_alias_of_another_is_no_named_dish(session, duck):
+    """Audit menu-1: the wish search took the alias dish the same way."""
+    assert search_module._named_dish(session, duck, "Ente") is None
+
+
+def test_an_alias_equal_to_its_own_name_stays_one_dish(session, duck):
+    """51 carries its own name as alias: still one clear alias hit."""
+    result = suche(session, duck, "Entenbrust")
+    assert result.match_type == "alias" and nummern(result) == ["51"]
+
+
 @pytest.mark.parametrize("said", ["Nummer da 12", "Nummer ab 12"])
 def test_not_found_keeps_letters_that_are_no_prefix_of_the_menu(session, sushi, said):
     """Deep review of #987: two letters the guest said apart are not a prefix of
