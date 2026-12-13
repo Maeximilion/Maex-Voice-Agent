@@ -28,11 +28,13 @@ from api.core.logging import (
     get_logger,
     request_context_middleware,
 )
+from api.core.time import utcnow
 from api.core.tool_log import tool_call_log_middleware
 from api.db import bounded_sessions, engine, get_db
 from api.domain.calls import end_call, start_call
 from api.gui import mount_gui
 from api.gui.session import no_store, slide_cookies
+from api.jobs import monitor
 from api.kitchen.router import router as kitchen_router
 from api.ops.network import ops_network_only
 from api.ops.router import router as ops_router
@@ -92,32 +94,41 @@ def health_db() -> Generator[Session]:
 # anonymous requests do not each cost a database round trip (#1158 A1). Far
 # below the healthcheck's 15 s and the uptime check's minute.
 HEALTH_PROBE_SECONDS = 5.0
-# The last probe: its database (a new engine probes at once), when, and whether
-# it answered.
-_health_seen: list[tuple[object, float, bool]] = []
+# The last probe: its database (a new engine probes at once), when, and its
+# status.
+_health_seen: list[tuple[object, float, str]] = []
 # One shared probe at a time, never waited for: during a stall every expired
 # request would wait on its own probe, and a slow failure finishing last would
 # overwrite a newer "ok".
 _health_probing = Lock()
+# The dispatcher's silence counts from here at the earliest (monitor.silent).
+_started = utcnow()
 
 
-def _database_answers(session: Session) -> bool:
+def _probe(session: Session) -> str:
     try:
         session.execute(text("select 1"))
+        # Its alarms die with the dispatcher, so only this can tell (infra-1).
+        if settings.env not in LOCAL_ENVS and monitor.silent(
+            session, utcnow(), _started
+        ):
+            logger.error("health: no monitor pass of the dispatcher")
+            return "dispatcher_silent"
     except Exception as exc:  # noqa: BLE001 - any failure is a database that is down
         logger.error(
             "health: the database does not answer",
             extra={"extra": {"error": error_text(exc)}},
         )
-        return False
-    return True
+        return "database_down"
+    return "ok"
 
 
 @app.get("/health")
 def health(session: Session = Depends(health_db)) -> JSONResponse:
     """The off-site uptime check and the container's healthcheck read this,
     and nothing else would see a dead customer database (docs/02 section 5,
-    #1130): 503 when it does not answer."""
+    #1130) or a silent dispatcher, whose alarms are gone with it: 503 when
+    either is the case."""
     bind, now = session.get_bind(), monotonic()
     seen = _health_seen[-1] if _health_seen else None
     if seen is not None and seen[0] is not bind:
@@ -126,18 +137,16 @@ def health(session: Session = Depends(health_db)) -> JSONResponse:
     stale = seen is None or now - seen[1] >= HEALTH_PROBE_SECONDS
     if stale and _health_probing.acquire(blocking=False):
         try:
-            seen = (bind, now, _database_answers(session))
+            seen = (bind, now, _probe(session))
             _health_seen[:] = [seen]
         finally:
             _health_probing.release()
     elif seen is None:
         # No result to answer with: probe alongside the running one rather than
         # queue behind it, so requests never wait on each other.
-        seen = (bind, now, _database_answers(session))
-    if seen is None or not seen[2]:
-        return JSONResponse(
-            {"status": "database_down", "env": settings.env}, status_code=503
-        )
+        seen = (bind, now, _probe(session))
+    if seen[2] != "ok":
+        return JSONResponse({"status": seen[2], "env": settings.env}, status_code=503)
     return JSONResponse({"status": "ok", "env": settings.env})
 
 
