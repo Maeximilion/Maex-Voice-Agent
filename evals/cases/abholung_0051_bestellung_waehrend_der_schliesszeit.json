@@ -35,6 +35,12 @@
     }
   ],
   "expected": {
-    "confirmed": false
+    "confirmed": false,
+    "tools": [
+      "get_service_status"
+    ],
+    "said": [
+      "Wir haben gerade geschlossen."
+    ]
   }
 }

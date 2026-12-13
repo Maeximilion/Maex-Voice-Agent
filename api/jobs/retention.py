@@ -77,6 +77,9 @@ UNSENT_EXPIRED = "payload removed after {days} days unsent, never sent"
 # now()`: nobody marked them done, so their period counts from the creation
 # (#1158 D3), on a stack that ran 047 late too.
 MIGRATION_CLOSED = "migration:047"
+# One audit row per tenant for each step that failed in a pass, read by the
+# monitor's alarm (api/jobs/monitor.py): only the step's name, no guest data.
+STEP_FAILED = "retention.step_failed"
 _ALLERGY_RE = HEALTH_NOTE_RE
 
 
@@ -85,7 +88,8 @@ def purge(session: Session, now: datetime) -> dict[str, int]:
 
     Each period runs in a savepoint of its own: one that fails (a broken time
     zone of a tenant, say) is logged by name and rolled back, and the others
-    still delete (ultrareview PR #371)."""
+    still delete (ultrareview PR #371). The failed names go to the audit log
+    too, where the monitor raises the operator's alarm."""
     steps: dict[str, Callable[[], int | dict[str, int]]] = {
         "allergy_notes": lambda: _allergy_notes(
             session, now, settings.retention_allergy_note_days
@@ -216,6 +220,18 @@ def purge(session: Session, now: datetime) -> dict[str, int]:
             )
             continue
         counts.update(result if isinstance(result, dict) else {name: result})
+    if failed:
+        session.add_all(
+            AuditLog(
+                tenant_id=tenant_id,
+                at=now,
+                actor="retention",
+                action=STEP_FAILED,
+                entity="retention",
+                payload={"steps": failed},
+            )
+            for tenant_id in session.scalars(select(Tenant.id))
+        )
     session.commit()
     log(
         logger,
