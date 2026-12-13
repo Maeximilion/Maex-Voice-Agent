@@ -2500,8 +2500,10 @@ def _answer_kept_question(state: ConversationState, text: str) -> KeptQuestion |
     kept = state.kept_question
     if kept is None:
         return None
-    heard = kept.heard_last(state.last_say)
-    kept.answer = kept_answer(text, kept.choices) if heard else None
+    # The whole sentence heard, not `last_say`, which keeps only the end of a
+    # long one; after a talk-over only the part heard (`guards.note_unheard`).
+    heard = state.last_said if state.unheard_say is None else state.last_say
+    kept.answer = kept_answer(text, kept.choices) if kept.alone_in(heard) else None
     return kept
 
 
@@ -2514,10 +2516,11 @@ def _keep_question(
 ) -> None:
     """At the end of a model's turn, after `guards.note_said`: the question
     the guest will answer next. The one search question of the turn if `say`
-    holds it word for word; with none, the question of the turn before
-    asked again if the guest gave it no answer. Never a question answered:
+    holds it word for word as its one question; with none, the question of
+    the turn before asked again if the guest gave it no answer. Never a question answered:
     it had its turn (#1245 review, findings 1 and 31). None with two
-    questions in the turn (findings 41 and 19), or when
+    questions in the turn (findings 41 and 19), while a draft waits for its
+    yes (the read-back is what the guest answers, finding 15), or when
     the guest's sentence spoke of an allergy: a dish and an allergy are one
     question for both, step 3's."""
     old = state.kept_question
@@ -2528,7 +2531,10 @@ def _keep_question(
         question = old if old is not None and old.answer is None else None
     state.kept_question = (
         question.model_copy(update={"answer": None})
-        if question is not None and not allergy and question.asked_in(say)
+        if question is not None
+        and not allergy
+        and state.readback is None
+        and question.alone_in(say)
         else None
     )
 

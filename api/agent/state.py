@@ -7,6 +7,7 @@ Gesprächsdauer, der Verlauf schon.
 
 import json
 import re
+import unicodedata
 import uuid
 from contextlib import suppress
 from typing import Annotated, Any, Literal
@@ -113,37 +114,28 @@ class KeptQuestion(BaseModel):
     # How the guest answered it in this turn (`consent.kept_answer`).
     answer: KeptAnswer | None = None
 
-    def _end(self, text: str) -> tuple[list[str], int] | None:
-        """The words of `text` and where the question ends in them, its last
-        time said; None if `text` does not hold it as the search said it."""
-        want = [word for word in _HEARD_WORD.findall(self.say.lower()) if word != "?"]
-        heard = _HEARD_WORD.findall(text.lower())
+    def alone_in(self, text: str | None) -> bool:
+        """Does `text` hold the question word for word (case, marks and the
+        Unicode form aside), as the one question in it? Only the search's own
+        sentence counts: another that names its dish may ask how many, with
+        what or whether more is wanted (#1245 review, finding 1). Sentences
+        that tell may stand around it, as in the core's split say (#1115);
+        another question there (a part not on the card, a wish's group, a
+        second dish) may be what the guest answers."""
+        want = [word for word in _heard_words(self.say) if word != "?"]
+        heard = _heard_words(text or "")
         words = [at for at, word in enumerate(heard) if word != "?"]
         size = len(want)
         for start in range(len(words) - size, -1, -1):
             if size and [heard[at] for at in words[start : start + size]] == want:
-                return heard, words[start + size - 1] + 1
-        return None
+                end = words[start + size - 1] + 1
+                own = end < len(heard) and heard[end] == "?"
+                return heard.count("?") == int(own)
+        return False
 
-    def asked_in(self, text: str) -> bool:
-        """Does `text` hold the question word for word? Only the search's own
-        sentence counts: another one that names its dish may ask how many,
-        with what or whether more is wanted (#1245 review, finding 1)."""
-        return self._end(text) is not None
 
-    def heard_last(self, last_say: str | None) -> bool:
-        """Is the question what the guest heard last: in `last_say`, with
-        nothing behind it that asks? A sentence that only tells may follow,
-        as in the core's split say (#1115). After the phone line's "Sind Sie
-        noch da?" or a question talked over, the guest answers that."""
-        found = self._end(last_say or "")
-        if found is None:
-            return False
-        heard, end = found
-        rest = heard[end:]
-        while rest and rest[0] == "?":
-            rest = rest[1:]
-        return "?" not in rest
+def _heard_words(text: str) -> list[str]:
+    return _HEARD_WORD.findall(unicodedata.normalize("NFKC", text).lower())
 
 
 class ConversationState(BaseModel):
@@ -350,8 +342,12 @@ class ConversationState(BaseModel):
             data["kept_question"] = {
                 "asked": kept.say,
                 **{
-                    key: value
-                    for key in ("said", "wish", "answer")
+                    name: value
+                    for name, key in (
+                        ("guest_said", "said"),
+                        ("wish", "wish"),
+                        ("answer", "answer"),
+                    )
                     if (value := getattr(kept, key)) is not None
                 },
             }
@@ -900,7 +896,8 @@ def search_question(result: ToolResult, said: str | None) -> KeptQuestion | None
         choices=len(part["results"]),
         say=part["say"],
         wish=wish.get("text") if isinstance(wish, dict) else None,
-        said=said,
+        # Its start, where the dish is: the state stays of constant size.
+        said=said[:LAST_SAY_MAX] if said else None,
     )
 
 

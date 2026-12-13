@@ -1388,7 +1388,11 @@ def late_read_back(
         # The search's question about which dish was meant waits for its
         # answer: asking it again is the next step (#1244; #1245 review,
         # finding 17).
-        or (state.kept_question is not None and state.kept_question.answer is None)
+        or (
+            state.kept_question is not None
+            and state.kept_question.answer is None
+            and state.kept_question.alone_in(say)
+        )
         or state.intent != "pickup"
         or not state.cart
         or state.readback is not None

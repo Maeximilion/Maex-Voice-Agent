@@ -7,6 +7,7 @@ through the loop and the phone line are in `test_agent_kept_question_loop.py`.
 The redo of #1245 (reverted by #1249): the findings of its deep review on
 #1244 are named by their number where a test pins one."""
 
+import unicodedata
 import uuid
 from typing import Any
 
@@ -76,6 +77,11 @@ def asked(state=None, *, result=None, say=QUESTION, said=SAID):
         "Richtig.",
         "Ach ja.",
         "Äh, ja.",
+        # Review of this PR: the ear's other spellings of a sound
+        # (`numberwords.hesitation`), and "danke schön" in two words.
+        "Eh, ja.",
+        "Ähh, ja.",
+        "Ja, danke schön.",
     ],
 )
 def test_a_plain_yes_picks_the_one_dish(said):
@@ -109,6 +115,16 @@ def test_a_yes_is_read_only_for_one_dish():
         "Oh nein.",
         "Also nein.",
         "Äh, nein.",
+        "Öhm nein.",
+        "Hmmm, nein.",
+        # Review of this PR: closing declines are a plain no.
+        "Nein danke, das wars.",
+        "Nein, sonst nichts.",
+        "Nein, das ist alles.",
+        "Nein, passt schon.",
+        "Nein, gar nicht.",
+        "Nein, auf keinen Fall.",
+        "Nein, ich glaube nicht.",
     ],
 )
 def test_a_plain_no(said):
@@ -123,6 +139,9 @@ def test_a_plain_no(said):
         "Nein, ich meine die Ente.",
         "Ach nein, die 23.",
         "Nein, nicht die 13, die 23.",
+        # Review of this PR: "gerne" behind a no begins a wish, no yes.
+        "Nein, ich hätte gerne die 17.",
+        "Nein, gerne die Ente.",
     ],
 )
 def test_a_no_with_more_is_a_correction(said):
@@ -260,7 +279,7 @@ def test_the_question_is_kept_once_the_guest_heard_it():
     assert state.kept_question is not None
     assert state.to_prompt_json()["kept_question"] == {
         "asked": QUESTION,
-        "said": SAID,
+        "guest_said": SAID,
         "wish": "ohne Zwiebeln",
     }
 
@@ -416,14 +435,66 @@ def test_a_core_sentence_after_it_keeps_the_question_and_answers_nothing(core_sa
     assert state.kept_question.answer == "yes"
 
 
-def test_a_question_after_it_in_the_same_sentence_takes_the_yes():
-    """ "Ja" to "<question> Noch etwas?" answers the last question."""
-    say = f"{QUESTION} Und darf es sonst noch etwas sein?"
+@pytest.mark.parametrize(
+    "say",
+    [
+        # Review of this PR: another question around it, in the core's split
+        # say or the model's, and the guest's answer may be to that one.
+        f"{QUESTION} Und darf es sonst noch etwas sein?",
+        "Die Nummer 99 habe ich nicht auf der Karte. Können Sie das noch "
+        f"einmal sagen? {QUESTION}",
+        f"Meinen Sie Reis bei Beilage oder bei Extras? {QUESTION}",
+    ],
+)
+def test_a_sentence_with_another_question_keeps_none(say):
     state = asked(say=say)
 
+    assert state.kept_question is None
+
+
+def test_an_old_question_asked_beside_a_new_one_keeps_none():
+    """Review of this PR: the question of the turn before, unanswered, and a
+    new search's question in one sentence: two questions."""
+    state = asked()
+    _answer_kept_question(state, "Wie bitte?")
+    new = unsure(hit(PHO, "13", "Pho Bo"), say="Meinen Sie Nummer 13, Pho Bo?")
+    staged = search_question(new, SAID)
+    say = f"{QUESTION} Und meinen Sie Nummer 13, Pho Bo?"
+    note_said(state, say)
+    _keep_question(state, [staged] if staged else [], say, allergy=False)
+
+    assert state.kept_question is None
+
+
+def test_the_question_is_found_in_either_unicode_form():
+    """Review of this PR: a name stored with a decomposed umlaut is the same
+    name the model says composed."""
+    said = "Meinen Sie Nummer 9, Käsespätzle?"
+    result = unsure(hit(S7, "9", "Käsespätzle"), say=unicodedata.normalize("NFD", said))
+    state = asked(result=result, say=said)
+
     assert state.kept_question is not None
+
+
+def test_a_long_sentence_after_it_still_lets_the_answer_count():
+    """Review of this PR: `last_say` keeps only the end of a long sentence;
+    the answer is read against the whole sentence the guest heard."""
+    told = " ".join(["Die Frühlingsrollen haben wir heute leider nicht."] * 8)
+    state = asked(say=f"{QUESTION} {told}")
+
     _answer_kept_question(state, "Ja.")
-    assert state.kept_question.answer is None
+
+    assert state.kept_question.answer == "yes"
+
+
+def test_the_guest_sentence_is_kept_short():
+    """Review of this PR: the state between turns stays of constant size."""
+    long = "Die sieben, " + "und dann noch etwas ganz anderes, " * 40
+    state = asked(said=long)
+
+    kept = state.to_prompt_json()["kept_question"]
+    assert kept["guest_said"].startswith("Die sieben")
+    assert len(kept["guest_said"]) <= 300
 
 
 def test_a_statement_after_it_in_the_same_sentence_leaves_the_yes():
@@ -508,6 +579,22 @@ def test_a_read_back_ends_it():
     )
 
     assert state.kept_question is None
+
+
+def test_no_question_is_kept_while_a_draft_waits_for_its_yes():
+    """Review of this PR (sweep): a search and a draft in one turn, and the
+    model says the read-back and the search's question. The read-back is
+    what the guest answers; the question is not kept."""
+    state = new_state()
+    # An order's read-back may close with its time, no question (#678).
+    read_back = "Einmal Nummer 13, Pho Bo, abholbereit um 18:30 Uhr."
+    state.readback = read_back
+    staged = search_question(unsure(hit(S7, "S7", "Sushi Lachs")), SAID)
+    for say in (f"{read_back} {QUESTION}", f"{QUESTION} {read_back}"):
+        note_said(state, say)
+        _keep_question(state, [staged] if staged else [], say, allergy=False)
+
+        assert state.kept_question is None
 
 
 def test_a_cancelled_order_takes_the_question_with_it():

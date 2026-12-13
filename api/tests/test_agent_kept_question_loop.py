@@ -108,7 +108,7 @@ def test_yes_reaches_the_model_and_its_order_is_taken(session, state, pho, unsur
     sent = loop._llm.calls[-1][1]
     assert sent["kept_question"] == {
         "asked": QUESTION,
-        "said": "Die dreizehn ohne Koriander.",
+        "guest_said": "Die dreizehn ohne Koriander.",
         "wish": "ohne Koriander",
         "answer": "yes",
     }
@@ -172,10 +172,13 @@ def test_words_of_a_read_back_choose_nothing(session, state, unsure):
 def test_an_allergy_said_into_the_question_ends_it(session, state, unsure):
     """#1110 item 47a, 5: the dish is chosen again with the allergy in
     mind; the model sees the allergy, not an answer."""
-    loop = asked(session, state, LLMTurn(say="Für welches Gericht gilt das?"))
+    again = f"Notiert. {QUESTION}"
+    loop = asked(session, state, LLMTurn(say=again))
 
-    loop.run_turn(state, "Ja, aber ich habe eine Erdnussallergie.")
+    result = loop.run_turn(state, "Ja, aber ich habe eine Erdnussallergie.")
 
+    # The model was asked in this turn, with no question in its state.
+    assert result.say == [again]
     assert "kept_question" not in loop._llm.calls[-1][1]
     assert state.kept_question is None
 
@@ -203,6 +206,25 @@ def test_the_question_asked_again_is_no_late_read_back(session, state, unsure):
 
     assert result.say == [QUESTION]
     assert state.kept_question is not None
+
+
+def test_another_question_while_it_waits_is_still_a_late_read_back(
+    session, state, unsure
+):
+    """Review of this PR: the late read-back guard spares only the question
+    asked again. A closing question in its place is refused as on `main`, and
+    the model's next sentence is what the guest hears."""
+    closing = "Möchten Sie noch etwas bestellen oder kann ich die Abholung so aufgeben?"
+    loop = asked(session, state, LLMTurn(say=closing), LLMTurn(say=QUESTION))
+    state.cart = [{"menu_item_id": "x", "quantity": 1}]
+    state.slots["guest_name"] = "Müller"
+
+    before = len(loop._llm.calls)
+    result = loop.run_turn(state, "Okay.")
+
+    # Two model calls: the closing question went back to the model once.
+    assert len(loop._llm.calls) - before == 2
+    assert result.say == [QUESTION]
 
 
 def test_a_call_circling_around_one_dish_reaches_the_team(session, state, unsure):

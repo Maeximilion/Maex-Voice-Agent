@@ -42,6 +42,7 @@ from itertools import pairwise
 from typing import Literal
 
 from api.domain.calls.consent import Answer
+from api.domain.menu.numberwords import fold, hesitation
 from api.domain.ordering.readback import states_the_time
 
 _YES = frozenset(
@@ -458,17 +459,42 @@ _KEPT_YES = frozenset(
 )
 # No "ne": in speech it is mostly the short "eine" ("Ne Ente bitte").
 _KEPT_NO = frozenset({"nein", "nee", "nö", "noe"})
-# What a plain yes may carry ("Ja bitte", "Ja, die").
+# What a plain yes may carry ("Ja bitte", "Ja, die", "Ja, danke schön").
 _KEPT_POLITE = frozenset(
-    {"bitte", "danke", "dankeschön", "dankeschoen", "vielen", "dank"}
-    | {"das", "die", "den", "der"}
+    {"bitte", "danke", "dankeschön", "dankeschoen", "schön", "schoen"}
+    | {"vielen", "dank", "das", "die", "den", "der"}
 )
-# What a plain no may carry besides. Narrower than `_NO_FILLER`: "Nein, gut
-# so" says more than a no. Never part of a yes: "Ja, lieber nicht" declines.
-_KEPT_FILLER = _KEPT_POLITE | {"lieber", "nicht"}
-# Sounds in front of the answer ("Ach nein", "Äh, ja"), as
-# `escalation._AROUND` reads them around a decline. Not "na": "Na ja" doubts.
-_KEPT_SOUNDS = frozenset({"ach", "oh", "also", "äh", "ähm", "aeh", "hm", "hmm"})
+# What a plain no may carry besides: "Nein danke, das wars", "Nein, sonst
+# nichts", "Nein, auf keinen Fall", "Nein, ich glaube nicht". Never part of a
+# yes: "Ja, lieber nicht" declines.
+_KEPT_FILLER = _KEPT_POLITE | {
+    "lieber",
+    "nicht",
+    "gar",
+    "sonst",
+    "nichts",
+    "ist",
+    "es",
+    "alles",
+    "wars",
+    "war",
+    "s",
+    "passt",
+    "schon",
+    "auf",
+    "keinen",
+    "fall",
+    "ich",
+    "glaube",
+}
+# Sounds in front of the answer ("Ach nein", "Äh, ja") besides the ear's
+# spellings of a hesitation (`numberwords.hesitation`: "eh", "ähh", "hmm"),
+# as `escalation._AROUND` reads them around a decline. Not "na": "Na ja"
+# doubts.
+_KEPT_SOUNDS = frozenset({"ach", "oh", "also"})
+# Behind a no, "gern" and "gerne" begin a wish ("Nein, ich hätte gerne die
+# 17"): no yes that takes the no back.
+_YES_BEHIND_A_NO = _KEPT_YES - {"gern", "gerne"}
 KeptAnswer = Literal["yes", "no", "correction"]
 
 
@@ -489,7 +515,7 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     if "?" in lowered:
         return None
     words = _WORD.findall(lowered)
-    while words and words[0] in _KEPT_SOUNDS:
+    while words and (words[0] in _KEPT_SOUNDS or hesitation(fold(words[0]))):
         words.pop(0)
     if not words:
         return None
@@ -499,7 +525,7 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
         yes = choices == 1 and plain and any(w in _KEPT_YES for w in words)
         return "yes" if yes and not asks(" ".join(words)) else None
     rest = words[1:]
-    if "doch" in rest or _KEPT_YES & set(rest) or asks(" ".join(rest)):
+    if "doch" in rest or _YES_BEHIND_A_NO & set(rest) or asks(" ".join(rest)):
         return None
     if not digits and all(w in _KEPT_NO or w in _KEPT_FILLER for w in rest):
         return "no"
