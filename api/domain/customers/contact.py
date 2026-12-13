@@ -5,7 +5,9 @@ complaint. Set at the yes, not on a draft.
 A callback and a complaint name no person, only the number: every customer on
 it counts. An order and a reservation carry a name, so only that customer does.
 With an objection on the number nothing moves: recognition is off, and a contact
-must not extend the period of the old record (L12).
+must not extend the period of the old record (L12). Nor does a delivery count an
+order on the row its draft wrote: that would start 24 months for a record
+recognition may never use.
 
 Only a booking under the line the call came from is a contact of the customers
 on that number. A number the guest only names, or a withheld line, moves nobody
@@ -72,8 +74,11 @@ def note_order(session: Session, order: Order, at: datetime) -> None:
         )
         return
     # Booked under a number the guest only named: the row of the draft gets no
-    # order counted, so `find_customer` never offers it.
-    if order.phone != line_of(session, order.tenant_id, order.call_id):
+    # order counted, so `find_customer` never offers it. Under an objection
+    # neither (L12): the row stays a draft's and goes after its 90 days.
+    if order.phone != line_of(session, order.tenant_id, order.call_id) or objected(
+        session, order.tenant_id, order.phone
+    ):
         return
     # In SQL: the session of a call may hold a count from before another call.
     session.execute(
