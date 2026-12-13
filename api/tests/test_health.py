@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -5,6 +7,8 @@ from api.config import TOKEN_PLACEHOLDER, settings
 from api.main import app
 
 client = TestClient(app)
+# The clock of the dispatcher heartbeat tests.
+NOW = datetime(2026, 12, 13, 3, 0, tzinfo=UTC)
 
 
 def test_health_antwortet():
@@ -73,7 +77,11 @@ def test_production_auth_rejects_an_invalid_token_even_if_settings_were_bypassed
 
 
 @pytest.mark.parametrize("env", ["prod", "production"])
-def test_production_auth_accepts_the_complete_valid_token(monkeypatch, env):
+def test_production_auth_accepts_the_complete_valid_token(
+    monkeypatch, env, heartbeat_health
+):
+    # /health in production reads the dispatcher's last pass too.
+    heartbeat_health(timedelta(0))
     token = "k" * 32
     monkeypatch.setattr(settings, "env", env)
     monkeypatch.setattr(settings, "agent_api_token", token)
@@ -177,7 +185,7 @@ def test_a_running_probe_leaves_the_others_the_last_answer(monkeypatch):
     own = create_engine(config.database_url)
     event.listen(own, "before_cursor_execute", lambda *args: probes.append(1))
     monkeypatch.setattr(main, "monotonic", lambda: 1000.0)
-    monkeypatch.setattr(main, "_health_seen", [(own, 0.0, False)])
+    monkeypatch.setattr(main, "_health_seen", [(own, 0.0, "database_down")])
 
     def own_database():
         with Session(own) as session:
@@ -214,3 +222,78 @@ def test_with_no_answer_yet_a_request_never_waits_on_a_running_probe(monkeypatch
 
     assert r.status_code == 200
     assert main._health_seen == []
+
+
+@pytest.fixture
+def heartbeat_health(migrated_db_url, monkeypatch):
+    """/health on a migrated database, with the probe cache emptied, the API
+    started an hour ago and the clock at NOW. Yields a setter for the
+    monitor's last pass (None: never)."""
+    from sqlalchemy import create_engine, delete
+    from sqlalchemy.orm import Session
+
+    import api.main as main
+    from api.jobs import monitor
+    from api.models import JobHeartbeat
+
+    now = NOW
+    engine = create_engine(migrated_db_url)
+    monkeypatch.setattr(main, "_health_seen", [])
+    monkeypatch.setattr(main, "_started", now - timedelta(hours=1))
+    monkeypatch.setattr(main, "utcnow", lambda: now)
+
+    def own_database():
+        with Session(engine) as session:
+            yield session
+
+    def last_pass(ago: timedelta | None) -> None:
+        with Session(engine) as session:
+            session.execute(delete(JobHeartbeat))
+            if ago is not None:
+                monitor.note_pass(session, now - ago)
+            session.commit()
+
+    app.dependency_overrides[main.health_db] = own_database
+    try:
+        yield last_pass
+    finally:
+        app.dependency_overrides.pop(main.health_db)
+        engine.dispose()
+
+
+@pytest.mark.parametrize("ago", [None, 16, 60 * 24])
+def test_health_is_down_while_the_dispatcher_is_silent(
+    heartbeat_health, monkeypatch, ago
+):
+    """Repo audit of 13.12.2026, infra-1: a dispatcher that crash-loops or hangs
+    takes the operator's alarms with it, so /health is the only one left to
+    tell. No monitor pass for three intervals is a 503."""
+    heartbeat_health(None if ago is None else timedelta(minutes=ago))
+    monkeypatch.setattr(settings, "env", "prod")
+    r = client.get("/health")
+    assert (r.status_code, r.json()["status"]) == (503, "dispatcher_silent")
+
+
+def test_health_is_up_with_a_recent_monitor_pass(heartbeat_health, monkeypatch):
+    heartbeat_health(timedelta(minutes=14))
+    monkeypatch.setattr(settings, "env", "prod")
+    r = client.get("/health")
+    assert (r.status_code, r.json()["status"]) == (200, "ok")
+
+
+def test_a_fresh_api_gives_the_dispatcher_its_first_pass(heartbeat_health, monkeypatch):
+    """After `up` the API answers before the dispatcher's first pass, and an old
+    pass from before a stop says nothing: the clock starts with the API."""
+    import api.main as main
+
+    heartbeat_health(timedelta(days=2))
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(main, "_started", NOW - timedelta(minutes=14))
+    assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize("env", ["dev", "test"])
+def test_dev_and_test_run_without_a_dispatcher(heartbeat_health, monkeypatch, env):
+    heartbeat_health(None)
+    monkeypatch.setattr(settings, "env", env)
+    assert client.get("/health").status_code == 200

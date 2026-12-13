@@ -39,6 +39,11 @@ not recorded and goes out on the next pass. Without MONITOR_PUSH_TOKEN the
 push is only logged (development, tests); outside them the dispatcher does not
 start (`require_push_token`). Counts and amounts only, no guest
 details.
+
+Every pass ends with its row in `job_heartbeats`: a dispatcher that does not
+start or hangs takes these alarms with it, so `/health` reads the row and
+answers 503 after SILENT_SECONDS without a pass (`silent`, api/main.py), and
+the uptime check from outside pushes (repo audit of 13.12.2026, infra-1).
 """
 
 import logging
@@ -48,6 +53,7 @@ from datetime import UTC, date, datetime, time, timedelta
 
 import httpx
 from sqlalchemy import func, or_, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from api.config import LOCAL_ENVS, TOKEN_MIN_LENGTH, settings, valid_production_token
@@ -60,6 +66,7 @@ from api.jobs.retention import STEP_FAILED
 from api.models import (
     AuditLog,
     Call,
+    JobHeartbeat,
     Order,
     OutboxEvent,
     Recording,
@@ -70,6 +77,10 @@ from api.models import (
 logger = get_logger("api.jobs.monitor")
 
 INTERVAL_SECONDS = 300.0
+# Its row in `job_heartbeats`, written at the end of every pass.
+HEARTBEAT = "monitor"
+# Three passes missed: a slow pass or a restart of the dispatcher is no silence.
+SILENT_SECONDS = 3 * INTERVAL_SECONDS
 TOPIC = "ops"
 ACTOR = "monitor"
 # The ops API reads both (domain/status/overview.py).
@@ -206,8 +217,31 @@ def check(
                 tenant_id=str(tenant.id),
                 error=error_text(exc),
             )
+    note_pass(session, now)
     session.commit()
     return sent
+
+
+def note_pass(session: Session, now: datetime) -> None:
+    """Part of the caller's transaction: a pass that fails to commit is none."""
+    statement = insert(JobHeartbeat).values(job=HEARTBEAT, seen_at=now)
+    session.execute(
+        statement.on_conflict_do_update(
+            index_elements=[JobHeartbeat.job],
+            set_={"seen_at": statement.excluded.seen_at},
+        )
+    )
+
+
+def silent(session: Session, now: datetime, since: datetime) -> bool:
+    """No pass for SILENT_SECONDS, counted from `since` (the API's start) at the
+    earliest: right after `up` the API answers before the first pass, and a pass
+    from before a stop says nothing (repo audit of 13.12.2026, infra-1)."""
+    seen = session.scalar(
+        select(JobHeartbeat.seen_at).where(JobHeartbeat.job == HEARTBEAT)
+    )
+    last = since if seen is None else max(seen, since)
+    return (now - last).total_seconds() >= SILENT_SECONDS
 
 
 def _due(

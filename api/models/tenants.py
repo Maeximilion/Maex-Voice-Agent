@@ -251,6 +251,18 @@ class BridgeHeartbeat(Base):
     seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class JobHeartbeat(Base):
+    """When a job of the dispatcher process last finished a pass (migration
+    049): `/health` reads the monitor's row, so a dispatcher that crash-loops or
+    hangs, with the operator's alarms inside it, still reaches the uptime check
+    (api/jobs/monitor.py, repo audit of 13.12.2026). Belongs to no tenant."""
+
+    __tablename__ = "job_heartbeats"
+
+    job: Mapped[str] = mapped_column(Text, primary_key=True)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class CallLimitWindow(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
     """A weekly window with a limit of its own for concurrent AI calls (D16:
     weekdays 1, Friday to Sunday evenings up to 3). Where windows overlap, the

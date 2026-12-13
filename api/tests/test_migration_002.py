@@ -48,6 +48,7 @@ LATER_TABLES = {
     "gui_login_failures",
     "staff_changes",
     "eval_runs",
+    "job_heartbeats",
 }
 
 

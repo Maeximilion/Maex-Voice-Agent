@@ -87,6 +87,14 @@ When the print bridge last polled, one row per tenant (T-8.3, migration 016, `do
 | tenant_id | UUID PK FK | |
 | seen_at | TIMESTAMPTZ | the last poll, written with the claim |
 
+### `job_heartbeats`
+When a job of the dispatcher process last finished a pass, one row per job; today the monitor's (`job` = `monitor`), written at the end of every pass (repo audit of 13.12.2026, migration 049, `api/jobs/monitor.py`). `/health` reads it: the operator's alarms run in that process and die with it. Belongs to no tenant, no personal data, nothing to delete.
+
+| Field | Type | Note |
+|---|---|---|
+| job | TEXT PK | the job's name |
+| seen_at | TIMESTAMPTZ | the end of its last pass |
+
 ### `opening_hours`
 | Feld | Typ | Bemerkung |
 |---|---|---|
@@ -662,6 +670,7 @@ Decided by Maxi on 20.10.2026 with the legal check (`docs/09_OPERATIONS_LEGAL.md
 | 046 | Partial index `ix_outbox_tenant_order` on (tenant, `payload->>'order_id'`) where that key is set (#980), for the tickets of one order (`send_ticket`, `last_reason`, the newest revision on the print bridge's claim and ack): at 60,000 outbox rows the newest-revision lookup went from a 7.9 ms sequential scan to 0.07 ms; up and down change no row |
 | 047 | Partial unique index `uq_callbacks_open_per_call` on (tenant, call) where `status = 'open'` and not deleted (#981). Before it, a second or later open card of a call (the oldest by `created_at` stays open) is closed as done by `migration:047` with the time of the migration (its retention counts from its creation, #1158 D3), under a SHARE ROW EXCLUSIVE lock of `callbacks`; the downgrade drops the index and opens exactly those again. The workbench copy (24.11.2026, 3 open cards) had none |
 | 048 | Table `eval_runs`, one row per eval run (docs/08 §3, T-5.1); a new table only, up changes no row; down drops it with every stored run, the JSON reports in `evals/reports/` stay |
+| 049 | Table `job_heartbeats`, the end of the dispatcher monitor's last pass, read by `/health` (repo audit of 13.12.2026, infra-1); a new table only, nothing backfilled (`/health` counts from the API's start until the first pass); down drops it |
 | planned, next free number | `eval_cases` |
 
 ### Operator database (#571, docs/23 §5)

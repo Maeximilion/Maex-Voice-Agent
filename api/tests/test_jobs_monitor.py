@@ -18,6 +18,7 @@ from api.jobs import monitor
 from api.models import (
     AuditLog,
     Call,
+    JobHeartbeat,
     OpeningHours,
     OutboxEvent,
     Recording,
@@ -889,3 +890,18 @@ def test_the_cold_path_checks_the_monitor_token_before_its_threads_start():
     assert source.index("monitor.require_push_token()", start) < source.index(
         "threading.Thread(", start
     )
+
+
+# --- Heartbeat ---------------------------------------------------------------
+
+
+def test_every_pass_leaves_the_heartbeat_health_reads(session, tenant_id):
+    """Repo audit of 13.12.2026, infra-1: /health reads this row to see a
+    dispatcher that died with its alarms."""
+    run(session)
+    run(session, now=NOW + timedelta(minutes=5))
+    assert session.scalars(select(JobHeartbeat.seen_at)).all() == [
+        NOW + timedelta(minutes=5)
+    ]
+    assert not monitor.silent(session, NOW + timedelta(minutes=19), since=NOW)
+    assert monitor.silent(session, NOW + timedelta(minutes=20), since=NOW)

@@ -138,6 +138,7 @@ Cost of the day above `ALARM_COST_PER_DAY_CENTS`; `ALARM_ERROR_CALLS_PER_HOUR` o
 | Push "Retention step failed" | personal data of the named steps outlives its period (L8, L13): find why today | the dispatcher's log, "Retention step failed", names the step and the error; the next hourly pass catches up once the step runs again, and the push stops a day after the last failure |
 | Agent antwortet nicht | Rufumleitung greift automatisch | `/health`, Container-Logs, Status of `voice` and Asterisk (docs/20 §5, target, not yet measured) |
 | Datenbank weg | KI pausieren | `/health` answers 503 `database_down` (the uptime push "Server not answering" looks the same as a stopped API: read `/health` first, #1130); letztes Backup prüfen, `scripts/restore.sh` |
+| Dispatcher silent: `/health` answers 503 `dispatcher_silent` | nothing at once: calls go on; the operator's alarms, deletion and red kitchen cards wait | `docker compose ps dispatcher` and its logs: a crash loop names the setting its start refuses (`MONITOR_PUSH_TOKEN`, `MONITOR_PUSH_URL`, docs/13 §8); fix `.env`, then `docker compose up -d dispatcher`. A hang: `docker compose restart dispatcher` |
 
 ### Kitchen token stolen or leaked (security audit 02.11.2026)
 
