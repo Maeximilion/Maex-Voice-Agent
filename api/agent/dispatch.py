@@ -676,6 +676,10 @@ def log_refused(
     _log_call(session, call_id, tenant_id, name, 0.0, refused, seconds_left)
 
 
+# Names the core logs a refusal under that are no tool: `loop.CART` and
+# `loop.SAY` (loop imports this module, not the other way round).
+_CORE_NAMES = frozenset({"cart", "say"})
+
 # A plain entry takes about a millisecond; the guest waits at most this past
 # the deadline for one, and a lock on the call's row costs the entry instead.
 _LOG_FLOOR_SECONDS = 0.1
@@ -704,7 +708,10 @@ def _log_call(
     keep the guest past the deadline; a cut entry is lost, the answer not. A
     pool checkout or reconnect keeps the line's bound (docs/24). A tool cut
     at the deadline has nothing left: its entry gets `_LOG_FLOOR_SECONDS`."""
-    entry = {"name": name, "duration_ms": duration_ms, "ok": outcome.ok}
+    # A name the model made up can hold a guest's sentence, health words too
+    # (L13): only a tool's or the core's own name is kept.
+    logged = name if name in TOOLS or name in _CORE_NAMES else "unknown_tool"
+    entry = {"name": logged, "duration_ms": duration_ms, "ok": outcome.ok}
     if outcome.error_code:
         entry["error_code"] = outcome.error_code
     left = None if seconds_left is None else max(seconds_left, _LOG_FLOOR_SECONDS)
