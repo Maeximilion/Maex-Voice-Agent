@@ -73,6 +73,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from api.telephony.key_terms import spoken_name
 from api.telephony.spike import SpikeError, docker_problem, step, usable_run_dir
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -488,33 +489,6 @@ def key_terms_for(names: list[str], index: int) -> list[str]:
     name would be the whole menu (Codex PR #268)."""
     size = min(KEY_TERMS, len(names) - 1)
     return [names[(index + k) % len(names)] for k in range(size)]
-
-
-def terms_that_fit(tokens: Any, terms: list[str], limit: int) -> list[str]:
-    """The leading key terms whose list stays under an ear's limit of tokens;
-    `tokens` counts them for a text. The engine cuts a prompt that is too long
-    without a word, in the middle of a term; cut at a whole term, the run knows
-    which dishes were heard with theirs (`speech_bench.load_ear`)."""
-    kept: list[str] = []
-    for term in terms:
-        if tokens(", ".join([*kept, term])) >= limit:
-            break
-        kept.append(term)
-    return kept
-
-
-_PIECES = re.compile(
-    r"\s*\(\s*\d+\s*(?:stück|stueck|stk\.?|st\.?)\s*\)\s*$", re.IGNORECASE
-)
-
-
-def spoken_name(name: str) -> str:
-    """A dish name as a guest says it: without the number of pieces at its end
-    ("Gyoza (6 Stück)"). Any other bracket says something about the dish
-    ("Nudeln (glutenfrei)") and stays, and so does a name that is nothing but
-    the pieces: an empty name would be found in every transcript (Codex PR
-    #268)."""
-    return _PIECES.sub("", name) or name
 
 
 _LEADING_ZEROS = re.compile(r"^([a-z]*)0*(\d)")
