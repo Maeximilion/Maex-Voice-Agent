@@ -213,3 +213,62 @@ def test_a_closed_ledger_stays_closed_and_the_next_add_opens_a_new_one(monkeypat
     assert issues[0]["body"] == ledger.fresh_body()
     assert all("state=open" not in a for c in patched for a in c)
     assert len(ledger.open_items(issues[1]["body"])) == 2
+
+
+def _racing_gh(monkeypatch, issues, on_second_read):
+    """A stand-in gh over `issues`; `on_second_read` runs just before the second
+    listing is answered, as another session's write would."""
+    calls: list[str] = []
+    reads = []
+
+    def fake_run(cmd, input=None, **_):
+        method = _method(cmd)
+        calls.append(method)
+        if method == "GET":
+            reads.append(1)
+            if len(reads) == 2:
+                on_second_read()
+            out = json.dumps(issues)
+        elif method == "POST":
+            sent = json.loads(input)
+            issues.append({"number": 900, "body": sent["body"]})
+            out = json.dumps({"number": 900})
+        else:
+            number = int(cmd[cmd.index("-X") + 2].rsplit("/", 1)[1])
+            next(i for i in issues if i["number"] == number)["body"] = _field(
+                cmd, "body"
+            )
+            out = "{}"
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+
+    monkeypatch.setattr(ledger.subprocess, "run", fake_run)
+    return calls
+
+
+def test_a_line_another_session_added_meanwhile_is_not_lost(monkeypatch):
+    issues = [{"number": 1254, "body": ledger.fresh_body()}]
+
+    def other_session():
+        issues[0]["body"] = ledger.add(issues[0]["body"], 700, "theirs", DAY)
+
+    _racing_gh(monkeypatch, issues, other_session)
+
+    assert ledger.main(["add", "544", "mine"]) == 0
+    assert len(ledger.open_items(issues[0]["body"])) == 2
+    assert "#544 mine" in issues[0]["body"] and "#700 theirs" in issues[0]["body"]
+
+
+def test_a_ledger_opened_meanwhile_is_edited_not_duplicated(monkeypatch):
+    issues: list[dict] = []
+
+    def other_session():
+        issues.append({"number": 950, "body": ledger.fresh_body()})
+
+    calls = _racing_gh(monkeypatch, issues, other_session)
+
+    assert ledger.main(["add", "544", "mine"]) == 0
+    assert "POST" not in calls
+    assert [i["number"] for i in issues] == [950]
+    assert ledger.open_items(issues[0]["body"]) == [
+        "- [ ] #544 mine · named " + ledger.today()
+    ]
