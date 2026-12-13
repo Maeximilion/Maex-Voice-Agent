@@ -78,9 +78,9 @@ from api.schemas.calls import (
     Outcome,
     StartCallRequest,
 )
+from api.telephony.key_terms import spoken_name
 from api.telephony.port import TelephonyPort
 from api.telephony.speech import SpeechUsage
-from api.telephony.speech_spike import spoken_name
 
 # docs/05 §6. Drafts until the legal check in docs/09. It ends on what the caller
 # answers: with `RECORDING_ENABLED` that is the recording question (`greeting`).

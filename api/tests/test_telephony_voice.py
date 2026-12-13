@@ -10,6 +10,8 @@ import asyncio
 import base64
 import json
 import re
+import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -1847,3 +1849,19 @@ def test_on_the_processor_the_ear_is_not_run_at_start(stand_in_engines, monkeypa
     monkeypatch.setattr(settings, "voice_ear_device", "cpu")
     speech_engines._whisper(voice_watchdog.Watchdog())
     assert [kind for kind, _ in stand_in_engines] == ["detector"]
+
+
+def test_the_phone_service_starts_without_the_spike_kits():
+    """`voice` and its ear load no test tooling (repo audit 13.12.2026): with
+    the T-10.1 and T-10.3 kits gone, the service still imports."""
+    blocked = ("speech_spike", "spike", "probe")
+    script = (
+        "import sys\n"
+        + "".join(f"sys.modules['api.telephony.{m}'] = None\n" for m in blocked)
+        + "import api.telephony.app, api.telephony.handler\n"
+        + "import api.telephony.adapters.stt_whisper\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr[-2000:]

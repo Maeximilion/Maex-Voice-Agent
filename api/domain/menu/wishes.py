@@ -790,7 +790,7 @@ def _negated(words: list[str]) -> bool:
         if word in _NEGATION:
             at = _noun_after(words, n + 1, word)
             denies = at < len(words) and _allergy_word(words[at])
-            if denies and not _closing(words, n, at):
+            if denies and not _closing(words, n):
                 return True
         if _allergy_word(word):
             behind = _negation_behind(words, _after_object(words, n + 1))
@@ -851,8 +851,8 @@ def _prep_before(words: list[str], i: int, lo: int) -> int | None:
     return prep if listed == i else None
 
 
-def _closing(words: list[str], n: int, at: int) -> bool:
-    """Is the negation at `n` of the generic word at `at` the closing "sonst
+def _closing(words: list[str], n: int) -> bool:
+    """Is the negation at `n` of a generic allergy word the closing "sonst
     keine (weiteren) Allergien (bekannt, danke)"? It denies no ingredient and
     none follows it."""
     back = n

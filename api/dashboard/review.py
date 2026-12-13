@@ -26,10 +26,11 @@ import csv
 import io
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from api.domain.menu.csv_form import csv_text
 from api.domain.menu.numberwords import canonical_card
 
 MENU_FILE = "menu_items.csv"
@@ -300,14 +301,6 @@ def spread(draft: Draft, target: str, group: str, option: str, delta: str) -> in
     return added
 
 
-def _csv(header: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
-    out = io.StringIO()
-    writer = csv.writer(out, delimiter=";", lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(rows)
-    return out.getvalue()
-
-
 def _flag(value: bool) -> str:
     return "ja" if value else "nein"
 
@@ -318,7 +311,7 @@ def files(draft: Draft) -> dict[str, str]:
     ones as they are, an empty one would clear them for every dish of the set
     (`Plan.options_given` of the importer). Never an allergen file."""
     found = {
-        MENU_FILE: _csv(
+        MENU_FILE: csv_text(
             ITEM_HEADER,
             [
                 (
@@ -334,7 +327,7 @@ def files(draft: Draft) -> dict[str, str]:
         )
     }
     if draft.options:
-        found[OPTIONS_FILE] = _csv(
+        found[OPTIONS_FILE] = csv_text(
             OPTION_HEADER,
             [
                 (
@@ -355,7 +348,7 @@ def files(draft: Draft) -> dict[str, str]:
         if alias.strip()
     ]
     if aliases:
-        found[ALIASES_FILE] = _csv(ALIAS_HEADER, aliases)
+        found[ALIASES_FILE] = csv_text(ALIAS_HEADER, aliases)
     return found
 
 

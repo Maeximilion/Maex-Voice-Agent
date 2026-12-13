@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from api.core.time import business_day
 from api.domain.calls.figures import Figures, span_figures
+from api.gui.orders_view import euro
 from api.models import Tenant
 
 WEEK_DAYS = 7
@@ -28,17 +29,11 @@ def _percent(value: int | None) -> str:
     return DASH if value is None else f"{value} %"
 
 
-def _euro(cents: int | None) -> str:
-    if cents is None:
-        return DASH
-    return f"{cents // 100},{cents % 100:02d} €"
-
-
 def values(figures: Figures) -> list[str]:
     """The four values as text, in the order of LABELS (docs/06 §4)."""
     return [
         _percent(figures.accuracy_percent),
-        _euro(figures.cost_per_order_cents),
+        DASH if (cost := figures.cost_per_order_cents) is None else euro(cost),
         _percent(figures.handed_over_percent),
         str(figures.missed),
     ]
