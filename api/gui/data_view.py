@@ -21,9 +21,9 @@ from api.core.time import to_local
 from api.domain.customers import requests
 from api.domain.customers.phone import normalize_phone
 from api.gui.calls_view import OUTCOMES as CALL_OUTCOMES
-from api.gui.calls_view import REASONS, duration, euro
+from api.gui.calls_view import REASONS, duration
 from api.gui.figures_view import DASH
-from api.gui.orders_view import TYPE_LABELS
+from api.gui.orders_view import TYPE_LABELS, euro
 from api.models import DataSubjectRequest, Tenant
 
 KINDS = {"access": "Auskunft", "erasure": "Löschung", "objection": "Widerspruch"}

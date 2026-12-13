@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from api.telephony import speech_spike as kit
+from api.telephony.key_terms import terms_that_fit
 from api.telephony.spike import SpikeError
 from evals.number_eval import load
 
@@ -809,10 +810,10 @@ def test_only_the_key_terms_that_fit_the_prompt_are_handed_to_the_ear():
         return len(text.replace(",", " ").split())
 
     terms = ["Pho Bo", "Edamame", "Gebratene Nudeln", "Gyoza"]
-    assert kit.terms_that_fit(words, terms, limit=4) == ["Pho Bo", "Edamame"]
-    assert kit.terms_that_fit(words, terms, limit=100) == terms
-    assert kit.terms_that_fit(words, terms, limit=1) == []
-    assert kit.terms_that_fit(words, [], limit=4) == []
+    assert terms_that_fit(words, terms, limit=4) == ["Pho Bo", "Edamame"]
+    assert terms_that_fit(words, terms, limit=100) == terms
+    assert terms_that_fit(words, terms, limit=1) == []
+    assert terms_that_fit(words, [], limit=4) == []
 
 
 # --- Codex review of PR #268, third round ------------------------------------------

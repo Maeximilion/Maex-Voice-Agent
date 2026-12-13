@@ -37,7 +37,13 @@ from faster_whisper.vad import VadOptions, get_speech_timestamps
 from piper import PiperVoice
 from piper.config import SynthesisConfig
 
-from api.telephony.adapters.stt_whisper import SAMPLE_RATE, WINDOW, Whisper
+from api.telephony.adapters.stt_whisper import (
+    SAMPLE_RATE,
+    WINDOW,
+    SegmentingEar,
+    Whisper,
+    silero,
+)
 from api.telephony.adapters.tts_piper import PiperMouth
 from api.telephony.speech import Heard
 from api.telephony.speech_bench import on_the_line, telephone
@@ -76,6 +82,13 @@ def whisper():
     )
 
 
+@pytest.fixture
+def ear(whisper):
+    """A fresh ear per test, as `speech_engines._whisper` builds one per call,
+    without the watchdog's wrappers."""
+    return SegmentingEar(whisper.transcribe, silero())
+
+
 def spoken(mouth, text: str) -> tuple[bytes, float]:
     """The sentence as the caller's side of the line carries it, and the
     seconds until the mouth's first piece."""
@@ -102,10 +115,10 @@ def hear(ear, audio: bytes, terms: list[str] | None = None):
     return heard, time.monotonic() - fed
 
 
-def test_a_spoken_order_is_heard_as_one_utterance(mouth, whisper):
+def test_a_spoken_order_is_heard_as_one_utterance(mouth, ear):
     silence = bytes(2 * SAMPLE_RATE)
     sentence, to_first = spoken(mouth, "Ich hätte gern zweimal die Nummer 45.")
-    heard, took = hear(whisper.ear(), silence + sentence + silence)
+    heard, took = hear(ear, silence + sentence + silence)
 
     finals = [h for h in heard if h.final]
     print(f"\nmouth to first audio {to_first:.2f} s, ear after the audio {took:.2f} s")
@@ -123,9 +136,8 @@ def test_a_spoken_order_is_heard_as_one_utterance(mouth, whisper):
     assert finals[0].ended_at == pytest.approx(speech_end - WINDOW / SAMPLE_RATE)
 
 
-def test_the_key_terms_reach_whisper(mouth, whisper):
+def test_the_key_terms_reach_whisper(mouth, ear):
     sentence, _ = spoken(mouth, "Einmal die Ente süß-sauer, bitte.")
-    ear = whisper.ear()
     heard, _ = hear(
         ear,
         bytes(SAMPLE_RATE) + sentence + bytes(2 * SAMPLE_RATE),
@@ -136,8 +148,8 @@ def test_the_key_terms_reach_whisper(mouth, whisper):
     assert len(finals) == 1 and "Ente" in finals[0].text
 
 
-def test_a_silent_line_reports_nothing(whisper):
-    heard, _ = hear(whisper.ear(), bytes(2 * SAMPLE_RATE * 3))
+def test_a_silent_line_reports_nothing(ear):
+    heard, _ = hear(ear, bytes(2 * SAMPLE_RATE * 3))
     assert heard == []
 
 
@@ -148,16 +160,14 @@ def on_line(pcm: bytes, before: float, after: float) -> bytes:
 
 @pytest.mark.parametrize("voice", ["de_DE-thorsten-medium", "de_DE-thorsten-high"])
 @pytest.mark.parametrize("silent", [4, 10])
-def test_a_short_answer_after_the_silence_of_a_read_back_is_heard(
-    whisper, voice, silent
-):
+def test_a_short_answer_after_the_silence_of_a_read_back_is_heard(ear, voice, silent):
     """While the agent reads back, the caller is silent for seconds. On a line
     that carries its noise the answer after that is heard; after digital
     silence, which no line carries, the detector missed it (docs/20 §12)."""
     voice_file = MODELS / "piper" / f"{voice}.onnx"
     speaker = PiperMouth(Steady(PiperVoice.load(str(voice_file))))
     answer = b"".join(speaker.speak("Ja, das passt so."))
-    heard, _ = hear(whisper.ear(), on_line(answer, silent, 1.0))
+    heard, _ = hear(ear, on_line(answer, silent, 1.0))
 
     finals = [h for h in heard if h.final]
     print(f"\n{voice} after {silent} s:", finals)
@@ -165,10 +175,10 @@ def test_a_short_answer_after_the_silence_of_a_read_back_is_heard(
     assert "passt" in finals[0].text
 
 
-def test_a_quiet_line_is_no_speech(whisper):
+def test_a_quiet_line_is_no_speech(ear):
     """The noise of the line alone, for longer than a read-back: no
     utterance, or one without speech, never words."""
-    heard, _ = hear(whisper.ear(), on_line(b"", 12.0, 0.0))
+    heard, _ = hear(ear, on_line(b"", 12.0, 0.0))
     assert all(not h.final or not h.speech for h in heard), heard
 
 

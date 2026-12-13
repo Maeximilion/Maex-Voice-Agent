@@ -28,12 +28,8 @@ from typing import Any
 
 import numpy as np
 
-from api.telephony.speech_spike import (
-    MENU_COPY,
-    key_terms_for,
-    menu_errors,
-    terms_that_fit,
-)
+from api.telephony.key_terms import terms_that_fit
+from api.telephony.speech_spike import MENU_COPY, key_terms_for, menu_errors
 
 LINE_RATE = 8000
 EAR_RATE = 16000
