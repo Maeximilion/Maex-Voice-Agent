@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.44
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.45
 
 ---
 
@@ -174,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.45 · 13.12.2026:** get_service_status closes_at names the end of ordering (pickup and delivery), dine-in only when no order service is open
 - **v3.3.44 · 13.12.2026:** Revert #1245 after its deep review; redo of #1244 step 1
 - **v3.3.43 · 12.12.2026:** docs/24 sweep of 12.12.2026: every open review point checked against main by 8 checkers and 8 skeptics; repo-audit leftover (c) archived as fixed by #788 and #860, the early-echo row records its #1119 item D measurement and waits for a call log, the broken trigger cell of the allergy-before-dish row restored
 - **v3.3.42 · 12.12.2026:** #1244 step 1: the kept question

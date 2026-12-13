@@ -263,3 +263,40 @@ def test_pausierte_lieferung_ohne_abholfenster_verspricht_keine_abholung(
 def test_unbekannter_mandant_ist_not_found(session, tenant_id):
     with pytest.raises(NotFound):
         get_service_status(session, uuid.uuid4(), now=berlin(DIENSTAG, 18))
+
+
+def test_closes_at_is_the_end_of_ordering_not_of_the_tables(session, tenant_id):
+    """Repo audit 13.12.2026: dine-in until 23:00, pickup and delivery until
+    21:30. A guest asking at 20:00 how long they can order heard 23 Uhr, and
+    draft_order refused the 22:15 order. Dine-in is the answer only once no
+    order service takes an order."""
+    session.add_all(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=0,
+            opens_at=time(17),
+            closes_at=closes,
+            service=service,
+        )
+        for service, closes in (
+            ("dinein", time(23)),
+            ("pickup", time(21, 30)),
+            ("delivery", time(21, 30)),
+        )
+    )
+    session.commit()
+
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
+    assert status.closes_at == berlin(MONTAG, 21, 30).astimezone(UTC)
+
+    # Only dine-in still open: its close is the one left to name.
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 22))
+    assert status.is_open is True and status.pickup_enabled is False
+    assert status.closes_at == berlin(MONTAG, 23).astimezone(UTC)
+
+    # Both order services switched off while their hours run.
+    config = session.get(ServiceConfig, tenant_id)
+    config.pickup_enabled = config.delivery_enabled = False
+    session.commit()
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
+    assert status.closes_at == berlin(MONTAG, 23).astimezone(UTC)
