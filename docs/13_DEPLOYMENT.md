@@ -282,6 +282,7 @@ Failure cases on the same stack, each followed by the same comparison (unchanged
 - Calls ending with an error, from `ALARM_ERROR_CALLS_PER_HOUR` (3) within an hour → alarm (built, T-8.3)
 - The last `ALARM_NO_AUDIO_CALLS` (3) calls all without any audio of the caller (`calls.line_note`), the newest in the last hour: "No audio from callers", at most once a clock hour; 0 switches it off (#651). One such call is a muted telephone, a row of them one-way audio on our side (docs/20 §5)
 - Call recordings the deletion job could not take, a day past `RETENTION_RECORDING_DAYS` or two of its passes after a withdrawal: "Recordings not deleted", once a day (#252, audit of 02.11.2026). The volume `recordings` shares the host's disk with the database and has no cap; below `RECORDING_MIN_FREE_MB` (2048) free on it a yes records nothing and the call goes on (docs/20 §4)
+- A step of the deletion job (`api/jobs/retention.py`) that failed in the last 24 hours, read from its `retention.step_failed` rows in the audit log: "Retention step failed" with the step names, once a day (repo audit of 13.12.2026)
 - Day report on the previous business day from `MONITOR_REPORT_HOUR` (8): calls by outcome, cost, orders, reservations; also on a day without a call (built, T-8.3)
 - Log-Rotation, 14 Tage lokal
 
