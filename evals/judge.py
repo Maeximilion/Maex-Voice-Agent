@@ -48,6 +48,30 @@ from sim.replay import customer_lines
 from sim.session import Turn
 
 CONFIRMED = ("confirmed", "approved", "handed_over")
+# Top-level keys of a case: what runner.py and sim/replay.py read, plus the
+# documented metadata `name`, `tags` and `source` (docs/08 §2). Any other key is
+# a typo whose check would silently not run (repo audit 13.12.2026).
+CASE_KEYS = frozenset(
+    {
+        "id",
+        "name",
+        "tags",
+        "source",
+        "transcript",
+        "expected",
+        "now",
+        "caller_id",
+        "customers",
+        "objections",
+        "switches",
+        "notices",
+        "sold_out",
+        "zone_off_after",
+        "repeat_confirm",
+        "recording",
+        "pending",
+    }
+)
 EXPECTED_KEYS = frozenset(
     {
         "intent",
@@ -130,6 +154,9 @@ def validate_case(case: dict[str, Any], source: str) -> None:
     for key in ("id", "transcript", "expected"):
         if key not in case:
             raise CaseError(f"{source}: Feld '{key}' fehlt")
+    unknown_keys = set(case) - CASE_KEYS
+    if unknown_keys:
+        raise CaseError(f"{source}: unknown case keys {sorted(unknown_keys)}")
     unknown = set(case["expected"]) - EXPECTED_KEYS
     if unknown:
         raise CaseError(f"{source}: unbekannte Erwartung {sorted(unknown)}")
@@ -149,8 +176,13 @@ def validate_case(case: dict[str, Any], source: str) -> None:
     if not isinstance(sold_out, list) or not all(isinstance(n, str) for n in sold_out):
         raise CaseError(f"{source}: sold_out ist eine Liste von Kartennummern")
     zone_off = case.get("zone_off_after")
-    if zone_off is not None and not isinstance(zone_off, int):
-        raise CaseError(f"{source}: zone_off_after is a customer line number")
+    # It fires after its line, so the last line or past it can never matter.
+    if zone_off is not None and not (
+        type(zone_off) is int and 1 <= zone_off < len(customer_lines(case))
+    ):
+        raise CaseError(
+            f"{source}: zone_off_after is a customer line number before the last"
+        )
     tools = case["expected"].get("tools", [])
     if not isinstance(tools, list) or not all(_valid_tool(t) for t in tools):
         raise CaseError(

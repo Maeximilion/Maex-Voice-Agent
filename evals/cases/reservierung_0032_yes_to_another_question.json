@@ -31,6 +31,9 @@
   ],
   "expected": {
     "confirmed": false,
-    "escalated": false
+    "escalated": false,
+    "tools": [
+      "create_reservation"
+    ]
   }
 }
