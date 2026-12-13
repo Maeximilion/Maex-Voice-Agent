@@ -452,14 +452,17 @@ _NO_FILLER = (_FILLER - {"doch"}) | {"lieber", "besser", "nicht", "nötig", "noe
 # yes words are not those of a read-back: "Passt so", "Stimmt so" and "Danke"
 # close a read-back and decline an offer (#1110 item 47a), so behind this
 # question they decide nothing. "Gerne" alone is a yes here: the guest is
-# asked, and "Ich hätte gerne ..." holds more words.
+# asked, and "Ich hätte gerne ..." holds more words. Its yes also books a
+# complaint rule's remedy (`accepts_offer`), which costs money.
 _KEPT_YES = frozenset(
     {"ja", "jawohl", "jo", "jup", "jupp", "jep", "jap", "japp"}
     | {"genau", "richtig", "korrekt", "exakt", "gern", "gerne"}
 )
 # No "ne": in speech it is mostly the short "eine" ("Ne Ente bitte").
 _KEPT_NO = frozenset({"nein", "nee", "nö", "noe"})
-# What a plain yes may carry ("Ja bitte", "Ja, die", "Ja, danke schön").
+# What a plain yes may carry ("Ja bitte", "Ja, die", "Ja, danke schön"). All
+# but the articles may stand next to the yes that books a remedy
+# (`accepts_offer`): a word added here must not turn a decline into a yes.
 _KEPT_POLITE = frozenset(
     {"bitte", "danke", "dankeschön", "dankeschoen", "schön", "schoen"}
     | {"vielen", "dank", "das", "die", "den", "der"}
@@ -500,8 +503,11 @@ KeptAnswer = Literal["yes", "no", "correction"]
 
 def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     """The guest's answer to the search's question about `choices` dishes,
-    None for any other sentence: the model reads that one as it is. Nothing
-    hangs on it but what the model is told (#1244).
+    None for any other sentence: the model reads that one as it is. Behind
+    that question nothing hangs on it but what the model is told (#1244); its
+    yes with `choices` 1 also books a complaint rule's remedy, which costs
+    money (`accepts_offer`, #1248), so a word added to the yes must be a
+    plain yes to an offer too.
 
     - yes: a yes word and at most "bitte" or "danke"; only to a question
       about one dish.
@@ -530,6 +536,27 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     if not digits and all(w in _KEPT_NO or w in _KEPT_FILLER for w in rest):
         return "no"
     return "correction"
+
+
+# What the yes to a dish may carry and the yes to an offer may not: behind
+# "Möchten Sie das?" "Ja, die" was cut off before the rest of its sentence.
+_ARTICLES = frozenset({"das", "die", "den", "der"})
+
+
+def accepts_offer(text: str) -> bool:
+    """The guest's yes to a complaint rule's offer, which books its remedy
+    (#1248): the plain yes of `kept_answer` to one choice ("Ja", "Ja, gerne",
+    "Gerne", "Genau", at most with "bitte" or "danke"), never the read-back's
+    (`is_yes`): behind "Möchten Sie das?" "Danke, passt so." declines. Not
+    what that yes lets pass behind a question about a dish: a sound in front
+    hedges ("Ach ja", "Äh, ja", G0 review #1130 finding 7), an article was
+    cut off before its noun ("Ja, die ..."). Anything else goes to the team,
+    which costs no money."""
+    words = _WORD.findall(_lowered(text))
+    return kept_answer(text, 1) == "yes" and all(
+        word in _KEPT_YES or (word in _KEPT_POLITE and word not in _ARTICLES)
+        for word in words
+    )
 
 
 def consent_answer(

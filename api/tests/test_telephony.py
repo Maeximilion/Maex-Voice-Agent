@@ -1095,7 +1095,7 @@ def _a_rule(session, tenant) -> str:
     """Invented for these tests, no rule of any restaurant. The offer it adds.
     The line 0721 5551234 ordered an hour before: a rule is offered only for
     such an order (#888 S8)."""
-    offer = "Testangebot, stimmt das so für Sie?"
+    offer = "Testangebot, möchten Sie das?"
     earlier = Call(
         tenant_id=tenant.id,
         external_session_id=uuid.uuid4().hex,
@@ -1174,7 +1174,9 @@ def test_a_guest_who_hangs_up_on_a_remedy_offer_stays_with_the_team(session, ten
 def test_a_yes_to_are_you_still_there_is_no_yes_to_a_remedy_offer(session, tenant):
     _a_rule(session, tenant)
     port = FakeTelephony()
-    case = {"caller_id": "0721 5551234", "transcript": [COLD_FOOD, SILENCE, YES]}
+    # A plain yes: one the offer would take, so only the line's question stops it.
+    plain_yes = {"role": "customer", "text": "Ja."}
+    case = {"caller_id": "0721 5551234", "transcript": [COLD_FOOD, SILENCE, plain_yes]}
     sid = port.play(case, handler_for(session, tenant, port))
 
     assert port.transfers(sid) == [TEAM_PHONE]
