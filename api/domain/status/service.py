@@ -17,6 +17,7 @@ from api.models.tenants import SERVICES
 from api.schemas.status import ServiceStatus
 
 DELIVERY = "delivery"
+DINEIN = "dinein"
 PICKUP = "pickup"
 SAY_NO_RESERVATIONS = "Reservierungen nehmen wir gerade nicht an."
 
@@ -69,6 +70,14 @@ def get_service_status(
         if is_open
         else None
     )
+    # One close per service, for "until when are you open" about that service
+    # (#1271); a service that is shut or switched off has none.
+    closes = {
+        s: real_time(w[1]).astimezone(UTC)
+        if (w := windows[s]) is not None and switched_on.get(s, True)
+        else None
+        for s in SERVICES
+    }
     pickup_open = windows[PICKUP] is not None
     delivery_open = windows[DELIVERY] is not None
 
@@ -88,6 +97,9 @@ def get_service_status(
     return ServiceStatus(
         is_open=is_open,
         closes_at=closes_at,
+        pickup_closes_at=closes[PICKUP],
+        delivery_closes_at=closes[DELIVERY],
+        dinein_closes_at=closes[DINEIN],
         pickup_enabled=pickup_open and config.pickup_enabled,
         delivery_enabled=delivery_open and config.delivery_enabled,
         reservations_enabled=config.reservations_enabled,

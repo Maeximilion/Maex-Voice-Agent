@@ -51,6 +51,9 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
   "data": {
     "is_open": true,
     "closes_at": "2026-09-15T20:00:00Z",
+    "pickup_closes_at": "2026-09-15T20:00:00Z",
+    "delivery_closes_at": "2026-09-15T20:00:00Z",
+    "dinein_closes_at": "2026-09-15T21:00:00Z",
     "pickup_enabled": true,
     "delivery_enabled": true,
     "reservations_enabled": true,
@@ -64,6 +67,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
 ```
 Geschlossen → `is_open: false` plus `say` mit den nächsten Öffnungszeiten.
 `closes_at` is the end of ordering: the latest close of pickup and delivery that are open and switched on; dine-in only when neither is (repo audit 13.12.2026). A table asks `check_slot`.
+`pickup_closes_at`, `delivery_closes_at` and `dinein_closes_at` are the close of each service that is open now and, for pickup and delivery, switched on, else `null` (#1271, Maxi 13.12.2026). They answer "until when are you open" for that service: eating in, pickup, delivery have their own hours, and `closes_at` (end of ordering) is no answer to it. `prompts/tools_v3.md` says which field answers which question.
 `call_mode` is the mode that holds at the moment of the request, a window of `call_mode_windows` included (T-8.1, docs/02 §4).
 
 ---

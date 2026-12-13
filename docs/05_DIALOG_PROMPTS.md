@@ -123,7 +123,7 @@ sonst                      → PLZ → Straße (buchstabieren) → Hausnummer �
 **The address in the state:** `street`, `house_number`, `postal_code`, `city`, `floor_note` are guest slots. A change of one after the read-back takes the draft back, as a new number does (`state.apply_state_patch`): the read-back named the old one. The state carries `cart` from the wish for a delivery on, so a model gets the slot names before the first dish (`llm.ORDER_FORMAT`).
 
 ### Auskunft
-Öffnungszeiten, Liefergebiet, Wartezeit → aus `get_service_status` und `check_delivery`. Danach: „Möchten Sie gleich bestellen?"
+Öffnungszeiten, Liefergebiet, Wartezeit → aus `get_service_status` und `check_delivery`; „bis wann haben Sie offen“ je Dienst aus `dinein_closes_at`, `pickup_closes_at` oder `delivery_closes_at`, nie aus `closes_at` (#1271). Danach: „Möchten Sie gleich bestellen?"
 
 ### Beschwerde, Mensch-Wunsch, Storno
 ```text

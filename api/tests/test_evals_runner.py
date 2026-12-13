@@ -444,6 +444,18 @@ def test_main_records_into_the_stack_database(monkeypatch, given, sha):
         },
         {
             "id": "x",
+            "hours": {"dinein": "late"},
+            "transcript": [{"role": "customer", "text": "Hallo"}],
+            "expected": {},
+        },
+        {
+            "id": "x",
+            "hours": {"terrace": "23:00"},
+            "transcript": [{"role": "customer", "text": "Hallo"}],
+            "expected": {},
+        },
+        {
+            "id": "x",
             "sold_out": "48",
             "transcript": [{"role": "customer", "text": "Hallo"}],
             "expected": {},

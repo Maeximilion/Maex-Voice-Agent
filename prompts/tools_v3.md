@@ -8,9 +8,9 @@
 > trägt `call_id` und `tenant_id`, jede Antwort `{ ok, data, say }` bzw. `{ ok: false, error, say }`.
 
 ## get_service_status
-**Wann:** vor einer Bestellung, wenn `service` im Zustand fehlt; `service` sagt nur, ob offen ist und ob Abholung und Lieferung angenommen werden. Fragt der Gast, bis wann offen ist oder wie lange es dauert: erneut aufrufen. Für eine Reservierung nicht nötig: `check_slot` kennt die Öffnung.
+**Wann:** vor einer Bestellung, wenn `service` im Zustand fehlt. Fragt der Gast nach Schluss oder Dauer: erneut aufrufen. Für eine Reservierung nicht nötig: `check_slot` kennt die Öffnung.
 **Eingabe:** keine Felder.
-**Liefert:** ob offen, bis wann, Wartezeiten, Betriebsmodus.
+**Liefert:** ob offen, Wartezeit, Modus. „Bis wann offen“: `dinein_closes_at` (vor Ort), `pickup_closes_at`, `delivery_closes_at`; `null`: geht nicht. Ohne Dienst fragen.
 
 ## check_slot
 **Wann:** bevor eine Reservierung angelegt wird, und erneut nach jedem neuen Terminwunsch.

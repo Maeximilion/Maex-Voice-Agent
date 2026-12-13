@@ -300,3 +300,47 @@ def test_closes_at_is_the_end_of_ordering_not_of_the_tables(session, tenant_id):
     session.commit()
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
     assert status.closes_at == berlin(MONTAG, 23).astimezone(UTC)
+
+
+def test_each_service_names_its_own_close(session, tenant_id):
+    """#1271: dine-in until 23:00, pickup and delivery until 21:30 (and a
+    delivery that closes later than pickup). One `closes_at` made a guest who
+    asked about eating in hear 21:30, and a pickup guest hear the delivery's
+    close. A service that is shut or switched off has no close."""
+    session.add_all(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=0,
+            opens_at=time(17),
+            closes_at=closes,
+            service=service,
+        )
+        for service, closes in (
+            ("dinein", time(23)),
+            ("pickup", time(21, 30)),
+            ("delivery", time(22)),
+        )
+    )
+    session.commit()
+
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
+    assert status.dinein_closes_at == berlin(MONTAG, 23).astimezone(UTC)
+    assert status.pickup_closes_at == berlin(MONTAG, 21, 30).astimezone(UTC)
+    assert status.delivery_closes_at == berlin(MONTAG, 22).astimezone(UTC)
+
+    # Pickup is over, delivery and dine-in still run.
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 21, 45))
+    assert status.pickup_closes_at is None
+    assert status.delivery_closes_at == berlin(MONTAG, 22).astimezone(UTC)
+
+    # Switched off while its hours run: no close to name.
+    config = session.get(ServiceConfig, tenant_id)
+    config.pickup_enabled = False
+    session.commit()
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 20))
+    assert status.pickup_closes_at is None
+    assert status.dinein_closes_at == berlin(MONTAG, 23).astimezone(UTC)
+
+    # Closed: all three are None.
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 12))
+    assert status.dinein_closes_at is status.delivery_closes_at is None

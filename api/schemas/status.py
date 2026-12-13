@@ -13,6 +13,9 @@ class SoldOutItem(BaseModel):
 class ServiceStatus(BaseModel):
     is_open: bool
     closes_at: datetime | None
+    pickup_closes_at: datetime | None
+    delivery_closes_at: datetime | None
+    dinein_closes_at: datetime | None
     pickup_enabled: bool
     delivery_enabled: bool
     reservations_enabled: bool

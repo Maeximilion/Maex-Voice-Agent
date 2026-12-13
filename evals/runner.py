@@ -34,7 +34,7 @@ import json
 import sys
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Any, cast
 
@@ -54,6 +54,7 @@ from api.models import (
     DeliveryZone,
     EvalRun,
     MenuItem,
+    OpeningHours,
     RecognitionObjection,
     ServiceConfig,
     Tenant,
@@ -321,6 +322,18 @@ def run_case(
                 update(ServiceConfig)
                 .where(ServiceConfig.tenant_id == tenant.id)
                 .values(**case["switches"])
+            )
+            session.commit()
+        for service, closes in case.get("hours", {}).items():
+            # The evening window's close (#1271): the seeded one opens at 17:00.
+            session.execute(
+                update(OpeningHours)
+                .where(
+                    OpeningHours.tenant_id == tenant.id,
+                    OpeningHours.service == service,
+                    OpeningHours.opens_at == time(17),
+                )
+                .values(closes_at=time.fromisoformat(closes))
             )
             session.commit()
         notices.set_notices(

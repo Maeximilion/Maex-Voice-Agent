@@ -196,6 +196,16 @@ _PRICE_QUESTION = re.compile(
     r"(?:nummer\s+)?([a-z]{0,2}\d{1,3}[a-z]?)\b",
     re.IGNORECASE,
 )
+# "Bis wann haben Sie offen" with the service it is about (#1271): each service
+# has its own close in the status, the tool's field names it.
+_CLOSE_QUESTION = re.compile(
+    r"\bbis\s+wann\b.*\b(?:offen|auf|ge[oö]ffnet)\b", re.IGNORECASE
+)
+_CLOSE_FIELDS = (
+    (re.compile(r"abhol|mitnehm", re.IGNORECASE), "pickup_closes_at"),
+    (re.compile(r"liefer", re.IGNORECASE), "delivery_closes_at"),
+    (re.compile(r"essen|tisch|vor ort|hier", re.IGNORECASE), "dinein_closes_at"),
+)
 # Above this many digits a bare number is a phone number, no part of an address.
 _MAX_ADDRESS_DIGITS = 6
 _DELIVERY_WORDS = re.compile(
@@ -250,6 +260,8 @@ class ScriptedLLM:
         self._allergy_talk = False
         # The card number of this turn's price question, until it is answered.
         self._price_for: str | None = None
+        # The status field a close question waits on, until it is answered.
+        self._close_field: str | None = None
 
     def next_turn(
         self,
@@ -299,6 +311,17 @@ class ScriptedLLM:
         if self._price_for:
             return LLMTurn(
                 tool_call=ToolCall("search_menu", {"query": self._price_for})
+            )
+        if self._pickup is None and _CLOSE_QUESTION.search(text):
+            fields = [field for rule, field in _CLOSE_FIELDS if rule.search(text)]
+            if len(fields) == 1:
+                self._close_field = fields[0]
+                # Asked again: the close is the database's, never remembered.
+                self._status_checked = True
+                return LLMTurn(tool_call=ToolCall("get_service_status"))
+            # No service or several: ask which, never pick one.
+            return LLMTurn(
+                say="Meinen Sie das Essen vor Ort, die Abholung oder die Lieferung?"
             )
         patch = self._extract(text, state.get("slots", {}))
         slots = {**state.get("slots", {}), **patch}
@@ -517,6 +540,18 @@ class ScriptedLLM:
                     return LLMTurn(say=say)
                 euros, cents = divmod(hits[0]["price_cents"], 100)
                 return LLMTurn(say=f"Die {number} kostet {euros},{cents:02d} Euro.")
+
+        if name == "get_service_status" and self._close_field:
+            field, self._close_field = self._close_field, None
+            # Local time with an offset, as the core hands tool results over.
+            close = data.get(field)
+            if not close:
+                return LLMTurn(say=say or "Dafür haben wir gerade nicht offen.")
+            at = datetime.fromisoformat(close)
+            clock = (
+                f"{at.hour} Uhr" if at.minute == 0 else f"{at.hour}:{at.minute:02d} Uhr"
+            )
+            return LLMTurn(say=f"Wir haben bis {clock} geöffnet.")
 
         if name == "search_menu" and self._opening_allergy:
             request, self._opening_allergy = self._opening_allergy, None

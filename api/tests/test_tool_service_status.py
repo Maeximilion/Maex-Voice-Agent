@@ -50,6 +50,9 @@ def test_antwort_folgt_der_huelle(client):
     assert set(body["data"]) == {
         "is_open",
         "closes_at",
+        "pickup_closes_at",
+        "delivery_closes_at",
+        "dinein_closes_at",
         "pickup_enabled",
         "delivery_enabled",
         "reservations_enabled",

@@ -588,3 +588,37 @@ def test_a_closed_pickup_names_the_pickup(llm, data, say, heard):
     again = llm.next_turn("", START, "Die 23.")
     assert again.tool_call is None
     assert again.say.endswith(heard)
+
+
+def _close_answer(llm: ScriptedLLM, question: str, **data) -> str | None:
+    turn = llm.next_turn("", START, question)
+    assert turn.tool_call is not None and turn.tool_call.name == "get_service_status"
+    return llm.next_turn("", START, tool_result("get_service_status", data=data)).say
+
+
+CLOSES = {
+    "dinein_closes_at": "2026-09-15T23:00+02:00",
+    "pickup_closes_at": "2026-09-15T21:30+02:00",
+    "delivery_closes_at": None,
+}
+
+
+def test_a_close_question_is_answered_from_the_field_of_its_service(llm):
+    assert (
+        _close_answer(llm, "Bis wann haben Sie offen, wenn wir essen?", **CLOSES)
+        == "Wir haben bis 23 Uhr geöffnet."
+    )
+    assert (
+        _close_answer(llm, "Bis wann haben Sie offen, ich moechte abholen.", **CLOSES)
+        == "Wir haben bis 21:30 Uhr geöffnet."
+    )
+
+
+def test_a_close_question_for_a_shut_service_gets_no_time(llm):
+    said = _close_answer(llm, "Bis wann haben Sie offen? Wir lassen liefern.", **CLOSES)
+    assert said is not None and "Uhr" not in said
+
+
+def test_a_close_question_without_a_service_asks_which(llm):
+    turn = llm.next_turn("", START, "Bis wann haben Sie offen?")
+    assert turn.tool_call is None and turn.say and "Lieferung" in turn.say
