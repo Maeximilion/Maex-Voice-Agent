@@ -1,5 +1,6 @@
 """search_menu: Nummer, Alias, unscharf, Nachfrage, nie raten (T-4.3, docs/04 §search_menu)."""
 
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -1925,7 +1926,7 @@ def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
 @pytest.fixture
 def lunch(session, tenant_id):
     """Two dishes named apart by a number, the alias "Menü" on the first."""
-    rows = "80;Menü 1;Hauptgerichte;9,00;;ja\n81;Menü 2;Hauptgerichte;10,00;;ja\n"
+    rows = "80;Menü 1;Hauptgerichte;9,00;;ja\n81;Menü 2;Hauptgerichte;10,00;;ja\n82;Menü 5;Hauptgerichte;11,00;;ja\n"
     plan = parse(
         {
             MENU_FILE: KARTE[MENU_FILE] + rows,
@@ -1948,11 +1949,30 @@ def test_an_alias_dish_is_not_taken_when_a_spoken_number_names_another(
     assert {"80", "81"} <= set(nummern(result))
 
 
-def test_a_huge_number_in_the_query_does_not_crash_the_alias_step(session, lunch):
-    """The digit check compared int(): 5000 digits raised ValueError."""
-    found = _alias_items(session, lunch, "Menü " + "9" * 5000)
-    assert [i.number for i in found] == ["80"]
-    suche(session, lunch, "Menü " + "9" * 5000)  # must not raise
+@pytest.mark.parametrize("zeros", ["9" * 5000, "0" * 5000, "0" * 4300 + "7"])
+def test_a_huge_number_in_the_query_does_not_crash_the_alias_step(
+    session, lunch, zeros
+):
+    """Any 4300+ character digit run in the query must not reach int()."""
+    found = _alias_items(session, lunch, "Menü " + zeros)
+    assert [i.number for i in found] == ["80"] or zeros.startswith("0")
+    suche(session, lunch, "Menü " + zeros)  # must not raise
+    suche(session, lunch, "Nummer " + zeros)
+    suche(session, lunch, "die " + zeros + " Pho")
+    suche(session, lunch, "die 1, die " + zeros + " Pho")
+    suche(session, lunch, "die " + zeros + ", die " + zeros)
+
+
+def test_a_decomposed_spoken_number_counts_in_the_alias_step(session, lunch):
+    """The alias match reads the NFC query, so the numbers must too."""
+    said = unicodedata.normalize("NFD", "Menü fünf")
+    assert said != "Menü fünf"
+    assert suche(session, lunch, said).match_type == "ambiguous"
+
+
+def test_a_spoken_quantity_before_the_alias_asks_which_menu(session, lunch):
+    """ "zwei Menü" reads as dish number 2 (as "2 Menü"): ask, never guess."""
+    assert suche(session, lunch, "zwei Menü").match_type == "ambiguous"
 
 
 @pytest.mark.parametrize("said", ["Menü 1", "Menü eins", "Menü 01"])

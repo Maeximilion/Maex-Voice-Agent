@@ -323,9 +323,11 @@ def _below_hundred(word: str) -> int | None:
 def _word_value(word: str) -> int | None:
     """Ein Wort als Zahl, inklusive Hunderter ("zweihundertdreiundzwanzig")."""
     if word.isdigit():
-        if len(word.lstrip("0")) > len(str(MAX_VALUE)):
-            return None  # int() would refuse 4300+ digits
-        value = int(word)
+        # Strip first: int() refuses 4300+ characters, zeros included.
+        digits = word.lstrip("0")
+        if len(digits) > len(str(MAX_VALUE)):
+            return None
+        value = int(digits or "0")
         return value if value <= MAX_VALUE else None
     if word == HUNDRED:
         return 100
@@ -1100,7 +1102,7 @@ def _marker_target(
         # Glued ("Nummer 1000zz"), any suffix belongs to it; set apart, only
         # one that looks like a suffix (Codex PR #155).
         suffix = tokens[j + 1] if j in glued else _suffix_at(tokens, j + 1)
-        value = int(word) if word.isdigit() else 0
+        value = 0  # never read: valid=False
         bad = ItemNumber(value, _said("", word, suffix), True, valid=False)
         return j, j + 1 + bool(suffix), None, bad
     # "Nummer A 12", "Nummer AB 12", "Nummer A zwölf": letters before the

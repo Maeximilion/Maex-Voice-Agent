@@ -298,7 +298,9 @@ Das wichtigste Tool. Hier entsteht der meiste Fehler-Spielraum, deshalb strenge 
 2. Alias-Tabelle, exakt → `match_type: "alias"`. An alias on several dishes, or
    beside another dish whose name is the same once normalised, gives
    `ambiguous`; after an exact alias that name must keep its digits („der Sake
-   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026).
+   100 ml" is not the „Sake 200 ml"); numbers the guest speaks count
+   („Menü zwei") and leading zeros do not („Menü 02") (#676, #1272, repo
+   audit 13.12.2026).
 3. Unscharfe Suche über Name und Alias (Trigram) → nur Treffer über Schwelle
    - genau ein Treffer über der hohen Schwelle → `match_type: "fuzzy_single"`
    - mehrere → `match_type: "ambiguous"`, bis zu 3 Vorschläge, der Agent **muss** nachfragen

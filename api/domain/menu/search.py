@@ -1266,9 +1266,9 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     # upgrade when a menu names dishes apart by number words. The guest's side
     # counts spoken numbers too ("Menü zwei"), and leading zeros do not count.
     loose_hit = bool(loose - exact)
-    # Digit strings are compared, never int(): a 5000-digit query would raise.
+    # Digit strings are compared, not converted; find_numbers bounds its own.
     numbers = {_digits(n) for n in re.findall(r"\d+", query)} | {
-        str(n) for n in find_numbers(query)
+        str(n) for n in find_numbers(text)
     }
     matched_ids |= {
         item_id

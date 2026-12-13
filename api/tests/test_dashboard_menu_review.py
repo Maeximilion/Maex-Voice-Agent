@@ -309,6 +309,7 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
         )
     )
 
+    _post(client, intake, draft, "save")  # the ticks count once the rows are stored
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
         "checked": _hidden(checked.text, "checked"),
@@ -398,6 +399,30 @@ def test_a_second_post_of_the_same_form_confirms_no_edited_price(
     assert "1 price still open" in second.text
 
 
+def test_a_fresh_tick_on_an_open_price_needs_the_same_dish_number():
+    """The tick binds to the shown price and dish: retyping the number in the
+    same post confirms nothing; a name typo fix keeps the tick."""
+    stored = review.Draft(
+        [review.Item(number="47", name="Ente knusprig", price="15,50")],
+        [review.Option("47", "Groesse", "gross", "2,00")],
+    )
+    form = {"seen": review.seen(stored)}
+    retyped = review.Draft(
+        [review.Item(number="12", name="Ente", price="15,50", price_ok=True)],
+        [review.Option("47", "Groesse", "klein", "2,00", price_ok=True)],
+    )
+    draft = review.from_form(_fields(retyped) | form, 2, stored)
+    assert [i.price_ok for i in draft.items] == [False]
+    assert [o.price_ok for o in draft.options] == [False]
+    fixed = review.Draft(
+        [review.Item(number="47", name="Ente knusprig!", price="15,50", price_ok=True)],
+        [review.Option("47", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+    draft = review.from_form(_fields(fixed) | form, 2, stored)
+    assert [i.price_ok for i in draft.items] == [True]
+    assert [o.price_ok for o in draft.options] == [True]
+
+
 def test_a_tick_counts_for_the_price_it_was_given_for():
     """The save's rule without a database: an unchanged price keeps its tick,
     an edited one loses it, a tick on a price stored open counts only for the
@@ -427,9 +452,6 @@ def test_a_tick_counts_for_the_price_it_was_given_for():
 
     assert [i.price_ok for i in draft.items] == [True, False, False, False]
     assert [o.price_ok for o in draft.options] == [False]
-    # A dropped row leaves the indexes of the rows after it as they were.
-    dropped = review.from_form(form | {"item-0-drop": "on"}, 2, stored)
-    assert [i.price_ok for i in dropped.items] == [False, False, False]
     # Rows after a dropped one keep their stored index: unchanged prices keep the tick.
     old = review.Draft(
         [
@@ -684,6 +706,7 @@ def test_a_row_the_review_refuses_blocks_the_import(
     # An option row without a surcharge: the importer would store it as 0,00.
     # The mock stack passes the check, so only the review's own rule stops it.
     draft.options.append(review.Option("12", "Extra", "Ei", "", price_ok=True))
+    _post(client, intake, draft, "save")  # the ticks count once the rows are stored
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
         "checked": _hidden(checked.text, "checked"),

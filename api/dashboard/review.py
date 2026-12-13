@@ -156,25 +156,31 @@ def _ticked(
     row: Item | Option,
 ) -> bool:
     """A price box counts only for the price the page showed (hard rule 1): a
-    price edited after the tick, or ticked while stored open, confirms nothing
-    until the next page shows it. A tick on a price stored open also needs a
-    page showing the stored rows: a second click on Save, a resent post or an
-    older tab does not confirm the price the first post opened again. A form
-    from another draft keeps a tick only when the whole row at that index is
-    the stored one."""
+    price edited in the same post as its tick confirms nothing until the next
+    page shows it. On a fresh page a tick on a price stored open also needs
+    the same dish (number; for an option number, group and option), so a
+    retyped number cannot carry it; a name fix is allowed. Without a fresh
+    page (a second click on Save, a resent post, an older tab, a form from
+    another draft) a tick counts only when the whole row is the stored one."""
     price = "delta" if isinstance(row, Option) else "price"
     if form.get(at + "price_ok") != "on" or getattr(stored, price) != getattr(
         row, price
     ):
         return False
-    return fresh or (stored.price_ok and replace(row, price_ok=True) == stored)
+    if not fresh:
+        return replace(row, price_ok=True) == stored
+    if stored.price_ok:
+        return True
+    keys = ("number", "group", "option") if isinstance(row, Option) else ("number",)
+    return all(getattr(stored, k) == getattr(row, k) for k in keys)
 
 
 def from_form(form: dict[str, str], pages: int, stored: Draft) -> Draft:
     """The rows the review form posted. A row ticked `drop` is left out; a
     page ordinal outside the intake's pages becomes "no page". A form index
     names the stored row of that index, the page being rendered from `stored`
-    (its `seen`); a form from another draft keeps only unchanged ticks."""
+    (its `seen`); a form from another draft keeps a tick only for a row that
+    is the stored row, whole."""
     fresh = form.get("seen") == seen(stored)
     draft = Draft()
     for i in range(_count(form, "items", MAX_ITEMS)):

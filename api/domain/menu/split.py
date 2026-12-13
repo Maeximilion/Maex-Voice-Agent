@@ -210,7 +210,7 @@ def _split(text: str, *, by_position: bool = True, inner: bool = False) -> list[
 class _Said(NamedTuple):
     """What the sentence said before a piece, for `_names_card_number`."""
 
-    numbers: set[int]  # the card numbers said, by value
+    numbers: set[str]  # the card numbers said, digits without leading zeros
     plain: bool  # every piece so far named one card number in digits, nothing else
 
 
@@ -243,8 +243,13 @@ def _read(before: _Said, words: list[str]) -> _Said:
         and numbered == [prefix - 1]
     )
     if plain:
-        before.numbers.add(int(words[prefix - 1]))
+        before.numbers.add(_digits(words[prefix - 1]))
     return _Said(before.numbers, plain)
+
+
+def _digits(word: str) -> str:
+    """The number as text: int() would refuse a run of 4300+ digits."""
+    return word.lstrip("0") or "0"
 
 
 def _is_lead(word: str) -> bool:
@@ -314,7 +319,7 @@ def _names_card_number(prefix: list[str], before: _Said | None) -> bool:
     before = before or _nothing_said()
     if not before.plain:
         return False
-    if not number.isdigit() or int(number) in before.numbers:
+    if not number.isdigit() or _digits(number) in before.numbers:
         return False
     return lead in _NUMBER_MARKERS or (lead in _DETERMINERS and len(number) > 1)
 

@@ -1594,3 +1594,10 @@ def test_hundred_and_alone_is_no_number():
 )
 def test_find_together_reads_the_closed_set(text, together):
     assert find_together(text) == together
+
+
+@pytest.mark.parametrize(
+    "digits", ["9" * 5000, "0" * 5000, "0" * 4300 + "7", "0" * 4301]
+)
+def test_find_numbers_never_converts_an_unbounded_digit_run(digits):
+    assert find_numbers("Nummer " + digits) in ([], [7], [0])
