@@ -62,6 +62,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
 }
 ```
 Geschlossen → `is_open: false` plus `say` mit den nächsten Öffnungszeiten.
+`closes_at` is the end of ordering: the latest close of pickup and delivery that are open and switched on; dine-in only when neither is (repo audit 13.12.2026). A table asks `check_slot`.
 `call_mode` is the mode that holds at the moment of the request, a window of `call_mode_windows` included (T-8.1, docs/02 §4).
 
 ---
