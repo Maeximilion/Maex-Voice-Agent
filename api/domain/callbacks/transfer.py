@@ -88,7 +88,7 @@ def transfer_to_team(
     # Zeilensperre bis Transaktionsende, wie in domain/confirm.py: zwei
     # gleichzeitige Aufrufe desselben Anrufs duerfen den Zustand nur einmal setzen.
     call = session.execute(
-        select(Call).where(Call.id == req.call_id).with_for_update(),
+        select(Call).where(Call.id == req.call_id).with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
     if call is None or call.tenant_id != req.tenant_id:
@@ -163,7 +163,7 @@ def team_missed(
         )
         .order_by(Call.started_at.desc())
         .limit(1)
-        .with_for_update(),
+        .with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
     # Without a number left, an open card of the call still counts: the core

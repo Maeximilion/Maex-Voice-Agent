@@ -148,7 +148,7 @@ def save_area(
     area = session.scalars(
         select(FloorArea)
         .where(FloorArea.id == area_id, FloorArea.tenant_id == tenant_id)
-        .with_for_update()
+        .with_for_update(key_share=True)
     ).one_or_none()
     if area is None:
         raise NotFound(
@@ -415,7 +415,7 @@ def _keep_booked(
     session.scalars(
         select(DiningTable.id)
         .where(DiningTable.id.in_(names.keys() | paired))
-        .with_for_update()
+        .with_for_update(key_share=True)
     ).all()
     now = clock.utcnow()
     # Confirmed only: a draft's tables are checked against the plan again
