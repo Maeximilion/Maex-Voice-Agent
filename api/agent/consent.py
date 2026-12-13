@@ -460,7 +460,9 @@ _KEPT_YES = frozenset(
 )
 # No "ne": in speech it is mostly the short "eine" ("Ne Ente bitte").
 _KEPT_NO = frozenset({"nein", "nee", "nö", "noe"})
-# What a plain yes may carry ("Ja bitte", "Ja, die", "Ja, danke schön").
+# What a plain yes may carry ("Ja bitte", "Ja, die", "Ja, danke schön"). All
+# but the articles may stand next to the yes that books a remedy
+# (`accepts_offer`): a word added here must not turn a decline into a yes.
 _KEPT_POLITE = frozenset(
     {"bitte", "danke", "dankeschön", "dankeschoen", "schön", "schoen"}
     | {"vielen", "dank", "das", "die", "den", "der"}

@@ -549,7 +549,9 @@ def test_anything_but_a_plain_yes_goes_to_the_team(session, tenant_id, state, an
     assert_went_to_the_team(result, session, state)
 
 
-@pytest.mark.parametrize("answer", ["Ja", "Ja, gerne", "Gerne", "Genau"])
+@pytest.mark.parametrize(
+    "answer", ["Ja", "Ja, gerne", "Gerne", "Genau", "Ja bitte", "Danke, ja"]
+)
 def test_a_plain_yes_books_the_remedy(session, tenant_id, state, answer):
     rule(session, tenant_id)
     agent = loop(session)
