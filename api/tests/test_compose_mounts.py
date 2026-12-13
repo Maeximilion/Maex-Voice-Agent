@@ -201,7 +201,7 @@ def _is_mounted(ref: str, mounts: set[str]) -> bool:
 
 
 def test_checkout_files_needed_by_container_tests_are_read_only():
-    required = (*ALLOWED_CLAUDE_FILES, ".github/assets")
+    required = (*ALLOWED_CLAUDE_FILES, ".github/assets", ".github/workflows")
     volumes = _compose()["services"]["api"]["volumes"]
     for path in required:
         assert f"./{path}:/app/{path}:ro" in volumes
