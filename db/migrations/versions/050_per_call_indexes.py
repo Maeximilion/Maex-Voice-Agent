@@ -16,10 +16,19 @@ covered, so each one scanned its table, and these tables only grow:
   (`calls/start.py`), the missed transfer (`callbacks/transfer.py`) and the
   recording consent (`calls/recordings.py`); each filters both.
 
-Plain indexes, not CONCURRENTLY, as 044: each build holds a write lock on its
-table while it runs, which takes moments at the workbench's size. The upgrade
-changes no row and the downgrade only drops the indexes; on a database a
-restaurant signs in to, take a backup first with
+Plain indexes, not CONCURRENTLY, but each built in a transaction of its
+own (deep review of this item): one upgrade transaction would hold the lock
+of the first table through the other builds, while a call's draft holds
+`orders` (its INSERT flushed) and writes `audit_log` next: the two deadlock
+and Postgres aborts one, maybe the guest's draft. Built one at a time, the
+migration holds at most one table and only for its build, which takes
+moments at the workbench's size; writes to that table wait meanwhile. A
+table a writer holds longer than `LOCK_TIMEOUT` makes the run give up with
+an error instead of queueing every later writer behind it: the indexes built
+so far stay, the revision stays 049, and the next run builds the rest (IF
+NOT EXISTS). The downgrade drops them the same way, one at a time. The
+upgrade changes no row and the downgrade only drops the indexes; on a
+database a restaurant signs in to, take a backup first with
 `bash scripts/backup.sh --label before_migration_050` (CLAUDE.md §8, docs/13
 §4).
 
@@ -44,11 +53,22 @@ INDEXES = (
 )
 
 
+# Shorter than the voice service's statement timeout (2 s), so a write the
+# migration's lock request holds up still finishes on the line.
+LOCK_TIMEOUT = "1s"
+
+
 def upgrade() -> None:
-    for name, table, columns in INDEXES:
-        op.create_index(name, table, columns)
+    with op.get_context().autocommit_block():
+        op.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+        for name, table, columns in INDEXES:
+            op.create_index(name, table, columns, if_not_exists=True)
+        op.execute("RESET lock_timeout")
 
 
 def downgrade() -> None:
-    for name, table, _ in reversed(INDEXES):
-        op.drop_index(name, table_name=table)
+    with op.get_context().autocommit_block():
+        op.execute(f"SET lock_timeout = '{LOCK_TIMEOUT}'")
+        for name, table, _ in reversed(INDEXES):
+            op.drop_index(name, table_name=table, if_exists=True)
+        op.execute("RESET lock_timeout")
