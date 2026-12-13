@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from api.agent import escalation, guards, recording
 from api.agent.consent import (
+    accepts_offer,
     after_recording_answer,
     bare_recording_answer,
     consent_answer,
@@ -240,14 +241,17 @@ _MARKER = f"{SUMMARY_NOTE_TO_CLEAR}."
 # The cards of a rule of the catalogue (D19): name and amount from its row, the
 # guest's sentence behind them. Draft wording.
 SUMMARY_REMEDY_BOOKED = "Beschwerde, Gast hat zugestimmt, bitte ausführen: {remedy}."
-SUMMARY_REMEDY_OPEN = "Kunde hat sich beschwert, Angebot nicht angenommen: {remedy}."
+# "Nicht gebucht", not "nicht angenommen": the card also carries an answer the
+# core could not take as a plain yes ("Einverstanden", #1248), a yes whose card
+# failed and a guest who hung up; the guest's words follow on the card.
+SUMMARY_REMEDY_OPEN = "Kunde hat sich beschwert, Angebot nicht gebucht: {remedy}."
 # The order a rule's card is for, the line's newest (#888 S8): without it the line reads like an
 # order of this call.
 SUMMARY_REMEDY_ORDER = "Betrifft die letzte Bestellung der Nummer:"
 # The fixed words of the booked remedy card above: a model's card with one
 # reads like a remedy the core booked (`_card_without_remedy`, #1158 C1). Not
 # the whole head: a forger leaves out its "Beschwerde, ". Not the declined
-# card's words: it books nothing, and "Angebot nicht angenommen" is also what a
+# card's words: it books nothing, and "Angebot nicht angenommen" is what a
 # guest who declined a table's alternatives did. Folded by `_remedy_fold`.
 _REMEDY_WORDS = ("Gast hat zugestimmt", "bitte ausführen", SUMMARY_REMEDY_ORDER)
 # The call ended after an order's read-back and before its yes (#953). Draft
@@ -1538,10 +1542,13 @@ class ConversationLoop:
         return TurnResult(state=state, say=[rule.offer_say])
 
     def _offer_answered(self, state: ConversationState, user_text: str) -> TurnResult:
-        """The answer to a rule the core offered. Only a yes as strict as for a
-        booking, to the offer as the last thing the guest heard, books it
-        (rule 3): a card tells the team what to carry out, with the audit row
-        in its transaction, and the money moves when the team does it.
+        """The answer to a rule the core offered. Only a plain yes
+        (`consent.accepts_offer`: "Ja", "Ja, gerne", "Gerne", "Genau"), to the
+        offer as the last thing the guest heard, books it (rule 3). The
+        read-back's yes (`is_yes`) is not enough: behind "Möchten Sie das?"
+        "Danke, passt so." declines (#1248). A card tells the team what to
+        carry out, with the audit row in its transaction, and the money moves
+        when the team does it.
         Anything else, a card that cannot be written too, goes to the team,
         with what was offered and the guest's words on the card: the team
         must not offer it again."""
@@ -1550,7 +1557,7 @@ class ConversationLoop:
         note_guest_details(state, user_text)
         # As in `_callback_answered`: an allergy in the answer marks the card.
         _note_allergy_said(state, user_text)
-        if state.last_say == last_words(offer.offer_say) and is_yes(user_text):
+        if state.last_say == last_words(offer.offer_say) and accepts_offer(user_text):
             note_remedy(
                 self._session,
                 state.tenant_id,
