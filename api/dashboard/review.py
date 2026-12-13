@@ -9,7 +9,8 @@ of #572: the model never runs on the server). Every row stays editable.
 Rules this module keeps (hard rules 1 to 3):
 
 - A price starts unconfirmed, loaded or typed; the import is refused until the
-  operator confirmed every price of dishes and options (`unconfirmed`).
+  operator confirmed every price of dishes and options (`unconfirmed`); a
+  confirmed price edited afterwards is unconfirmed again (`from_form`).
 - There is no allergen column: since 01.12.2026 an allergy is a dish note and
   the agent states no allergen facts, and the set this review builds carries
   no `item_allergens.csv`, so the import leaves the stored lists as they are.
@@ -23,13 +24,16 @@ The draft lives as JSON on the intake's row (op009) and goes with its files.
 """
 
 import csv
+import hashlib
 import io
+import json
 import re
 import unicodedata
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
+from api.domain.menu.csv_form import csv_text
 from api.domain.menu.numberwords import canonical_card
 
 MENU_FILE = "menu_items.csv"
@@ -138,24 +142,46 @@ def ordinal(value: str, pages: int) -> int:
     return found if found is not None and found <= pages else NO_PAGE
 
 
-def from_form(form: dict[str, str], pages: int) -> Draft:
+def seen(draft: Draft) -> str:
+    """The draft a review page shows, posted back with its rows (`from_form`)."""
+    text = json.dumps(draft.as_json(), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def _ticked(
+    form: dict[str, str], at: str, fresh: bool, was_ok: bool, was: str, now: str
+) -> bool:
+    """A price box counts for the price it was stored ticked with, so a box
+    left ticked while its price is edited confirms nothing (hard rule 1). A
+    tick on a price stored open counts only from a page showing the stored
+    rows: a second click on Save, a resent post or an older tab does not
+    confirm the price the first post opened again."""
+    return form.get(at + "price_ok") == "on" and (was == now if was_ok else fresh)
+
+
+def from_form(form: dict[str, str], pages: int, stored: Draft) -> Draft:
     """The rows the review form posted. A row ticked `drop` is left out; a
-    page ordinal outside the intake's pages becomes "no page"."""
+    page ordinal outside the intake's pages becomes "no page". A form index
+    names the stored row of that index, the page being rendered from `stored`
+    (its `seen`); a form from another draft keeps only unchanged ticks."""
+    fresh = form.get("seen") == seen(stored)
     draft = Draft()
     for i in range(_count(form, "items", MAX_ITEMS)):
         at = f"item-{i}-"
         if form.get(at + "drop") == "on":
             continue
+        price = form.get(at + "price", "").strip()
+        item = stored.items[i] if i < len(stored.items) else Item()
         draft.items.append(
             Item(
                 page=ordinal(form.get(at + "page", ""), pages),
                 number=form.get(at + "number", "").strip(),
                 name=form.get(at + "name", "").strip(),
                 category=form.get(at + "category", "").strip(),
-                price=form.get(at + "price", "").strip(),
+                price=price,
                 description=form.get(at + "description", "").strip(),
                 aliases=form.get(at + "aliases", "").strip(),
-                price_ok=form.get(at + "price_ok") == "on",
+                price_ok=_ticked(form, at, fresh, item.price_ok, item.price, price),
                 unreadable=form.get(at + "unreadable") == "on",
                 active=form.get(at + "inactive") != "on",
             )
@@ -164,15 +190,17 @@ def from_form(form: dict[str, str], pages: int) -> Draft:
         at = f"option-{i}-"
         if form.get(at + "drop") == "on":
             continue
+        delta = form.get(at + "delta", "").strip()
+        option = stored.options[i] if i < len(stored.options) else Option()
         draft.options.append(
             Option(
                 number=form.get(at + "number", "").strip(),
                 group=form.get(at + "group", "").strip(),
                 option=form.get(at + "option", "").strip(),
-                delta=form.get(at + "delta", "").strip(),
+                delta=delta,
                 default=form.get(at + "default") == "on",
                 required=form.get(at + "required") == "on",
-                price_ok=form.get(at + "price_ok") == "on",
+                price_ok=_ticked(form, at, fresh, option.price_ok, option.delta, delta),
             )
         )
     return draft
@@ -300,14 +328,6 @@ def spread(draft: Draft, target: str, group: str, option: str, delta: str) -> in
     return added
 
 
-def _csv(header: tuple[str, ...], rows: Sequence[tuple[str, ...]]) -> str:
-    out = io.StringIO()
-    writer = csv.writer(out, delimiter=";", lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(rows)
-    return out.getvalue()
-
-
 def _flag(value: bool) -> str:
     return "ja" if value else "nein"
 
@@ -318,7 +338,7 @@ def files(draft: Draft) -> dict[str, str]:
     ones as they are, an empty one would clear them for every dish of the set
     (`Plan.options_given` of the importer). Never an allergen file."""
     found = {
-        MENU_FILE: _csv(
+        MENU_FILE: csv_text(
             ITEM_HEADER,
             [
                 (
@@ -334,7 +354,7 @@ def files(draft: Draft) -> dict[str, str]:
         )
     }
     if draft.options:
-        found[OPTIONS_FILE] = _csv(
+        found[OPTIONS_FILE] = csv_text(
             OPTION_HEADER,
             [
                 (
@@ -355,7 +375,7 @@ def files(draft: Draft) -> dict[str, str]:
         if alias.strip()
     ]
     if aliases:
-        found[ALIASES_FILE] = _csv(ALIAS_HEADER, aliases)
+        found[ALIASES_FILE] = csv_text(ALIAS_HEADER, aliases)
     return found
 
 

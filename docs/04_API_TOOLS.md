@@ -33,6 +33,7 @@ Below `/gui/` the same envelope keeps an error status (repo audit, 27.10.2026): 
   - Nicht erlaubt: Latenztests überspringen oder die Grenze anheben. 300 ms ist die Zusage an den Telefonpfad.
 - **Schreibende Tools** brauchen `idempotency_key`. Gleicher Schlüssel → gleiche Antwort, kein zweiter Vorgang. Nur im selben Anruf: gehört der Schlüssel zu einem Vorgang eines anderen Anrufs, ist das `conflict`, nie dessen Antwort. Im eigenen Gesprächskern bildet der Code den Schlüssel immer selbst, einen Schlüssel vom Modell gibt es nicht - aus der **geprüften** Anfrage mit allen gespeicherten Feldern: eine geänderte Notiz ist ein neuer Entwurf, `options: []` und ein weggelassenes Feld sind derselbe (T-4.10). Two refinements for drafts (#862): a replayed `create_reservation` draft of the same call is its slot checked again (section `create_reservation`); for `draft_order` the same key answers the same only while its draft is the call's latest, and once the call drafted a table or an order after it, the request goes back on a change of mind and is drafted anew under a successor key, checked like any correction. The same holds for a draft the conversation no longer holds for a yes (#952): one the guest cancelled, and one a side question, a correction or a changed number or address took out of the read-back; the agent passes the order it holds (`dispatch(pending_order=...)`), and a draft of the call that is not that one is drafted anew; the HTTP tool keeps no conversation and replays as before. A decided draft (confirmed, cancelled) is replayed as it stands.
 - Jeder Aufruf landet mit Dauer und Ergebnis in `calls.tool_calls`.
+  A tool name the model made up is logged as `unknown_tool`, never as written: it can carry a guest's sentence, health words too (L13).
 
 ---
 
@@ -62,6 +63,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
 }
 ```
 Geschlossen → `is_open: false` plus `say` mit den nächsten Öffnungszeiten.
+`closes_at` is the end of ordering: the latest close of pickup and delivery that are open and switched on; dine-in only when neither is (repo audit 13.12.2026). A table asks `check_slot`.
 `call_mode` is the mode that holds at the moment of the request, a window of `call_mode_windows` included (T-8.1, docs/02 §4).
 
 ---
@@ -293,7 +295,10 @@ Das wichtigste Tool. Hier entsteht der meiste Fehler-Spielraum, deshalb strenge 
    word („zwei Pho Bo, die 13 ohne Koriander", „zwanzig Pho Bo, die 12 ohne
    Koriander", „zweimal die 13, die 13 mit Erdnussallergie") the part stays
    with the position before, and the sentence asks.
-2. Alias-Tabelle, exakt → `match_type: "alias"`
+2. Alias-Tabelle, exakt → `match_type: "alias"`. An alias on several dishes, or
+   beside another dish whose name is the same once normalised, gives
+   `ambiguous`; after an exact alias that name must keep its digits („der Sake
+   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026).
 3. Unscharfe Suche über Name und Alias (Trigram) → nur Treffer über Schwelle
    - genau ein Treffer über der hohen Schwelle → `match_type: "fuzzy_single"`
    - mehrere → `match_type: "ambiguous"`, bis zu 3 Vorschläge, der Agent **muss** nachfragen

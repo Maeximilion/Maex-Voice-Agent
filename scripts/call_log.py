@@ -43,6 +43,7 @@ from zoneinfo import ZoneInfo
 from pydantic import ValidationError
 
 from api.config import Settings
+from api.domain.menu.csv_form import csv_text
 from api.domain.menu.numberwords import ARTICLES, fold, parse_cardinal
 
 COLUMNS = (
@@ -917,14 +918,6 @@ def _rows(text: str) -> tuple[list[str], list[list[str]]]:
     return rows[0], rows[1:]
 
 
-def _csv(header: list[str], body: list[list[str]]) -> str:
-    out = io.StringIO()
-    writer = csv.writer(out, delimiter=";", lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(body)
-    return out.getvalue()
-
-
 def purge(text: str, cutoff: date) -> str:
     """The log without the entries before `cutoff` (retention period, DPIA D12).
 
@@ -936,7 +929,7 @@ def purge(text: str, cutoff: date) -> str:
     keep = [
         r for r in body if any(c.strip() for c in r) and _parse_date(r[at]) >= cutoff
     ]
-    return _csv(header, keep)
+    return csv_text(header, keep)
 
 
 def coarsen(text: str) -> str:
@@ -948,7 +941,7 @@ def coarsen(text: str) -> str:
     for r in body:
         if any(c.strip() for c in r):
             r[at] = str(_parse_time(r[at])[0])
-    return _csv(header, body)
+    return csv_text(header, body)
 
 
 def _retention_days(value: int | None) -> int | None:

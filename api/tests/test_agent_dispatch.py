@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from api.agent.dispatch import ToolResult, dispatch, in_local_time
+from api.agent.dispatch import ToolResult, dispatch, in_local_time, log_refused
 from api.models import Call, Reservation, ServiceConfig, Tenant
 from scripts.seed import seed
 
@@ -300,6 +300,27 @@ def test_unbekanntes_tool_ist_invalid_input_statt_crash(session, tenant_id, call
     assert result.ok is False
     assert result.error_code == "invalid_input"
     assert tool_calls(session, call_id)[-1]["error_code"] == "invalid_input"
+
+
+def test_an_unknown_tool_name_is_not_kept_in_the_call_log(session, tenant_id, call_id):
+    """A model can write a guest's sentence into the tool name, health words
+    too; the call log keeps no transcript and no health data (L13)."""
+    said = "Ich habe eine Nussallergie"
+    dispatch(session, call_id, tenant_id, said, {}, now=NOW)
+    log_refused(session, call_id, tenant_id, said, ToolResult(ok=False, error_code="x"))
+
+    entries = tool_calls(session, call_id)[-2:]
+    assert [entry["name"] for entry in entries] == ["unknown_tool", "unknown_tool"]
+    assert said not in str(session.get(Call, call_id).tool_calls)
+
+
+def test_the_cores_own_log_names_are_kept():
+    """The core logs refusals under `loop.CART` and `loop.SAY`; dispatch keeps
+    its own copy of them, which must not drift."""
+    from api.agent import loop
+    from api.agent.dispatch import _CORE_NAMES
+
+    assert {loop.CART, loop.SAY} == _CORE_NAMES
 
 
 def test_fehlendes_pflichtfeld_ist_invalid_input(session, tenant_id, call_id):

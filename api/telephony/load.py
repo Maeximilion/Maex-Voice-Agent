@@ -125,7 +125,6 @@ MAX_STACKS = 9  # the router's extensions take one digit for the stack
 # The caller's side (deploy/loadtest/router/extensions.conf).
 SAID_HZ = 440
 HEARD_HZ = 1000  # LoadMouth.FREQ_HZ
-RECORDING_RATE = 8000
 WINDOW = 0.02
 # What the stand-ins take of a turn with one tool hop: the silence that ends it
 # and the ear's final (LoadEar), two model requests, the mouth (LoadMouth).

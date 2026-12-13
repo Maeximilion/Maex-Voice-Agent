@@ -25,6 +25,7 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
+from api.domain.menu.csv_form import csv_text
 from api.domain.menu.importer import (
     ALLERGENS_FILE,
     MENU_FILE,
@@ -213,7 +214,7 @@ class Conversion:
 
 
 def _csv(columns: tuple[str, ...], rows: Iterable[dict[str, str]]) -> str:
-    return _csv_rows(list(columns), [[row[c] for c in columns] for row in rows])
+    return csv_text(list(columns), [[row[c] for c in columns] for row in rows])
 
 
 def cents(value: str) -> int | None:
@@ -827,15 +828,7 @@ def split_aliases(
         (kept if number and canonical_card(number) in known else dropped).append(row)
     numbers_dropped = sorted({r[index].strip() for r in dropped if index < len(r)})
     return AliasSplit(
-        _csv_rows(header, kept),
-        _csv_rows(header, dropped) if dropped else None,
+        csv_text(header, kept),
+        csv_text(header, dropped) if dropped else None,
         numbers_dropped,
     )
-
-
-def _csv_rows(header: list[str], rows: list[list[str]]) -> str:
-    out = io.StringIO()
-    writer = csv.writer(out, delimiter=";", lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(rows)
-    return out.getvalue()
