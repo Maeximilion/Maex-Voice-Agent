@@ -23,7 +23,12 @@ from sqlalchemy.orm import Session
 from api.core.errors import SAY_ON_FAILURE, NotFound
 from api.core.logging import get_logger
 from api.core.time import utcnow
-from api.domain.callbacks.create import SUMMARY_MAX, booked, create_callback
+from api.domain.callbacks.create import (
+    SUMMARY_MAX,
+    _lock_call,
+    booked,
+    create_callback,
+)
 from api.domain.callbacks.create import (
     SUMMARY_NOTE_TO_CLEAR as SUMMARY_NOTE_TO_CLEAR,
 )
@@ -166,16 +171,19 @@ def team_missed(
         .with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
-    # Without a number left, an open card of the call still counts: the core
-    # wrote it under a number only the gone process knew (`create_callback`
-    # returns it, one open card per call).
     number = (
         None
         if call is None
-        else number_or_none(phone)
-        or number_or_none(call.caller_id)
-        or _open_card_phone(session, call)
+        else number_or_none(phone) or number_or_none(call.caller_id)
     )
+    if call is not None and number is None:
+        # Without a number left, an open card of the call still counts: the
+        # core wrote it under a number only the gone process knew
+        # (`create_callback` returns it, one open card per call). Its writer
+        # holds this lock until it commits, the call's row it does not: wait
+        # for it, or the call counts as lost beside its card (#1273).
+        _lock_call(session, tenant_id, call.id)
+        number = _open_card_phone(session, call)
     if call is None or number is None:
         if call is not None and rang and call.outcome != "error":
             # The team was rung, nobody took the call and nobody can call

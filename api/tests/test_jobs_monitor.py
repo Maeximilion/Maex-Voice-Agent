@@ -8,7 +8,8 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from api.config import settings
@@ -905,3 +906,21 @@ def test_every_pass_leaves_the_heartbeat_health_reads(session, tenant_id):
     ]
     assert not monitor.silent(session, NOW + timedelta(minutes=19), since=NOW)
     assert monitor.silent(session, NOW + timedelta(minutes=20), since=NOW)
+
+
+def test_a_heartbeat_that_cannot_be_written_keeps_the_pass(session, tenant_id):
+    """#1273: the heartbeat shared the pass's transaction, so without its table
+    (a late migration, a restore from before 049) every pass rolled back after
+    its pushes went out, and each due alarm came again every 5 minutes."""
+    call(session, tenant_id, NOW - timedelta(hours=1), cost=400)
+    session.execute(text("drop table job_heartbeats"))
+    session.commit()
+    pushes = Pushes()
+
+    for minutes in (0, 5):
+        # The loop of cold_path.watch_forever: the error ends only the pass.
+        with pytest.raises(ProgrammingError):
+            monitor.check(session, NOW + timedelta(minutes=minutes), send=pushes)
+        session.rollback()
+
+    assert pushes.titles() == ["Cost above the daily limit"]

@@ -297,3 +297,22 @@ def test_dev_and_test_run_without_a_dispatcher(heartbeat_health, monkeypatch, en
     heartbeat_health(None)
     monkeypatch.setattr(settings, "env", env)
     assert client.get("/health").status_code == 200
+
+
+def test_a_heartbeat_that_cannot_be_read_is_no_dead_database(
+    heartbeat_health, migrated_db_url, monkeypatch
+):
+    """#1273: the database answers, only the heartbeat table is missing (a late
+    migration, a restore from before 049). `database_down` would send the
+    operator to pause the AI and restore a backup."""
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(migrated_db_url)
+    with engine.begin() as connection:
+        connection.execute(text("drop table job_heartbeats"))
+    engine.dispose()
+    monkeypatch.setattr(settings, "env", "prod")
+
+    r = client.get("/health")
+
+    assert (r.status_code, r.json()["status"]) == (503, "schema_behind")

@@ -108,18 +108,28 @@ _started = utcnow()
 def _probe(session: Session) -> str:
     try:
         session.execute(text("select 1"))
-        # Its alarms die with the dispatcher, so only this can tell (infra-1).
-        if settings.env not in LOCAL_ENVS and monitor.silent(
-            session, utcnow(), _started
-        ):
-            logger.error("health: no monitor pass of the dispatcher")
-            return "dispatcher_silent"
     except Exception as exc:  # noqa: BLE001 - any failure is a database that is down
         logger.error(
             "health: the database does not answer",
             extra={"extra": {"error": error_text(exc)}},
         )
         return "database_down"
+    if settings.env in LOCAL_ENVS:
+        return "ok"
+    try:
+        # Its alarms die with the dispatcher, so only this can tell (infra-1).
+        silent = monitor.silent(session, utcnow(), _started)
+    except Exception as exc:  # noqa: BLE001 - the database answers, its schema not
+        # A missing job_heartbeats (a late migration, a restore from before
+        # 049): no reason to restore a backup, as database_down says (#1273).
+        logger.error(
+            "health: the dispatcher's heartbeat cannot be read",
+            extra={"extra": {"error": error_text(exc)}},
+        )
+        return "schema_behind"
+    if silent:
+        logger.error("health: no monitor pass of the dispatcher")
+        return "dispatcher_silent"
     return "ok"
 
 

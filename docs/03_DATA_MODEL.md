@@ -88,7 +88,7 @@ When the print bridge last polled, one row per tenant (T-8.3, migration 016, `do
 | seen_at | TIMESTAMPTZ | the last poll, written with the claim |
 
 ### `job_heartbeats`
-When a job of the dispatcher process last finished a pass, one row per job; today the monitor's (`job` = `monitor`), written at the end of every pass (repo audit of 13.12.2026, migration 049, `api/jobs/monitor.py`). `/health` reads it: the operator's alarms run in that process and die with it. Belongs to no tenant, no personal data, nothing to delete.
+When a job of the dispatcher process last finished a pass, one row per job; today the monitor's (`job` = `monitor`), written after every pass in a transaction of its own, so a heartbeat that fails never takes the pass's alarms with it (repo audit of 13.12.2026, migration 049, `api/jobs/monitor.py`, #1273). `/health` reads it: the operator's alarms run in that process and die with it. Belongs to no tenant, no personal data, nothing to delete.
 
 | Field | Type | Note |
 |---|---|---|

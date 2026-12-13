@@ -217,13 +217,18 @@ def check(
                 tenant_id=str(tenant.id),
                 error=error_text(exc),
             )
+    # The pass first: a heartbeat that cannot be written (its table missing
+    # after a late migration or an old restore) must not take the audit rows
+    # of pushes that went out with it, or they go out again next pass (#1273).
+    session.commit()
     note_pass(session, now)
     session.commit()
     return sent
 
 
 def note_pass(session: Session, now: datetime) -> None:
-    """Part of the caller's transaction: a pass that fails to commit is none."""
+    """Its own short transaction after the pass; its error ends the pass
+    after the alarms are kept, and /health sees no heartbeat."""
     statement = insert(JobHeartbeat).values(job=HEARTBEAT, seen_at=now)
     session.execute(
         statement.on_conflict_do_update(

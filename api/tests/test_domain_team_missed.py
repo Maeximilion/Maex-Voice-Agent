@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-from api.domain.callbacks import create_callback, team_missed, transfer
+from api.domain.callbacks import create, create_callback, team_missed, transfer
 from api.domain.callbacks.create import SUMMARY_BOOKED
 from api.domain.callbacks.transfer import (
     SUMMARY_HUNG_UP,
@@ -662,6 +662,60 @@ def test_a_report_waits_for_the_call_log_and_reads_what_it_wrote(
             call = check.get(Call, call_id)
             assert call is not None
             assert call.outcome == after
+    finally:
+        engine.dispose()
+
+
+def test_a_report_without_a_number_waits_for_the_card_the_core_is_writing(
+    migrated_db_url,
+):
+    """#1273: the report takes the call's row with FOR NO KEY UPDATE, which the
+    core's card insert does not block. Without a number it found no card yet,
+    marked the call "abandoned" and returned none, and then the core's card
+    came. It waits for the writer's lock of the card and reads it."""
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(setup, tenant_id, caller_id=None).id
+
+        results: list[object] = []
+
+        def report() -> None:
+            with Session(engine) as s:
+                results.append(team_missed(s, tenant_id, "1760000000.1", now=REPORTED))
+
+        # The core's create_callback between its lock and its commit.
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            card = Callback(
+                tenant_id=tenant_id,
+                call_id=call_id,
+                phone="+497215550222",
+                reason="human_requested",
+                summary="Kunde wollte mit einem Menschen sprechen.",
+                status="open",
+                created_at=STARTED,
+            )
+            core.add(card)
+            core.flush()
+            card_id = card.id
+            worker = threading.Thread(target=report)
+            worker.start()
+            worker.join(timeout=0.5)
+            assert worker.is_alive()  # waits for the card
+            core.commit()
+        worker.join(timeout=10)
+
+        assert results and getattr(results[0], "callback_id", None) == card_id
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "callback"
+            assert len(cards(check, call_id)) == 1
     finally:
         engine.dispose()
 

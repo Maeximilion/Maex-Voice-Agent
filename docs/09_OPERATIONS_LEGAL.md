@@ -139,6 +139,7 @@ Cost of the day above `ALARM_COST_PER_DAY_CENTS`; `ALARM_ERROR_CALLS_PER_HOUR` o
 | Agent antwortet nicht | Rufumleitung greift automatisch | `/health`, Container-Logs, Status of `voice` and Asterisk (docs/20 §5, target, not yet measured) |
 | Datenbank weg | KI pausieren | `/health` answers 503 `database_down` (the uptime push "Server not answering" looks the same as a stopped API: read `/health` first, #1130); letztes Backup prüfen, `scripts/restore.sh` |
 | Dispatcher silent: `/health` answers 503 `dispatcher_silent` | nothing at once: calls go on; the operator's alarms, deletion and red kitchen cards wait | `docker compose ps dispatcher` and its logs: a crash loop names the setting its start refuses (`MONITOR_PUSH_TOKEN`, `MONITOR_PUSH_URL`, docs/13 §8); fix `.env`, then `docker compose up -d dispatcher`. A hang: `docker compose restart dispatcher` |
+| Heartbeat unreadable: `/health` answers 503 `schema_behind` | nothing at once: the database answers and calls go on; no backup to restore | the API's log, "the dispatcher's heartbeat cannot be read", names the error. A missing `job_heartbeats` means the schema is behind migration 049 (a late migration, a restore from before it): `alembic current` against `alembic heads`, then a backup and `bash scripts/migrate.sh` (docs/13 §3 "Migrations", §4 for the backup). The monitor's alarms still go out once each meanwhile: its pass commits before the heartbeat (#1273) |
 
 ### Kitchen token stolen or leaked (security audit 02.11.2026)
 
