@@ -56,7 +56,9 @@ def compare_and_record(session: Session, tenant_id: uuid.UUID, plan: Plan) -> Re
     lock taken here, so no import, which locks these rows first, can change a
     price between the comparison and what is recorded from it."""
     session.scalars(
-        select(MenuItem.id).where(MenuItem.tenant_id == tenant_id).with_for_update()
+        select(MenuItem.id)
+        .where(MenuItem.tenant_id == tenant_id)
+        .with_for_update(key_share=True)
     ).all()
     session.begin_nested()
     report = apply(session, tenant_id, plan, dry_run=True)
@@ -76,7 +78,9 @@ def record(session: Session, tenant_id: uuid.UUID, report: Report) -> None:
     tied = {canonical_card(n) for n in report.options_differ}
     differences = []
     for item in session.scalars(
-        select(MenuItem).where(MenuItem.tenant_id == tenant_id).with_for_update()
+        select(MenuItem)
+        .where(MenuItem.tenant_id == tenant_id)
+        .with_for_update(key_share=True)
     ):
         key = canonical_card(item.number)
         if key in unnamed:
