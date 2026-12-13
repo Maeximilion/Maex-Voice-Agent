@@ -75,7 +75,9 @@ def note_order(session: Session, order: Order, at: datetime) -> None:
         return
     # Booked under a number the guest only named: the row of the draft gets no
     # order counted, so `find_customer` never offers it. Under an objection
-    # neither (L12): the row stays a draft's and goes after its 90 days.
+    # nothing is counted either (L12): a row the draft wrote goes after its 90
+    # days, an old record the draft recognized before the objection keeps its
+    # own period.
     if order.phone != line_of(session, order.tenant_id, order.call_id) or objected(
         session, order.tenant_id, order.phone
     ):

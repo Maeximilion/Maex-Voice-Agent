@@ -1630,11 +1630,16 @@ def test_with_an_objection_a_complaint_moves_no_period(session, tenant_id, call_
 
 def _objected_delivery(session, tenant_id, call_id) -> tuple[Order, Customer]:
     """A delivery on a number with an objection, confirmed: its order and the
-    row the draft wrote for it."""
+    row the draft wrote for it. The row is dated a day before the yes, as in
+    `_abandoned_draft`, so the purge below runs on the test's clock alone and
+    a yes that moved `last_contact_at` would show."""
     _object(session, tenant_id)
     draft = draft_order(
         session, delivery(session, tenant_id, call_id, name="Müller"), now=NOW
     )
+    row = session.get(Customer, session.get(Order, draft.order_id).customer_id)
+    row.created_at = row.last_contact_at = DRAFTED
+    session.commit()
     confirmed(session, tenant_id, call_id, draft.order_id)
     order = session.get(Order, draft.order_id)
     fresh = session.get(Customer, order.customer_id)
@@ -1664,19 +1669,44 @@ def test_with_an_objection_a_delivery_row_goes_after_90_days(
     """The row and its address go with the guest details of the order, as a
     draft-only row does (`jobs/retention.py`)."""
     known, home = known_customer(session, tenant_id)
-    _, fresh = _objected_delivery(session, tenant_id, call_id)
+    order, fresh = _objected_delivery(session, tenant_id, call_id)
     fresh_id = fresh.id
+    assert order.address_id is not None
 
-    purge(session, fresh.created_at + _past(settings.retention_guest_details_days))
+    # The order keeps its guest details a little longer (`ready_at`), so the
+    # row goes while the order still links it, as in a real night's purge.
+    purge(session, DRAFTED + _past(settings.retention_guest_details_days))
 
     session.expire_all()
     assert session.get(Customer, fresh_id) is None
+    kept = session.get(Order, order.id)
+    assert (kept.customer_id, kept.address_id) == (None, None)
     assert (
         session.scalars(select(Address.id).where(Address.customer_id == fresh_id)).all()
         == []
     )
     assert session.get(Customer, known.id) is not None
     assert session.get(Address, home.id) is not None
+
+
+def test_an_objection_before_the_yes_leaves_the_recognized_record_alone(
+    session, tenant_id, call_id
+):
+    """The draft recognized the stored customer, then an objection came in
+    before the yes (the team's `dsr object` during the call): the yes counts
+    no second order and does not extend the old record's 24 months (L12)."""
+    known, _ = known_customer(session, tenant_id)
+    before = known.last_contact_at
+    draft = draft_order(
+        session, delivery(session, tenant_id, call_id, name="Müller"), now=NOW
+    )
+    assert session.get(Order, draft.order_id).customer_id == known.id
+    _object(session, tenant_id)
+
+    confirmed(session, tenant_id, call_id, draft.order_id)
+
+    session.refresh(known)
+    assert (known.order_count, known.last_contact_at) == (1, before)
 
 
 def test_with_an_objection_a_data_request_finds_the_order_by_its_day(
