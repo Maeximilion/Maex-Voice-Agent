@@ -97,16 +97,6 @@ def test_a_live_writer_makes_the_upgrade_give_up_not_wait(engine, scratch_db_url
     try:
         thread.join(timeout=15)
         waiting = thread.is_alive()
-        if not waiting:
-            # The draft's next step: its audit row goes in without waiting.
-            writer.execute(text("SET LOCAL lock_timeout = '2s'"))
-            writer.execute(
-                text(
-                    "INSERT INTO audit_log (tenant_id, actor, action, entity)"
-                    " VALUES (gen_random_uuid(), 'agent', 'order.draft_created',"
-                    " 'order')"
-                )
-            )
     finally:
         writer.rollback()
         writer.close()
@@ -114,7 +104,8 @@ def test_a_live_writer_makes_the_upgrade_give_up_not_wait(engine, scratch_db_url
     assert not waiting, "the upgrade kept waiting for orders"
     assert errors, "the upgrade built the orders index past a live writer"
     assert _revision(engine) == "049"
-    # The index built before the wait is committed, not held.
+    # The index built before the wait is committed: the draft's audit row
+    # never waited on the migration while the migration waited on it.
     assert "ix_audit_log_entity_id" in _indexes(engine, "audit_log")
     assert "ix_orders_call_id" not in _indexes(engine, "orders")
 

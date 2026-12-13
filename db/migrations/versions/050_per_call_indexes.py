@@ -26,7 +26,11 @@ moments at the workbench's size; writes to that table wait meanwhile. A
 table a writer holds longer than `LOCK_TIMEOUT` makes the run give up with
 an error instead of queueing every later writer behind it: the indexes built
 so far stay, the revision stays 049, and the next run builds the rest (IF
-NOT EXISTS). The downgrade drops them the same way, one at a time. The
+NOT EXISTS). An autovacuum on the table can make it stop the same way;
+then run it again. The downgrade drops them the same way, one at a time,
+and commits the drops before Alembic writes 049: should a later step of
+the same `downgrade` fail, the revision reads 050 without the indexes, so
+run the downgrade again (IF EXISTS), never `upgrade head`. The
 upgrade changes no row and the downgrade only drops the indexes; on a
 database a restaurant signs in to, take a backup first with
 `bash scripts/backup.sh --label before_migration_050` (CLAUDE.md §8, docs/13
@@ -53,8 +57,9 @@ INDEXES = (
 )
 
 
-# Shorter than the voice service's statement timeout (2 s), so a write the
-# migration's lock request holds up still finishes on the line.
+# Half the voice turn's 2 s budget: a write queued behind the migration's
+# lock request waits at most this, plus the build itself (moments at pilot
+# size; a large table needs a quiet line or CONCURRENTLY).
 LOCK_TIMEOUT = "1s"
 
 
