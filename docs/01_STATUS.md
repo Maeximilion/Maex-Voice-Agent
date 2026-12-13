@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.69
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.70
 
 ---
 
@@ -173,6 +173,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.70 · 13.12.2026:** Migration 050: indexes on audit_log.entity_id, orders.call_id and calls (tenant_id, external_session_id) for per-call lookups (#1266 item 13)
 - **v3.3.69 · 13.12.2026:** get_service_status names one close per service (closes: dinein, pickup, delivery); tools_v3 says which answers which question; eval hours case key, auskunft_0001 to 0003 (#1271)
 - **v3.3.68 · 13.12.2026:** #1284 an objection recorded at the yes keeps the order uncounted; one retention alarm per failure
 - **v3.3.67 · 13.12.2026:** #1283 merge gate and CI scripts fail closed on a jq error, a queued run, a truncated listing, a renamed file and a concurrent ledger write

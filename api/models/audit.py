@@ -17,6 +17,8 @@ class AuditLog(Timestamps, Base):
         Index("ix_audit_log_tenant_at", "tenant_id", "at"),
         # The operator page's version (migration 043, review of #837).
         Index("ix_audit_log_tenant_action", "tenant_id", "action", "id"),
+        # Lookups by the entity, some without a tenant (migration 050).
+        Index("ix_audit_log_entity_id", "entity_id"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)

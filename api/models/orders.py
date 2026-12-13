@@ -67,6 +67,8 @@ class Order(UUIDPrimaryKey, TenantScoped, Timestamps, SoftDelete, Base):
         ),
         # Spalte "Neue Bestellungen" und Tagesbericht lesen je Mandant nach Zeit.
         Index("ix_orders_tenant_created", "tenant_id", "created_at"),
+        # A call's orders, some lookups without a tenant (migration 050).
+        Index("ix_orders_call_id", "call_id"),
         # Ziel des zusammengesetzten Fremdschluessels aus order_items.
         UniqueConstraint("id", "tenant_id", name="uq_orders_id_tenant"),
     )
