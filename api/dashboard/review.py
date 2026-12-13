@@ -30,7 +30,7 @@ import json
 import re
 import unicodedata
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any
 
 from api.domain.menu.csv_form import csv_text
@@ -93,6 +93,17 @@ class Draft:
         return asdict(self)
 
 
+type Row = Item | Option
+
+
+def _key(row: Row) -> tuple[str, ...]:
+    """What a price tick confirms: the price of this dish's number, for an
+    option also its group and name."""
+    if isinstance(row, Item):
+        return (row.number, row.price)
+    return (row.number, row.group, row.option, row.delta)
+
+
 def _text(value: Any) -> str:
     return value if isinstance(value, str) else ""
 
@@ -148,22 +159,27 @@ def seen(draft: Draft) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def _ticked(
-    form: dict[str, str], at: str, fresh: bool, was_ok: bool, was: str, now: str
-) -> bool:
-    """A price box counts for the price it was stored ticked with, so a box
-    left ticked while its price is edited confirms nothing (hard rule 1). A
-    tick on a price stored open counts only from a page showing the stored
+def _ticked(form: dict[str, str], at: str, fresh: bool, was: Row, now: Row) -> bool:
+    """A price box counts only for the price the page showed for that dish, the
+    one stored at that index: a box ticked and then left while its price or
+    dish number is edited, or a price typed and ticked in one go, confirms
+    nothing (hard rule 1, #1272).
+    A tick on a price stored open counts only from a page showing the stored
     rows: a second click on Save, a resent post or an older tab does not
-    confirm the price the first post opened again."""
-    return form.get(at + "price_ok") == "on" and (was == now if was_ok else fresh)
+    confirm the price the first post opened again. An older tab keeps a
+    stored tick only when its whole row is the stored one: another dish may
+    stand at that index now, at the same price (#1272)."""
+    if form.get(at + "price_ok") != "on" or _key(was) != _key(now):
+        return False
+    return fresh or (was.price_ok and replace(was, price_ok=False) == now)
 
 
 def from_form(form: dict[str, str], pages: int, stored: Draft) -> Draft:
     """The rows the review form posted. A row ticked `drop` is left out; a
     page ordinal outside the intake's pages becomes "no page". A form index
     names the stored row of that index, the page being rendered from `stored`
-    (its `seen`); a form from another draft keeps only unchanged ticks."""
+    (its `seen`); a form from another draft keeps only the ticks of rows it
+    posts unchanged."""
     fresh = form.get("seen") == seen(stored)
     draft = Draft()
     for i in range(_count(form, "items", MAX_ITEMS)):
@@ -171,38 +187,36 @@ def from_form(form: dict[str, str], pages: int, stored: Draft) -> Draft:
         if form.get(at + "drop") == "on":
             continue
         price = form.get(at + "price", "").strip()
-        item = stored.items[i] if i < len(stored.items) else Item()
-        draft.items.append(
-            Item(
-                page=ordinal(form.get(at + "page", ""), pages),
-                number=form.get(at + "number", "").strip(),
-                name=form.get(at + "name", "").strip(),
-                category=form.get(at + "category", "").strip(),
-                price=price,
-                description=form.get(at + "description", "").strip(),
-                aliases=form.get(at + "aliases", "").strip(),
-                price_ok=_ticked(form, at, fresh, item.price_ok, item.price, price),
-                unreadable=form.get(at + "unreadable") == "on",
-                active=form.get(at + "inactive") != "on",
-            )
+        item = Item(
+            page=ordinal(form.get(at + "page", ""), pages),
+            number=form.get(at + "number", "").strip(),
+            name=form.get(at + "name", "").strip(),
+            category=form.get(at + "category", "").strip(),
+            price=price,
+            description=form.get(at + "description", "").strip(),
+            aliases=form.get(at + "aliases", "").strip(),
+            unreadable=form.get(at + "unreadable") == "on",
+            active=form.get(at + "inactive") != "on",
         )
+        was = stored.items[i] if i < len(stored.items) else Item()
+        item.price_ok = _ticked(form, at, fresh, was, item)
+        draft.items.append(item)
     for i in range(_count(form, "options", MAX_OPTIONS)):
         at = f"option-{i}-"
         if form.get(at + "drop") == "on":
             continue
         delta = form.get(at + "delta", "").strip()
-        option = stored.options[i] if i < len(stored.options) else Option()
-        draft.options.append(
-            Option(
-                number=form.get(at + "number", "").strip(),
-                group=form.get(at + "group", "").strip(),
-                option=form.get(at + "option", "").strip(),
-                delta=delta,
-                default=form.get(at + "default") == "on",
-                required=form.get(at + "required") == "on",
-                price_ok=_ticked(form, at, fresh, option.price_ok, option.delta, delta),
-            )
+        option = Option(
+            number=form.get(at + "number", "").strip(),
+            group=form.get(at + "group", "").strip(),
+            option=form.get(at + "option", "").strip(),
+            delta=delta,
+            default=form.get(at + "default") == "on",
+            required=form.get(at + "required") == "on",
         )
+        was_option = stored.options[i] if i < len(stored.options) else Option()
+        option.price_ok = _ticked(form, at, fresh, was_option, option)
+        draft.options.append(option)
     return draft
 
 

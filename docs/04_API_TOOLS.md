@@ -301,8 +301,9 @@ Das wichtigste Tool. Hier entsteht der meiste Fehler-Spielraum, deshalb strenge 
    with the position before, and the sentence asks.
 2. Alias-Tabelle, exakt → `match_type: "alias"`. An alias on several dishes, or
    beside another dish whose name is the same once normalised, gives
-   `ambiguous`; after an exact alias that name must keep its digits („der Sake
-   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026).
+   `ambiguous`; after an exact alias that name must keep its numbers („der Sake
+   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026), counted as
+   said, word or digits: „Menü zwei" and „Menü 02" ask like „Menü 2" (#1272).
 3. Unscharfe Suche über Name und Alias (Trigram) → nur Treffer über Schwelle
    - genau ein Treffer über der hohen Schwelle → `match_type: "fuzzy_single"`
    - mehrere → `match_type: "ambiguous"`, bis zu 3 Vorschläge, der Agent **muss** nachfragen

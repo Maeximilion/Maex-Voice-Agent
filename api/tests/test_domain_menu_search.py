@@ -1,5 +1,6 @@
 """search_menu: Nummer, Alias, unscharf, Nachfrage, nie raten (T-4.3, docs/04 §search_menu)."""
 
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -1919,6 +1920,108 @@ def test_an_alias_never_wins_for_a_dish_that_differs_only_by_its_number(session,
 
 def test_the_alias_said_as_it_is_still_finds_its_dish(session, sake):
     assert nummern(suche(session, sake, "der Sake 100 ml")) == ["70"]
+
+
+@pytest.fixture
+def menus(session, tenant_id):
+    """Three dishes apart only by their number, the bare name an alias of the
+    first; 82 lets "Menü fünf" ask (#1272)."""
+    rows = "80;Menü 1;Mittagstisch;9,50;;ja\n81;Menü 2;Mittagstisch;10,50;;ja\n82;Menü 5;Mittagstisch;11,50;;ja\n"
+    plan = parse(
+        {
+            MENU_FILE: KARTE[MENU_FILE] + rows,
+            ALIASES_FILE: KARTE[ALIASES_FILE] + "80;Menü\n",
+        }
+    )
+    assert plan.ok, plan.errors
+    apply(session, tenant_id, plan, now=NOW)
+    return tenant_id
+
+
+@pytest.mark.parametrize("said", ["Menü zwei", "Menü 02", "einmal das Menü zwei"])
+def test_a_spoken_number_beside_an_alias_asks_like_the_digit(session, menus, said):
+    """#1272: the exact alias compared digits only, so "Menü zwei" took the
+    alias dish 80 without the question "Menü 2" gets, and "02" was not "2"."""
+    digit = suche(session, menus, "Menü 2")
+    result = suche(session, menus, said)
+
+    assert result.match_type == "ambiguous"
+    assert {"80", "81"} <= set(nummern(result))
+    assert (result.match_type, nummern(result)) == (
+        digit.match_type,
+        nummern(digit),
+    )
+
+
+@pytest.mark.parametrize(
+    ("said", "parts"),
+    [
+        ("Menü zwei und Frühlingsrollen", ["Menü zwei", "Frühlingsrollen"]),
+        ("Frühlingsrollen und Menü zwei", ["Frühlingsrollen", "Menü zwei"]),
+        ("Menü 2 und Pho Bo", ["Menü 2", "Pho Bo"]),
+        ("Menü eins und Pho Bo", ["Menü eins", "Pho Bo"]),
+    ],
+)
+def test_an_alias_that_asks_stays_a_position_of_its_own(session, menus, said, parts):
+    """#1272 review: an alias piece that asks which dish ("Menü zwei") went
+    back to the whole sentence, whose name search found the other dish alone
+    and dropped the Menü without a question."""
+    assert position_parts(session, menus, said, now=NOW) == parts
+
+
+def test_a_decomposed_spoken_number_counts_in_the_alias_step(session, menus):
+    """The alias match reads the NFC query, so the numbers must too."""
+    said = unicodedata.normalize("NFD", "Menü fünf")
+    assert said != "Menü fünf"
+    assert suche(session, menus, said).match_type == "ambiguous"
+
+
+def test_a_spoken_quantity_before_the_alias_asks_which_menu(session, menus):
+    """ "zwei Menü" reads as dish number 2 (as "2 Menü"): ask, never guess."""
+    assert suche(session, menus, "zwei Menü").match_type == "ambiguous"
+
+
+@pytest.mark.parametrize("said", ["Menü 1", "Menü eins", "Menü 01"])
+def test_the_number_of_the_alias_dish_still_finds_it(session, menus, said):
+    assert nummern(suche(session, menus, said)) == ["80"]
+
+
+@pytest.mark.parametrize(
+    ("said", "numbers"),
+    [
+        ("Menü zwei", {"2"}),
+        ("Menü 02", {"2"}),
+        ("Sake 1000 ml", {"1000"}),
+        ("zweimal Menü", set()),
+        ("zwei Hundert-Blumen-Tee", {"2", "100", "200"}),
+        ("Pizza 20, 5", {"20", "5"}),
+    ],
+)
+def test_the_guest_s_numbers_count_every_reading(said, numbers):
+    """#1272: number words count, leading zeros do not, digits from 1000 up
+    count, and a number joined with its neighbour counts alone too."""
+    assert search_module._said_numbers(said) == numbers
+
+
+@pytest.mark.parametrize(
+    ("name", "digits"),
+    [
+        ("Menü 02", {"2"}),
+        ("Menü 0", {"0"}),
+        ("Menü 00", {"0"}),
+        ("Menü \uff12", {"2"}),
+        ("Acht Schätze", set()),
+        ("Pizza 20/5", {"20", "5"}),
+    ],
+)
+def test_a_dish_name_counts_its_digits_only(name, digits):
+    """#1272 review: a number word in a name lets the dish join the question,
+    as before; only digits keep a dish out."""
+    assert search_module._digits(name) == digits
+
+
+def test_the_bare_alias_still_takes_its_dish(session, menus):
+    assert nummern(suche(session, menus, "Menü")) == ["80"]
 
 
 @pytest.fixture

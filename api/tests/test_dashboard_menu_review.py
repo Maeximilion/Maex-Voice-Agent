@@ -10,6 +10,7 @@ import pytest
 from alembic import command
 from sqlalchemy import create_engine, inspect, select
 
+from api.dashboard import app as web
 from api.dashboard import customers, review
 from api.dashboard.models import MenuIntake
 from api.domain.menu import importer
@@ -279,6 +280,8 @@ def test_the_import_waits_until_every_price_is_confirmed(
     intake = _intake(client, volume)
     draft = _confirmed(review.loaded({importer.MENU_FILE: EXTRACTED}, pages=2))
     draft.items[2].price_ok = False
+    # A tick counts for a price the page showed (#1272): the rows are saved first.
+    _post(client, intake, draft, "save")
 
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
@@ -306,6 +309,8 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
             {importer.MENU_FILE: EXTRACTED, importer.ALIASES_FILE: ALIASES}, pages=2
         )
     )
+    # A tick counts for a price the page showed (#1272): the rows are saved first.
+    _post(client, intake, draft, "save")
 
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
@@ -314,6 +319,7 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
     }
     imported = _post(client, intake, draft, "import", "/import", **fields)
 
+    assert 'value="import"' in checked.text
     assert imported.status_code == 200, imported.text
     assert "The intake's files and these rows are deleted." in imported.text
     sent = stack[-1]["body"]
@@ -328,19 +334,24 @@ def test_a_checked_and_confirmed_menu_is_imported_and_its_intake_deleted(
 def test_rows_edited_after_the_check_are_checked_again(
     client, factors, clock, sessions, stack, volume
 ):
+    """#1288 review: a name edited after the check keeps every price tick, so
+    the changed rows refuse the import, not an open price."""
     _signed_in(client, factors, clock)
     intake = _intake(client, volume)
     draft = _confirmed(review.loaded({importer.MENU_FILE: EXTRACTED}, pages=2))
+    _post(client, intake, draft, "save")
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
         "checked": _hidden(checked.text, "checked"),
         "once": _hidden(checked.text, "once"),
     }
-    draft.items[0].price = "1,00"
+    draft.items[0].name += " Spezial"
 
     edited = _post(client, intake, draft, "import", "/import", **fields)
 
     assert edited.status_code == 409
+    assert web.MENU_CHANGED in edited.text
+    assert review.unconfirmed(review.from_json(_stored(sessions, intake).draft)) == 0
     assert len(stack) == 1
     assert _stored(sessions, intake).deleted_at is None
 
@@ -396,10 +407,99 @@ def test_a_second_post_of_the_same_form_confirms_no_edited_price(
     assert "1 price still open" in second.text
 
 
+def test_a_tick_on_an_open_price_counts_only_for_the_price_shown():
+    """#1272: 9,50 ticked on the page and then edited to 95,00 before the save
+    confirmed 95,00. The tick counts for the price the page showed."""
+    stored = review.Draft(
+        [review.Item(number="12", price="9,50")],
+        [review.Option("12", "Groesse", "gross", "2,00")],
+    )
+    edited = review.Draft(
+        [review.Item(number="12", price="95,00", price_ok=True)],
+        [review.Option("12", "Groesse", "gross", "20,00", price_ok=True)],
+    )
+    shown = review.Draft(
+        [review.Item(number="12", price="9,50", price_ok=True)],
+        [review.Option("12", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+    fresh = {"seen": review.seen(stored)}
+
+    after_edit = review.from_form(_fields(edited) | fresh, 2, stored)
+    unchanged = review.from_form(_fields(shown) | fresh, 2, stored)
+
+    assert [i.price_ok for i in after_edit.items] == [False]
+    assert [o.price_ok for o in after_edit.options] == [False]
+    assert review.unconfirmed(after_edit) == 2
+    assert [i.price_ok for i in unchanged.items] == [True]
+    assert [o.price_ok for o in unchanged.options] == [True]
+
+
+def test_a_tick_stays_with_its_dish_number_on_a_fresh_page():
+    """#1272 review: a stored tick confirmed 9,50 for dish 12. The row edited
+    into dish 21 keeps the price text but is another dish: the tick goes. A
+    fixed typo in the name keeps it."""
+    stored = review.Draft(
+        [
+            review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
+            review.Item(number="13", name="Pho Ga", price="9,50", price_ok=True),
+        ],
+        [
+            review.Option("12", "Groesse", "gross", "2,00", price_ok=True),
+            review.Option("12", "Groesse", "klein", "1,00", price_ok=True),
+            review.Option("12", "Beilage", "Reis", "1,00", price_ok=True),
+        ],
+    )
+    posted = review.Draft(
+        [
+            review.Item(number="21", name="Bun Bo Hue", price="9,50", price_ok=True),
+            review.Item(number="13", name="Pho Gà", price="9,50", price_ok=True),
+        ],
+        [
+            review.Option("47", "Groesse", "gross", "2,00", price_ok=True),
+            review.Option("12", "Extra", "klein", "1,00", price_ok=True),
+            review.Option("12", "Beilage", "Nudeln", "1,00", price_ok=True),
+        ],
+    )
+
+    draft = review.from_form(_fields(posted) | {"seen": review.seen(stored)}, 2, stored)
+
+    assert [i.price_ok for i in draft.items] == [False, True]
+    # An option's tick confirms its surcharge for its group and name too.
+    assert [o.price_ok for o in draft.options] == [False, False, False]
+
+
+def test_a_stale_form_keeps_a_tick_only_for_the_same_row():
+    """#1272: an older tab names rows by index. When another dish now stands
+    at that index with the same price, the old tick confirms nothing."""
+    stored = review.Draft(
+        [
+            review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
+            review.Item(number="13", name="Pho Ga", price="9,50", price_ok=True),
+            review.Item(number="15", name="Bun Cha", price="9,50", price_ok=True),
+        ],
+        [review.Option("13", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+    older = review.Draft(
+        [
+            review.Item(number="12", name="Pho Bo", price="9,50", price_ok=True),
+            review.Item(number="14", name="Bun Bo", price="9,50", price_ok=True),
+            # Same number and price, another name: not the row the tick was for.
+            review.Item(number="15", name="Bun Rieu", price="9,50", price_ok=True),
+        ],
+        [review.Option("14", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+
+    stale = review.from_form(_fields(older), 2, stored)
+
+    assert [i.price_ok for i in stale.items] == [True, False, False]
+    assert [o.price_ok for o in stale.options] == [False]
+
+
 def test_a_tick_counts_for_the_price_it_was_given_for():
     """The save's rule without a database: an unchanged price keeps its tick,
-    an edited one loses it, a tick on a price stored open is a new one, and a
-    row added since the last save is matched by its index like the others."""
+    an edited one loses it, a tick on a price stored open counts only for the
+    price shown, and a row added since the last save, shown without a price,
+    needs a tick on the next page."""
     stored = review.Draft(
         [
             review.Item(number="12", price="9,50", price_ok=True),
@@ -422,11 +522,12 @@ def test_a_tick_counts_for_the_price_it_was_given_for():
 
     draft = review.from_form(form, 2, stored)
 
-    assert [i.price_ok for i in draft.items] == [True, False, True, True]
+    assert [i.price_ok for i in draft.items] == [True, False, False, False]
     assert [o.price_ok for o in draft.options] == [False]
     # A dropped row leaves the indexes of the rows after it as they were.
-    dropped = review.from_form(form | {"item-0-drop": "on"}, 2, stored)
-    assert [i.price_ok for i in dropped.items] == [False, True, True]
+    shown = form | {"item-2-price": "15,50"}
+    dropped = review.from_form(shown | {"item-0-drop": "on"}, 2, stored)
+    assert [i.price_ok for i in dropped.items] == [False, True, False]
     # A form from another draft keeps only the ticks stored for its prices.
     stale = review.from_form(_fields(posted), 2, stored)
     assert [i.price_ok for i in stale.items] == [True, False, False, False]
@@ -623,6 +724,8 @@ def test_a_row_the_review_refuses_blocks_the_import(
     # An option row without a surcharge: the importer would store it as 0,00.
     # The mock stack passes the check, so only the review's own rule stops it.
     draft.options.append(review.Option("12", "Extra", "Ei", "", price_ok=True))
+    # Saved first, so the ticks count and only the refused row blocks (#1272).
+    _post(client, intake, draft, "save")
     checked = _post(client, intake, draft, "check", "/import")
     fields = {
         "checked": _hidden(checked.text, "checked"),
@@ -632,6 +735,7 @@ def test_a_row_the_review_refuses_blocks_the_import(
     refused = _post(client, intake, draft, "import", "/import", **fields)
 
     assert 'value="import"' not in checked.text
+    assert "0 prices still open" in checked.text
     assert refused.status_code == 409
     assert "Fix the problems marked on the rows first" in refused.text
     assert [s["body"]["dry_run"] for s in stack] == [True]
