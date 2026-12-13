@@ -198,8 +198,11 @@ def _fields(draft: review.Draft) -> dict[str, str]:
 def _post(
     client, intake: str, draft: review.Draft, action: str, step: str = "", **more
 ):
+    """The form posted from the review page as it stands (its `seen`)."""
+    page = client.get(f"/customers/alpha/intakes/{intake}/review")
     data = {
         "csrf_token": _csrf(client),
+        "seen": _hidden(page.text, "seen") if page.status_code == 200 else "",
         "action": action,
         "reason": "menu_change",
         "reference": "572",
@@ -342,6 +345,93 @@ def test_rows_edited_after_the_check_are_checked_again(
     assert _stored(sessions, intake).deleted_at is None
 
 
+def test_a_price_edited_after_its_tick_waits_for_a_new_one(
+    client, factors, clock, sessions, stack, volume
+):
+    """A box ticked for 9,50 does not confirm the 19,50 typed over it later,
+    for a dish and an option alike: the import is refused."""
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    draft = _confirmed(
+        review.loaded({review.MENU_FILE: EXTRACTED, review.OPTIONS_FILE: OPTIONS}, 2)
+    )
+    saved = _post(client, intake, draft, "save")
+    checked = _post(client, intake, draft, "check", "/import")
+    fields = {
+        "checked": _hidden(checked.text, "checked"),
+        "once": _hidden(checked.text, "once"),
+    }
+    draft.items[0].price = "19,50"
+    draft.options[0].delta = "3,00"
+
+    refused = _post(client, intake, draft, "import", "/import", **fields)
+
+    stored = review.from_json(_stored(sessions, intake).draft)
+    assert saved.status_code == 200 and checked.status_code == 200, checked.text
+    assert refused.status_code == 409 and "2 still open" in refused.text
+    assert review.unconfirmed(stored) == 2
+    assert stored.items[0].price == "19,50" and not stored.items[0].price_ok
+    assert stored.options[0].delta == "3,00" and not stored.options[0].price_ok
+    assert [s["body"]["dry_run"] for s in stack] == [True]
+
+
+def test_a_second_post_of_the_same_form_confirms_no_edited_price(
+    client, factors, clock, sessions, stack, volume
+):
+    """A double click on Save, or a post the browser sends again, is a form
+    from before the first post opened the price: its tick does not count."""
+    _signed_in(client, factors, clock)
+    intake = _intake(client, volume)
+    draft = _confirmed(review.loaded({review.MENU_FILE: EXTRACTED}, 2))
+    _post(client, intake, draft, "save")
+    seen = _hidden(client.get(f"/customers/alpha/intakes/{intake}/review").text, "seen")
+    draft.items[0].price = "19,50"
+
+    first = _post(client, intake, draft, "save", seen=seen)
+    second = _post(client, intake, draft, "save", seen=seen)
+
+    stored = review.from_json(_stored(sessions, intake).draft)
+    assert first.status_code == 200 and second.status_code == 200, second.text
+    assert [i.price_ok for i in stored.items] == [False, True, True]
+    assert "1 price still open" in second.text
+
+
+def test_a_tick_counts_for_the_price_it_was_given_for():
+    """The save's rule without a database: an unchanged price keeps its tick,
+    an edited one loses it, a tick on a price stored open is a new one, and a
+    row added since the last save is matched by its index like the others."""
+    stored = review.Draft(
+        [
+            review.Item(number="12", price="9,50", price_ok=True),
+            review.Item(number="13", price="8,90", price_ok=True),
+            review.Item(number="47", price="15,50"),
+        ],
+        [review.Option("47", "Groesse", "gross", "2,00", price_ok=True)],
+    )
+    posted = review.Draft(
+        [
+            review.Item(number="12", price="9,50", price_ok=True),
+            review.Item(number="13", price="18,90", price_ok=True),
+            review.Item(number="47", price="16,50", price_ok=True),
+            review.Item(number="48", price="7,00", price_ok=True),
+        ],
+        [review.Option("47", "Groesse", "gross", "2,50", price_ok=True)],
+    )
+
+    form = _fields(posted) | {"seen": review.seen(stored)}
+
+    draft = review.from_form(form, 2, stored)
+
+    assert [i.price_ok for i in draft.items] == [True, False, True, True]
+    assert [o.price_ok for o in draft.options] == [False]
+    # A dropped row leaves the indexes of the rows after it as they were.
+    dropped = review.from_form(form | {"item-0-drop": "on"}, 2, stored)
+    assert [i.price_ok for i in dropped.items] == [False, True, True]
+    # A form from another draft keeps only the ticks stored for its prices.
+    stale = review.from_form(_fields(posted), 2, stored)
+    assert [i.price_ok for i in stale.items] == [True, False, False, False]
+
+
 def test_a_save_after_the_removal_does_not_bring_the_rows_back(
     client, factors, clock, sessions, stack, volume
 ):
@@ -417,12 +507,15 @@ def test_a_page_or_count_in_odd_digits_is_ignored_not_a_crash():
             "option-0-number": "12",
             "item-0-page": "\u00b2",
         },
-        pages=2,
+        2,
+        review.Draft(),
     )
 
     assert draft.items == [] and [o.number for o in draft.options] == ["12"]
     assert (
-        review.from_form({"items": "1", "item-0-page": "\u00b2"}, pages=2).items[0].page
+        review.from_form({"items": "1", "item-0-page": "\u00b2"}, 2, review.Draft())
+        .items[0]
+        .page
         == 0
     )
 
@@ -476,7 +569,7 @@ def test_a_dish_the_register_marks_inactive_stays_inactive():
     )
     form = _fields(draft) | {"item-0-inactive": "on"}
 
-    plan = importer.parse(review.files(review.from_form(form, pages=0)))
+    plan = importer.parse(review.files(review.from_form(form, 0, review.Draft())))
 
     assert [i.active for i in draft.items] == [False, True]
     assert (plan.items["7"].active, plan.items["8"].active) == (False, True)
@@ -563,7 +656,7 @@ def test_a_number_of_thousands_of_digits_is_ignored_not_a_crash():
     huge = "9" * 5000
 
     draft = review.from_form(
-        {"items": huge, "options": "1", "option-0-number": "12"}, pages=2
+        {"items": huge, "options": "1", "option-0-number": "12"}, 2, review.Draft()
     )
 
     assert draft.items == [] and len(draft.options) == 1
