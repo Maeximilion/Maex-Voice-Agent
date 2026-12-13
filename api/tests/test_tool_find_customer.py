@@ -16,7 +16,7 @@ from api.db import get_db
 from api.domain.customers import SAY_SAME_ADDRESS, find_customer
 from api.main import app
 from api.models import Address, Call, Customer, RecognitionObjection
-from api.tests.conftest import p95_ms
+from api.tests.conftest import LATENZ_BUDGET_MS, p95_ms
 from scripts.seed import seed
 
 AUTH = {"Authorization": f"Bearer {settings.agent_api_token}"}
@@ -372,4 +372,5 @@ def test_the_tool_stays_in_its_budget(client, session, tenant_id):
     address(session, tenant_id, row)
     session.commit()
 
-    p95_ms(lambda: http.post("/v1/tools/find_customer", json=body, headers=AUTH))
+    p95 = p95_ms(lambda: http.post("/v1/tools/find_customer", json=body, headers=AUTH))
+    assert p95 < LATENZ_BUDGET_MS, f"p95 {p95:.1f} ms over the budget of docs/04 §1"
