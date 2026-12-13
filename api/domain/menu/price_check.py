@@ -163,7 +163,7 @@ def decide(
             MenuItem.id == menu_item_id,
             MenuItem.active.is_(True),
         )
-        .with_for_update()
+        .with_for_update(key_share=True)
     ).first()
     # Compared here, after the lock: a number from the address that does not
     # fit the column is no price on a card, not a database error.

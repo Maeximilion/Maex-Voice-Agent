@@ -223,7 +223,10 @@ def sign_in(
         _note_failure(db, name if account_id else None, address, "password", now)
         raise SignInRefused()
     account = db.get(
-        OperatorAccount, account_id, with_for_update=True, populate_existing=True
+        OperatorAccount,
+        account_id,
+        with_for_update={"key_share": True},
+        populate_existing=True,
     )
     # A reset while the password was checked: the old one opens nothing.
     if account is None or account.password_hash != stored:
@@ -570,7 +573,9 @@ def reset_account(db: Session, name: str, password: str) -> Factors:
     Run only on the operator host. Commits."""
     name = _checked(name, password)
     account = db.scalars(
-        select(OperatorAccount).where(OperatorAccount.name == name).with_for_update()
+        select(OperatorAccount)
+        .where(OperatorAccount.name == name)
+        .with_for_update(key_share=True)
     ).first()
     if account is None:
         raise LookupError(f"No account named {name}.")
@@ -614,7 +619,7 @@ def _locked(
     account = db.get(
         OperatorAccount,
         operator.account_id,
-        with_for_update=True,
+        with_for_update={"key_share": True},
         populate_existing=True,
     )
     alive = db.scalar(
@@ -732,7 +737,7 @@ def _count_attempt(
     account = db.scalars(
         select(OperatorAccount)
         .where(OperatorAccount.name == name)
-        .with_for_update()
+        .with_for_update(key_share=True)
         .execution_options(populate_existing=True)
     ).first()
     device = _device(db, account.id, device_token) if account else None
@@ -886,7 +891,12 @@ def _hold(db: Session, account_id: uuid.UUID) -> None:
     """The account's row, held until the caller's commit: a failure's alarm is
     decided and its audit row written in one go, so failures at once cannot all
     count the same rows and miss their alarm (Codex on #933)."""
-    db.get(OperatorAccount, account_id, with_for_update=True, populate_existing=True)
+    db.get(
+        OperatorAccount,
+        account_id,
+        with_for_update={"key_share": True},
+        populate_existing=True,
+    )
 
 
 def _known_password_alarm_due(db: Session, name: str, now: datetime) -> bool:

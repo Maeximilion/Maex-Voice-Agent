@@ -281,7 +281,7 @@ def register(
     # The account's row is held, so two registrations at once count each other.
     # The break glass holds it too: a registration that waited for it here
     # finds its session gone and must not put a passkey back.
-    db.get(OperatorAccount, account_id, with_for_update=True)
+    db.get(OperatorAccount, account_id, with_for_update={"key_share": True})
     existing = count(db, account_id)
     alive = db.scalar(
         select(OperatorSession.id).where(OperatorSession.id == session_id)

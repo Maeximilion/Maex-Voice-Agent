@@ -386,7 +386,7 @@ def _locked(session: Session, tenant_id: uuid.UUID, order_id: uuid.UUID) -> Orde
             Order.tenant_id == tenant_id,
             Order.deleted_at.is_(None),
         )
-        .with_for_update(),
+        .with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
     if order is None:
