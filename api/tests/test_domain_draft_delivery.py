@@ -21,12 +21,14 @@ from api.core.errors import (
     Closed,
     Conflict,
     InvalidInput,
+    NotFound,
     OutOfZone,
     ServiceUnavailable,
 )
 from api.domain.callbacks import create_callback, transfer_to_team
 from api.domain.confirm import confirm
 from api.domain.customers import find_customer
+from api.domain.customers.requests import Details, verify
 from api.domain.delivery.address import SAY_WHICH_NAME
 from api.domain.delivery.zones import (
     SAY_OUT_OF_ZONE,
@@ -1626,25 +1628,127 @@ def test_with_an_objection_a_complaint_moves_no_period(session, tenant_id, call_
     assert known.last_contact_at == before
 
 
-def test_with_an_objection_a_new_row_still_counts_its_own_order(
-    session, tenant_id, call_id
-):
-    """The yes of a delivery touches the row that draft wrote, no old record."""
-    known, _ = known_customer(session, tenant_id)
-    before = known.last_contact_at
+def _objected_delivery(session, tenant_id, call_id) -> tuple[Order, Customer]:
+    """A delivery on a number with an objection, confirmed: its order and the
+    row the draft wrote for it. The row is dated a day before the yes, as in
+    `_abandoned_draft`, so the purge below runs on the test's clock alone and
+    a yes that moved `last_contact_at` would show."""
     _object(session, tenant_id)
     draft = draft_order(
         session, delivery(session, tenant_id, call_id, name="Müller"), now=NOW
     )
-
+    row = session.get(Customer, session.get(Order, draft.order_id).customer_id)
+    row.created_at = row.last_contact_at = DRAFTED
+    session.commit()
     confirmed(session, tenant_id, call_id, draft.order_id)
-
     order = session.get(Order, draft.order_id)
     fresh = session.get(Customer, order.customer_id)
     session.refresh(fresh)
+    return order, fresh
+
+
+def test_with_an_objection_a_delivery_counts_no_order(session, tenant_id, call_id):
+    """L12 and docs/03 `customers.last_contact_at`: nothing moves on a number
+    with an objection. Until plan #1275 item 6 the yes counted an order on the
+    row the draft wrote and started its 24 months, a record recognition may
+    never use, kept 21 months longer than its draft (the test pinned it)."""
+    known, _ = known_customer(session, tenant_id)
+    before = known.last_contact_at
+
+    _, fresh = _objected_delivery(session, tenant_id, call_id)
+
     session.refresh(known)
-    assert fresh.order_count == 1
+    assert (fresh.order_count, fresh.last_order_at) == (0, None)
+    assert fresh.last_contact_at == fresh.created_at
     assert known.last_contact_at == before
+
+
+def test_with_an_objection_a_delivery_row_goes_after_90_days(
+    session, tenant_id, call_id
+):
+    """The row and its address go with the guest details of the order, as a
+    draft-only row does (`jobs/retention.py`)."""
+    known, home = known_customer(session, tenant_id)
+    order, fresh = _objected_delivery(session, tenant_id, call_id)
+    fresh_id = fresh.id
+    assert order.address_id is not None
+
+    # The order keeps its guest details a little longer (`ready_at`), so the
+    # row goes while the order still links it, as in a real night's purge.
+    purge(session, DRAFTED + _past(settings.retention_guest_details_days))
+
+    session.expire_all()
+    assert session.get(Customer, fresh_id) is None
+    kept = session.get(Order, order.id)
+    assert (kept.customer_id, kept.address_id) == (None, None)
+    assert (
+        session.scalars(select(Address.id).where(Address.customer_id == fresh_id)).all()
+        == []
+    )
+    assert session.get(Customer, known.id) is not None
+    assert session.get(Address, home.id) is not None
+
+
+def test_an_objection_before_the_yes_leaves_the_recognized_record_alone(
+    session, tenant_id, call_id
+):
+    """The draft recognized the stored customer, then an objection came in
+    before the yes (the team's `dsr object` during the call): the yes counts
+    no second order and does not extend the old record's 24 months (L12)."""
+    known, _ = known_customer(session, tenant_id)
+    before = known.last_contact_at
+    draft = draft_order(
+        session, delivery(session, tenant_id, call_id, name="Müller"), now=NOW
+    )
+    assert session.get(Order, draft.order_id).customer_id == known.id
+    _object(session, tenant_id)
+
+    confirmed(session, tenant_id, call_id, draft.order_id)
+
+    session.refresh(known)
+    assert (known.order_count, known.last_contact_at) == (1, before)
+
+
+def test_with_an_objection_a_data_request_finds_the_order_by_its_day(
+    session, tenant_id, call_id
+):
+    """Within its 90 days the order keeps name and number, so the name and
+    the day of the order still verify the guest."""
+    order, fresh = _objected_delivery(session, tenant_id, call_id)
+
+    person = verify(
+        session,
+        tenant_id,
+        Details(name="Müller", days=(NOW.date(),)),
+        "Europe/Berlin",
+        NOW,
+    )
+
+    assert [row.id for row in person.orders] == [order.id]
+    assert fresh.id in {row.id for row in person.customers}
+
+
+def test_with_an_objection_the_address_alone_verifies_nobody(
+    session, tenant_id, call_id
+):
+    """By the address only a customer with an order counted is found: the row
+    of an objected delivery has none, so name and address alone open nothing
+    and the team asks for the day of the order."""
+    _objected_delivery(session, tenant_id, call_id)
+
+    with pytest.raises(NotFound):
+        verify(
+            session,
+            tenant_id,
+            Details(
+                name="Müller",
+                street=HOME["street"],
+                house_number=HOME["house_number"],
+                postal_code=HOME["postal_code"],
+            ),
+            "Europe/Berlin",
+            NOW,
+        )
 
 
 # Security audit 02.11.2026 (docs/09 §5): the number a guest names is the number
