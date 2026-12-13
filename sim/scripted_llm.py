@@ -320,11 +320,11 @@ class ScriptedLLM:
         if (
             self._pickup is None
             and state.get("stage") != "readback_pending"
-            and _CLOSE_QUESTION.search(text)
+            and _asks_a_close(text)
             and not _mentions_stem(text, OUT_OF_SCOPE)
         ):
             # Asked again even when known: the close may have passed (tools_v3).
-            self._status_checked = True
+            # `_status_checked` stays: an order later still asks for its flags.
             self._close_for = (
                 "pickup"
                 if _mentions_stem(text, PICKUP)
@@ -1104,6 +1104,16 @@ def _drop_phone(match: re.Match[str]) -> str:
     return " " if sum(c.isdigit() for c in raw) >= 7 else match.group(0)
 
 
+def _asks_a_close(text: str) -> bool:
+    """A close question, judged on its own clause: "bis wann kann ich
+    reservieren" asks a table, "bis wann kann es fertig sein" a wait."""
+    found = _CLOSE_QUESTION.search(text)
+    if found is None:
+        return False
+    clause = re.split(r"[.?!]", text[found.start() :])[0]
+    return not _mentions_stem(clause, (*RESERVATION_WORDS, "fertig"))
+
+
 def _close_answer(asked: str, data: dict[str, Any], say: str | None) -> str:
     """The closes asked about, as the model gets them, in local time: an order
     question names pickup and delivery, and so does an open question while
@@ -1119,7 +1129,12 @@ def _close_answer(asked: str, data: dict[str, Any], say: str | None) -> str:
         for s in services
         if closes.get(s)
     ]
-    return " ".join(said) or say or SAY_CLOSED_NOW
+    if said:
+        return " ".join(said)
+    if not data.get("is_open") and say:
+        return say
+    # Open, but not for this: the core's sentence is only a side note then.
+    return _join(SAY_CLOSED_NOW, say) or SAY_CLOSED_NOW
 
 
 def _spoken_clock(moment: str) -> str:

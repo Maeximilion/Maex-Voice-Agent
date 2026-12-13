@@ -685,12 +685,15 @@ def test_a_close_question_between_two_windows_reads_the_status_sentence(llm):
 
 def test_a_close_question_keeps_the_details_said_with_it(llm):
     """The table details in the same sentence reach the state."""
-    first, _ = _close_turn(
+    first, answer = _close_turn(
         llm,
         "Einen Tisch fuer vier Personen morgen um 19 Uhr. Bis wann haben Sie offen?",
         {"dinein": "2026-09-15T23:00+02:00", "pickup": None, "delivery": None},
     )
     assert (first.state_patch or {}).get("party_size") == 4
+    assert answer.say is not None and answer.say.endswith(
+        "Wir haben heute bis 23 Uhr geöffnet."
+    )
 
 
 @pytest.mark.parametrize(
@@ -698,10 +701,13 @@ def test_a_close_question_keeps_the_details_said_with_it(llm):
     [
         "Ich moechte die 23 zum Abholen, bis wann ist das fertig?",
         "Bis wann wird das geliefert?",
+        "Bis wann kann es fertig sein?",
+        "Bis wann kann ich noch reservieren?",
     ],
 )
 def test_bis_wann_about_an_order_is_no_close_question(llm, sentence):
     turn = llm.next_turn("", dict(START), sentence)
+    assert llm._close_for is None
     turn = llm.next_turn(
         "", dict(START), tool_result("get_service_status", data={"closes": {}})
     )
@@ -713,4 +719,20 @@ def test_bis_wann_about_an_order_is_no_close_question(llm, sentence):
 def test_a_read_back_waits_for_its_yes_before_a_close_question(llm):
     state = {**START, "stage": "readback_pending"}
     turn = llm.next_turn("", state, "Ja, passt. Bis wann haben Sie eigentlich offen?")
+    assert llm._close_for is None
     assert turn.tool_call is None or turn.tool_call.name != "get_service_status"
+
+
+def test_a_close_question_for_a_service_that_is_over_says_so(llm):
+    """Pickup over, tables open, reservations off: the side sentence alone
+    would answer nothing."""
+    no_tables = "Reservierungen nehmen wir gerade nicht an."
+    state = dict(START)
+    llm.next_turn("", state, "Bis wann kann ich abholen?")
+    result = tool_result(
+        "get_service_status",
+        data={"is_open": True, "closes": {"dinein": "2026-09-15T23:00+02:00"}},
+        say=no_tables,
+    )
+    turn = llm.next_turn("", state, result)
+    assert SAY_CLOSED_NOW in turn.say and "23 Uhr" not in turn.say
