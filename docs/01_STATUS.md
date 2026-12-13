@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.52
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.53
 
 ---
 
@@ -176,7 +176,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.52 · 13.12.2026:** #1244 step 1 again: the kept question, built on the deep review's design rules
+- **v3.3.53 · 13.12.2026:** #1244 step 1 again: the kept question, built on the deep review's design rules
+- **v3.3.52 · 13.12.2026:** Menu review: a confirmed price or surcharge edited afterwards is unconfirmed again, and a resent or stale review form confirms no open price (server side).
 - **v3.3.51 · 13.12.2026:** Eval cases refuse unknown top-level keys and a dead zone_off_after, two tool latency tests assert their budget, three no-confirm cases gained a check a do-nothing agent fails (repo audit 13.12.2026).
 - **v3.3.50 · 13.12.2026:** get_service_status closes_at names the end of ordering (pickup and delivery), dine-in only when no order service is open
 - **v3.3.49 · 13.12.2026:** An exact alias of one dish beside another dish named the same now asks which is meant (repo audit menu-1).
