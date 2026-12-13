@@ -729,7 +729,7 @@ def test_a_failing_retention_step_alarms_once_a_day(session, tenant_id, monkeypa
     assert pushes.sent == [
         (
             "Retention step failed",
-            "Personal data may outlive its period. Failed in this business day: "
+            "Personal data may outlive its period. Failed in the last 24 hours: "
             "outbox_payloads. The dispatcher's log names why "
             '("Retention step failed").',
             "high",
@@ -777,6 +777,20 @@ def test_a_retention_failure_alarms_once_across_the_business_day_boundary(
     purge(session, datetime(2026, 10, 30, 5, 30, tzinfo=BERLIN))
     again = run(session, now=datetime(2026, 10, 30, 6, 0, tzinfo=BERLIN))
     assert again.titles() == ["Retention step failed"]
+
+
+def test_a_failure_just_before_the_day_turns_alarms_at_the_first_pass(
+    session, tenant_id, monkeypatch
+):
+    """A failure at 04:59 is seen first at 05:01, in the next business day."""
+    from api.jobs.retention import purge
+
+    _break_a_retention_step(monkeypatch)
+    purge(session, datetime(2026, 10, 30, 4, 59, tzinfo=BERLIN))
+
+    pushes = run(session, now=datetime(2026, 10, 30, 5, 1, tzinfo=BERLIN))
+    assert pushes.titles() == ["Retention step failed"]
+    assert run(session, now=datetime(2026, 10, 30, 5, 6, tzinfo=BERLIN)).sent == []
 
 
 # --- Print bridge ------------------------------------------------------------
