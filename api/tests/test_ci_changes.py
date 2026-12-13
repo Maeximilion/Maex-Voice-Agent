@@ -32,6 +32,8 @@ def test_a_change_outside_the_image_skips_it(files):
         ["api/Dockerfile"],
         [".github/workflows/ci.yml"],
         ["deploy/docker-compose.prod.yml"],
+        # docker-smoke runs this check on the image it builds.
+        ["scripts/sanitiser_image_check.sh"],
         # git quotes a path with unusual characters; unknown means build.
         ['"docs/\\303\\244.md"'],
         # A broken or empty diff never skips the images.

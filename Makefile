@@ -23,7 +23,7 @@ lint:
 	docker compose exec api mypy
 
 fmt:
-	docker compose exec api ruff format api scripts evals printbridge sim db
+	docker compose exec api ruff format api scripts evals printbridge sim db deploy/sanitiser
 
 # The runner works in the api container, which sees neither .git nor .github/: the run is
 # recorded here on the host, after it (docs/08 §4). Best effort: a failed record
