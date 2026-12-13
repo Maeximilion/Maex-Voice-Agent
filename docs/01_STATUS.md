@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.54
+> Status: 13.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.55
 
 ---
 
@@ -174,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.55 · 13.12.2026:** An unknown tool name from the model is logged as unknown_tool in calls.tool_calls, so a guest's sentence never lands there (repo audit 13.12.2026).
 - **v3.3.54 · 13.12.2026:** Repo audit cleanup: dead settings and code deleted, one CSV writer (csv_form), one euro formatter (keeps the sign below one euro), voice no longer loads the T-10.3 kit (key_terms)
 - **v3.3.53 · 13.12.2026:** Dashboard intake upload keeps its file when the commit raises, since the row may have committed (repo audit failure-2).
 - **v3.3.52 · 13.12.2026:** Menu review: a confirmed price or surcharge edited afterwards is unconfirmed again, and a resent or stale review form confirms no open price (server side).
