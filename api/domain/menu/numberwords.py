@@ -323,6 +323,8 @@ def _below_hundred(word: str) -> int | None:
 def _word_value(word: str) -> int | None:
     """Ein Wort als Zahl, inklusive Hunderter ("zweihundertdreiundzwanzig")."""
     if word.isdigit():
+        if len(word.lstrip("0")) > len(str(MAX_VALUE)):
+            return None  # int() would refuse 4300+ digits
         value = int(word)
         return value if value <= MAX_VALUE else None
     if word == HUNDRED:

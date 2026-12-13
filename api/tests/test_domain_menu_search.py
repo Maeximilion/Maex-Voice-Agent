@@ -27,6 +27,7 @@ from api.domain.menu.search import (
     CLEAR_MATCHES,
     SAY_IN_TURN,
     SAY_WHICH_NUMBER,
+    _alias_items,
     position_parts,
     search_menu,
 )
@@ -1943,7 +1944,15 @@ def test_an_alias_dish_is_not_taken_when_a_spoken_number_names_another(
     """#1272: the digit check read digits only, so "Menü zwei" took the alias
     dish 80 without asking while "Menü 2" asked."""
     result = suche(session, lunch, said)
-    assert not (result.match_type in CLEAR_MATCHES and nummern(result) == ["80"])
+    assert result.match_type == "ambiguous"
+    assert {"80", "81"} <= set(nummern(result))
+
+
+def test_a_huge_number_in_the_query_does_not_crash_the_alias_step(session, lunch):
+    """The digit check compared int(): 5000 digits raised ValueError."""
+    found = _alias_items(session, lunch, "Menü " + "9" * 5000)
+    assert [i.number for i in found] == ["80"]
+    suche(session, lunch, "Menü " + "9" * 5000)  # must not raise
 
 
 @pytest.mark.parametrize("said", ["Menü 1", "Menü eins", "Menü 01"])

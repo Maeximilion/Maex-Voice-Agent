@@ -1234,6 +1234,10 @@ def _whole_dish(
     }
 
 
+def _digits(n: str) -> str:
+    return n.lstrip("0") or "0"
+
+
 def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[MenuItem]:
     """Aktive Gerichte, deren Alias genau das Gesagte ist (Schritt 2 der Suche)."""
     text = normalize_query(query)
@@ -1262,14 +1266,17 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     # upgrade when a menu names dishes apart by number words. The guest's side
     # counts spoken numbers too ("Menü zwei"), and leading zeros do not count.
     loose_hit = bool(loose - exact)
-    numbers = {int(n) for n in re.findall(r"\d+", query)} | set(find_numbers(query))
+    # Digit strings are compared, never int(): a 5000-digit query would raise.
+    numbers = {_digits(n) for n in re.findall(r"\d+", query)} | {
+        str(n) for n in find_numbers(query)
+    }
     matched_ids |= {
         item_id
         for item_id, name in session.execute(
             select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
         )
         if normalize_query(name) == text
-        and (loose_hit or {int(n) for n in re.findall(r"\d+", name)} <= numbers)
+        and (loose_hit or {_digits(n) for n in re.findall(r"\d+", name)} <= numbers)
     }
     return list(
         session.scalars(

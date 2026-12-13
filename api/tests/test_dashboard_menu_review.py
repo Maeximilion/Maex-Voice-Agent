@@ -400,7 +400,8 @@ def test_a_second_post_of_the_same_form_confirms_no_edited_price(
 
 def test_a_tick_counts_for_the_price_it_was_given_for():
     """The save's rule without a database: an unchanged price keeps its tick,
-    an edited one loses it, a tick on a price stored open is a new one, and a
+    an edited one loses it, a tick on a price stored open counts only for the
+    unchanged price shown on a fresh page, and a
     row added since the last save is matched by its index like the others."""
     stored = review.Draft(
         [
@@ -429,6 +430,16 @@ def test_a_tick_counts_for_the_price_it_was_given_for():
     # A dropped row leaves the indexes of the rows after it as they were.
     dropped = review.from_form(form | {"item-0-drop": "on"}, 2, stored)
     assert [i.price_ok for i in dropped.items] == [False, False, False]
+    # Rows after a dropped one keep their stored index: unchanged prices keep the tick.
+    old = review.Draft(
+        [
+            review.Item(number="12", price="9,50", price_ok=True),
+            review.Item(number="13", price="8,90", price_ok=True),
+            review.Item(number="14", price="7,00", price_ok=True),
+        ]
+    )
+    form2 = _fields(old) | {"seen": review.seen(old), "item-0-drop": "on"}
+    assert [i.price_ok for i in review.from_form(form2, 0, old).items] == [True, True]
     # A form from another draft keeps only the ticks stored for its prices.
     stale = review.from_form(_fields(posted), 2, stored)
     assert [i.price_ok for i in stale.items] == [True, False, False, False]
