@@ -232,6 +232,8 @@ Ein Eintrag je Anruf. Grundlage für KPIs und Kostenkontrolle.
 | tool_calls | JSONB | Liste mit Name, Dauer, Ergebnis |
 | delete_after | DATE | the day the caller number goes, `RETENTION_CALLER_ID_DAYS` (90) after `started_at` (T-11.2; 24 months before). Informational: the deletion job goes by `started_at`, so a shortened period also reaches older rows |
 
+Indexes: `ix_calls_tenant_started` (tenant, start) and, since migration 050, `ix_calls_tenant_external_session` (tenant, platform session) for the call start, the missed transfer and the recording consent (#1266 item 13).
+
 ### `callbacks`
 | Feld | Typ | Bemerkung |
 |---|---|---|
@@ -316,7 +318,7 @@ Indexes: `ix_outbox_status_next_attempt` (status, next attempt) for the dispatch
 | entity / entity_id | TEXT / UUID | |
 | payload | JSONB | vorher/nachher bei Änderungen |
 
-Indexes: `ix_audit_log_tenant_at` (tenant, time) and, since migration 043, `ix_audit_log_tenant_action` (tenant, action, id) for the version of the operator's page (review of #837).
+Indexes: `ix_audit_log_tenant_at` (tenant, time), since migration 043 `ix_audit_log_tenant_action` (tenant, action, id) for the version of the operator's page (review of #837), and since migration 050 `ix_audit_log_entity_id` (entity id) for the rows of one order or card, the order labels' lookup naming no tenant (#1266 item 13).
 
 ### `staff_changes`
 A change the staff made without the owner's PIN, shown as a check card until the owner decides (#570 b, D34 point 4, migration 033).
@@ -469,6 +471,8 @@ Der Übersetzer zwischen Kundensprache und Karte. Wächst aus echten Anrufen.
 `approved` heißt: das Team hat die Bestellung im Tablet mit „Passt" abgehakt (T-4.7). Außerhalb von `primary` ist das zugleich die Freigabe an die Küche - vorher gibt es keinen Bon (docs/04 §confirm). Im Überlauf-Betrieb (Stufe 5) ist genau das der Freigabe-Schritt; since T-8.2 the restaurant can switch it off after G5 with `service_config.overflow_needs_approval`.
 
 Das Tablet schreibt ins `audit_log`: `order.approved` (Passt, `released` sagt, ob damit der Bon losging), `order.resent` (Nochmal senden), `order.cancelled` („Bestellung stornieren“, with `version` and `note_sent`: whether a note went to the register) und `order.corrected` (Korrektur, mit `reason`, `before`/`after` je Position, `labels` und `note_dropped`, aber ohne Name, Telefon und Hinweistext; since #525 also `address_changed` and `before_fee_cents`/`after_fee_cents`, whether the address changed but never the address itself). A corrected address is a row in `addresses` for the order's customer, the same row when the customer already has that address; `orders.address_id`, `delivery_fee_cents` and `total_cents` follow it, and the misheard row stays. Die jüngste `labels`-Liste aus `order.draft_created` oder `order.corrected` nennt Nummer und Name je Position in der Reihenfolge von `created_at` (`domain/ordering/labels.py`). Die Zahl der `order.corrected`- und `order.cancelled`-Zeilen ist die Revision des Bons.
+
+Indexes: `ix_orders_tenant_created` (tenant, creation) and, since migration 050, `ix_orders_call_id` (call) for a call's orders: the callback card, the transfer's notes, the customer of this call (#1266 item 13).
 
 ### `order_items`
 | Feld | Typ | Bemerkung |
@@ -671,6 +675,7 @@ Decided by Maxi on 20.10.2026 with the legal check (`docs/09_OPERATIONS_LEGAL.md
 | 047 | Partial unique index `uq_callbacks_open_per_call` on (tenant, call) where `status = 'open'` and not deleted (#981). Before it, a second or later open card of a call (the oldest by `created_at` stays open) is closed as done by `migration:047` with the time of the migration (its retention counts from its creation, #1158 D3), under a SHARE ROW EXCLUSIVE lock of `callbacks`; the downgrade drops the index and opens exactly those again. The workbench copy (24.11.2026, 3 open cards) had none |
 | 048 | Table `eval_runs`, one row per eval run (docs/08 §3, T-5.1); a new table only, up changes no row; down drops it with every stored run, the JSON reports in `evals/reports/` stay |
 | 049 | Table `job_heartbeats`, the end of the dispatcher monitor's last pass, read by `/health` (repo audit of 13.12.2026, infra-1); a new table only, nothing backfilled (`/health` counts from the API's start until the first pass); down drops it |
+| 050 | Indexes `ix_audit_log_entity_id`, `ix_orders_call_id` and `ix_calls_tenant_external_session` (tenant, platform session) for per-call lookups (repo audit of 13.12.2026, #1266 item 13); plain, not concurrent: each build holds its table's writes for moments at pilot size; up and down change no row |
 | planned, next free number | `eval_cases` |
 
 ### Operator database (#571, docs/23 §5)
