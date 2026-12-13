@@ -1970,7 +1970,12 @@ def test_the_guest_s_numbers_count_every_reading(said, numbers):
 
 @pytest.mark.parametrize(
     ("name", "digits"),
-    [("Menü 02", {"2"}), ("Acht Schätze", set()), ("Pizza 20/5", {"20", "5"})],
+    [
+        ("Menü 02", {"2"}),
+        ("Menü \uff12", {"2"}),
+        ("Acht Schätze", set()),
+        ("Pizza 20/5", {"20", "5"}),
+    ],
 )
 def test_a_dish_name_counts_its_digits_only(name, digits):
     """#1272 review: a number word in a name lets the dish join the question,

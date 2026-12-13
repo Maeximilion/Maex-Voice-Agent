@@ -28,6 +28,7 @@ the search.
 """
 
 import re
+import unicodedata
 import uuid
 import zlib
 from collections.abc import Callable, Sequence
@@ -1235,8 +1236,12 @@ def _whole_dish(
 
 
 def _digits(text: str) -> set[str]:
-    """The numbers written as digits, without leading zeros: "02" is "2"."""
-    return {d.lstrip("0") or "0" for d in re.findall(r"\d+", text)}
+    """The numbers written as digits, without leading zeros: "02" is "2", and
+    a full-width two (U+FF12) is "2" as `find_numbers` reads it."""
+    return {
+        "".join(str(unicodedata.decimal(c)) for c in d).lstrip("0") or "0"
+        for d in re.findall(r"\d+", text)
+    }
 
 
 def _said_numbers(text: str) -> set[str]:
