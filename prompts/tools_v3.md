@@ -10,7 +10,7 @@
 ## get_service_status
 **Wann:** vor einer Bestellung, wenn `service` im Zustand fehlt. Fragt der Gast nach Schluss oder Dauer: erneut aufrufen. Für eine Reservierung nicht nötig: `check_slot` kennt die Öffnung.
 **Eingabe:** keine Felder.
-**Liefert:** ob offen, Wartezeit, Modus. „Bis wann offen“: `dinein_closes_at` (vor Ort), `pickup_closes_at`, `delivery_closes_at`; `null`: geht nicht. Ohne Dienst fragen.
+**Liefert:** ob offen, Wartezeit, Modus. „Bis wann offen“: `dinein_closes_at` (vor Ort), `pickup_closes_at`, `delivery_closes_at`; `null`: gerade zu, keine Uhrzeit raten. Ohne Dienst fragen.
 
 ## check_slot
 **Wann:** bevor eine Reservierung angelegt wird, und erneut nach jedem neuen Terminwunsch.

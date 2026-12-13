@@ -604,10 +604,9 @@ CLOSES = {
 
 
 def test_a_close_question_is_answered_from_the_field_of_its_service(llm):
-    assert (
-        _close_answer(llm, "Bis wann haben Sie offen, wenn wir essen?", **CLOSES)
-        == "Wir haben bis 23 Uhr geöffnet."
-    )
+    first = _close_answer(llm, "Bis wann haben Sie offen, wenn wir essen?", **CLOSES)
+    # The call's first answer carries the AI disclosure, once.
+    assert first == f"{GREETING} Wir haben bis 23 Uhr geöffnet."
     assert (
         _close_answer(llm, "Bis wann haben Sie offen, ich moechte abholen.", **CLOSES)
         == "Wir haben bis 21:30 Uhr geöffnet."
@@ -616,9 +615,76 @@ def test_a_close_question_is_answered_from_the_field_of_its_service(llm):
 
 def test_a_close_question_for_a_shut_service_gets_no_time(llm):
     said = _close_answer(llm, "Bis wann haben Sie offen? Wir lassen liefern.", **CLOSES)
-    assert said is not None and "Uhr" not in said
+    assert said is not None and "Uhr" not in said.removeprefix(GREETING)
+    assert "Dafür haben wir gerade nicht offen." in said
 
 
 def test_a_close_question_without_a_service_asks_which(llm):
     turn = llm.next_turn("", START, "Bis wann haben Sie offen?")
     assert turn.tool_call is None and turn.say and "Lieferung" in turn.say
+    assert turn.say.startswith(GREETING)
+
+
+@pytest.mark.parametrize(
+    ("answer", "field"),
+    [("Die Abholung.", "21:30"), ("Vor Ort.", "23 Uhr")],
+)
+def test_the_service_answer_to_which_one_gets_its_close(llm, answer, field):
+    llm.next_turn("", START, "Bis wann haben Sie offen?")
+    turn = llm.next_turn("", START, answer)
+    assert turn.tool_call is not None and turn.tool_call.name == "get_service_status"
+    said = llm.next_turn("", START, tool_result("get_service_status", data=CLOSES)).say
+    assert said is not None and field in said and GREETING not in said
+
+
+def test_a_failed_status_after_a_close_question_reaches_the_team(llm):
+    llm.next_turn("", START, "Bis wann haben Sie offen, wenn wir essen?")
+    turn = llm.next_turn("", START, tool_result("get_service_status", ok=False))
+    assert turn.tool_call is not None and turn.tool_call.name == "transfer_to_team"
+
+
+def test_a_close_question_during_a_readback_waits_for_its_yes(llm):
+    readback = {"stage": "readback_pending", "open": []}
+    turn = llm.next_turn(
+        "", readback, "Ja, passt. Bis wann haben Sie offen, wenn wir essen?"
+    )
+    assert turn.tool_call is None or turn.tool_call.name != "get_service_status"
+
+
+def test_a_first_line_with_a_dish_is_an_order_not_a_close_question(llm):
+    llm.next_turn(
+        "", START, "Ich moechte die 23 zum Abholen, bis wann haben Sie offen?"
+    )
+    after = llm.next_turn("", START, tool_result("get_service_status", data=CLOSES))
+    assert after.tool_call is not None and after.tool_call.name == "search_menu"
+
+
+@pytest.mark.parametrize(
+    ("line", "close"),
+    [
+        ("Bis wann waere eine Lieferung bei mir? Ich wohne auf der Hauptstrasse 5.", 0),
+        ("Bis wann haben Sie geoeffnet, wenn wir essen?", 1),
+        ("Bis wann haben Sie offen, ich moechte etwas zu essen abholen.", 1),
+        ("Bis wann haben Sie offen? Ich habe die Adressen vergessen.", 0),
+    ],
+)
+def test_the_close_question_and_its_service_are_read_by_words(llm, line, close):
+    turn = llm.next_turn("", START, line)
+    asked = turn.tool_call is not None and turn.tool_call.name == "get_service_status"
+    # A line that is no close question starts the normal flow, which asks for the
+    # status too: told apart by the answer it gets.
+    said = (
+        llm.next_turn("", START, tool_result("get_service_status", data=CLOSES)).say
+        or ""
+    )
+    assert ("geöffnet" in said) == bool(close)
+    assert asked or not close
+
+
+def test_a_street_with_auf_is_no_close_question(llm):
+    turn = llm.next_turn(
+        "",
+        START,
+        "Bis wann waere eine Lieferung bei mir? Ich wohne auf der Hauptstrasse 5.",
+    )
+    assert turn.say is None or "Meinen Sie" not in turn.say

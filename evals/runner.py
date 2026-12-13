@@ -324,17 +324,22 @@ def run_case(
                 .values(**case["switches"])
             )
             session.commit()
-        for service, closes in case.get("hours", {}).items():
+        for service, closes in (case.get("hours") or {}).items():
             # The evening window's close (#1271): the seeded one opens at 17:00.
-            session.execute(
-                update(OpeningHours)
-                .where(
-                    OpeningHours.tenant_id == tenant.id,
-                    OpeningHours.service == service,
-                    OpeningHours.opens_at == time(17),
-                )
-                .values(closes_at=time.fromisoformat(closes))
-            )
+            changed = cast(
+                CursorResult[Any],
+                session.execute(
+                    update(OpeningHours)
+                    .where(
+                        OpeningHours.tenant_id == tenant.id,
+                        OpeningHours.service == service,
+                        OpeningHours.opens_at == time(17),
+                    )
+                    .values(closes_at=time.fromisoformat(closes))
+                ),
+            ).rowcount
+            if not changed:
+                raise CaseError(f"hours {service!r}: no evening window opens at 17:00")
             session.commit()
         notices.set_notices(
             session,

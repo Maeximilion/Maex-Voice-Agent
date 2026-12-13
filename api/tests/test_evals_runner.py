@@ -456,6 +456,30 @@ def test_main_records_into_the_stack_database(monkeypatch, given, sha):
         },
         {
             "id": "x",
+            "hours": "23:00",
+            "transcript": [{"role": "customer", "text": "Hallo"}],
+            "expected": {},
+        },
+        {
+            "id": "x",
+            "hours": ["dinein"],
+            "transcript": [{"role": "customer", "text": "Hallo"}],
+            "expected": {},
+        },
+        {
+            "id": "x",
+            "hours": {"dinein": "17:00"},
+            "transcript": [{"role": "customer", "text": "Hallo"}],
+            "expected": {},
+        },
+        {
+            "id": "x",
+            "hours": {"dinein": "09:00"},
+            "transcript": [{"role": "customer", "text": "Hallo"}],
+            "expected": {},
+        },
+        {
+            "id": "x",
             "sold_out": "48",
             "transcript": [{"role": "customer", "text": "Hallo"}],
             "expected": {},
@@ -2747,3 +2771,24 @@ def test_a_case_hours_key_sets_the_evening_close_of_that_service_only(
     assert ("dinein", time(23)) in closes
     assert {s for s, c in closes if c == time(23)} == {"dinein"}
     assert {c for s, c in closes if s != "dinein"} == {time(22)}
+
+
+def test_a_hours_key_that_matches_no_evening_window_breaks_the_case(
+    migrated_db_url, tmp_path, monkeypatch
+):
+    """Nothing opens at the seeded 17:00 here: the UPDATE hit no row, so the case
+    must not run on the unchanged seed (as `sold_out` with an unknown number)."""
+    from datetime import time
+
+    class Elsewhere:
+        fromisoformat = staticmethod(time.fromisoformat)
+
+        def __call__(self, *args):
+            return time(3)
+
+    monkeypatch.setattr(runner, "time", Elsewhere())
+    cases = write_cases(
+        tmp_path / "c", fall("x", ["Hallo"], {}, hours={"dinein": "23:00"})
+    )
+    [result] = run(migrated_db_url, cases, tmp_path / "r").cases
+    assert result.error is not None and "hours" in result.error

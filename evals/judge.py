@@ -174,15 +174,21 @@ def validate_case(case: dict[str, Any], source: str) -> None:
     for item in case["expected"].get("items") or []:
         if set(item) - ITEM_KEYS or not {"number", "quantity"} <= set(item):
             raise CaseError(f"{source}: Position {item} braucht number und quantity")
-    for service, close in (case.get("hours") or {}).items():
+    hours = case.get("hours") or {}
+    if not isinstance(hours, dict):
+        raise CaseError(f"{source}: hours is a map of service to close time")
+    for service, close in hours.items():
         try:
-            time.fromisoformat(close)
+            closes = time.fromisoformat(close)
         except (TypeError, ValueError) as exc:
             raise CaseError(
                 f"{source}: hours {service!r} {close!r} is no clock time"
             ) from exc
         if service not in SERVICES:
             raise CaseError(f"{source}: hours names an unknown service {service!r}")
+        if closes <= time(17):
+            # The evening window opens at 17:00 (evals/runner.py).
+            raise CaseError(f"{source}: hours {service!r} closes at or before 17:00")
     sold_out = case.get("sold_out", [])
     if not isinstance(sold_out, list) or not all(isinstance(n, str) for n in sold_out):
         raise CaseError(f"{source}: sold_out ist eine Liste von Kartennummern")

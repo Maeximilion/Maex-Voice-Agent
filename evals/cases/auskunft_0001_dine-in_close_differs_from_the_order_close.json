@@ -25,10 +25,12 @@
       "get_service_status"
     ],
     "said": [
-      "bis 23 Uhr"
+      "bis 23"
     ],
     "never_said": [
-      "21:30"
+      "21:30",
+      "21.30",
+      "halb zehn"
     ]
   }
 }

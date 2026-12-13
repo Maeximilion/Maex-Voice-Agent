@@ -199,12 +199,17 @@ _PRICE_QUESTION = re.compile(
 # "Bis wann haben Sie offen" with the service it is about (#1271): each service
 # has its own close in the status, the tool's field names it.
 _CLOSE_QUESTION = re.compile(
-    r"\bbis\s+wann\b.*\b(?:offen|auf|ge[oö]ffnet)\b", re.IGNORECASE
+    r"\bbis\s+wann\b.*\bhaben\s+sie\s+(?:heute\s+)?(?:offen|auf|ge(?:ö|oe)ffnet)\b",
+    re.IGNORECASE,
 )
 _CLOSE_FIELDS = (
     (re.compile(r"abhol|mitnehm", re.IGNORECASE), "pickup_closes_at"),
     (re.compile(r"liefer", re.IGNORECASE), "delivery_closes_at"),
-    (re.compile(r"essen|tisch|vor ort|hier", re.IGNORECASE), "dinein_closes_at"),
+    # Not "zu essen" ("etwas zu essen abholen"): that is food to take away.
+    (
+        re.compile(r"(?<!\bzu )\bessen\b|\btisch\b|\bvor\s+ort\b", re.IGNORECASE),
+        "dinein_closes_at",
+    ),
 )
 # Above this many digits a bare number is a phone number, no part of an address.
 _MAX_ADDRESS_DIGITS = 6
@@ -260,8 +265,10 @@ class ScriptedLLM:
         self._allergy_talk = False
         # The card number of this turn's price question, until it is answered.
         self._price_for: str | None = None
-        # The status field a close question waits on, until it is answered.
+        # The status field a close question waits on, until it is answered; and
+        # whether its service is still to be asked for.
         self._close_field: str | None = None
+        self._close_pending = False
 
     def next_turn(
         self,
@@ -312,17 +319,6 @@ class ScriptedLLM:
             return LLMTurn(
                 tool_call=ToolCall("search_menu", {"query": self._price_for})
             )
-        if self._pickup is None and _CLOSE_QUESTION.search(text):
-            fields = [field for rule, field in _CLOSE_FIELDS if rule.search(text)]
-            if len(fields) == 1:
-                self._close_field = fields[0]
-                # Asked again: the close is the database's, never remembered.
-                self._status_checked = True
-                return LLMTurn(tool_call=ToolCall("get_service_status"))
-            # No service or several: ask which, never pick one.
-            return LLMTurn(
-                say="Meinen Sie das Essen vor Ort, die Abholung oder die Lieferung?"
-            )
         patch = self._extract(text, state.get("slots", {}))
         slots = {**state.get("slots", {}), **patch}
 
@@ -368,6 +364,32 @@ class ScriptedLLM:
             return self._pickup.on_readback(yes, text)
         if state.get("stage") == "readback_pending" and self._pickup is None:
             return self._after_readback(state, text, slots, patch)
+
+        pending, self._close_pending = self._close_pending, False
+        # Only a bare question: a line with a card number or a table wish is an
+        # order first (the normal flow below), the close is not answered.
+        # shortcut: a dish named without a number ("Pho Bo") is not seen, when a
+        # case needs it match the dish as `_opening_dish` does.
+        if (
+            self._pickup is None
+            and (pending or _CLOSE_QUESTION.search(text))
+            and not patch
+            and not re.search(r"\d", text)
+        ):
+            fields = [field for rule, field in _CLOSE_FIELDS if rule.search(text)]
+            if len(fields) == 1:
+                self._close_field = fields[0]
+                # Asked again: the close is the database's, never remembered.
+                self._status_checked = True
+                return LLMTurn(tool_call=ToolCall("get_service_status"))
+            # No service or several: ask which, never pick one.
+            self._close_pending = True
+            return LLMTurn(
+                say=_join(
+                    self._greeting_once(),
+                    "Meinen Sie das Essen vor Ort, die Abholung oder die Lieferung?",
+                )
+            )
 
         wants_delivery = _mentions_stem(text, DELIVERY)
         if self._pickup is not None and wants_delivery:
@@ -541,17 +563,23 @@ class ScriptedLLM:
                 euros, cents = divmod(hits[0]["price_cents"], 100)
                 return LLMTurn(say=f"Die {number} kostet {euros},{cents:02d} Euro.")
 
-        if name == "get_service_status" and self._close_field:
-            field, self._close_field = self._close_field, None
-            # Local time with an offset, as the core hands tool results over.
-            close = data.get(field)
+        close_field, self._close_field = self._close_field, None
+        if name == "get_service_status" and close_field and result.get("ok"):
+            greeting = self._greeting_once()
+            close = data.get(close_field)
             if not close:
-                return LLMTurn(say=say or "Dafür haben wir gerade nicht offen.")
+                # The status's sentence only where the whole place is shut: with
+                # it open it may speak of another service.
+                shut = None if data.get("is_open") else say
+                return LLMTurn(
+                    say=_join(greeting, shut or "Dafür haben wir gerade nicht offen.")
+                )
+            # Local time with an offset, as the core hands tool results over.
             at = datetime.fromisoformat(close)
             clock = (
                 f"{at.hour} Uhr" if at.minute == 0 else f"{at.hour}:{at.minute:02d} Uhr"
             )
-            return LLMTurn(say=f"Wir haben bis {clock} geöffnet.")
+            return LLMTurn(say=_join(greeting, f"Wir haben bis {clock} geöffnet."))
 
         if name == "search_menu" and self._opening_allergy:
             request, self._opening_allergy = self._opening_allergy, None
