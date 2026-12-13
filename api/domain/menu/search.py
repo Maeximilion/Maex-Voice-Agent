@@ -743,7 +743,7 @@ def _dish_heads(
     session: Session, tenant_id: uuid.UUID
 ) -> list[tuple[uuid.UUID, list[str]]]:
     """The words of every active name and alias with its dish, as the search
-    reads them; once per session like `_named_dish` (#1110)."""
+    reads them; once per session like `_named_dishes` (#1110)."""
     heads = session.info.setdefault("menu_heads", {})
     if tenant_id not in heads:
         names = session.execute(
@@ -1251,17 +1251,24 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     matched_ids = exact | loose
     if not matched_ids:
         return []
-    if loose - exact:
-        # Matched without its numbers: "Sake 200 ml" is "sake ml" like the
-        # alias "der Sake 100 ml". A dish named so once normalised is just as
-        # meant, so the search asks instead of taking the alias's dish (#676).
-        matched_ids |= {
-            item_id
-            for item_id, name in session.execute(
-                select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
-            )
-            if normalize_query(name) == text
-        }
+    # A dish named so once normalised is just as meant as the alias's dish, so
+    # the search asks instead of taking the alias's dish: loose ("Sake 200 ml"
+    # is "sake ml" like the alias "der Sake 100 ml", #676) and exact (the alias
+    # "Ente" of one dish beside a dish named "Ente", audit menu-1). After an
+    # exact hit the name must keep its numbers: "der Sake 100 ml" is not the
+    # "Sake 200 ml".
+    # shortcut: digits only, a number word in a dish name is not compared; upgrade
+    # when a menu names dishes apart by number words.
+    loose_hit = bool(loose - exact)
+    numbers = set(re.findall(r"\d+", query))
+    matched_ids |= {
+        item_id
+        for item_id, name in session.execute(
+            select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
+        )
+        if normalize_query(name) == text
+        and (loose_hit or set(re.findall(r"\d+", name)) <= numbers)
+    }
     return list(
         session.scalars(
             select(MenuItem)
@@ -1289,11 +1296,11 @@ def say_for_wish(hit: MenuHit, wish: Wish) -> str | None:
     return None
 
 
-def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem | None:
-    """Das eine aktive Gericht, das genau so heisst oder diesen Alias hat."""
+def _named_dishes(session: Session, tenant_id: uuid.UUID, text: str) -> list[MenuItem]:
+    """The active dishes named exactly so or carrying this alias."""
     by_alias = _alias_items(session, tenant_id, text)
-    if len(by_alias) == 1:
-        return by_alias[0]
+    if by_alias:
+        return by_alias
     said = normalize_query(text)
     # The menu's names once per session, not again for every search with a wish
     # (review PR #139); active is checked on the hit.
@@ -1308,8 +1315,7 @@ def _named_dish(session: Session, tenant_id: uuid.UUID, text: str) -> MenuItem |
             )
         ]
     items = [session.get(MenuItem, i) for n, i in names[tenant_id] if n == said]
-    named = [item for item in items if item is not None and item.active]
-    return named[0] if len(named) == 1 else None
+    return [item for item in items if item is not None and item.active]
 
 
 def _search_with_wish(
@@ -1357,10 +1363,14 @@ def _search_with_wish(
     # If "dish + first part of the sentence" is a dish itself ("Pizza mit
     # Salami" next to "Pizza" or "Pizza mit Pilzen"), that one applies, and only
     # the next part of the sentence is the wish (Codex PR #139).
-    named = _named_dish(session, tenant_id, f"{dish} {candidates[0][2]}")
+    named = _named_dishes(session, tenant_id, f"{dish} {candidates[0][2]}")
+    if len(named) > 1:
+        # The whole phrase names several dishes: the search over the whole
+        # sentence asks, the dish before it takes no wish (Codex PR #1261).
+        return None
     clear = found.match_type in CLEAR_MATCHES
-    if named is not None and (not clear or named.id != hit.menu_item_id):
-        found = _single(session, "alias", named, now)
+    if named and (not clear or named[0].id != hit.menu_item_id):
+        found = _single(session, "alias", named[0], now)
         hit, first = found.results[0], 1
     elif not clear:
         # If the part of the sentence belongs to the name of one of the hits,

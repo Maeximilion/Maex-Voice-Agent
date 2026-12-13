@@ -63,6 +63,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
 }
 ```
 Geschlossen → `is_open: false` plus `say` mit den nächsten Öffnungszeiten.
+`closes_at` is the end of ordering: the latest close of pickup and delivery that are open and switched on; dine-in only when neither is (repo audit 13.12.2026). A table asks `check_slot`.
 `call_mode` is the mode that holds at the moment of the request, a window of `call_mode_windows` included (T-8.1, docs/02 §4).
 
 ---
@@ -294,7 +295,10 @@ Das wichtigste Tool. Hier entsteht der meiste Fehler-Spielraum, deshalb strenge 
    word („zwei Pho Bo, die 13 ohne Koriander", „zwanzig Pho Bo, die 12 ohne
    Koriander", „zweimal die 13, die 13 mit Erdnussallergie") the part stays
    with the position before, and the sentence asks.
-2. Alias-Tabelle, exakt → `match_type: "alias"`
+2. Alias-Tabelle, exakt → `match_type: "alias"`. An alias on several dishes, or
+   beside another dish whose name is the same once normalised, gives
+   `ambiguous`; after an exact alias that name must keep its digits („der Sake
+   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026).
 3. Unscharfe Suche über Name und Alias (Trigram) → nur Treffer über Schwelle
    - genau ein Treffer über der hohen Schwelle → `match_type: "fuzzy_single"`
    - mehrere → `match_type: "ambiguous"`, bis zu 3 Vorschläge, der Agent **muss** nachfragen

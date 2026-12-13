@@ -401,6 +401,34 @@ def test_main_records_into_the_stack_database(monkeypatch, given, sha):
             "transcript": [{"role": "customer", "text": "Hallo"}],
             "expected": {"confimed": True},
         },
+        # A typo in a top-level key would skip its check and keep the case green.
+        *(
+            {
+                "id": "x",
+                typo: value,
+                "transcript": [{"role": "customer", "text": "Hallo"}],
+                "expected": {},
+            }
+            for typo, value in (
+                ("repeat_confrim", True),
+                ("zone_off_aftr", 1),
+                ("sold_oot", ["48"]),
+                ("recordin", True),
+            )
+        ),
+        # A zone switch that can never fire: no line 0, nothing after the last.
+        *(
+            {
+                "id": "x",
+                "zone_off_after": line,
+                "transcript": [
+                    {"role": "customer", "text": "Hallo"},
+                    {"role": "customer", "text": "Ja"},
+                ],
+                "expected": {},
+            }
+            for line in (0, 2, True)
+        ),
         {"id": "x", "transcript": [{"role": "customer", "text": "Hallo"}]},
         {"id": "x", "transcript": [], "expected": {}},
         {

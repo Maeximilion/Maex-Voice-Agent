@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from api.core.logging import get_logger
+from api.telephony.key_terms import terms_that_fit
 from api.telephony.speech import Heard
-from api.telephony.speech_spike import terms_that_fit
 
 logger = get_logger(__name__)
 
@@ -292,9 +292,6 @@ class Whisper:
             download_root=str(models),
             local_files_only=True,
         )
-
-    def ear(self, measure: Callable[[Measure], None] | None = None) -> SegmentingEar:
-        return SegmentingEar(self.transcribe, silero(), measure)
 
     def transcribe(self, pcm: bytes, terms: list[str]) -> str:
         import numpy as np

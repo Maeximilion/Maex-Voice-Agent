@@ -37,8 +37,6 @@ answer as asked, 2 wrong arguments.
 
 import argparse
 import base64
-import csv
-import io
 import json
 import os
 import re
@@ -49,6 +47,8 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
+from api.domain.menu.csv_form import csv_text
 
 PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "menu_intake_v2.md"
 KINDS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
@@ -241,15 +241,8 @@ class Collected:
                 self.rules.append(f"page {page}: " + " | ".join(parts))
 
     def files(self) -> dict[str, str]:
-        def table(header: Sequence[str], rows: Sequence[tuple[str, ...]]) -> str:
-            out = io.StringIO()
-            writer = csv.writer(out, delimiter=";", lineterminator="\n")
-            writer.writerow(header)
-            writer.writerows(rows)
-            return out.getvalue()
-
         return {
-            "menu_items.csv": table(
+            "menu_items.csv": csv_text(
                 (
                     "number",
                     "name",
@@ -261,7 +254,7 @@ class Collected:
                 ),
                 self.items,
             ),
-            "item_options.csv": table(
+            "item_options.csv": csv_text(
                 (
                     "number",
                     "group_name",

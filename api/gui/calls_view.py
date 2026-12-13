@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from api.core.time import business_day, to_local
 from api.domain.calls.log import DAYS_LISTED, SupportCallLog, list_calls
 from api.gui.figures_view import DASH, WEEKDAYS
+from api.gui.orders_view import euro
 from api.models import Tenant
 
 # The days the page offers: what the team looks back at.
@@ -61,10 +62,6 @@ def duration(seconds: int | None) -> str:
     return DASH if seconds is None else f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def euro(cents: int | None) -> str:
-    return DASH if cents is None else f"{cents // 100},{cents % 100:02d} €"
-
-
 def page(
     session: Session,
     tenant: Tenant,
@@ -86,7 +83,7 @@ def page(
             "intent": INTENTS.get(row.intent or "", DASH),
             "outcome": OUTCOMES.get(row.outcome or "", RUNNING),
             "duration": duration(row.duration_seconds),
-            "cost": euro(row.cost_cents),
+            "cost": DASH if row.cost_cents is None else euro(row.cost_cents),
             "tools": row.tool_calls,
             "note": NOTES.get(row.line_note or ""),
         }
@@ -122,7 +119,7 @@ def detail(log: SupportCallLog, tenant: Tenant) -> dict[str, Any]:
         ("Dauer", duration(log.duration_seconds)),
         ("Anliegen", INTENTS.get(log.intent or "", DASH)),
         ("Ergebnis", OUTCOMES.get(log.outcome or "", RUNNING)),
-        ("Kosten", euro(log.cost_cents)),
+        ("Kosten", DASH if log.cost_cents is None else euro(log.cost_cents)),
     ]
     if log.transfer_reason:
         reason = REASONS.get(log.transfer_reason, log.transfer_reason[:64])
