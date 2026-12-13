@@ -29,12 +29,12 @@ address for 24 months (security re-audit 02.11.2026, evening).
 import uuid
 from datetime import datetime
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import exists, or_, select, update
 from sqlalchemy.orm import Session
 
 from api.domain.customers.lookup import line_of, objected
 from api.domain.menu.numberwords import fold
-from api.models import Customer, Order
+from api.models import Customer, Order, RecognitionObjection
 
 
 def note_contact(
@@ -77,15 +77,20 @@ def note_order(session: Session, order: Order, at: datetime) -> None:
     # order counted, so `find_customer` never offers it. Under an objection
     # nothing is counted either (L12): a row the draft wrote goes after its 90
     # days, an old record the draft recognized before the objection keeps its
-    # own period.
-    if order.phone != line_of(session, order.tenant_id, order.call_id) or objected(
-        session, order.tenant_id, order.phone
-    ):
+    # own period. The objection sits in the UPDATE's own WHERE: one recorded
+    # between a read and the write is seen too (#1284).
+    if order.phone != line_of(session, order.tenant_id, order.call_id):
         return
     # In SQL: the session of a call may hold a count from before another call.
     session.execute(
         update(Customer)
-        .where(Customer.id == order.customer_id)
+        .where(
+            Customer.id == order.customer_id,
+            ~exists().where(
+                RecognitionObjection.tenant_id == order.tenant_id,
+                RecognitionObjection.phone == order.phone,
+            ),
+        )
         .values(
             last_contact_at=at,
             last_order_at=at,
