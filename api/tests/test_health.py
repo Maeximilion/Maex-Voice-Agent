@@ -297,3 +297,32 @@ def test_dev_and_test_run_without_a_dispatcher(heartbeat_health, monkeypatch, en
     heartbeat_health(None)
     monkeypatch.setattr(settings, "env", env)
     assert client.get("/health").status_code == 200
+
+
+def test_health_names_a_failed_heartbeat_read_apart_from_a_dead_database(
+    heartbeat_health, monkeypatch
+):
+    """Review ledger #1254 (#1273): the database answers `select 1` but
+    `job_heartbeats` cannot be read (migration 049 not applied). The runbook
+    for `database_down` says to restore a backup; this one says to migrate."""
+    from api.jobs import monitor
+
+    def no_table(*args):
+        raise RuntimeError("relation job_heartbeats does not exist")
+
+    heartbeat_health(None)
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(monitor, "silent", no_table)
+    r = client.get("/health")
+    assert (r.status_code, r.json()["status"]) == (503, "schema_behind")
+
+
+def test_a_failed_heartbeat_read_does_not_break_a_dev_health_check(
+    heartbeat_health, monkeypatch
+):
+    from api.jobs import monitor
+
+    heartbeat_health(None)
+    monkeypatch.setattr(settings, "env", "test")
+    monkeypatch.setattr(monitor, "silent", lambda *a: 1 / 0)
+    assert client.get("/health").status_code == 200

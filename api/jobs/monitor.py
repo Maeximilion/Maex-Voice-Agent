@@ -217,13 +217,26 @@ def check(
                 tenant_id=str(tenant.id),
                 error=error_text(exc),
             )
-    note_pass(session, now)
+    # The pass is committed before its heartbeat, so a heartbeat that cannot
+    # be written (no `job_heartbeats` yet) never rolls back pushes that went
+    # out: they would go out again every pass (#1273).
     session.commit()
+    try:
+        note_pass(session, now)
+        session.commit()
+    except Exception as exc:  # noqa: BLE001 - /health names a silent dispatcher
+        session.rollback()
+        log(
+            logger,
+            logging.ERROR,
+            "Monitor heartbeat not written",
+            error=error_text(exc),
+        )
     return sent
 
 
 def note_pass(session: Session, now: datetime) -> None:
-    """Part of the caller's transaction: a pass that fails to commit is none."""
+    """Upserts the heartbeat; the caller commits it apart from the pass (#1273)."""
     statement = insert(JobHeartbeat).values(job=HEARTBEAT, seen_at=now)
     session.execute(
         statement.on_conflict_do_update(

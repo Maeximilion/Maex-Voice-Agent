@@ -23,7 +23,12 @@ from sqlalchemy.orm import Session
 from api.core.errors import SAY_ON_FAILURE, NotFound
 from api.core.logging import get_logger
 from api.core.time import utcnow
-from api.domain.callbacks.create import SUMMARY_MAX, booked, create_callback
+from api.domain.callbacks.create import (
+    SUMMARY_MAX,
+    _lock_call,
+    booked,
+    create_callback,
+)
 from api.domain.callbacks.create import (
     SUMMARY_NOTE_TO_CLEAR as SUMMARY_NOTE_TO_CLEAR,
 )
@@ -172,10 +177,14 @@ def team_missed(
     number = (
         None
         if call is None
-        else number_or_none(phone)
-        or number_or_none(call.caller_id)
-        or _open_card_phone(session, call)
+        else number_or_none(phone) or number_or_none(call.caller_id)
     )
+    if call is not None and number is None:
+        # `create_callback` writes the call's own card under this lock, and the
+        # call row's key-share lock no longer makes us wait for it: wait here,
+        # then read the card again (#1273). Released at the commit below.
+        _lock_call(session, tenant_id, call.id)
+        number = _open_card_phone(session, call)
     if call is None or number is None:
         if call is not None and rang and call.outcome != "error":
             # The team was rung, nobody took the call and nobody can call

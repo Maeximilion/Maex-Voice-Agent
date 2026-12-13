@@ -913,3 +913,46 @@ def test_a_missed_leg_brings_the_open_order_onto_the_card_of_the_call(
         f"Kunde wollte mit einem Menschen sprechen. {order}"
     )
     assert len(cards(session, call.id)) == 1
+
+
+def test_a_card_written_while_the_missed_leg_waits_is_not_lost(session, tenant_id):
+    """Review ledger #1254 (#1273): with FOR NO KEY UPDATE the missed leg does
+    not wait for the call's own card. A call without a number must wait for
+    the lock `create_callback` holds and read the card again, not mark the call
+    abandoned beside a card."""
+    from api.domain.callbacks.create import _lock_call
+
+    engine = session.get_bind()
+    call_id = make_call(session, tenant_id, caller_id=None).id
+    writer = Session(engine)
+    _lock_call(writer, tenant_id, call_id)
+    result: list = []
+
+    def missed() -> None:
+        with Session(engine) as s:
+            result.append(team_missed(s, tenant_id, "1760000000.1", now=REPORTED))
+
+    thread = threading.Thread(target=missed)
+    thread.start()
+    thread.join(timeout=1)
+    assert thread.is_alive()  # waits on the writer's lock
+    create_callback(
+        writer,
+        CreateCallbackRequest(
+            call_id=call_id,
+            tenant_id=tenant_id,
+            phone=CALLER,
+            reason="complaint",
+            summary="Bestellung offen",
+        ),
+        now=REPORTED,
+    )
+    writer.close()
+    thread.join(timeout=10)
+
+    with Session(engine) as s:
+        [card] = cards(s, call_id)
+        outcome = s.scalars(select(Call.outcome).where(Call.id == call_id)).one()
+    assert result[0] is not None
+    assert card.summary == "Bestellung offen"  # a call's open card comes back as it was
+    assert outcome == "callback"

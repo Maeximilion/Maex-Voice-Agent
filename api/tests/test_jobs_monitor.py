@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from api.config import settings
@@ -905,3 +905,35 @@ def test_every_pass_leaves_the_heartbeat_health_reads(session, tenant_id):
     ]
     assert not monitor.silent(session, NOW + timedelta(minutes=19), since=NOW)
     assert monitor.silent(session, NOW + timedelta(minutes=20), since=NOW)
+
+
+def test_a_failing_heartbeat_write_keeps_the_pass_and_does_not_push_again(
+    session, tenant_id, monkeypatch
+):
+    """Review ledger #1254 (#1273): where `job_heartbeats` is missing (a late
+    migration, a restore from before 049) the heartbeat write fails. The pass
+    it rode on had pushed already: its audit rows stay, the next pass is quiet."""
+    call(session, tenant_id, NOW - timedelta(hours=2), cost=400)
+
+    def no_table(session, now):
+        session.execute(text("select 1 from job_heartbeats_that_is_missing"))
+
+    monkeypatch.setattr(monitor, "note_pass", no_table)
+    first = run(session)
+    session.rollback()
+    kept = session.scalars(select(AuditLog).where(AuditLog.entity == "monitor")).all()
+    again = run(session)
+
+    assert first.titles() == ["Cost above the daily limit"]
+    assert len(kept) == 1
+    assert again.sent == []
+
+
+def test_a_failing_heartbeat_write_still_returns_the_pushes_of_the_pass(
+    session, tenant_id, monkeypatch
+):
+    call(session, tenant_id, NOW - timedelta(hours=2), cost=400)
+    monkeypatch.setattr(
+        monitor, "note_pass", lambda *a: (_ for _ in ()).throw(RuntimeError("no table"))
+    )
+    assert monitor.check(session, NOW, send=Pushes()) == 1
