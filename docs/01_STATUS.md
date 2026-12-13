@@ -176,7 +176,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.3.50 · 13.12.2026:** #1244 step 1 again: the kept question, built on the deep review's design rules
+- **v3.3.51 · 13.12.2026:** #1244 step 1 again: the kept question, built on the deep review's design rules
+- **v3.3.50 · 13.12.2026:** get_service_status closes_at names the end of ordering (pickup and delivery), dine-in only when no order service is open
 - **v3.3.49 · 13.12.2026:** An exact alias of one dish beside another dish named the same now asks which is meant (repo audit menu-1).
 - **v3.3.48 · 13.12.2026:** The model answer parser takes a blank args or slots field as absent instead of ending the call
 - **v3.3.47 · 13.12.2026:** A re-run of scripts/seed.py keeps the opening hours and capacity a tenant already has instead of replacing them with placeholders.
