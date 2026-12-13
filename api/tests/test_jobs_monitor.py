@@ -703,6 +703,60 @@ def test_a_recording_of_another_tenant_is_not_counted(session, tenant_id, period
     ).all() == [other]
 
 
+# --- Retention steps ---------------------------------------------------------
+
+
+def _break_a_retention_step(monkeypatch) -> None:
+    from api.jobs import retention
+
+    def broken(*_args):
+        raise RuntimeError("a foreign key the step does not know")
+
+    monkeypatch.setattr(retention, "_outbox_payloads", broken)
+
+
+def test_a_failing_retention_step_alarms_once_a_day(session, tenant_id, monkeypatch):
+    """Repo audit of 13.12.2026, failure-1: a step that fails on every pass
+    kept personal data past its period with one log line as the only trace."""
+    from api.jobs.retention import purge
+
+    _break_a_retention_step(monkeypatch)
+    purge(session, NOW - timedelta(minutes=30))
+
+    pushes = run(session)
+
+    assert pushes.sent == [
+        (
+            "Retention step failed",
+            "Personal data may outlive its period. Failed in the last 24 hours: "
+            "outbox_payloads. The dispatcher's log names why "
+            '("Retention step failed").',
+            "high",
+        )
+    ]
+    purge(session, NOW + timedelta(minutes=30))
+    assert run(session, now=NOW + timedelta(hours=1)).sent == []
+
+
+def test_a_clean_retention_pass_stays_quiet(session, tenant_id):
+    from api.jobs.retention import purge
+
+    purge(session, NOW - timedelta(minutes=30))
+
+    assert run(session).sent == []
+
+
+def test_a_retention_failure_over_a_day_ago_stays_quiet(
+    session, tenant_id, monkeypatch
+):
+    from api.jobs.retention import purge
+
+    _break_a_retention_step(monkeypatch)
+    purge(session, NOW - timedelta(hours=24, seconds=1))
+
+    assert run(session).sent == []
+
+
 # --- Print bridge ------------------------------------------------------------
 
 
