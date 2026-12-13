@@ -1951,6 +1951,22 @@ def test_a_spoken_number_beside_an_alias_asks_like_the_digit(session, menus, sai
     )
 
 
+@pytest.mark.parametrize(
+    ("said", "numbers"),
+    [
+        ("Menü zwei", {2}),
+        ("Menü 02", {2}),
+        ("Sake 1000 ml", {1000}),
+        ("Wein 2019", {2019}),
+        ("zweimal Menü", set()),
+    ],
+)
+def test_the_alias_check_reads_numbers_as_words_and_digits(said, numbers):
+    """#1272: number words count, leading zeros do not, and the digits from
+    1000 up that `find_numbers` does not read are still compared."""
+    assert search_module._numbers(said) == numbers
+
+
 def test_the_bare_alias_still_takes_its_dish(session, menus):
     assert nummern(suche(session, menus, "Menü")) == ["80"]
 

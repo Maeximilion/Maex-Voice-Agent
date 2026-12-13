@@ -1234,6 +1234,13 @@ def _whole_dish(
     }
 
 
+def _numbers(text: str) -> set[int]:
+    """The numbers in a sentence or a dish name, said as words or digits:
+    "zwei", "2" and "02" are one number. Digits count as well, because
+    `find_numbers` reads no number from 1000 up ("Sake 1000 ml", #1272)."""
+    return set(find_numbers(text)) | {int(d) for d in re.findall(r"\d+", text)}
+
+
 def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[MenuItem]:
     """Aktive Gerichte, deren Alias genau das Gesagte ist (Schritt 2 der Suche)."""
     text = normalize_query(query)
@@ -1260,14 +1267,14 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     # "Sake 200 ml". Numbers are compared as said, word or digits, so "Menü
     # zwei" and "Menü 02" ask like "Menü 2" (#1272).
     loose_hit = bool(loose - exact)
-    numbers = set(find_numbers(query))
+    numbers = _numbers(query)
     matched_ids |= {
         item_id
         for item_id, name in session.execute(
             select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
         )
         if normalize_query(name) == text
-        and (loose_hit or set(find_numbers(name)) <= numbers)
+        and (loose_hit or _numbers(name) <= numbers)
     }
     return list(
         session.scalars(
