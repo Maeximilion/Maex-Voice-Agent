@@ -240,6 +240,16 @@ request: temperature 0, `json_object`, no reasoning. The GPU held nothing else.
   turn), and the calls it leaves out are where it fails. A faster model alone does not reach the target while a tool turn needs two model
   requests. The levers are in the core: keep the checked slot in the state, and speak a tool
   result without a second request.
+- **The first lever is built (14.12.2026, branch `fix/keep-checked-slot`).** A good `check_slot`
+  or table draft now keeps its party size, and its time when that is free, in `slots`; a taken
+  time leaves `slots` as they were. Setup A, same 26 cases three times: 16 to 23 of 26 on
+  `main` 5332639c (false escalations 5 to 1 of 78). Merged with `main` 336bab0a, whose person
+  warning and prompt change (#1293) took setup A alone to 14 of 26, it passes 18 of 26. Still
+  failing there: `eskalation_0018` and `0019` (the model asks its own kitchen question instead
+  of drafting), `reservierung_0026` and `0028` (the party size of a garbled first sentence),
+  `0031`, `0037` (the model asks about allergies, then the allergy guard reads the phone
+  answer as allergy talk and refuses the draft), `0042` and `0044`. The second lever, one
+  model request per tool turn, is not built.
 - C first ran with the workbench service loading beside it on the GPU. That pass gave the same
   6 of 26 and is kept as `C-shared`; only the rerun with the GPU to itself counts for latency.
 - Reports, traces and scripts: `~/_reports/g1-res-20261214/` on the workbench. Rows:
