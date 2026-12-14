@@ -21,11 +21,13 @@ def back_to(raw: str, fallback: str) -> str:
     sanitiser form CodeQL knows (no backslash, no host, no scheme), then the
     view's own narrower rule."""
     clean = raw.replace("\\", "")
+    # BACK first: it admits no bracket or colon, so urlparse never sees a
+    # malformed address (it raises ValueError on `//[`).
     if (
         clean == raw
+        and BACK.fullmatch(clean)
         and not urlparse(clean).netloc
         and not urlparse(clean).scheme
-        and BACK.fullmatch(clean)
     ):
         return clean
     return fallback
