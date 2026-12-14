@@ -279,6 +279,7 @@ Outbox statt direktem Aufruf: Fällt n8n aus, ist die Bestellung trotzdem gebuch
 
 ### `gui/`
 - `router.py` — Seiten und HTMX-Fragmente
+- `language.py`, `text/` — the display language (docs/06 §12): `use_language` is the router dependency that reads the cookie `lang`, `text/` holds the German and English tables, one module per page group; `api/tests/test_i18n_gui.py` walks every key
 - `sse.py` — Ereignisstrom für Live-Updates (neue Bestellung, Rückruf, Modus)
 - `session.py` — `require_gui_session`, a dependency of every route of the view and the console: no session goes to the sign-in, a locked one may read and goes to the PIN page on a change, every change must come from this site; the session cookie; `require_admin` for the owner's part of the admin area (the admin PIN on this device, else its page)
 - `access.py` — the sign-in, setup link, PIN and admin PIN pages (`/gui/anmelden`, `/gui/einrichten`, `/gui/entsperren`, `/gui/inhaber`), plain forms with the CSRF token as a field

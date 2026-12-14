@@ -4,19 +4,19 @@
    and shows a check card until the owner keeps it as the standard or undoes it. #}
 <section class="sheet teamnummer" role="dialog" aria-labelledby="teamnummer-titel">
   <div class="sheet-head">
-    <h2 id="teamnummer-titel" tabindex="-1">Teamnummer</h2>
-    <button type="button" class="schliessen" data-schliessen>Schließen</button>
+    <h2 id="teamnummer-titel" tabindex="-1">{{ t("team.title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("team.close") }}</button>
   </div>
   <div class="sheet-tools">
-    <p>Hierhin gibt die KI Anrufe weiter. Gilt jetzt: <b>{{ holding }}</b></p>
-    <p class="muted">Standard: {{ standard }}. Eine Änderung gilt bis Betriebsschluss, dann wieder der Standard, außer der Inhaber übernimmt sie.</p>
+    <p>{{ t("team.dials", holding=holding) }}</p>
+    <p class="muted">{{ t("team.standard", standard=standard) }}</p>
   </div>
   <div class="sheet-body">
     {% for number in choices %}
     <button class="primary" hx-post="/gui/teamnummer" hx-vals='{"nummer": "{{ number }}"}'
-            hx-target="#einstellungen" hx-swap="innerHTML">Heute: {{ number }}</button>
+            hx-target="#einstellungen" hx-swap="innerHTML">{{ t("team.today", number=number) }}</button>
     {% else %}
-    <p>Keine andere Nummer möglich. Weitere Nummern gibt der Betreiber frei.</p>
+    <p>{{ t("team.none") }}</p>
     {% endfor %}
     <div class="sheet-foot">
       {% if message %}<span class="badge {{ tone }}" role="status">{{ message }}</span>{% endif %}

@@ -1,6 +1,6 @@
-"""Display and form reading of the tab "Lieferung" (#571, docs/06 §4): German
-words, and the typed fields handed to `domain/delivery/owner_zones.py` as
-text.
+"""Display and form reading of the tab "Lieferung" (#571, docs/06 §4): the words
+in the display language, and the typed fields handed to
+`domain/delivery/owner_zones.py` as text.
 
 Every amount shown comes from the database through that module, in cents; this
 file writes them as euros and names the fields. It reads no amount and checks
@@ -16,6 +16,8 @@ from api.domain.delivery import owner_zones
 from api.domain.menu.importer import format_eur
 from api.gui import form_view
 from api.gui.orders_view import euro
+from api.gui.text import say
+from api.gui.text import text as plain
 from api.models import DeliveryZone, Tenant
 
 # What a refused form echoes back at most of a field the owner typed: more
@@ -32,14 +34,19 @@ FIELDS = {
     "min_order": "mindestwert",
     "eta": "lieferzeit",
 }
-# Each input by its id and its words in the list of faults.
-NAMES: form_view.Fields = {
-    "name": ("f-name", "Name der Zone"),
-    "plz": ("f-plz", "Postleitzahlen"),
-    "pauschale": ("f-pauschale", "Lieferpauschale"),
-    "mindestwert": ("f-mindestwert", "Mindestbestellwert"),
-    "lieferzeit": ("f-lieferzeit", "Lieferzeit"),
+# Each input by its id and its words in the list of faults (the key of its
+# text; put into words per request, in `names`).
+NAMES = {
+    "name": ("f-name", "delivery.name_label"),
+    "plz": ("f-plz", "delivery.col_codes"),
+    "pauschale": ("f-pauschale", "delivery.col_fee"),
+    "mindestwert": ("f-mindestwert", "delivery.col_min"),
+    "lieferzeit": ("f-lieferzeit", "delivery.col_eta"),
 }
+
+
+def names() -> form_view.Fields:
+    return {key: (anchor, plain(word)) for key, (anchor, word) in NAMES.items()}
 
 
 def typed(form: dict[str, str]) -> owner_zones.Typed:
@@ -62,7 +69,7 @@ def zone_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
             "codes": ", ".join(row.postal_codes or []),
             "fee": euro(row.fee_cents),
             "min_order": euro(row.min_order_cents),
-            "eta": f"{row.eta_minutes} Min",
+            "eta": plain("delivery.eta_cell", minutes=row.eta_minutes),
             "active": row.active,
         }
         for row in owner_zones.zones(session, tenant.id)
@@ -118,8 +125,10 @@ def zone_form(
     return {
         **fields,
         "errors": errors,
-        "summary": form_view.summary(errors, NAMES),
-        "title": "Neue Lieferzone" if row is None else f"Lieferzone „{row.name}“",
+        "summary": form_view.summary(errors, names()),
+        "title": say("delivery.new_title")
+        if row is None
+        else say("delivery.zone_title", name=row.name),
         "action": _action(row.id if row is not None else None),
         "wait_max": owner_zones.MAX_ETA_MINUTES,
     }

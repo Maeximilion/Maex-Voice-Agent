@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.config import LOCAL_ENVS, settings
+from api.core import i18n
 from api.core import time as clock
 from api.core.auth import require_gui_proxy
 from api.core.envelope import fail_body
@@ -70,6 +71,7 @@ from api.gui import (
     menu_view,
     orders_view,
 )
+from api.gui.language import BACK, use_language
 from api.gui.session import (
     LOGIN,
     cookie_name,
@@ -79,6 +81,7 @@ from api.gui.session import (
     require_unlocked,
 )
 from api.gui.sse import today_event_stream
+from api.gui.text import prefixed, say, t, text
 from api.models import DataSubjectRequest, Reservation, ServiceConfig, Tenant
 from api.schemas.floor_plan import NewArea, SaveArea
 from api.schemas.reservations import TabletDraft, TabletReservationRequest
@@ -87,17 +90,24 @@ TEMPLATES = Path(__file__).parent / "templates"
 STATIC = Path(__file__).parent / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES))
+templates.env.globals.update(
+    t=t, lang=i18n.current, languages=i18n.LANGS, texts=prefixed
+)
 # Every page, fragment and the event stream: only what came through Caddy (outside
 # dev), and only for a signed-in device (#570).
 router = APIRouter(
     prefix="/gui",
     tags=["gui"],
-    dependencies=[Depends(require_gui_proxy), Depends(require_gui_session)],
+    dependencies=[
+        Depends(require_gui_proxy),
+        Depends(use_language),
+        Depends(require_gui_session),
+    ],
 )
 logger = get_logger("api.gui.router")
 
-NO_TENANT = "Keine Betriebsdaten gefunden. Bitte das Team benachrichtigen."
-SWITCH_FAILED = "Umschalten hat nicht geklappt. Bitte nochmal tippen."
+NO_TENANT = say("kopf.no_tenant")
+SWITCH_FAILED = say("kopf.switch_failed")
 # Die Knoepfe der Kopfzeile (docs/06 §3). Nur diese Schritte kommen vom Tablet.
 WAIT_STEP = 15
 # Adresse in der Kopfzeile -> Service in service_config (T-3.6).
@@ -114,17 +124,17 @@ NOTICE_FIELDS = {f"tag-{weekday}" for weekday in range(7)}
 # Der Punkt der Kopfzeile: Farbe allein reicht nie, der Text steht daneben
 # (docs/06 §1 Regel 4, §3 Kopfzeile).
 MODE_LABELS = {
-    "primary": ("ok", "KI nimmt an"),
-    "overflow": ("warn", "KI springt ein"),
-    "paused": ("danger", "KI ist aus"),
-    "shadow": ("warn", "KI hört mit"),
+    "primary": ("ok", say("kopf.mode_primary")),
+    "overflow": ("warn", say("kopf.mode_overflow")),
+    "paused": ("danger", say("kopf.mode_off")),
+    "shadow": ("warn", say("kopf.mode_shadow")),
 }
 # The switch of the header (T-8.1), from the mode in which the agent does the
 # least to the one in which it does the most (`domain/status/mode.py`). A step
 # up asks first, a step down is one tap: the way back needs no thinking
 # (docs/09 §4).
 MODE_CHOICES = CAUTION
-BRIDGE_CHECK = "Zettel kommen nicht an: Kassen-PC und Internet prüfen."
+BRIDGE_CHECK = say("kopf.bridge_check")
 
 
 def _tenant(session: Session) -> Tenant | None:
@@ -177,13 +187,13 @@ CALLBACK_LABELS = {
 # A number the call did not come from, in the team's words; none for the
 # caller's own number (#252).
 CALLBACK_NUMBER_NOTES = {
-    NUMBER_OTHER: "Andere Nummer als der Anruf",
-    NUMBER_WITHHELD: "Anruf ohne Rufnummer",
+    NUMBER_OTHER: say("calls.cb_other_number"),
+    NUMBER_WITHHELD: say("calls.cb_withheld_number"),
 }
 
 
 def _callback_row(cb: OpenCallback, tz_name: str) -> dict[str, Any]:
-    tone, label = CALLBACK_LABELS.get(cb.reason, ("accent", "Rückruf"))
+    tone, label = CALLBACK_LABELS.get(cb.reason, ("accent", say("calls.cb_label")))
     origin = cb.number_origin
     return {
         "id": str(cb.callback_id),
@@ -214,11 +224,11 @@ def _when(value: datetime, tz_name: str) -> str:
     return f"{local:%d.%m.} {local:%H:%M}"
 
 
-def _done_when(done_at: datetime | None, tz_name: str) -> str:
+def _done_when(done_at: datetime | None, tz_name: str) -> i18n.Say:
     """ "Erledigt 18:42", with the date when it was not today (local time)."""
     # list_history filters on done_at, so a history row always carries one.
     assert done_at is not None
-    return f"Erledigt {_when(done_at, tz_name)}"
+    return say("calls.cb_done_at", when=_when(done_at, tz_name))
 
 
 def _holiday_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
@@ -227,9 +237,9 @@ def _holiday_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
     return [
         {
             "id": str(s.id),
-            "date": f"{WEEKDAYS[s.date.weekday()]}, {s.date:%d.%m.%Y}",
+            "date": f"{hours_view.weekday(s.date.weekday())}, {s.date:%d.%m.%Y}",
             "name": s.name,
-            "like": WEEKDAYS[s.like_weekday],
+            "like": hours_view.weekday(s.like_weekday),
         }
         for s in holiday_days.open_suggestions(session, tenant.id, today)
     ]
@@ -270,12 +280,12 @@ def _header(session: Session, tenant: Tenant) -> dict[str, Any]:
         return {
             **base,
             "mode_tone": "danger",
-            "mode_label": "KI ist aus",
+            "mode_label": say("kopf.mode_off"),
             "config": None,
         }
     now = clock.utcnow()
     holding = mode_at(session, tenant, config, now)
-    tone, label = MODE_LABELS.get(holding.mode, ("danger", "KI ist aus"))
+    tone, label = MODE_LABELS.get(holding.mode, ("danger", say("kopf.mode_off")))
     # The AI answers and nothing can be booked: not the green tick (T-3.10).
     if tone == "ok" and not (
         config.pickup_enabled or config.delivery_enabled or config.reservations_enabled
@@ -296,14 +306,18 @@ def _header(session: Session, tenant: Tenant) -> dict[str, Any]:
             for index, mode in enumerate(MODE_CHOICES)
         ],
         "services": [
-            ("abholung", "Abholung", config.pickup_enabled),
-            ("lieferung", "Lieferung", config.delivery_enabled),
-            ("reservierung", "Reservierung", config.reservations_enabled),
+            ("abholung", say("kopf.svc_abholung"), config.pickup_enabled),
+            ("lieferung", say("kopf.svc_lieferung"), config.delivery_enabled),
+            (
+                "reservierung",
+                say("kopf.svc_reservierung"),
+                config.reservations_enabled,
+            ),
         ],
         "waits": [
             (
                 key,
-                key.capitalize(),
+                say(f"kopf.svc_{key}"),
                 current_wait(config, service, now),
                 standard_wait(config, service),
             )
@@ -315,15 +329,15 @@ def _header(session: Session, tenant: Tenant) -> dict[str, Any]:
     }
 
 
-def _bridge_problem(session: Session, tenant: Tenant) -> str | None:
+def _bridge_problem(session: Session, tenant: Tenant) -> i18n.Say | None:
     """The banner for a silent print bridge (T-8.3, docs/06 §3), or None."""
     quiet = bridge.silence(session, tenant)
     if quiet is None:
         return None
     if quiet.since is None:
-        return f"Druckbrücke hat sich noch nie gemeldet. {BRIDGE_CHECK}"
+        return say("kopf.bridge_never", check=BRIDGE_CHECK)
     shown = _when(quiet.since, tenant.timezone)
-    return f"Druckbrücke meldet sich nicht seit {shown}. {BRIDGE_CHECK}"
+    return say("kopf.bridge_since", since=shown, check=BRIDGE_CHECK)
 
 
 def _page_response(
@@ -861,7 +875,7 @@ def price_answer(
 
 # --- Spalte "Neue Bestellungen" (T-4.7) ---------------------------------------------
 
-ORDER_FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
+ORDER_FAILED = say("orders.failed")
 # Nach dem Speichern holt app.js die Spalte neu, die Korrektur schliesst sich.
 ORDERS_CHANGED = "bestellungen-geaendert"
 
@@ -870,7 +884,7 @@ def _orders_fragment(
     request: Request,
     session: Session,
     tenant: Tenant | None,
-    problem: str | None = None,
+    problem: str | i18n.Say | None = None,
 ) -> HTMLResponse:
     if tenant is None:
         return templates.TemplateResponse(
@@ -992,8 +1006,8 @@ def cancel_order_tap(
         request,
         session,
         lambda t: order_board.cancel_order(session, t, order_id, version),
-        lambda order: (
-            f"Bestellung {order.pickup_code or order.customer_name}: Storniert"
+        lambda order: text(
+            "orders.cancel_notice", who=order.pickup_code or order.customer_name
         ),
     )
 
@@ -1015,7 +1029,7 @@ def wait_sheet(
         "fragments/wartezeit.html",
         {
             "key": service,
-            "label": service.capitalize(),
+            "label": say(f"kopf.svc_{service}"),
             "minutes": current_wait(config, name, clock.utcnow()),
             "standard": standard_wait(config, name),
             "wait_min": switches.MIN_WAIT_MINUTES,
@@ -1117,9 +1131,9 @@ def _correction_panel(
     order_id: uuid.UUID,
     plan: correction.CorrectionPlan | None,
     edit: orders_view.EditState | None,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     status: int = 200,
-    note: str | None = None,
+    note: str | i18n.Say | None = None,
 ) -> HTMLResponse:
     context: dict[str, Any] = {
         "order_id": str(order_id),
@@ -1264,7 +1278,7 @@ def correction_save(
 
 # --- "Gericht aus" (T-4.8) --------------------------------------------------------
 
-DISH_FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
+DISH_FAILED = say("menu.dish_failed")
 # Nach dem Tap holt app.js die Kopfzeile neu: die Zahl an der Kachel stimmt sofort.
 DISHES_CHANGED = "gerichte-geaendert"
 DISH_STATES = {"aus": True, "wieder-da": False}
@@ -1305,7 +1319,7 @@ def _notice_sheet(
     request: Request,
     session: Session,
     tenant: Tenant,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     tone: str = "danger",
     status: int = 200,
 ) -> HTMLResponse:
@@ -1314,7 +1328,9 @@ def _notice_sheet(
         request,
         "fragments/vorlauf.html",
         {
-            "days": [(d, WEEKDAYS[d], minutes) for d, minutes in notices.items()],
+            "days": [
+                (d, say(f"board.wd_{d}"), minutes) for d, minutes in notices.items()
+            ],
             "max_notice": reservation_notice.MAX_NOTICE_MINUTES,
             "message": message,
             "tone": tone,
@@ -1371,17 +1387,17 @@ def lead_time_save(
             exc.say or SWITCH_FAILED,
             status=409,
         )
-    return _notice_sheet(request, session, tenant, "Gespeichert.", "ok")
+    return _notice_sheet(request, session, tenant, say("board.saved"), "ok")
 
 
 # --- "Reservierung eintragen" (T-3.12, D30) --------------------------------------
 
 # The sheet closes on this event and the board says what was entered.
 RESERVATION_ENTERED = "reservierung-eingetragen"
-ENTRY_INVALID = "Bitte Datum, Uhrzeit, Personen und Namen prüfen."
-ENTRY_FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
-ENTRY_NO_SUCH_TIME = "Diese Uhrzeit gibt es an dem Tag nicht (Zeitumstellung)."
-ENTRY_TWICE = "Diese Uhrzeit gibt es in der Nacht zweimal (Zeitumstellung)."
+ENTRY_INVALID = say("reserv.invalid")
+ENTRY_FAILED = say("reserv.failed")
+ENTRY_NO_SUCH_TIME = say("reserv.no_such_time")
+ENTRY_TWICE = say("reserv.twice")
 ENTRY_FIELDS = ("datum", "uhrzeit", "personen", "name", "telefon", "hinweis", "tisch")
 
 
@@ -1392,14 +1408,16 @@ def _seating_choices(session: Session, tenant_id: uuid.UUID) -> list[tuple[str, 
     for area in floor_plan.plan(session, tenant_id):
         by_id = {t["id"]: t for t in area["tables"]}
         choices += [
-            (t["id"], f"{t['name']} ({t['seats']} Plätze)") for t in by_id.values()
+            (t["id"], f"{t['name']} ({text('reserv.seats', n=t['seats'])})")
+            for t in by_id.values()
         ]
         for a, b in area["combinations"]:
             first, second = sorted((by_id[a], by_id[b]), key=lambda t: t["name"])
             seats = first["seats"] + second["seats"]
-            choices.append(
-                (f"{a}+{b}", f"{first['name']} + {second['name']} ({seats} Plätze)")
+            label = (
+                f"{first['name']} + {second['name']} ({text('reserv.seats', n=seats)})"
             )
+            choices.append((f"{a}+{b}", label))
     return choices
 
 
@@ -1416,11 +1434,13 @@ def _entry_request(tenant: Tenant, form: dict[str, str]) -> TabletReservationReq
         # agent path refuses it the same way (dispatch, Codex PR #347).
         twice = local.replace(fold=1).utcoffset() != local.utcoffset()
     except (ValueError, OverflowError) as exc:  # year 1 cannot move to UTC
-        raise InvalidInput(f"entry form unreadable: {exc}", say=ENTRY_INVALID) from exc
+        raise InvalidInput(
+            f"entry form unreadable: {exc}", say=str(ENTRY_INVALID)
+        ) from exc
     if not exists:
-        raise InvalidInput("local time does not exist", say=ENTRY_NO_SUCH_TIME)
+        raise InvalidInput("local time does not exist", say=str(ENTRY_NO_SUCH_TIME))
     if twice:
-        raise InvalidInput("local time happens twice", say=ENTRY_TWICE)
+        raise InvalidInput("local time happens twice", say=str(ENTRY_TWICE))
     try:
         return TabletReservationRequest(
             tenant_id=tenant.id,
@@ -1433,7 +1453,9 @@ def _entry_request(tenant: Tenant, form: dict[str, str]) -> TabletReservationReq
             table_ids=[uuid.UUID(v) for v in form.get("tisch", "").split("+") if v],
         )
     except ValueError as exc:  # pydantic's ValidationError is one too
-        raise InvalidInput(f"entry form unreadable: {exc}", say=ENTRY_INVALID) from exc
+        raise InvalidInput(
+            f"entry form unreadable: {exc}", say=str(ENTRY_INVALID)
+        ) from exc
 
 
 def _entry_sheet(
@@ -1441,7 +1463,7 @@ def _entry_sheet(
     session: Session,
     tenant: Tenant,
     values: dict[str, str],
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     status: int = 200,
 ) -> HTMLResponse:
     return templates.TemplateResponse(
@@ -1460,26 +1482,33 @@ def _entry_summary(
     request: Request,
     tenant: Tenant,
     draft: TabletDraft,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     status: int = 200,
     blocked: bool = False,
 ) -> HTMLResponse:
     tz = tenant.timezone
     local = to_local(draft.reserved_for, tz)
     if draft.window_start is None or draft.window_end is None:
-        load = "Zu dieser Zeit gibt es kein Reservierungsfenster."
+        load = say("reserv.no_window")
     else:
-        load = (
-            f"Fenster {orders_view.clock(draft.window_start, tz)} bis "
-            f"{orders_view.clock(draft.window_end, tz)} Uhr: {draft.booked_guests} "
-            f"von {draft.max_guests} Plätzen belegt."
+        load = say(
+            "reserv.load",
+            start=orders_view.clock(draft.window_start, tz),
+            end=orders_view.clock(draft.window_end, tz),
+            booked=draft.booked_guests,
+            max=draft.max_guests,
         )
     return templates.TemplateResponse(
         request,
         "fragments/reservierung.html",
         {
             "draft": draft,
-            "when": f"{WEEKDAYS[local.weekday()]}, {local:%d.%m.%Y}, {local:%H:%M} Uhr",
+            "when": say(
+                "reserv.when_value",
+                weekday=say(f"reserv.weekday_{local.weekday()}"),
+                date=f"{local:%d.%m.%Y}",
+                time=f"{local:%H:%M}",
+            ),
             "load": load,
             "message": message,
             "blocked": blocked,
@@ -1574,7 +1603,7 @@ def reservation_enter(
         )
     response = HTMLResponse("")
     response.headers["HX-Trigger"] = json.dumps(
-        {RESERVATION_ENTERED: f"Reservierung für {name} eingetragen."}
+        {RESERVATION_ENTERED: text("reserv.entered", name=name)}
     )
     return response
 
@@ -1620,7 +1649,7 @@ def dish_switch(
     tenant = _tenant(session)
     if tenant is None:
         return HTMLResponse("", 503)
-    problem = None
+    problem: str | i18n.Say | None = None
     try:
         dishes.set_sold_out(
             session, tenant.id, menu_item_id, DISH_STATES[state], tenant.timezone
@@ -1647,7 +1676,7 @@ def dish_switch(
 # The floor plan editor (T-3.11, docs/06 §3 "Raumplan"). The browser keeps a
 # drag to itself and sends the whole room after each finished step; these routes
 # only translate between JSON and domain/reservations/floor_plan.py.
-PLAN_INVALID = "Der Plan enthält einen ungültigen Wert und ist nicht gespeichert."
+PLAN_INVALID = say("plan.invalid")
 
 
 async def _body(request: Request) -> bytes:
@@ -1667,11 +1696,11 @@ def _plan_write(
 ) -> JSONResponse:
     tenant = _tenant(session)
     if tenant is None:
-        return JSONResponse(fail_body("not_found", "no tenant", NO_TENANT), 503)
+        return JSONResponse(fail_body("not_found", "no tenant", str(NO_TENANT)), 503)
     try:
         return JSONResponse({"ok": True, "area": write(tenant.id)})
     except ValidationError:
-        return JSONResponse(fail_body("invalid_input", "plan", PLAN_INVALID), 422)
+        return JSONResponse(fail_body("invalid_input", "plan", str(PLAN_INVALID)), 422)
     except AppError as exc:
         session.rollback()
         logger.info("floor plan not saved: %s", exc.message)
@@ -1703,7 +1732,7 @@ def floor_plan_page(
 def floor_plan_data(session: Session = Depends(get_db)) -> JSONResponse:
     tenant = _tenant(session)
     if tenant is None:
-        return JSONResponse(fail_body("not_found", "no tenant", NO_TENANT), 503)
+        return JSONResponse(fail_body("not_found", "no tenant", str(NO_TENANT)), 503)
     return JSONResponse(
         {"ok": True, "areas": floor_plan.plan(session, tenant.id)},
     )
@@ -1745,17 +1774,17 @@ def floor_plan_save(
 
 # --- Staff changes and their check cards (#570 part b, D34 point 4) ------------
 
-NO_CHANGE = "Keine Änderung."
-PHONE_HELD = "Gilt bis Betriebsschluss. Der Inhaber sieht es auf der Übersicht."
+NO_CHANGE = say("hours.no_change")
+PHONE_HELD = say("team.held")
 # Back to the number that held before: the card closed as undone (#861).
-PHONE_BACK = "Zurückgenommen, es gilt wieder die Nummer von vorher."
-HOURS_HELD = "Gilt sofort. Der Inhaber sieht es auf der Übersicht."
-HOURS_WAIT = "Wartet auf den Inhaber: die Karte steht auf der Übersicht."
+PHONE_BACK = say("team.undone")
+HOURS_HELD = say("hours.held")
+HOURS_WAIT = say("hours.wait")
 # Back to the hours that held before: the card closed as undone (#861 review).
-HOURS_BACK = "Zurückgenommen, es gelten wieder die Zeiten von vorher."
-NO_DATE = "Bitte einen Tag wählen."
-NO_TIME = "Bitte Beginn und Ende als Uhrzeit angeben."
-CARD_CHANGED = "Die Karte hat sich gerade geändert. Bitte noch einmal prüfen."
+HOURS_BACK = say("hours.undone")
+NO_DATE = say("hours.no_date")
+NO_TIME = say("hours.no_time")
+CARD_CHANGED = say("board.check_changed")
 # The buttons of a check card -> keep or undo (`domain/status/staff_changes.py`).
 CHECK_ANSWERS = {"uebernehmen": True, "zuruecknehmen": False}
 
@@ -1772,12 +1801,17 @@ def _check_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
     for card in cards:
         calls: list[staff.BookingToCall] = []
         if card.kind == staff.TEAM_PHONE:
-            title, keep = "Teamnummer heute", "Als Standard übernehmen"
+            title = say("board.check_phone_title")
+            keep = say("board.check_phone_keep")
             before, after = card.before["number"], card.after["number"]
             holding = after
         else:
-            title = f"Öffnungszeit {WEEKDAYS[card.day.weekday()]}, {card.day:%d.%m.}"
-            keep = "Übernehmen"
+            title = say(
+                "board.check_hours_title",
+                weekday=say(f"board.wd_{card.day.weekday()}"),
+                date=f"{card.day:%d.%m.}",
+            )
+            keep = say("board.check_hours_keep")
             before = staff.DayHours.of(card.before).text()
             after = staff.DayHours.of(card.after).text()
             holding = holding_on[card.day].text()
@@ -1820,7 +1854,7 @@ def _checks(session: Session, tenant: Tenant) -> dict[str, Any]:
 
 
 def _checks_fragment(
-    request: Request, session: Session, note: str | None = None
+    request: Request, session: Session, note: str | i18n.Say | None = None
 ) -> HTMLResponse:
     tenant = _tenant(session)
     if tenant is None:
@@ -1887,7 +1921,7 @@ def _phone_sheet(
     request: Request,
     session: Session,
     tenant: Tenant,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     tone: str = "danger",
     status: int = 200,
 ) -> HTMLResponse:
@@ -1910,7 +1944,17 @@ def _phone_sheet(
 @router.get("/einstellungen", response_class=HTMLResponse, include_in_schema=False)
 def settings_sheet(request: Request) -> HTMLResponse:
     """One header button for the staff's settings, so the bar keeps its rows."""
-    return templates.TemplateResponse(request, "fragments/einstellungen.html", {})
+    # The language switch is a plain form: it needs the page's CSRF token and
+    # the page it leads back to (the board unless the sheet was opened elsewhere).
+    current = urlparse(request.headers.get("hx-current-url", "")).path
+    return templates.TemplateResponse(
+        request,
+        "fragments/einstellungen.html",
+        {
+            "csrf_token": request.cookies.get(cookie_name("csrf"), ""),
+            "back": current if BACK.fullmatch(current) else "/gui/",
+        },
+    )
 
 
 @router.get("/teamnummer", response_class=HTMLResponse, include_in_schema=False)
@@ -1957,7 +2001,7 @@ def _hours_sheet(
     session: Session,
     tenant: Tenant,
     day: date | None = None,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     tone: str = "danger",
     status: int = 200,
     typed: staff.DayHours | None = None,
@@ -1980,7 +2024,7 @@ def _hours_sheet(
         {
             "day": day.isoformat(),
             "today": today.isoformat(),
-            "holding": holding.text(),
+            "holding": hours_view.day_text(holding),
             "choice": choice,
             "opens": f"{times.opens:%H:%M}" if times.opens else "",
             "closes": f"{times.closes:%H:%M}" if times.closes else "",
@@ -2066,7 +2110,7 @@ def _device_rows(
     return [
         {
             "id": row.id,
-            "name": row.device or "Unbekannter Browser",
+            "name": row.device or say("devices.unknown"),
             "since": to_local(row.created_at, tenant.timezone).strftime(shown),
             "seen": to_local(row.last_seen_at, tenant.timezone).strftime(shown),
             "this": row.id == own,
@@ -2118,7 +2162,7 @@ def device_sign_out(
 
 # --- The owner's tab "Zeiten": weekly hours and special days (#571) ----------------
 
-SAVED = "Gespeichert. Gilt ab sofort."
+SAVED = say("hours.saved")
 DAY_CHOICES = ("zeiten", "geschlossen", "normal")
 TIMES = ("von", "bis")
 # The inputs of the form for a date that a refusal of the domain is about.
@@ -2156,7 +2200,7 @@ def _hours_part(
     session: Session,
     tenant: Tenant,
     part: str,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     tone: str = "danger",
     typed: dict[str, str] | None = None,
     fields: tuple[str, ...] = (),
@@ -2175,7 +2219,7 @@ def _hours_part(
             "message": message,
             "tone": tone,
             "typed": hours_view.echo(typed or {}),
-            "errors": dict.fromkeys(fields, message),
+            "errors": dict.fromkeys(fields, str(message)),
             "oob": True,
         },
     )
@@ -2256,7 +2300,7 @@ def hours_weekday_change(
     _weekday(weekday)
     spans, bad = hours_view.typed_spans(form)
     if bad:
-        errors = dict.fromkeys(bad, NO_TIME)
+        errors = dict.fromkeys(bad, str(NO_TIME))
         return _weekday_form(request, session, tenant, weekday, errors, form)
     try:
         changed = weekly.set_weekday(
@@ -2270,7 +2314,7 @@ def hours_weekday_change(
         if isinstance(exc, FieldErrors):
             errors = hours_view.row_errors(form, exc.faults)
         else:
-            errors = {"": exc.say or SWITCH_FAILED}
+            errors = {"": str(exc.say or SWITCH_FAILED)}
         typed = None if isinstance(exc, Conflict) else form
         return _weekday_form(request, session, tenant, weekday, errors, typed)
     message = SAVED if changed else NO_CHANGE
@@ -2309,10 +2353,10 @@ def hours_day_change(
         )
     except AppError as exc:
         session.rollback()
-        say = exc.say or SWITCH_FAILED
-        fields = _day_fields(say, day, choice)
+        said = str(exc.say or SWITCH_FAILED)
+        fields = _day_fields(said, day, choice)
         return _hours_part(
-            request, session, tenant, "tage", say, typed=form, fields=fields
+            request, session, tenant, "tage", said, typed=form, fields=fields
         )
     message = SAVED if changed else NO_CHANGE
     return _hours_part(request, session, tenant, "tage", message, "ok")
@@ -2322,7 +2366,10 @@ def hours_day_change(
 
 
 def _zones_part(
-    request: Request, session: Session, tenant: Tenant, message: str | None = None
+    request: Request,
+    session: Session,
+    tenant: Tenant,
+    message: str | i18n.Say | None = None,
 ) -> HTMLResponse:
     """The list of zones as it is in the database now."""
     return templates.TemplateResponse(
@@ -2386,7 +2433,7 @@ def _zone_save(
         if isinstance(exc, FieldErrors):
             errors = delivery_view.field_errors(exc.faults)
         else:
-            errors = {"": exc.say or SWITCH_FAILED}
+            errors = {"": str(exc.say or SWITCH_FAILED)}
         return _zone_form(request, session, tenant, zone_id, errors, sent)
     return _zones_part(request, session, tenant, SAVED if changed else NO_CHANGE)
 
@@ -2474,7 +2521,7 @@ def delivery_zone_change(
 
 # --- One row of the call list in detail (#571) ------------------------------------
 
-CALL_GONE = "Dieser Anruf ist nicht mehr in der Liste."
+CALL_GONE = say("board.call_gone")
 
 
 @router.post(
@@ -2510,11 +2557,9 @@ def call_detail(
 
 # --- The owner's tab "Daten": periods and requests of guests (#571, T-11.8) -------
 
-REQUEST_LOGGED = "Eingetragen. Die Frist läuft."
-DEADLINE_MOVED = (
-    "Frist verlängert. Der Gast muss den Grund innerhalb des ersten Monats erfahren."
-)
-REQUEST_ANSWERED = "Als beantwortet eingetragen."
+REQUEST_LOGGED = say("data.logged")
+DEADLINE_MOVED = say("data.deadline_moved")
+REQUEST_ANSWERED = say("data.answered_logged")
 # The token of the request log a form sends back (`requests.log_token`).
 SEEN_MAX = 40
 
@@ -2523,7 +2568,7 @@ def _requests_part(
     request: Request,
     session: Session,
     tenant: Tenant,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     tone: str = "ok",
     sent: dict[str, str] | None = None,
     errors: dict[str, str] | None = None,
@@ -2541,7 +2586,7 @@ def _requests_part(
             "tone": tone,
             "sent": sent or {},
             "errors": errors,
-            "summary": form_view.summary(errors, data_view.REQUEST_FIELDS),
+            "summary": form_view.summary(errors, data_view.request_fields()),
         },
     )
 
@@ -2564,7 +2609,7 @@ def _request_part(
     session: Session,
     tenant: Tenant,
     reference: str,
-    message: str | None = None,
+    message: str | i18n.Say | None = None,
     tone: str = "ok",
     sent: dict[str, str] | None = None,
     found: dict[str, Any] | None = None,
@@ -2588,7 +2633,7 @@ def _request_part(
 def _refusal(exc: AppError) -> str:
     """A conflict without a sentence of its own is a request answered since."""
     if isinstance(exc, Conflict) and not exc.say:
-        return data_view.ANSWERED
+        return str(data_view.ANSWERED)
     return data_view.words(exc)
 
 
@@ -2653,7 +2698,7 @@ def data_request_new(
         received = date.fromisoformat(typed_day) if typed_day else None
     except ValueError:
         received = None
-        other_faults["received"] = data_view.BAD_DAY
+        other_faults["received"] = str(data_view.BAD_DAY)
     try:
         guest_requests.log_request_once(
             session,
@@ -2717,7 +2762,7 @@ def data_request_extend(
     except AppError:
         session.rollback()
         return _request_part(
-            request, session, tenant, reference, data_view.NO_EXTENSION, "danger"
+            request, session, tenant, reference, str(data_view.NO_EXTENSION), "danger"
         )
     return _request_part(request, session, tenant, reference, DEADLINE_MOVED)
 

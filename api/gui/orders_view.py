@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from api.core import i18n
 from api.core.errors import InvalidInput
 from api.core.time import business_day, to_local
 from api.domain.ordering.board import MARKABLE, BoardOrder
@@ -31,30 +32,37 @@ from api.domain.ordering.correction import (
     RowEdit,
 )
 from api.domain.ordering.ticket import CANCELLED
+from api.gui.text import DE, say, text
 from api.models import Address
 from api.schemas.orders import MAX_QUANTITY
 
+# German words for code that lists them in German (`data_view`); the board's own
+# cards use `TYPE_SAYS`, which follow the display language.
 TYPE_LABELS = {"pickup": "Abholung", "delivery": "Lieferung"}
-UNKNOWN_NUMBER = "Nummer {number} gibt es nicht auf der Karte."
-BAD_STATE = "Die Korrektur ist durcheinander geraten. Bitte neu öffnen."
-ADDRESS_TAKEN = (
-    "Neue Adresse übernommen: bitte Summe prüfen und den Grund nochmal antippen."
-)
+TYPE_SAYS = {
+    "pickup": say("orders.type_pickup"),
+    "delivery": say("orders.type_delivery"),
+}
+BAD_STATE = say("orders.bad_state")
+ADDRESS_TAKEN = say("orders.address_taken")
 # The fields of the address in the correction (#525): form name and label.
 ADDRESS_FIELDS = (
-    ("postal_code", "Postleitzahl"),
-    ("street", "Straße"),
-    ("house_number", "Hausnummer"),
-    ("city", "Ort"),
-    ("floor_note", "Hinweis (Etage, Klingel)"),
+    ("postal_code", say("orders.field_postal_code")),
+    ("street", say("orders.field_street")),
+    ("house_number", say("orders.field_house_number")),
+    ("city", say("orders.field_city")),
+    ("floor_note", say("orders.field_floor_note")),
 )
 
 
 def euro(cents: int) -> str:
-    """1380 -> "13,80 €". Nur Anzeige; gerechnet wird in Cent."""
+    """1380 -> "13,80 €" (German) or "€13.80" (English). Only for display;
+    the sums are in cents."""
     sign = "-" if cents < 0 else ""
     cents = abs(cents)
-    return f"{sign}{cents // 100},{cents % 100:02d} €"
+    if i18n.current() == "de":
+        return f"{sign}{cents // 100},{cents % 100:02d} €"
+    return f"{sign}€{cents // 100}.{cents % 100:02d}"
 
 
 def clock(value: datetime, tz_name: str) -> str:
@@ -69,20 +77,24 @@ def card(order: BoardOrder, tz_name: str) -> dict[str, Any]:
     """
     cancelled = order.status == CANCELLED
     if order.handover_state == "failed":
-        slip = "Storno-Zettel" if cancelled else "Zettel"
-        tone, state = "danger", f"{slip} nicht gedruckt"
+        tone = "danger"
+        state = say(
+            "orders.state_cancel_slip_failed"
+            if cancelled
+            else "orders.state_slip_failed"
+        )
     elif order.overdue and order.waiting_since is not None:
         # Nobody has tapped "Passt" within the restaurant's minutes (#252). The
         # clock time of the guest's yes, not a count of minutes: the card is
         # redrawn when something changes, and a count would stand still.
         since = clock(order.waiting_since, tz_name)
-        tone, state = "danger", f"Wartet seit {since} auf Freigabe"
+        tone, state = "danger", say("orders.state_waiting", since=since)
     elif order.handover_state is None:
-        tone, state = "warn", "Noch nicht an der Kasse"
+        tone, state = "warn", say("orders.state_not_at_register")
     elif order.handover_state == "pending":
-        tone, state = "ok", "Zettel wird gedruckt"
+        tone, state = "ok", say("orders.state_printing")
     else:
-        tone, state = "ok", "Zettel liegt an der Kasse"
+        tone, state = "ok", say("orders.state_at_register")
     register = _register(order, tz_name)
     # Only "In Kasse eingegeben" is left (T-3.16): slip out, Passt done, not red.
     compact = (
@@ -93,7 +105,7 @@ def card(order: BoardOrder, tz_name: str) -> dict[str, Any]:
     return {
         "id": str(order.order_id),
         "time": clock(order.created_at, tz_name),
-        "type": TYPE_LABELS.get(order.type, order.type),
+        "type": TYPE_SAYS.get(order.type, order.type),
         "pickup_code": order.pickup_code,
         "name": order.customer_name,
         "phone": order.phone,
@@ -117,10 +129,17 @@ def card(order: BoardOrder, tz_name: str) -> dict[str, Any]:
         "can_change": not cancelled,
         "cancelled": cancelled,
         "version": order.version,
-        "corrected": REASONS.get(order.corrected) if order.corrected else None,
+        "corrected": _reason(order.corrected) if order.corrected else None,
         "compact": compact,
         **register,
     }
+
+
+def _reason(key: str) -> object:
+    """A correction reason in the display language; a reason the domain adds
+    later and the tablet has no words for yet shows the domain's own text."""
+    word = f"orders.reason_{key}"
+    return say(word) if word in DE else REASONS.get(key)
 
 
 def _address(address: Address | None) -> str | None:
@@ -143,9 +162,9 @@ def _register(order: BoardOrder, tz_name: str) -> dict[str, Any]:
     if order.register_late:
         # The business day, as in the daily push: 00:30 belongs to the day before.
         day = business_day(order.created_at, tz_name).strftime("%d.%m.")
-        register = ("danger", f"Vom {day}, nicht als in der Kasse markiert")
+        register = ("danger", say("orders.register_late", day=day))
     else:
-        register = ("warn", "Noch nicht in der Kasse eingegeben")
+        register = ("warn", say("orders.register_open"))
     return {
         "register": register,
         "can_mark": order.status in MARKABLE,
@@ -248,7 +267,9 @@ def parse_state(raw: str) -> EditState:
         if t is not None and (type(t) is not int or not 0 <= t < len(state.rows)):
             raise ValueError(f"t={t!r}")
     except (ValueError, KeyError, TypeError) as exc:
-        raise InvalidInput(f"Korrekturstand unlesbar: {exc}", say=BAD_STATE) from exc
+        raise InvalidInput(
+            f"Korrekturstand unlesbar: {exc}", say=str(BAD_STATE)
+        ) from exc
     return state
 
 
@@ -281,7 +302,7 @@ def apply_op(
         if kind == "number":
             item_id = find_item(number)
             if item_id is None:
-                return UNKNOWN_NUMBER.format(number=number.strip() or "?")
+                return text("orders.unknown_number", number=number.strip() or "?")
             if state.swapping is not None:
                 row = state.rows[state.swapping]
                 row["s"], row["o"] = str(item_id), []
@@ -353,9 +374,9 @@ def apply_op(
             return None
     except (IndexError, ValueError, KeyError) as exc:
         raise InvalidInput(
-            f"Tap {op!r} passt nicht zum Stand: {exc}", say=BAD_STATE
+            f"Tap {op!r} passt nicht zum Stand: {exc}", say=str(BAD_STATE)
         ) from exc
-    raise InvalidInput(f"Unbekannter Tap {op!r}", say=BAD_STATE)
+    raise InvalidInput(f"Unbekannter Tap {op!r}", say=str(BAD_STATE))
 
 
 def _target(state: EditState, where: str, index: int) -> dict[str, Any]:
@@ -378,7 +399,7 @@ def edit_lines(plan: CorrectionPlan, state: EditState) -> dict[str, Any]:
         plan.added
     ):
         raise InvalidInput(
-            "Korrekturstand passt nicht zu den Positionen", say=BAD_STATE
+            "Korrekturstand passt nicht zu den Positionen", say=str(BAD_STATE)
         )
 
     def view(

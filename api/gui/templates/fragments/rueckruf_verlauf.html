@@ -3,39 +3,39 @@
    "Wieder öffnen" redraws the sheet; the column follows through the event stream. #}
 <section class="sheet rueckruf-verlauf" role="dialog" aria-labelledby="verlauf-titel">
   <div class="sheet-head">
-    <h2 id="verlauf-titel" tabindex="-1">Erledigte R&uuml;ckrufe</h2>
-    <button type="button" class="schliessen" data-schliessen>Schlie&szlig;en</button>
+    <h2 id="verlauf-titel" tabindex="-1">{{ t("calls.cb_hist_title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("calls.cb_close") }}</button>
   </div>
   <div class="sheet-body">
     {% if not callbacks %}
-    <p class="empty">Keine erledigten R&uuml;ckrufe in den letzten {{ days }} Tagen.</p>
+    <p class="empty">{{ t("calls.cb_hist_none", days=days) }}</p>
     {% else %}
     <ul class="cards">
       {% for c in callbacks %}
       <li class="card cb" data-id="{{ c.id }}">
         <div class="res-head">
-          <span class="when"><span class="muted">Annahme</span> <b class="time">{{ c.time }}</b></span>
+          <span class="when"><span class="muted">{{ t("calls.cb_received") }}</span> <b class="time">{{ c.time }}</b></span>
           <span class="badge {{ c.tone }}">{{ c.label }}</span>
           <span class="muted">{{ c.done }}</span>
         </div>
         {% if c.phone %}
         <div class="phone">{{ c.phone }}</div>
-        {% if c.costly %}<div class="cb-note"><span class="badge danger">Teure Sondernummer &ndash; vor dem Anruf pr&uuml;fen</span></div>{% endif %}
+        {% if c.costly %}<div class="cb-note"><span class="badge danger">{{ t("calls.cb_costly") }}</span></div>{% endif %}
         {% if c.number_note %}
         <div class="cb-note">
           <span class="badge warn">{{ c.number_note }}</span>
-          {% if c.caller_id %}<span class="muted">Anruf kam von {{ c.caller_id }}</span>{% endif %}
+          {% if c.caller_id %}<span class="muted">{{ t("calls.cb_call_from", caller=c.caller_id) }}</span>{% endif %}
         </div>
         {% endif %}
-        {% if c.summary %}<p class="summary">&bdquo;{{ c.summary }}&ldquo;</p>{% endif %}
+        {% if c.summary %}<p class="summary">{{ t("calls.cb_quote", text=c.summary) }}</p>{% endif %}
         {% else %}
-        <div class="muted">Nummer nach der L&ouml;schfrist entfernt</div>
+        <div class="muted">{{ t("calls.cb_number_removed") }}</div>
         {% endif %}
         {% if refused and refused[0] == c.id and refused[1] %}<p class="banner warn" role="alert">{{ refused[1] }}</p>{% endif %}
         <div class="cb-actions">
-          {% if c.phone and not c.costly %}<a class="button" href="tel:{{ c.phone }}">Anrufen</a>{% endif %}
+          {% if c.phone and not c.costly %}<a class="button" href="tel:{{ c.phone }}">{{ t("calls.cb_call") }}</a>{% endif %}
           <button type="button" class="primary" hx-post="/gui/rueckrufe/{{ c.id }}/wieder-offen"
-                  hx-target="#rueckruf-verlauf" hx-swap="innerHTML">Wieder &ouml;ffnen</button>
+                  hx-target="#rueckruf-verlauf" hx-swap="innerHTML">{{ t("calls.cb_reopen") }}</button>
         </div>
       </li>
       {% endfor %}

@@ -11,40 +11,41 @@ from sqlalchemy.orm import Session
 
 from api.core.time import business_day, to_local
 from api.domain.calls.log import DAYS_LISTED, SupportCallLog, list_calls
-from api.gui.figures_view import DASH, WEEKDAYS
+from api.gui.figures_view import DASH, weekday
 from api.gui.orders_view import euro
+from api.gui.text import say, text
 from api.models import Tenant
 
 # The days the page offers: what the team looks back at.
 DAYS = DAYS_LISTED
 OUTCOMES = {
-    "completed": "abgeschlossen",
-    "transferred": "an Team übergeben",
-    "callback": "Rückruf angelegt",
-    "abandoned": "abgebrochen",
-    "error": "Fehler",
+    "completed": say("calls.outcome_completed"),
+    "transferred": say("calls.outcome_transferred"),
+    "callback": say("calls.outcome_callback"),
+    "abandoned": say("calls.outcome_abandoned"),
+    "error": say("calls.outcome_error"),
 }
-RUNNING = "läuft"
+RUNNING = say("calls.running")
 INTENTS = {
-    "reservation": "Reservierung",
-    "pickup": "Abholung",
-    "delivery": "Lieferung",
-    "info": "Auskunft",
-    "complaint": "Beschwerde",
-    "unknown": "unklar",
+    "reservation": say("calls.intent_reservation"),
+    "pickup": say("calls.intent_pickup"),
+    "delivery": say("calls.intent_delivery"),
+    "info": say("calls.intent_info"),
+    "complaint": say("calls.intent_complaint"),
+    "unknown": say("calls.intent_unknown"),
 }
 # What was wrong with the line (`calls.line_note`), in the team's words.
-NOTES = {"no_caller_audio": "Anrufer nicht hörbar (kein Ton angekommen)"}
+NOTES = {"no_caller_audio": say("calls.note_no_caller_audio")}
 # Why a call went to the team (`calls.transfer_reason`, the reason of a
 # callback), in the team's words, never the code (docs/06 section 1 rule 2).
 REASONS = {
-    "complaint": "Beschwerde",
-    "not_understood": "Nicht verstanden",
-    "human_requested": "Will Mitarbeiter sprechen",
-    "out_of_scope": "Anderes Anliegen",
-    "order_open": "Bestellung offen",
+    "complaint": say("calls.reason_complaint"),
+    "not_understood": say("calls.reason_not_understood"),
+    "human_requested": say("calls.reason_human_requested"),
+    "out_of_scope": say("calls.reason_out_of_scope"),
+    "order_open": say("calls.reason_order_open"),
 }
-WITHHELD = "unterdrückt"
+WITHHELD = say("calls.withheld")
 # Shown of a number, as in the mockup: enough to tell callers apart, not the
 # whole number on a screen that stays open in the restaurant.
 NUMBER_SHOWN = 8
@@ -52,7 +53,7 @@ NUMBER_SHOWN = 8
 
 def _number(caller_id: str | None) -> str:
     if not caller_id:
-        return WITHHELD
+        return str(WITHHELD)
     if len(caller_id) <= NUMBER_SHOWN:
         return caller_id
     return f"{caller_id[:NUMBER_SHOWN]}\N{HORIZONTAL ELLIPSIS}"
@@ -91,10 +92,17 @@ def page(
     ]
     return {
         "rows": rows,
-        "count": f"{len(rows)} {'Anruf' if len(rows) == 1 else 'Anrufe'} "
-        f"{'heute' if chosen == today else _day(chosen)}",
+        "count": text(
+            "calls.count_one" if len(rows) == 1 else "calls.count_many",
+            n=len(rows),
+            day=text("calls.today_lc") if chosen == today else _day(chosen),
+        ),
         "days": [
-            (d.isoformat(), "Heute" if d == today else _day(d), d == chosen)
+            (
+                d.isoformat(),
+                text("calls.today") if d == today else _day(d),
+                d == chosen,
+            )
             for d in days
         ],
         "outcomes": [(key, word, key == outcome) for key, word in OUTCOMES.items()],
@@ -103,7 +111,7 @@ def page(
 
 
 def _day(day: date) -> str:
-    return f"{WEEKDAYS[day.weekday()]} {day:%d.%m.}"
+    return f"{weekday(day.weekday())} {day:%d.%m.}"
 
 
 def detail(log: SupportCallLog, tenant: Tenant) -> dict[str, Any]:
@@ -114,18 +122,23 @@ def detail(log: SupportCallLog, tenant: Tenant) -> dict[str, Any]:
     started = to_local(log.started_at, tenant.timezone)
     ended = to_local(log.ended_at, tenant.timezone) if log.ended_at else None
     facts = [
-        ("Beginn", f"{started:%d.%m.%Y %H:%M:%S}"),
-        ("Ende", f"{ended:%H:%M:%S}" if ended else RUNNING),
-        ("Dauer", duration(log.duration_seconds)),
-        ("Anliegen", INTENTS.get(log.intent or "", DASH)),
-        ("Ergebnis", OUTCOMES.get(log.outcome or "", RUNNING)),
-        ("Kosten", DASH if log.cost_cents is None else euro(log.cost_cents)),
+        (say("calls.f_begin"), f"{started:%d.%m.%Y %H:%M:%S}"),
+        (say("calls.f_end"), f"{ended:%H:%M:%S}" if ended else RUNNING),
+        (say("calls.f_duration"), duration(log.duration_seconds)),
+        (say("calls.f_intent"), INTENTS.get(log.intent or "", DASH)),
+        (say("calls.f_outcome"), OUTCOMES.get(log.outcome or "", RUNNING)),
+        (
+            say("calls.f_cost"),
+            DASH if log.cost_cents is None else euro(log.cost_cents),
+        ),
     ]
     if log.transfer_reason:
         reason = REASONS.get(log.transfer_reason, log.transfer_reason[:64])
-        facts.append(("An das Team wegen", reason))
+        facts.append((say("calls.f_reason"), reason))
     if log.line_note:
-        facts.append(("Leitung", NOTES.get(log.line_note, log.line_note[:64])))
+        facts.append(
+            (say("calls.f_line"), NOTES.get(log.line_note, log.line_note[:64]))
+        )
     tools = [
         {
             "name": tool.name,

@@ -28,9 +28,13 @@ _PLACEHOLDER = re.compile(r"\{(\w+)")
 _current: ContextVar[str] = ContextVar("display_language", default=DEFAULT)
 
 
+_CODES = {code: code for code in LANGS}
+
+
 def pick(value: str | None) -> str:
-    """A language code as a cookie or form sent it: one of `LANGS`, else German."""
-    return value if value in LANGS else DEFAULT
+    """A language code as a cookie or form sent it: one of `LANGS`, else German.
+    The answer is always one of our own constants, never the text that came in."""
+    return _CODES.get(value or "", DEFAULT)
 
 
 def use(value: str | None) -> str:

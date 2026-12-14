@@ -23,7 +23,7 @@
 {% macro summary(items) -%}
 {%- if items %}
 <div class="fehler-liste" role="alert" tabindex="-1" data-fokus>
-  <p class="badge danger">Nicht gespeichert. Bitte prüfen:</p>
+  <p class="badge danger">{{ t("shell.not_saved_check") }}</p>
   <ul>
     {% for anchor, text in items %}<li>{% if anchor %}<a href="#{{ anchor }}">{{ text }}</a>{% else %}{{ text }}{% endif %}</li>
     {% endfor %}

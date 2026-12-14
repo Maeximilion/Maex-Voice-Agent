@@ -5,10 +5,10 @@
    that runs on the server, where the backup and the erasure ledger are. #}
 {% extends "base.html" %}
 {% from "betrieb/_kopf.html" import admin_kopf with context %}
-{% block title %}Daten{% endblock %}
+{% block title %}{{ t("data.title") }}{% endblock %}
 {% block body_class %}betrieb{% endblock %}
 
-{% block header %}{{ admin_kopf("Daten", "Daten", tenant) }}{% endblock %}
+{% block header %}{{ admin_kopf(t("data.title"), "Daten", tenant) }}{% endblock %}
 
 {% block main %}
 <div class="zeiten daten">
@@ -16,22 +16,22 @@
     {% include "fragments/daten_anfragen.html" %}
   </section>
   <section class="card">
-    <h2>Löschfristen</h2>
-    <p class="muted">Das System löscht von selbst, sobald eine Frist abgelaufen ist. Die Fristen stellt der Betreiber ein.</p>
+    <h2>{{ t("data.periods") }}</h2>
+    <p class="muted">{{ t("data.periods_intro") }}</p>
     <table class="tbl week">
       <thead>
-        <tr><th>Was</th><th>Wird gelöscht</th></tr>
+        <tr><th>{{ t("data.th_what") }}</th><th>{{ t("data.th_deleted") }}</th></tr>
       </thead>
       <tbody>
         {% for what, period in periods %}
-        <tr><th scope="row">{{ what }}</th><td data-label="Wird gelöscht">{{ period }}</td></tr>
+        <tr><th scope="row">{{ what }}</th><td data-label="{{ t("data.th_deleted") }}">{{ period }}</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </section>
   <form method="post" action="/gui/inhaber/schliessen">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit">Inhaber-Bereich schließen</button>
+    <button type="submit">{{ t("data.close_owner") }}</button>
   </form>
 </div>
 {% endblock %}
