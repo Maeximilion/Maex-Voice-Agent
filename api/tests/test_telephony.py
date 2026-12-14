@@ -300,6 +300,42 @@ def test_a_call_without_caller_audio_is_marked_in_the_call_log(session, tenant, 
     assert not port.transfers("s-1")
 
 
+def test_a_call_logs_what_the_ear_heard_and_the_mouth_said(session, tenant, caplog):
+    """G1 cost per call (docs/08 §9): with local engines the cost stays
+    unknown, so the line "speech usage" carries the quantities."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+
+    with caplog.at_level(logging.INFO, logger="api.telephony.handler"):
+        handler.on_call_ended(
+            "s-1", SpeechUsage(heard_seconds=42.123, spoken_characters=310)
+        )
+
+    lines = [r.extra for r in caplog.records if r.getMessage() == "speech usage"]
+    call_id = str(the_call(session, "s-1").id)
+    assert lines == [
+        {"call_id": call_id, "heard_seconds": 42.12, "spoken_characters": 310}
+    ]
+
+
+def test_a_call_ended_without_a_measurement_logs_no_speech_usage(
+    session, tenant, caplog
+):
+    """No measurement is no zero: a line of zeros would read as a call that
+    heard and said nothing."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="+497215551234")
+    handler.on_call_started("s-1")
+
+    with caplog.at_level(logging.INFO, logger="api.telephony.handler"):
+        handler.on_call_ended("s-1")
+
+    assert not [r for r in caplog.records if r.getMessage() == "speech usage"]
+
+
 def test_a_model_outage_with_nobody_to_reach_and_a_withheld_number_leaves_a_card(
     session, tenant
 ):

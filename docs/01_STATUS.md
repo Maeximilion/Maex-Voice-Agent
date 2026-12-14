@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.4.3
+> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.4.4
 
 ---
 
@@ -142,6 +142,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 14.12.2026 | **G1 cost per call: every quantity of docs/08 §9 is now in the logs of a call.** The log line "model usage" carries `seconds`, the time spent waiting for the model (failed requests too; `agent/llm.py` `Usage.seconds`, both clients), and a new line "speech usage" carries the ear seconds and mouth characters at the end of a phone call (`telephony/handler.py`); before, those two only went into a cost that stays unknown with the local engines. Call minutes come from `duration_seconds`. Median and maximum over the 20 role-play calls are still computed by hand from those lines. |
 | 14.12.2026 | **A guest who asks for a person, by name or not, and sellers (Maxi's wish of 14.12.2026, G1 criterion "human request").** A live transfer for the wish for a person now says "Ich verbinde Sie mit dem Team. Wenn gerade viel los ist, geht vielleicht niemand ran." (`agent/loop.py` `SAY_HUMAN_TRANSFER`, on the core's trigger, the model's `transfer_to_team` with `human_requested` and a yes to the offer after "Sind Sie ein Mensch?"); every other handover and the callback when nobody is free keep their sentences. The tool reference tells the model not to transfer a person asked for by name ("Die Person ist gerade leider nicht erreichbar.", Maxi's "die Person ist leider nicht da" kept true) nor a seller ("Danke, kein Interesse."); the core has no word list for either. The core message budget went from 2600 to 2650 estimated tokens for that line (Maxi, 14.12.2026; docs/05 §5). Two target cases (`eskalation_0021`, `eskalation_0022`) wait for a real-model run. |
 | 14.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** One row was finished and older than 14 days: What's Next item 9 (remove the runner `ghrunner-wsl` and the `ZAI_*` and `REVIEW_MODEL` settings after PR #217), checked 14.12.2026: no runner service on the workbench, zero runners on GitHub, none of those secrets or variables set. It moved to `docs/HISTORY.md` section "What's Next and Open Decisions (archive, finished rows, 14.12.2026)". Every other row is open, doubtful (item 14: #252 is closed, but the Dockerfile `USER` and the 15-second wait are not built) or at most 14 days old (D40, decided 30.11.2026, moves at the next sweep). The file stays near 65 KB: the Done rows and changelog lines of 11. to 13.12.2026 hold most of it and move between 26. and 28.12.2026. |
 | 13.12.2026 | **#1271: one close time per service in get_service_status (Maxi's decision of 13.12.2026).** `closes_at` named the end of ordering since #1255, so a guest asking at 20:00 until when they can eat in heard the pickup close. The tool now returns `closes` with the close of `dinein`, `pickup` and `delivery`, each null when that service runs no window now or the team switched it off; `prompts/tools_v3.md` says which close answers which question: "bis wann offen" `dinein`, pickup and delivery when the tables are closed, ordering pickup and delivery (its `Wann` line got shorter, so the core prompt stays inside its 2600-token budget). The eval runner takes an `hours` case key (`docs/08_EVALS.md`), the stand-in answers a close question from the service asked for, and `auskunft_0001` (dine-in), `auskunft_0002` (pickup) and `auskunft_0003` (ordering) cover it; the local `/code-review max` found eleven points, ten fixed here, one older than the change (the close is the end of the window that runs now, not of the day); `cases/` 115 of 115, `targets/` unchanged against `main` (1 of 29); `get_service_status` p95 16.3 ms. |
@@ -176,6 +177,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.4.4 · 14.12.2026:** G1 cost per call: model seconds and speech usage per call in the logs
 - **v3.4.3 · 14.12.2026:** Wish for a person warns that nobody may pick up; named persons and sellers are not transferred (Maxi, 14.12.2026)
 - **v3.4.2 · 14.12.2026:** STATUS upkeep: one finished row (runner removal after PR #217) moved to HISTORY; nothing else older than 14 days
 - **v3.4.1 · 14.12.2026:** D42 narrowed: the G1 latency rule is set after the reservation run on the local models (Maxi, 14.12.2026)

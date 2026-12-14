@@ -17,6 +17,7 @@ runner without a second switch.
 """
 
 import json
+import time
 from dataclasses import replace
 from typing import Any
 
@@ -125,6 +126,7 @@ class MessagesLLM:
             requests=self.usage.requests + 1,
             unmetered=self.usage.unmetered + 1,
         )
+        began = time.monotonic()
         try:
             response = self._http.post("messages", json=body, timeout=within)
             response.raise_for_status()
@@ -144,6 +146,10 @@ class MessagesLLM:
             AttributeError,
         ) as exc:
             raise LLMError(f"model call failed: {type(exc).__name__}") from exc
+        finally:
+            self.usage = replace(
+                self.usage, seconds=self.usage.seconds + time.monotonic() - began
+            )
         if stop == "refusal":
             raise LLMError("model declined the turn")
         if not text.strip():

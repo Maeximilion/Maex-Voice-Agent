@@ -320,7 +320,10 @@ def test_call_with_a_model_logs_model_tokens_and_cost(
     assert row.model == "test-model"
     # 18000 x 300 + 800 x 1500 = 6.6 million, per million tokens: 6.6 cents, up.
     assert row.cost_cents == 7
-    assert usage_lines(caplog) == [
+    lines = usage_lines(caplog)
+    # The time the model took is measured, never a fixed number (docs/08 §9).
+    assert lines[0].pop("seconds") >= 0
+    assert lines == [
         {
             "call_id": str(call.call_id),
             "model": "test-model",
