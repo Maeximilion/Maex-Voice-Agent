@@ -168,7 +168,8 @@ ENDED_STAGES = frozenset({"transferred", "ended"})
 # Name under which a refused order of the model (`LLMTurn.cart`) goes back to
 # it and into `calls.tool_calls`. No tool: nothing is dispatched under it.
 CART = "cart"
-# The same for a sentence the core did not let through (`guards.false_booking`).
+# The same for a sentence the core did not let through (`guards.false_booking`,
+# `guards.closing_question`).
 SAY = "say"
 # What the model hands a call over with. For a complaint the core reads a rule
 # first (D19).
@@ -981,7 +982,12 @@ class ConversationLoop:
                         )
                 # The core's own line is no booking claim, whatever its note
                 # says (deep review of #1065).
-                refused = None if core_said else guards.false_booking(state, say)
+                refused = (
+                    None
+                    if core_said
+                    else guards.false_booking(state, say)
+                    or guards.closing_question(state, say)
+                )
                 if refused is not None:
                     # Rule 3 for what the guest hears: "Ihre Abholung ist
                     # bestätigt, der Abholcode lautet 8842" with nothing booked

@@ -311,6 +311,11 @@ class ConversationState(BaseModel):
             shown["open"] = still_open
         return shown
 
+    def has_open_choice(self) -> bool:
+        """A line of the order still lacks a mandatory option, as `open` shows
+        it to the model."""
+        return any("open" in self._line(line) for line in self.cart)
+
 
 def initial_state(
     call_id: uuid.UUID, tenant_id: uuid.UUID, caller_id: str | None = None

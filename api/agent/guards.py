@@ -148,6 +148,11 @@ HINT_NOT_BOOKED = (
     "Buchung, sag `booking_say` aus dem Zustand wörtlich; sonst lies den "
     "readback vor und warte auf ein klares Ja."
 )
+HINT_DRAFT_NOW = (
+    "Abgelehnt: Gerichte, Name und Rufnummer stehen fest. Frag nicht selbst, ob "
+    "du die Bestellung aufgeben sollst, und fass sie nicht selbst zusammen: ruf "
+    "jetzt `draft_order` mit dem `cart`; sein `readback` ist die Frage an den Gast."
+)
 # The hint of the safety net, with the guest's words behind it: the model
 # keeps nothing between turns (`unnoted_allergy`).
 HINT_UNNOTED_ALLERGY = "Abgelehnt: kein `note` nennt die Allergie des Gastes."
@@ -447,6 +452,61 @@ def false_booking(state: ConversationState, say: str) -> ToolResult | None:
     return None
 
 
+# A question that asks the guest whether to place the order, which only the
+# read-back of a draft may ask (traces of Qwen4-35B-A3B, 10.12.2026). Narrow on
+# purpose: "Stimmt das so?" also checks a spelled name, "durchgeben" asks for
+# a number.
+_CLOSING = re.compile(
+    r"\b(?:auf\s*geben|abschicken|abschlie(?:ß|ss)en|bereit\s*legen"
+    r"|fertig\s*machen|in\s+auftrag|so\s+(?:bestellen|notieren|aufnehmen)"
+    r"|passt\s+das(?:\s+so)?)\b",
+    re.IGNORECASE,
+)
+_QUESTION = re.compile(r"[^.!?]*\?")
+_ADDRESS = ("street", "house_number", "postal_code", "city")
+
+
+def _ready_to_draft(state: ConversationState) -> bool:
+    """Everything a `draft_order` needs is in the state: known dishes without
+    an open mandatory choice, the number, and the name or, for a delivery,
+    the stored address or the one the guest said. Nothing is read back or
+    booked yet."""
+    if (
+        state.intent not in ("pickup", "delivery")
+        or not state.cart
+        or state.readback
+        or state.booking_say
+        or state.has_open_choice()
+        or not state.slots.get("phone")
+    ):
+        return False
+    named = bool(state.slots.get("guest_name"))
+    if state.intent == "pickup":
+        return named
+    if (state.customer or {}).get("address_id"):
+        return True
+    return named and all(state.slots.get(field) for field in _ADDRESS)
+
+
+def closing_question(state: ConversationState, say: str) -> ToolResult | None:
+    """The failed result for a model sentence that asks whether to place an
+    order the core could draft now; None lets it through. Qwen4-35B-A3B
+    collected dish, name and number, then asked "Kann ich die Bestellung so
+    aufgeben?" instead of calling `draft_order`: the guest's yes went to that
+    question, the read-back came a turn late, and 22 of its 39 false
+    escalations ended with an unconfirmed draft (10.12.2026). A prompt line
+    did not change it, so the core holds it, like `false_booking`.
+
+    shortcut: orders only, and a second order after a booking is not held
+    (`booking_say` stands until the next draft); extend when the call log
+    shows the same for tables or later orders."""
+    if not _ready_to_draft(state):
+        return None
+    if any(_CLOSING.search(question) for question in _QUESTION.findall(say)):
+        return _DRAFT_NOW
+    return None
+
+
 def _names_a_code(text: str) -> bool:
     joined = _SPLIT_CODE.sub(r"\1\2", text)
     return bool(_CODE_WORD.search(joined) and _CODE_SHAPED.search(joined))
@@ -703,6 +763,7 @@ _DRAFT_DIFFERS = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_DIF
 _GUEST_NAME = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_NAME)
 _GUEST_PHONE = ToolResult(ok=False, error_code="invalid_input", hint=HINT_GUEST_PHONE)
 _NOT_BOOKED = ToolResult(ok=False, error_code="conflict", hint=HINT_NOT_BOOKED)
+_DRAFT_NOW = ToolResult(ok=False, error_code="conflict", hint=HINT_DRAFT_NOW)
 # The fixed sentences of an allergy turn (#798). The prompt gives the model
 # all but the offer, which the core says itself (`loop.py`). Drafts for the
 # legal check of the announcements (docs/09), like `SAY_ALLERGY_NOTE`. The

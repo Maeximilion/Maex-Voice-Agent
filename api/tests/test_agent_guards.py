@@ -15,6 +15,7 @@ from api.agent.guards import (
     ALLERGEN_CLAIM,
     HINT_CALLBACK_PHONE,
     HINT_CONFIRM,
+    HINT_DRAFT_NOW,
     HINT_GUEST_PHONE,
     HINT_NO_DRAFT,
     NOTE_CLAIM,
@@ -26,6 +27,7 @@ from api.agent.guards import (
     begin_allergen_turn,
     begin_turn,
     claims_in_a_note,
+    closing_question,
     core_only,
     denials,
     false_booking,
@@ -2558,3 +2560,108 @@ def test_a_wish_echo_is_read_by_its_wish_words(wish, say, denied):
     turn, state = allergen_turn("Die 47 bitte.", (name, echo, args))
 
     assert denials(turn, state, say) == denied
+
+
+# The order of a call the core could draft now: a known dish, the guest's name
+# and number (traces of Qwen4-35B-A3B, 10.12.2026).
+READY_DISH = str(uuid.uuid4())
+
+
+def ready_order(**fields):
+    state = new_state(
+        intent=fields.pop("intent", "pickup"),
+        slots=fields.pop("slots", {"guest_name": "Mueller", "phone": "+497215551234"}),
+        cart=fields.pop("cart", [{"menu_item_id": READY_DISH, "quantity": 1}]),
+        **fields,
+    )
+    state.seen_items[READY_DISH] = {"number": "13", "name": "Pho Bo", "required": []}
+    return state
+
+
+@pytest.mark.parametrize(
+    "say",
+    [
+        # Said by Qwen4 in place of draft_order, each before the guest's yes.
+        "Möchten Sie noch etwas dazu bestellen oder kann ich die Bestellung "
+        "so aufgeben?",
+        "Alles klar, Herr Müller. Soll ich die Pho Bo für Sie bereitlegen?",
+        "Perfekt. Möchten Sie noch etwas dazu bestellen oder können wir so "
+        "abschließen?",
+        "Alles klar, ich habe also zwei Bun Cha und ein Pho Bo für Sie "
+        "notiert. Soll ich die Bestellung so aufgeben?",
+        "Einmal die 13, auf den Namen Mueller. Passt das so?",
+        "Kann ich die Bestellung so abschicken?",
+    ],
+)
+def test_a_closing_question_on_an_order_ready_to_draft_is_refused(say):
+    refused = closing_question(ready_order(), say)
+
+    assert refused is not None
+    assert refused.hint == HINT_DRAFT_NOW
+
+
+@pytest.mark.parametrize(
+    "say",
+    [
+        "Möchten Sie noch etwas dazu?",
+        "Wie ist Ihr Name für die Bestellung?",
+        "Alles klar, Nummer 13. Ihren Hinweis gebe ich an die Küche weiter.",
+        # The words without a question are no question to the guest.
+        "Ich gebe die Bestellung gleich auf.",
+    ],
+)
+def test_a_sentence_that_asks_no_closing_question_passes(say):
+    assert closing_question(ready_order(), say) is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"slots": {"phone": "+497215551234"}},
+        {"slots": {"guest_name": "Mueller"}},
+        {"cart": []},
+        {"intent": "reservation"},
+        {"readback": "Einmal Nummer 13 Pho Bo. Macht 11 Euro 90. Passt das so?"},
+        # Without an address the draft is not ready, the question may be fair.
+        {"intent": "delivery"},
+    ],
+)
+def test_an_order_not_ready_to_draft_lets_the_question_through(fields):
+    say = "Soll ich die Bestellung so aufgeben?"
+
+    assert closing_question(ready_order(**fields), say) is None
+
+
+def test_an_open_mandatory_choice_lets_the_question_through():
+    state = ready_order()
+    state.seen_items[READY_DISH]["required"] = [{"group": "Fleisch"}]
+
+    assert closing_question(state, "Soll ich die Bestellung so aufgeben?") is None
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {
+            "intent": "delivery",
+            "slots": {
+                "guest_name": "Neumann",
+                "phone": "+497215551234",
+                "street": "Bergstrasse",
+                "house_number": "3",
+                "postal_code": "12345",
+                "city": "Musterdorf",
+            },
+        },
+        # A stored address: draft_order goes without the name (prompt step 4).
+        {
+            "intent": "delivery",
+            "slots": {"phone": "+497215551234"},
+            "customer": {"found": True, "address_id": str(uuid.uuid4())},
+        },
+    ],
+)
+def test_a_delivery_with_its_address_is_ready_to_draft(fields):
+    say = "Soll ich die Bestellung so aufgeben?"
+
+    assert closing_question(ready_order(**fields), say) is not None

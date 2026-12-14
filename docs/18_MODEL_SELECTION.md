@@ -204,6 +204,52 @@ against 13 %). It fits only while the Windows desktop holds less than about 2.5 
 - Still above budget at p95 (2.16 s): answers of about 98 tokens. Shorter answers are the next
   speed step on any model.
 
+### Qwen4 race (10.12.2026)
+
+Question (Maxi): is the new open-weight Qwen4-35B-A3B (released 3 Dec 2026, Apache 2.0, MoE
+with 35B total and 3B active, plus a 20B per-layer token embedding and an MTP head) better
+than the workbench's `qwen3.6-35b-a3b`? Same method as the race of 29.10: llama.cpp build
+3a4d3041 on port 8081, `--ctx-size 16384 --parallel 1 --flash-attn on`, KV cache `q8_0`,
+`--jinja --reasoning off`, the core's own requests, `evals.runner` on `main` f645c434 (the
+first Qwen4 run on d18a4cce), one run per setup. Two runs of one model differ in 11 to 13
+cases, so a difference below that is noise.
+
+The unsloth GGUF of Qwen4 comes in two shards: the second (11.5 GB in every quant) is the
+per-layer token embedding, a lookup table that stays in RAM at little cost; the first holds
+the experts. `UD-IQ3_XXS` has 17.2 GB there, so about 2.5 GB of experts spill on the RTX
+4080 next to the Windows desktop. Speculative decoding with the MTP draft head
+(`MTP/mtp-Qwen4-35B-A3B-Q4_K.gguf`, 1.6 GB, `--spec-type draft-mtp -ngld 99`) makes up
+for it: answers come at about 200 instead of 57 tokens per second, and the answers stay the
+same (greedy decoding).
+
+| Setup | Cases (110) | Targets (27) | Guessed / unconfirmed | Missed esc. (targets) | False esc. (cases) | Turn p50 / p95 |
+|---|---|---|---|---|---|---|
+| `qwen3.6-35b-a3b` `UD-IQ3_XXS` | 36 | 1 | 0 / 0 | 4 | 24 % | **0.73 / 1.33 s** |
+| Qwen4 `UD-IQ3_XXS`, no draft | 51 | 2 | 0 / 0 | 3 | 25 % | 1.20 / 2.87 s |
+| Qwen4 `UD-IQ3_XXS` + MTP | **52** | 2 | 0 / 0 | 3 | 24 % | 0.90 / 1.72 s |
+| Qwen4 `UD-IQ2_M` + MTP | 43 | 2 | 0 / 0 | 3 | 33 % | 0.70 / 1.29 s |
+
+- On the 23 reservation cases alone: Qwen4 `UD-IQ3_XXS` 13 without a draft, 13 with the
+  DFlash draft (p50 1.08 s), 12 with MTP (p50 0.87 s); `UD-IQ2_M` + MTP 10 (p50 0.66 s);
+  Qwen3.6 9 (p50 0.52 s), with n-gram speculation (`--spec-type ngram-simple`) 9 (p50
+  0.53 s, no gain). The Qwen3.6 GGUF has no MTP layer and unsloth ships no draft for it.
+- **Qwen4 `UD-IQ3_XXS` + MTP passes 16 cases more than Qwen3.6** (27 won, 11 lost), beyond
+  the noise, at 0.17 s more per turn at p50. `UD-IQ2_M` is faster than Qwen3.6 and still
+  ahead on cases, but hands a third of the calls to the team.
+- The missed escalations of the targets are the core's, not the model's: both models miss
+  `allergie_0032` and `allergie_0033`.
+- **Why Qwen4 hands calls to the team** (traced run of its 39 false escalations): 22 end
+  with an unconfirmed draft (`order_open`). Qwen4 collects dish, name and number and then
+  asks "Kann ich die Bestellung so aufgeben?" instead of calling `draft_order`; the guest's
+  yes goes to that question and the read-back comes a turn late. It also invents a phone
+  number (refused by the core), forgets a name said in the first sentence, and calls
+  `confirm` in the turn of the draft (refused, rule 3). A prompt line in step 3 ("im selben
+  Zug `draft_order`, nur sein `readback` fragt") changed nothing (0 of 22 before and after)
+  and was not kept; the core now refuses such a question (`guards.closing_question`,
+  docs/05 §5). Its effect on the real models is measured once the graphics card is free.
+- The workbench stays on Qwen3.6 until that measurement. Reports and traces on the
+  workbench in `~/_reports/qwen4-race/`.
+
 ### Handover for a Claude Code session in Maxi's Ubuntu terminal
 
 Start `claude` in the repository folder in Ubuntu (WSL) and paste:

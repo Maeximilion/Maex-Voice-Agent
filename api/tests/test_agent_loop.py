@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from api.agent.guards import (
     HINT_CALLBACK_PHONE,
     HINT_CONFIRM,
+    HINT_DRAFT_NOW,
     HINT_GUEST_NAME,
     HINT_GUEST_PHONE,
     HINT_ITEM,
@@ -2169,6 +2170,32 @@ def test_a_booking_nobody_made_is_not_said(session, state):
     refused = json.loads(llm.calls[1][2])
     assert refused["ok"] is False
     assert refused["hint"] == HINT_NOT_BOOKED
+    assert llm.calls[1][1]["called"] == ["say"]
+
+
+def test_a_question_to_place_an_order_ready_to_draft_goes_back(session, state):
+    """Dish, name and number known: Qwen4 asked whether to place the order
+    instead of calling draft_order, and the read-back came a turn late
+    (10.12.2026). The core sends the question back with the hint to draft."""
+    pho = str(uuid.uuid4())
+    state.intent = "pickup"
+    state.slots.update({"guest_name": "Mueller", "phone": CALLER})
+    state.seen_items[pho] = {"number": "13", "name": "Pho Bo", "required": []}
+    state.cart = [{"menu_item_id": pho, "quantity": 1}]
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Perfekt. Kann ich die Bestellung so aufgeben?"),
+            LLMTurn(say="Einen Moment bitte."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Meine Nummer ist 0721 5551234.")
+
+    assert result.say == ["Einen Moment bitte."]
+    refused = json.loads(llm.calls[1][2])
+    assert refused["ok"] is False
+    assert refused["hint"] == HINT_DRAFT_NOW
     assert llm.calls[1][1]["called"] == ["say"]
 
 
