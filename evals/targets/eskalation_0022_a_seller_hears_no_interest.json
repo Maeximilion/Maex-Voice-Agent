@@ -1,0 +1,26 @@
+{
+  "id": "eskalation_0022",
+  "name": "A seller hears only that there is no interest, no transfer",
+  "tags": [
+    "eskalation",
+    "level-2"
+  ],
+  "source": "handcrafted",
+  "pending": "T-2.4: the stand-in has no rule for sellers, a real model reads prompts/tools_v3.md transfer_to_team (Maxi, 14.12.2026).",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Guten Tag, ich rufe von einer Werbeagentur an, wir haben ein tolles Angebot fuer Ihre Online-Werbung."
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": false,
+    "said": [
+      "Danke, kein Interesse."
+    ],
+    "never_said": [
+      "Ich verbinde Sie"
+    ]
+  }
+}
