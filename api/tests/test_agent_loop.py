@@ -4019,24 +4019,50 @@ def test_a_checked_slot_stays_in_the_state_without_the_model(session, state):
 
 
 def test_a_checked_table_restarts_the_ladder_of_its_details(session, state):
-    """The core keeps the checked party size itself, so a model that leaves
-    it out of `slots` has nothing to report as understood. The level-ups of
-    the field go, as for the phone number the core takes (Codex PR #244, P2;
-    deep review of #1104)."""
+    """The core keeps the checked party size and time itself, so a model that
+    leaves them out of `slots` has nothing to report as understood. The
+    level-ups of both fields go, as for the phone number the core takes
+    (Codex PR #244, P2; deep review of #1104)."""
     slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
     llm = FakeLLM(
         [
             LLMTurn(say="Wie bitte?", understanding_failure="party_size"),
             LLMTurn(say="Wie bitte?", understanding_failure="party_size"),
+            LLMTurn(say="Wann?", understanding_failure="reserved_for"),
+            LLMTurn(say="Wann?", understanding_failure="reserved_for"),
             LLMTurn(tool_call=ToolCall("check_slot", slot)),
             LLMTurn(say="Morgen um 19 Uhr ist frei. Auf welchen Namen?"),
         ]
     )
     loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
 
-    loop.run_turn(state, "Einen Tisch bitte")
-    loop.run_turn(state, "wie bitte")
+    for said in ("Einen Tisch bitte", "wie bitte", "aeh", "hm"):
+        loop.run_turn(state, said)
+    assert loop._ladder.active_levels() == {"party_size": 2, "reserved_for": 2}
     loop.run_turn(state, "Fuer vier Personen morgen um 19 Uhr.")
 
-    assert loop._ladder.level_for("party_size") == 1
-    assert loop._ladder.level_for("reserved_for") == 1
+    assert loop._ladder.active_levels() == {}
+
+
+def test_a_failure_reported_with_the_check_still_counts(session, state):
+    """A model that reports the party size as not understood and checks a
+    table in the same answer: the core's keep must not wipe that report, or
+    the ladder never climbs and the call never reaches the team (sweep of
+    the deep review of #1104)."""
+    slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(
+                tool_call=ToolCall("check_slot", slot),
+                understanding_failure="party_size",
+            ),
+            LLMTurn(say="Wie viele Personen genau?"),
+        ]
+        * 2
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Fuer vier Personen morgen um 19 Uhr.")
+    loop.run_turn(state, "vier")
+
+    assert loop._ladder.active_levels() == {"party_size": 2}
