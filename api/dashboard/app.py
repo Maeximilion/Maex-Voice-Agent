@@ -636,7 +636,7 @@ def _get_page(request: Request) -> str:
     while path:
         if any(
             isinstance(route, APIRoute)
-            and "GET" in route.methods
+            and "GET" in (route.methods or set())
             and route.path_regex.match(path)
             for route in app.routes
         ):
