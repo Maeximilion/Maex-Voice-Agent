@@ -28,6 +28,7 @@ the search.
 """
 
 import re
+import unicodedata
 import uuid
 import zlib
 from collections.abc import Callable, Sequence
@@ -49,6 +50,7 @@ from api.domain.menu.numberwords import (
     CardFormat,
     canonical_card,
     could_hold_item_number,
+    find_numbers,
     fold,
     sole_item_number,
     spoken_card,
@@ -512,9 +514,13 @@ def _position_parts(
                 # "Ist zwölf und Pho Bo": the number that went through a heard
                 # letter needs a question and is a position of its own, as the
                 # S12 said clearly would be. Kept whole, the sentence would find
-                # Pho Bo alone and drop the first dish (Codex PR #257).
+                # Pho Bo alone and drop the first dish (Codex PR #257). So is an
+                # exact alias that asks which dish ("Menü zwei und Pho Bo", #1272).
                 ref, _ = sole_item_number(piece, card)
-                if not (found.results and ref is not None and ref.heard):
+                if not found.results or not (
+                    (ref is not None and ref.heard)
+                    or _alias_items(session, tenant_id, piece)
+                ):
                     return whole(pieces[i + 1 :])
             elif i and _part_of_a_wish(
                 session,
@@ -1233,6 +1239,25 @@ def _whole_dish(
     }
 
 
+def _digits(text: str) -> set[str]:
+    """The numbers written as digits, without leading zeros: "02" is "2", and
+    a full-width two (U+FF12) is "2" as `find_numbers` reads it."""
+    return {
+        "".join(str(unicodedata.decimal(c)) for c in d).lstrip("0") or "0"
+        for d in re.findall(r"\d+", text)
+    }
+
+
+def _said_numbers(text: str) -> set[str]:
+    """Every number the guest may mean, as digits or words, read over the
+    whole sentence and word by word: `find_numbers` joins neighbours ("zwei
+    Hundert-Blumen-Tee" is 200, the tea's 100 is said as well). A number more
+    only lets another dish join the question (#1272)."""
+    text = unicodedata.normalize("NFC", text)  # as the alias match reads it
+    readings = (text, *text.split())
+    return _digits(text) | {str(n) for part in readings for n in find_numbers(part)}
+
+
 def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[MenuItem]:
     """Aktive Gerichte, deren Alias genau das Gesagte ist (Schritt 2 der Suche)."""
     text = normalize_query(query)
@@ -1256,18 +1281,19 @@ def _alias_items(session: Session, tenant_id: uuid.UUID, query: str) -> list[Men
     # is "sake ml" like the alias "der Sake 100 ml", #676) and exact (the alias
     # "Ente" of one dish beside a dish named "Ente", audit menu-1). After an
     # exact hit the name must keep its numbers: "der Sake 100 ml" is not the
-    # "Sake 200 ml".
-    # shortcut: digits only, a number word in a dish name is not compared; upgrade
-    # when a menu names dishes apart by number words.
+    # "Sake 200 ml". The guest's numbers count as words too, so "Menü zwei"
+    # and "Menü 02" ask like "Menü 2" (#1272).
+    # shortcut: a dish name counts its digits only, a number word in a name
+    # ("Acht Schätze") lets the dish join the question; upgrade when a menu
+    # names dishes apart by number words.
     loose_hit = bool(loose - exact)
-    numbers = set(re.findall(r"\d+", query))
+    numbers = _said_numbers(query)
     matched_ids |= {
         item_id
         for item_id, name in session.execute(
             select(MenuItem.id, MenuItem.name).where(*_active(tenant_id))
         )
-        if normalize_query(name) == text
-        and (loose_hit or set(re.findall(r"\d+", name)) <= numbers)
+        if normalize_query(name) == text and (loose_hit or _digits(name) <= numbers)
     }
     return list(
         session.scalars(

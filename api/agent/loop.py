@@ -3004,7 +3004,7 @@ def _tool_result_as_input(
 
 def _local_times(value: Any, zone: tzinfo) -> Any:
     """Every point in time of a tool result in local time. The tools answer in
-    UTC (`closes_at` 20:00Z for 22:00), and a real model read the UTC hour as
+    UTC (a close at 20:00Z for 22:00), and a real model read the UTC hour as
     the restaurant's and said "bis 21 Uhr" and "bis 22 Uhr" for the same 22:00
     (13.10.2026). Only text with a date, a time and an offset is one; a bare
     date or a number stays as it is."""

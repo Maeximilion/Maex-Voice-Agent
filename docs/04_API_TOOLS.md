@@ -50,7 +50,11 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
   "ok": true,
   "data": {
     "is_open": true,
-    "closes_at": "2026-09-15T20:00:00Z",
+    "closes": {
+      "dinein": "2026-09-15T21:00:00Z",
+      "pickup": "2026-09-15T19:30:00Z",
+      "delivery": "2026-09-15T20:00:00Z"
+    },
     "pickup_enabled": true,
     "delivery_enabled": true,
     "reservations_enabled": true,
@@ -63,7 +67,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
 }
 ```
 Geschlossen → `is_open: false` plus `say` mit den nächsten Öffnungszeiten.
-`closes_at` is the end of ordering: the latest close of pickup and delivery that are open and switched on; dine-in only when neither is (repo audit 13.12.2026). A table asks `check_slot`.
+One close per service (#1271, Maxi 13.12.2026): `closes.dinein` answers "bis wann haben Sie offen" and a guest who wants to eat in, `closes.pickup` and `closes.delivery` how long that service takes an order. Each is the end of the service's window that runs now, `null` when it runs none or the team switched the service off. `prompts/tools_v3.md` says which field answers which question. A table asks `check_slot`.
 `call_mode` is the mode that holds at the moment of the request, a window of `call_mode_windows` included (T-8.1, docs/02 §4).
 
 ---
@@ -297,8 +301,9 @@ Das wichtigste Tool. Hier entsteht der meiste Fehler-Spielraum, deshalb strenge 
    with the position before, and the sentence asks.
 2. Alias-Tabelle, exakt → `match_type: "alias"`. An alias on several dishes, or
    beside another dish whose name is the same once normalised, gives
-   `ambiguous`; after an exact alias that name must keep its digits („der Sake
-   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026).
+   `ambiguous`; after an exact alias that name must keep its numbers („der Sake
+   100 ml" is not the „Sake 200 ml") (#676, repo audit 13.12.2026), counted as
+   said, word or digits: „Menü zwei" and „Menü 02" ask like „Menü 2" (#1272).
 3. Unscharfe Suche über Name und Alias (Trigram) → nur Treffer über Schwelle
    - genau ein Treffer über der hohen Schwelle → `match_type: "fuzzy_single"`
    - mehrere → `match_type: "ambiguous"`, bis zu 3 Vorschläge, der Agent **muss** nachfragen
