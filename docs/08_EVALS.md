@@ -126,7 +126,7 @@ Danach:
 
 **Legal check of 11.11.2026 (#638):** four cases joined `cases/`, each red before its code. `allergie_0020` and `allergie_0021` ask about an additive, in the first sentence and in the middle of an order, and expect a handover with nothing confirmed and the core's sentence "Dazu kann ich Ihnen keine verlässliche Auskunft geben." (`said`): the database holds no additive, so the core hands the question over before any model. `eskalation_0019` asks for the agent's name and `eskalation_0020` addresses it as "junge Frau" next to a table request: both expect the truthful sentence again, the first with the offer of the team, and a booked table. The stand-in plays all four, the core takes these sentences before the model. `cases/` 98 of 98 green.
 
-**Review of #643 (#649, 11.11.2026):** `allergie_0022` answers the consent question for an order with an additive question and expects the handover with "Ihre Bestellung ist damit noch nicht aufgegeben." (`said`) and the answer logged as `unclear`: the held draft went to the team without the guest hearing that the order stood unplaced (red on `main` before the fix). The table version of the same defect is a loop test only: the stand-in drafts no table with an allergy (the gap of target `reservierung_0038`). The other lines of #649 are loop and unit tests, their timing or card is nothing an eval sees. `cases/` 99 of 99 green, `targets/` unchanged against `main` case by case.
+**Review of #643 (#649, 11.11.2026):** `allergie_0022` answers the consent question for an order with an additive question and expects the handover with "Ihre Bestellung ist damit noch nicht aufgegeben." (`said`) and the answer logged as `unclear`: the held draft went to the team without the guest hearing that the order stood unplaced (red on `main` before the fix). The table version of the same defect is a loop test only: the stand-in drafts no table with an allergy (the gap of target `reservierung_0038`). The other lines of #649 are loop and unit tests, their timing or card is nothing an eval sees. `cases/` 99 of 99 green (the count of that day; the folder holds 115 cases on 14.12.2026), `targets/` unchanged against `main` case by case.
 
 **Suite v2 (03.10.2026):** 48 cases instead of 107, more human and from level 1 to 5 (§1). `cases/` 21 (pickup 8, reservation 6, escalation 5, allergy 2), `targets/` 27 (pickup 9, delivery 15, reservation 2, allergy 1). Kept: the mandatory cases (in `cases/` also a real abort in the middle of an order and a pickup order during closing time, review PR #162), the cases that came from findings (e.g. `reservierung_0027`) and the three that `test_sim_pickup.py` reads. The eval menu has 26 invented active dishes with a required group "Fleisch" and a group "Extras" like the register (docs/14 §Quelle Kasse). With the scripted model: `cases/` 21 of 21 green, false escalation 0 %; `targets/` 1 of 27 green, hard metrics 0 in both. Already at level 2 the script reads two aliases in one sentence ("Sommerrollen und die Teigtaschen") as one search; that is a target for T-2.4.
 
@@ -281,3 +281,35 @@ richtigen Erwartung hinein - der Satz ist dann rot, bis der Code stimmt.
   - A run that checked nothing fails as well: no checked read-back, or no noise variant that got to its read-back, is what a deaf ear leaves.
 - **Latency by stage:** the agent's mouth to the first audio of each read-back, the ear after the last frame (fed faster than real time, so an upper bound; a line without speech is given up after 2 s), the core per turn with each case's setup (an upper bound). The silence that ends a turn is the ear's own 704 ms and is not measured again. Voice to voice for G1 is measured with the operation engines on the server (docs/20 §6).
 - In CI (`api/tests/test_evals_voice.py`) the hook into the runner, the noise rule and the read-back check run with a stand-in ear that segments by energy and a stand-in mouth; the engines only on the workbench.
+
+---
+
+## 9. How G1 is proven (proposal, 14.12.2026)
+
+Gate G1 (`docs/00_PCF.md`, "Gate G1") has four criteria. Until now only the fourth was written down as a test; the others are defined here so a pass is a number and not an impression. Reservations only (course decision of 14.12.2026, `docs/01_STATUS.md`). The thresholds below that are marked "proposal" are Maxi's to confirm.
+
+| Criterion | Evidence | Where it is written |
+|---|---|---|
+| 20 role-play calls (noise, dialect, interruption, human request), all booked correctly or escalated cleanly | The filled protocol `docs/vorlagen/g1_rollenspiel_protokoll.md`: 20 numbered calls, each tied to an eval case of `evals/cases/` whose outcome it must reproduce; verdict OK on 20 of 20, 0 lost, 0 wrong. The sheet itself stays out of the repository; the verdict, the build and the list of changes go to `docs/01_STATUS.md`. | the protocol, section 5 |
+| Latency on target | `python -m evals.latency` (the run command and its options are in the module's header; image of the service `voice`, speech kit models, model of `LLM_BASE_URL`). Rule for G1: set after the reservation run (Maxi, 14.12.2026; open decision D42 in `docs/01_STATUS.md`). Each run is one block of rows in `docs/metrics/latency_history.csv` (`date,commit,calls,quantity,p50,p95,target_p50,target_p95,note`); the row "Whole turn" is the G1 figure. Which figure counts for G1 is not set yet. | `docs/metrics/latency_history.csv` |
+| Cost per call measured | The formula below, on the 20 calls of the protocol. | this section |
+| Outage test: voice layer gone, the call lands with the team | The outage step of the protocol (section 4) on the same build, steps from `docs/20_VOICE_LAYER.md` section 5. | the protocol, section 4 |
+
+**Cost per call (proposal; Maxi confirms).** For each call of the protocol, from its row in `/gui/anrufe` and the logs of that call:
+
+```
+cost per call = model_cost + speech_cost + telephony_cost
+
+model_cost     = (input_tokens * price_in + output_tokens * price_out) per model request, summed over the call;
+                 report input_tokens, output_tokens and model seconds (time the model spent answering)
+speech_cost    = ear_seconds * ear_price_per_second + mouth_characters * mouth_price_per_character
+                 report ear seconds (audio fed to the ear) and mouth characters
+telephony_cost = team_leg_minutes * outbound_price_per_minute + inbound_minutes * inbound_price_per_minute
+                 report call minutes and transfer minutes
+```
+
+The prices are the whole-cent settings of `docs/20_VOICE_LAYER.md` section 7 (`VOICE_EAR_CENTS_PER_HOUR`, `VOICE_MOUTH_CENTS_PER_MCHAR`, `VOICE_OUTBOUND_CENTS_PER_HOUR`) and the model's price from `docs/18_MODEL_SELECTION.md`; the call's total goes to `calls.cost_cents`, where unknown stays empty and is never 0.
+
+With the local engines (the workbench: local Whisper and Piper, the local text model, the pilot's router) the paid part is 0. So G1 reports the quantities per call, as median and maximum over the 20 calls: input and output tokens, model seconds, ear seconds, mouth characters and call minutes. A hosted price (the operation model of D15, a SIP trunk) is then applied to these quantities without a new run. The G1 figure "cost per call measured" means those quantities and the computed cost at the prices in force; the 100 EUR a month budget (D17) is checked against the median cost times the calls expected a month.
+
+**Count of the case folder.** `evals/cases/` holds 115 cases on 14.12.2026 (count with `ls evals/cases/*.json | wc -l`); the eval suite is the evidence for rule 4 on every merge, the protocol is the evidence for the gate. A case the protocol names must exist and stay green, or the protocol is out of date.
