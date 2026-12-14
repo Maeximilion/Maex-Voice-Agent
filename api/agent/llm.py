@@ -166,6 +166,10 @@ class Usage:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     unmetered: int = 0
+    # Wall-clock seconds spent waiting for answers, failed requests too: the
+    # model seconds of the G1 cost figure (docs/08 §9), in the "model usage"
+    # line. Not compared: two usages with the same counts are the same usage.
+    seconds: float = field(default=0.0, compare=False)
     # False when the prices of the settings are not this model's: they belong
     # to `LLM_MODEL`, and `--model` may name another one.
     priced: bool = True
@@ -353,6 +357,7 @@ class ChatCompletionsLLM:
             requests=self.usage.requests + 1,
             unmetered=self.usage.unmetered + 1,
         )
+        began = time.monotonic()
         try:
             response = self._http.post("chat/completions", json=body, timeout=within)
             response.raise_for_status()
@@ -366,6 +371,10 @@ class ChatCompletionsLLM:
             if self.on_failure is not None and _unanswered(exc):
                 self.on_failure(isinstance(exc, httpx.TimeoutException))
             raise LLMError(f"model call failed: {type(exc).__name__}") from exc
+        finally:
+            self.usage = replace(
+                self.usage, seconds=self.usage.seconds + time.monotonic() - began
+            )
         if not isinstance(content, str):
             raise LLMError("model answer without text")
         return parse_turn(content)

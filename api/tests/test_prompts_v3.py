@@ -127,3 +127,22 @@ def test_out_of_zone_offers_pickup_only_through_its_say():
     line = next(line for line in text.splitlines() if "`out_of_zone`" in line)
     assert "Abholung anbieten" not in line
     assert "nur `say`" in line
+
+
+def test_a_named_person_and_a_seller_are_not_transferred():
+    """Maxi, 14.12.2026: the line is no way to reach one person, and a seller
+    hears only "kein Interesse"; the general wish for a person still goes to
+    the team."""
+    rule = next(
+        z
+        for z in SYSTEM_PROMPT.read_text(encoding="utf-8").splitlines()
+        if "Wunsch nach einem Menschen" in z
+    )
+    assert "Menschen (ohne Namen)" in rule and "`transfer_to_team`" in rule
+    tools = TOOL_DESCRIPTIONS.read_text(encoding="utf-8")
+    transfer = tools.split("## transfer_to_team")[1].split("## ")[0]
+    line = next(z for z in transfer.splitlines() if "kein Interesse" in z)
+    assert line.startswith("**Nicht** bei einer Person mit Namen")
+    assert "„Die Person ist gerade leider nicht erreichbar.“" in line
+    assert "„Danke, kein Interesse.“" in line
+    assert "Beschwerde geht vor" in line

@@ -1,6 +1,7 @@
 """agent/llm.py: LLMTurn erzwingt genau ein Ergebnis, FakeLLM spielt Skripte ab."""
 
 import json
+import time
 from dataclasses import replace
 
 import httpx
@@ -438,6 +439,29 @@ def test_failed_request_counts_as_a_request_without_tokens():
         llm.next_turn(SYSTEM, STATE, "Hallo")
 
     assert llm.usage == Usage(model="test-model", requests=1, unmetered=1)
+
+
+def test_usage_sums_the_seconds_spent_waiting_for_the_model():
+    """The model seconds of the G1 cost figure (docs/08 §9), failed requests
+    too: the caller waited for them as well."""
+
+    def slow(request):
+        time.sleep(0.05)
+        return recorded('{"say": "Gern."}')
+
+    def slow_failure(request):
+        time.sleep(0.05)
+        raise httpx.ReadTimeout("slow", request=request)
+
+    llm = client_with(slow)
+    llm.next_turn(SYSTEM, STATE, "Hallo")
+    llm.next_turn(SYSTEM, STATE, "Einen Tisch bitte")
+    assert 0.1 <= llm.usage.seconds < 5
+
+    failing = client_with(slow_failure)
+    with pytest.raises(LLMError):
+        failing.next_turn(SYSTEM, STATE, "Hallo")
+    assert 0.05 <= failing.usage.seconds < 5
 
 
 def test_one_unmetered_request_makes_the_cost_of_the_call_unknown(monkeypatch):

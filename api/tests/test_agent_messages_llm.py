@@ -1,6 +1,7 @@
 """agent/messages_llm.py: a Claude model behind the same `LLMClient` contract (T-5.3)."""
 
 import json
+import time
 
 import httpx
 import pytest
@@ -216,3 +217,18 @@ def test_no_proxy_of_the_environment_stands_between_voice_and_its_model(
         assert not llm._http._mounts
     finally:
         llm.close()
+
+
+def test_the_seconds_spent_waiting_are_summed_in_the_usage():
+    """The model seconds of the G1 cost figure (docs/08 §9), as for the chat
+    client (`llm.py`)."""
+    answer = _answering('{"say": "Gern."}', [])
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        time.sleep(0.05)
+        return answer(request)
+
+    llm = _client(slow)
+    llm.next_turn("S", {}, "x")
+
+    assert 0.05 <= llm.usage.seconds < 5
