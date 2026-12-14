@@ -7,8 +7,10 @@
 {% block title %}Anmelden{% if tenant %} &ndash; {{ tenant.name }}{% endif %}{% endblock %}
 {% block body_class %}betrieb zugang start{% endblock %}
 
+{% from "fragments/_sprache.html" import language_switch %}
 {% block main %}
 <div class="start-seite">
+  {{ language_switch(csrf_token, "/gui/anmelden") }}
   <div class="start-kopf">
     <p class="start-marke">Maex Voice Agent</p>
     <h1>{{ tenant.name if tenant else "Betriebsansicht" }}</h1>

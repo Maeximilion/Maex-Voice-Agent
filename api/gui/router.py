@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlparse
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -26,6 +26,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.config import LOCAL_ENVS, settings
+from api.core import i18n
 from api.core import time as clock
 from api.core.auth import require_gui_proxy
 from api.core.envelope import fail_body
@@ -70,6 +71,7 @@ from api.gui import (
     menu_view,
     orders_view,
 )
+from api.gui.language import BACK, use_language
 from api.gui.session import (
     LOGIN,
     cookie_name,
@@ -79,6 +81,7 @@ from api.gui.session import (
     require_unlocked,
 )
 from api.gui.sse import today_event_stream
+from api.gui.text import t
 from api.models import DataSubjectRequest, Reservation, ServiceConfig, Tenant
 from api.schemas.floor_plan import NewArea, SaveArea
 from api.schemas.reservations import TabletDraft, TabletReservationRequest
@@ -87,12 +90,17 @@ TEMPLATES = Path(__file__).parent / "templates"
 STATIC = Path(__file__).parent / "static"
 
 templates = Jinja2Templates(directory=str(TEMPLATES))
+templates.env.globals.update(t=t, lang=i18n.current, languages=i18n.LANGS)
 # Every page, fragment and the event stream: only what came through Caddy (outside
 # dev), and only for a signed-in device (#570).
 router = APIRouter(
     prefix="/gui",
     tags=["gui"],
-    dependencies=[Depends(require_gui_proxy), Depends(require_gui_session)],
+    dependencies=[
+        Depends(require_gui_proxy),
+        Depends(use_language),
+        Depends(require_gui_session),
+    ],
 )
 logger = get_logger("api.gui.router")
 
@@ -1910,7 +1918,17 @@ def _phone_sheet(
 @router.get("/einstellungen", response_class=HTMLResponse, include_in_schema=False)
 def settings_sheet(request: Request) -> HTMLResponse:
     """One header button for the staff's settings, so the bar keeps its rows."""
-    return templates.TemplateResponse(request, "fragments/einstellungen.html", {})
+    # The language switch is a plain form: it needs the page's CSRF token and
+    # the page it leads back to (the board unless the sheet was opened elsewhere).
+    current = urlparse(request.headers.get("hx-current-url", "")).path
+    return templates.TemplateResponse(
+        request,
+        "fragments/einstellungen.html",
+        {
+            "csrf_token": request.cookies.get(cookie_name("csrf"), ""),
+            "back": current if BACK.fullmatch(current) else "/gui/",
+        },
+    )
 
 
 @router.get("/teamnummer", response_class=HTMLResponse, include_in_schema=False)
