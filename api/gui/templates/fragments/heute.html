@@ -1,33 +1,33 @@
 {# Spalte "Heute": bestaetigte Reservierungen des Betriebstags nach Uhrzeit
    (docs/06 §3). Wird als Ganzes ersetzt, deshalb ohne aeusseres Geruest. Die
    Ueberschrift gehoert dazu, damit die Zahl mitwandert. #}
-<h2>Heute{% if today %} <span class="count">{{ today|length }}</span>{% endif %}
-  <button type="button" class="h2-action" hx-get="/gui/vorlauf" hx-target="#vorlauf">Reservierungs-Vorlauf</button>
+<h2>{{ t("board.today") }}{% if today %} <span class="count">{{ today|length }}</span>{% endif %}
+  <button type="button" class="h2-action" hx-get="/gui/vorlauf" hx-target="#vorlauf">{{ t("board.lead_button") }}</button>
 </h2>
 {# A table taken by hand (T-3.12): below the heading, which holds one button only. #}
-<button type="button" class="entry-open" hx-get="/gui/reservierung" hx-target="#reservierung">Reservierung eintragen</button>
+<button type="button" class="entry-open" hx-get="/gui/reservierung" hx-target="#reservierung">{{ t("board.enter") }}</button>
 {% if problem %}
 <p class="empty">{{ problem }}</p>
 {% elif not today %}
-<p class="empty">Noch keine Reservierungen f&uuml;r heute.</p>
+<p class="empty">{{ t("board.none_today") }}</p>
 {% else %}
 <ul class="cards">
   {% for r in today %}
   <li class="card res" data-id="{{ r.id }}">
     <div class="res-head">
       <b class="time">{{ r.time }}</b>
-      <span class="badge accent">{{ r.party_size }} {{ "Person" if r.party_size == 1 else "Personen" }}</span>
-      {% if r.is_test %}<span class="badge warn">TEST</span>{% endif %}
+      <span class="badge accent">{{ t("board.person_one" if r.party_size == 1 else "board.person_many", n=r.party_size) }}</span>
+      {% if r.is_test %}<span class="badge warn">{{ t("board.test_badge") }}</span>{% endif %}
     </div>
     {# The self-test's table (#574): nobody comes, the test removes it again. #}
-    {% if r.is_test %}<div class="note">Test der Einrichtung, kein Gast. Die Karte verschwindet von selbst.</div>{% endif %}
+    {% if r.is_test %}<div class="note">{{ t("board.test_note") }}</div>{% endif %}
     <div class="name">{{ r.guest_name }}</div>
-    {% if r.tables %}<div class="tables">Tisch {{ r.tables|join(" + ") }}</div>{% endif %}
+    {% if r.tables %}<div class="tables">{{ t("board.table", tables=r.tables|join(" + ")) }}</div>{% endif %}
     {# A table the team entered may have no number (T-3.12). #}
     {% if r.phone %}<div class="muted">{{ r.phone }}</div>{% endif %}
     {% if r.note %}<div class="note">{{ r.note }}</div>{% endif %}
     {# Entered by the team after "Trotzdem eintragen" on closed hours (#819). #}
-    {% if r.off_hours %}<div class="note">Bewusst außerhalb der Öffnungszeiten eingetragen.</div>{% endif %}
+    {% if r.off_hours %}<div class="note">{{ t("board.off_hours") }}</div>{% endif %}
   </li>
   {% endfor %}
 </ul>

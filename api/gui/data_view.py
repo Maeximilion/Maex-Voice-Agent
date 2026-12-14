@@ -10,6 +10,7 @@ hold a guest's name, address and numbers.
 import json
 import re
 import uuid
+from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Any
 
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from api.config import settings
 from api.core.errors import AppError, InvalidInput
+from api.core.i18n import Say
 from api.core.time import to_local
 from api.domain.customers import requests
 from api.domain.customers.phone import normalize_phone
@@ -24,37 +26,39 @@ from api.gui.calls_view import OUTCOMES as CALL_OUTCOMES
 from api.gui.calls_view import REASONS, duration
 from api.gui.figures_view import DASH
 from api.gui.orders_view import TYPE_LABELS, euro
+from api.gui.text import say, text
 from api.models import DataSubjectRequest, Tenant
 
-KINDS = {"access": "Auskunft", "erasure": "Löschung", "objection": "Widerspruch"}
+KINDS = {
+    "access": say("data.kind_access"),
+    "erasure": say("data.kind_erasure"),
+    "objection": say("data.kind_objection"),
+}
 CHANNELS = {
-    "phone": "Telefon",
-    "mail": "E-Mail oder Brief",
-    "in_person": "Persönlich",
+    "phone": say("data.channel_phone"),
+    "mail": say("data.channel_mail"),
+    "in_person": say("data.channel_in_person"),
 }
 OUTCOMES = {
-    "done": "erledigt",
-    "not_verified": "nicht bestätigt",
-    "refused": "abgelehnt",
-    "withdrawn": "zurückgezogen",
+    "done": say("data.outcome_done"),
+    "not_verified": say("data.outcome_not_verified"),
+    "refused": say("data.outcome_refused"),
+    "withdrawn": say("data.outcome_withdrawn"),
 }
-FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
-ANSWERED = "Diese Anfrage ist schon beantwortet."
-NO_EXTENSION = (
-    "Die Frist dieser Anfrage lässt sich hier nicht verlängern: das geht einmal "
-    "und nur im ersten Monat."
-)
-BAD_DAY = "Bitte jeden Tag als Datum angeben."
+FAILED = say("data.failed")
+ANSWERED = say("data.answered")
+NO_EXTENSION = say("data.no_extension")
+BAD_DAY = say("data.bad_day")
 # The new request's inputs: by the domain's name of a fault (`requests`), and
 # by their id and words in the list of faults.
 REQUEST_INPUTS = {"note": "notiz", "received": "eingang"}
 REQUEST_FIELDS = {
-    "notiz": ("f-notiz", "Angaben des Gastes"),
-    "eingang": ("f-eingang", "Eingegangen am"),
+    "notiz": ("f-notiz", say("data.field_note")),
+    "eingang": ("f-eingang", say("data.field_received")),
 }
-BAD_PHONE = "Eine der Rufnummern ist nicht lesbar. Bitte mit Vorwahl eintragen."
-TOO_MUCH = "Ein Feld ist zu lang oder es sind zu viele Angaben."
-BAD_SIGN = "Ein Feld enthält ein Zeichen, das hier nicht vorkommen kann."
+BAD_PHONE = say("data.bad_phone")
+TOO_MUCH = say("data.too_much")
+BAD_SIGN = say("data.bad_sign")
 # What one field of the forms may hold; a name or a street is never longer.
 FIELD_MAX = 120
 DAY_FIELDS = ("tag-1", "tag-2", "tag-3")
@@ -67,16 +71,20 @@ MOMENT = "%d.%m.%Y %H:%M"
 # The codes of a status column in the team's words; an unknown one is shown as
 # it is stored.
 STATUSES = {
-    "draft": "Entwurf",
-    "confirmed": "bestätigt",
-    "approved": "angenommen",
-    "handed_over": "übergeben",
-    "cancelled": "storniert",
-    "open": "offen",
-    "done": "erledigt",
+    "draft": say("data.st_draft"),
+    "confirmed": say("data.st_confirmed"),
+    "approved": say("data.st_approved"),
+    "handed_over": say("data.st_handed_over"),
+    "cancelled": say("data.st_cancelled"),
+    "open": say("data.st_open"),
+    "done": say("data.st_done"),
 }
-ANSWERS = {"yes": "ja", "no": "nein", "unclear": "unklar"}
-CODES = {
+ANSWERS = {
+    "yes": say("data.ans_yes"),
+    "no": say("data.ans_no"),
+    "unclear": say("data.ans_unclear"),
+}
+CODES: dict[str, Mapping[str, str | Say]] = {
     "type": TYPE_LABELS,
     "status": STATUSES,
     "reason": REASONS,
@@ -84,171 +92,166 @@ CODES = {
     "answer": ANSWERS,
 }
 CALLBACK_FIELDS = (
-    ("created_at", "Angelegt"),
-    ("reason", "Anlass"),
-    ("summary", "Anliegen"),
-    ("phone", "Telefon"),
-    ("status", "Zustand"),
+    ("created_at", say("data.f_created_at")),
+    ("reason", say("data.f_reason")),
+    ("summary", say("data.f_summary")),
+    ("phone", say("data.f_phone")),
+    ("status", say("data.f_status")),
 )
 CALL_FIELDS = (
-    ("started_at", "Beginn"),
-    ("caller_id", "Nummer"),
-    ("duration_seconds", "Dauer"),
-    ("outcome", "Ergebnis"),
+    ("started_at", say("data.f_started_at")),
+    ("caller_id", say("data.f_number")),
+    ("duration_seconds", say("data.f_duration")),
+    ("outcome", say("data.f_outcome")),
 )
 # The parts of the access copy (`requests.access_copy`), in the order the page
 # shows them: key, heading, then each field with its label.
 COPY = (
     (
         "customers",
-        "Kundendaten",
+        say("data.s_customers"),
         (
-            ("name", "Name"),
-            ("phone", "Telefon"),
-            ("last_order_at", "Letzte Bestellung"),
-            ("last_contact_at", "Letzter Kontakt"),
+            ("name", say("data.f_name")),
+            ("phone", say("data.f_phone")),
+            ("last_order_at", say("data.f_last_order_at")),
+            ("last_contact_at", say("data.f_last_contact_at")),
         ),
     ),
     (
         "addresses",
-        "Adressen",
+        say("data.s_addresses"),
         (
-            ("street", "Straße"),
-            ("house_number", "Hausnummer"),
-            ("postal_code", "PLZ"),
-            ("city", "Ort"),
-            ("floor_note", "Hinweis zur Adresse"),
+            ("street", say("data.f_street")),
+            ("house_number", say("data.f_house_number")),
+            ("postal_code", say("data.f_postal_code")),
+            ("city", say("data.f_city")),
+            ("floor_note", say("data.f_floor_note")),
         ),
     ),
     (
         "orders",
-        "Bestellungen",
+        say("data.s_orders"),
         (
-            ("created_at", "Aufgenommen"),
-            ("type", "Art"),
-            ("status", "Zustand"),
-            ("customer_name", "Name"),
-            ("phone", "Telefon"),
-            ("note", "Hinweis"),
-            ("ready_at", "Fertig um"),
-            ("total_cents", "Summe"),
-            ("items", "Gerichte"),
+            ("created_at", say("data.f_taken_at")),
+            ("type", say("data.f_type")),
+            ("status", say("data.f_status")),
+            ("customer_name", say("data.f_name")),
+            ("phone", say("data.f_phone")),
+            ("note", say("data.f_note")),
+            ("ready_at", say("data.f_ready_at")),
+            ("total_cents", say("data.f_total")),
+            ("items", say("data.f_items")),
         ),
     ),
     (
         "reservations",
-        "Reservierungen",
+        say("data.s_reservations"),
         (
-            ("reserved_for", "Termin"),
-            ("status", "Zustand"),
-            ("guest_name", "Name"),
-            ("phone", "Telefon"),
-            ("party_size", "Personen"),
-            ("note", "Hinweis"),
+            ("reserved_for", say("data.f_reserved_for")),
+            ("status", say("data.f_status")),
+            ("guest_name", say("data.f_name")),
+            ("phone", say("data.f_phone")),
+            ("party_size", say("data.f_party_size")),
+            ("note", say("data.f_note")),
         ),
     ),
-    ("callbacks", "Rückrufe", CALLBACK_FIELDS),
-    ("calls", "Anrufe", CALL_FIELDS),
+    ("callbacks", say("data.s_callbacks"), CALLBACK_FIELDS),
+    ("calls", say("data.s_calls"), CALL_FIELDS),
     (
         "consent_log",
-        "Einwilligungen",
+        say("data.s_consent"),
         (
-            ("answered_at", "Beantwortet"),
-            ("question", "Frage"),
-            ("answer", "Antwort"),
+            ("answered_at", say("data.f_answered_at")),
+            ("question", say("data.f_question")),
+            ("answer", say("data.f_answer")),
         ),
     ),
     (
         "recordings",
-        "Aufnahmen",
+        say("data.s_recordings"),
         (
-            ("started_at", "Beginn"),
-            ("file_name", "Datei"),
-            ("withdrawn_at", "Widerrufen"),
+            ("started_at", say("data.f_started_at")),
+            ("file_name", say("data.f_file")),
+            ("withdrawn_at", say("data.f_withdrawn_at")),
         ),
     ),
     (
         "outbox",
-        "Meldungen an Team und Küche",
+        say("data.s_outbox"),
         (
-            ("created_at", "Geschrieben"),
-            ("event_type", "Art"),
-            ("payload", "Inhalt"),
+            ("created_at", say("data.f_written_at")),
+            ("event_type", say("data.f_type")),
+            ("payload", say("data.f_content")),
         ),
     ),
 )
 OPEN_WORDS = {
-    "orders": ("Bestellung", "orders", "created_at"),
-    "reservations": ("Reservierung", "reservations", "reserved_for"),
-    "callbacks": ("Rückruf", "callbacks", "created_at"),
+    "orders": (say("data.w_order"), "orders", "created_at"),
+    "reservations": (say("data.w_reservation"), "reservations", "reserved_for"),
+    "callbacks": (say("data.w_callback"), "callbacks", "created_at"),
 }
 
 
 def _days(count: int) -> str:
-    return f"{count} {'Tag' if count == 1 else 'Tage'}"
+    return text("data.days_one" if count == 1 else "data.days_many", n=count)
 
 
 def periods() -> list[tuple[str, str]]:
     """The deletion periods as the daily job applies them (docs/03
     "Löschkonzept"): every number is a setting, read here from the same place."""
     s = settings
-    allergy = "am Ende des Betriebstags"
+    allergy = text("data.p_allergy_eod")
     if s.retention_allergy_note_days:
-        allergy = f"{_days(s.retention_allergy_note_days)} nach dem Betriebstag"
+        allergy = text("data.p_allergy_days", days=_days(s.retention_allergy_note_days))
+    after_call = "data.p_after_call"
     return [
         (
-            "Aufnahme eines Anrufs",
-            f"{_days(s.retention_recording_days)} nach dem Anruf",
+            text("data.p_recording"),
+            text(after_call, days=_days(s.retention_recording_days)),
         ),
         (
-            "Rufnummer in der Anrufliste",
-            f"{_days(s.retention_caller_id_days)} nach dem Anruf",
+            text("data.p_caller_id"),
+            text(after_call, days=_days(s.retention_caller_id_days)),
         ),
         (
-            "Name, Telefon, Adresse und Hinweise an Bestellungen und Reservierungen",
-            f"{_days(s.retention_guest_details_days)} nach dem Termin",
+            text("data.p_guest_details"),
+            text("data.p_after_date", days=_days(s.retention_guest_details_days)),
         ),
-        ("Hinweis auf eine Allergie", allergy),
+        (text("data.p_allergy"), allergy),
         (
-            "Nummer und Anliegen eines Rückrufs",
+            text("data.p_callback"),
             # From "done" by the team; a card nobody marked done (an open one,
             # or a duplicate migration 047 closed) counts from its creation.
-            f"{_days(s.retention_callback_days)} nach „Erledigt“, "
-            "sonst nach dem Eingang",
+            text("data.p_callback_when", days=_days(s.retention_callback_days)),
         ),
         (
-            "Kunden mit ihren Adressen",
-            f"{_days(s.retention_customer_days)} nach dem letzten Kontakt",
+            text("data.p_customers"),
+            text("data.p_customers_when", days=_days(s.retention_customer_days)),
         ),
         (
-            "Antworten auf die Frage nach der Aufnahme",
-            f"bis zum Ende des {s.retention_consent_log_years}. Kalenderjahres "
-            "nach der Antwort",
+            text("data.p_consent"),
+            text("data.p_consent_when", years=s.retention_consent_log_years),
         ),
+        (text("data.p_audit"), _days(s.retention_audit_log_days)),
         (
-            "Protokoll der Änderungen am Tablet",
-            f"{_days(s.retention_audit_log_days)}",
+            text("data.p_requests"),
+            text(
+                "data.p_requests_when",
+                months=s.retention_request_details_months,
+                years=s.retention_request_log_years,
+            ),
         ),
-        (
-            "Anfragen von Gästen",
-            f"die Angaben zur Person {s.retention_request_details_months} Monate "
-            f"nach der Antwort, die Zeile bis zum Ende des "
-            f"{s.retention_request_log_years}. Kalenderjahres nach der Antwort",
-        ),
-        (
-            "Bestellungen ohne persönliche Angaben",
-            "bleiben für die Buchhaltung",
-        ),
+        (text("data.p_orders"), text("data.p_orders_when")),
     ]
 
 
 def _left(deadline: date, today: date) -> tuple[str, bool]:
     days = (deadline - today).days
     if days < 0:
-        return f"seit {_days(-days)} überfällig", True
+        return text("data.overdue", days=_days(-days)), True
     if days == 0:
-        return "läuft heute ab", True
-    return f"noch {_days(days)}", days <= 7
+        return text("data.expires_today"), True
+    return text("data.days_left", days=_days(days)), days <= 7
 
 
 def page(session: Session, tenant: Tenant, now: datetime) -> dict[str, Any]:
@@ -325,10 +328,10 @@ def typed(form: dict[str, str]) -> tuple[requests.Details, list[uuid.UUID]]:
     confirmed (the ticked boxes). `InvalidInput` with its sentence for a field
     nobody can read; who the person is, is decided by `requests.verify`."""
     if any(len(form.get(name, "")) > FIELD_MAX for name in DETAIL_FIELDS):
-        raise InvalidInput("a field is too long", say=TOO_MUCH)
+        raise InvalidInput("a field is too long", say=str(TOO_MUCH))
     if any(requests.NUL in form.get(name, "") for name in DETAIL_FIELDS):
         # The postal code is compared in the database, which takes no NUL.
-        raise InvalidInput("a field holds a NUL", say=BAD_SIGN)
+        raise InvalidInput("a field holds a NUL", say=str(BAD_SIGN))
     try:
         days = tuple(
             date.fromisoformat(text)
@@ -336,7 +339,7 @@ def typed(form: dict[str, str]) -> tuple[requests.Details, list[uuid.UUID]]:
             if text
         )
     except ValueError:
-        raise InvalidInput("a day is no date", say=BAD_DAY) from None
+        raise InvalidInput("a day is no date", say=str(BAD_DAY)) from None
     phones = tuple(
         part.strip()
         for part in re.split(r"[,;\n]+", form.get("nummern", ""))
@@ -344,12 +347,12 @@ def typed(form: dict[str, str]) -> tuple[requests.Details, list[uuid.UUID]]:
     )
     ticked = [key[len(CLAIM) :] for key in form if key.startswith(CLAIM)]
     if len(phones) > PHONES_MAX or len(ticked) > CLAIMS_MAX:
-        raise InvalidInput("too many numbers or rows", say=TOO_MUCH)
+        raise InvalidInput("too many numbers or rows", say=str(TOO_MUCH))
     try:
         for phone in phones:
             normalize_phone(phone)
     except InvalidInput:
-        raise InvalidInput("a number is unreadable", say=BAD_PHONE) from None
+        raise InvalidInput("a number is unreadable", say=str(BAD_PHONE)) from None
     try:
         claimed = [uuid.UUID(text) for text in ticked]
     except ValueError:
@@ -371,6 +374,12 @@ def sent_back(form: dict[str, str]) -> dict[str, str]:
     return {name: form.get(name, "")[:FIELD_MAX] for name in DETAIL_FIELDS}
 
 
+def request_fields() -> dict[str, tuple[str, str]]:
+    """The inputs of a new request by key: id and name, in this request's
+    language."""
+    return {key: (anchor, str(name)) for key, (anchor, name) in REQUEST_FIELDS.items()}
+
+
 def request_errors(faults: dict[str, str]) -> dict[str, str]:
     """The domain's faults of a new request by the inputs of its form."""
     return {REQUEST_INPUTS.get(key, key): say for key, say in faults.items()}
@@ -378,7 +387,7 @@ def request_errors(faults: dict[str, str]) -> dict[str, str]:
 
 def words(exc: AppError) -> str:
     """A refusal in the owner's words; never the message, which is for a log."""
-    return exc.say or FAILED
+    return exc.say or str(FAILED)
 
 
 def _text(key: str, value: Any, zone: str) -> str:
@@ -395,7 +404,7 @@ def _text(key: str, value: Any, zone: str) -> str:
     if key == "items":
         return "; ".join(_item(line) for line in value)
     if key in CODES:
-        return CODES[key].get(str(value), str(value))
+        return str(CODES[key].get(str(value), str(value)))
     if isinstance(value, dict | list):
         return json.dumps(value, ensure_ascii=False, default=str)
     return str(value)
@@ -414,9 +423,9 @@ def _item(line: dict[str, Any]) -> str:
 
 
 def _labelled(
-    row: dict[str, Any], fields: tuple[tuple[str, str], ...], zone: str
+    row: dict[str, Any], fields: tuple[tuple[str, Say], ...], zone: str
 ) -> list[tuple[str, str]]:
-    return [(label, _text(key, row.get(key), zone)) for key, label in fields]
+    return [(str(label), _text(key, row.get(key), zone)) for key, label in fields]
 
 
 def found(
@@ -431,7 +440,7 @@ def found(
     person = copy["copy"]
     sections = [
         {
-            "title": title,
+            "title": str(title),
             "rows": [_labelled(row, fields, zone) for row in person[key]],
         }
         for key, title, fields in COPY
@@ -454,10 +463,14 @@ def found(
         for row in ask["callbacks"]
     ]
     confirmed = [
-        {"id": str(row["id"]), "word": word, "fields": _labelled(row, fields, zone)}
+        {
+            "id": str(row["id"]),
+            "word": str(word),
+            "fields": _labelled(row, fields, zone),
+        }
         for key, word, fields in (
-            ("calls", "Anruf", CALL_FIELDS),
-            ("callbacks", "Rückruf", CALLBACK_FIELDS),
+            ("calls", say("data.w_call"), CALL_FIELDS),
+            ("callbacks", say("data.w_callback"), CALLBACK_FIELDS),
         )
         for row in person[key]
         if str(row["id"]) in claimed
@@ -465,11 +478,14 @@ def found(
     blocking = []
     for row in copy["open_rows"]:
         word, part, moment = OPEN_WORDS.get(row["table"], (row["table"], "", ""))
+        word = str(word)
         match = next(
             (r for r in person.get(part, []) if r.get("id") == row["row_id"]), None
         )
         when = _text(moment, match.get(moment), zone) if match else DASH
-        blocking.append(f"{word} vom {when}" if match else word)
+        blocking.append(
+            text("data.blocking_at", word=word, when=when) if match else word
+        )
     return {
         "sections": sections,
         "ask_calls": ask_calls,

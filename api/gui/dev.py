@@ -20,6 +20,7 @@ from api.db import SessionLocal
 from api.gui.language import use_language
 from api.gui.router import _form, _page_response, _require_htmx, templates
 from api.gui.session import require_gui_session
+from api.gui.text import say as put_into_words
 from api.schemas.calls import CallEnded
 from sim.session import SimCall, Turn, resolve_tenant
 
@@ -31,8 +32,8 @@ router = APIRouter(
 )
 logger = get_logger("api.gui.dev")
 
-TURN_FAILED = "Der Zug ist fehlgeschlagen, der Anruf wurde beendet. Bitte einen neuen Anruf starten."
-NO_CALL = "Dieser Anruf ist nicht mehr offen. Bitte einen neuen Anruf starten."
+TURN_FAILED = put_into_words("dev.turn_failed")
+NO_CALL = put_into_words("dev.no_call")
 
 
 @dataclass

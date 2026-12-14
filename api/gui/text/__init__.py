@@ -9,9 +9,47 @@ German); a key missing in English shows German, a key missing in German fails
 from __future__ import annotations
 
 from api.core.i18n import Catalog
-from api.gui.text import shell
+from api.gui.text import (
+    access,
+    board,
+    calls,
+    data,
+    delivery,
+    dev,
+    devices,
+    figures,
+    hours,
+    js,
+    kopf,
+    menu,
+    orders,
+    plan,
+    reserv,
+    settings,
+    shell,
+    team,
+)
 
-PARTS = (shell,)
+PARTS = (
+    access,
+    board,
+    calls,
+    data,
+    delivery,
+    dev,
+    devices,
+    figures,
+    hours,
+    js,
+    kopf,
+    menu,
+    orders,
+    plan,
+    reserv,
+    settings,
+    shell,
+    team,
+)
 
 DE: dict[str, str] = {}
 EN: dict[str, str] = {}
@@ -26,3 +64,9 @@ CATALOG = Catalog(DE, EN)
 t = CATALOG.t
 say = CATALOG.say
 text = CATALOG.text
+
+
+def prefixed(prefix: str) -> dict[str, str]:
+    """The texts of one key prefix in this request's language, plain: what a
+    page hands a browser script (`<body data-texts>`)."""
+    return {key: text(key) for key in DE if key.startswith(prefix)}

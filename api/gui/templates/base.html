@@ -20,7 +20,7 @@
 <script type="module" src="/gui/static/base.js"></script>
 {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-texts="{{ texts('js.')|tojson|forceescape }}">
 <div id="verbindung" class="banner warn" hidden>
   {{ t("shell.no_connection") }}
 </div>

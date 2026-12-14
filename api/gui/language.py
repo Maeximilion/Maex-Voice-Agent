@@ -3,6 +3,7 @@ default, English as the second. The choice is a cookie holding the language
 code and nothing else; an unknown code means German (`core/i18n.py`)."""
 
 import re
+from typing import Literal, TypedDict
 
 from fastapi import Request
 
@@ -21,7 +22,15 @@ async def use_language(request: Request) -> None:
     i18n.use(request.cookies.get(cookie_name(i18n.COOKIE)))
 
 
-def cookie_args() -> dict[str, object]:
+class CookieArgs(TypedDict):
+    max_age: int
+    path: str
+    httponly: bool
+    samesite: Literal["lax"]
+    secure: bool
+
+
+def cookie_args() -> CookieArgs:
     return {
         "max_age": i18n.MAX_AGE,
         "path": "/",

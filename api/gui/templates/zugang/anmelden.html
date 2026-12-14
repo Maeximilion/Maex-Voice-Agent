@@ -4,7 +4,7 @@
    source is headline, form, points, so a phone reaches the form first; from
    900 px the form stands beside the text. #}
 {% extends "base.html" %}
-{% block title %}Anmelden{% if tenant %} &ndash; {{ tenant.name }}{% endif %}{% endblock %}
+{% block title %}{{ t("access.signin") }}{% if tenant %} &ndash; {{ tenant.name }}{% endif %}{% endblock %}
 {% block body_class %}betrieb zugang start{% endblock %}
 
 {% from "fragments/_sprache.html" import language_switch %}
@@ -13,25 +13,25 @@
   {{ language_switch(csrf_token, "/gui/anmelden") }}
   <div class="start-kopf">
     <p class="start-marke">Maex Voice Agent</p>
-    <h1>{{ tenant.name if tenant else "Betriebsansicht" }}</h1>
-    <p class="start-satz">Die KI nimmt das Telefon ab. Reservierungen, Abholung und Lieferung stehen sofort auf dem Tablet.</p>
+    <h1>{{ tenant.name if tenant else t("access.fallback_name") }}</h1>
+    <p class="start-satz">{{ t("access.tagline") }}</p>
   </div>
   <form class="card zugang-form" method="post" action="/gui/anmelden">
-    <h2>Anmelden</h2>
-    <p>Das Passwort des Betriebs, einmal je Gerät.</p>
+    <h2>{{ t("access.signin") }}</h2>
+    <p>{{ t("access.signin_intro") }}</p>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <label for="passwort">Passwort</label>
+    <label for="passwort">{{ t("access.password") }}</label>
     <div class="zugang-feld">
       <input type="password" id="passwort" name="passwort" autocomplete="current-password" required autofocus>
-      <button type="button" data-zeigen="passwort" aria-pressed="false">Anzeigen</button>
+      <button type="button" data-zeigen="passwort" data-zeigen-an="{{ t('access.hide') }}" data-zeigen-aus="{{ t('access.show') }}" aria-pressed="false">{{ t("access.show") }}</button>
     </div>
     {% if message %}<p class="badge danger" role="alert">{{ message }}</p>{% endif %}
-    <button type="submit" class="primary">Anmelden</button>
+    <button type="submit" class="primary">{{ t("access.signin") }}</button>
   </form>
   <ul class="start-punkte">
-    <li>Nichts wird gebucht, bevor der Gast Ja sagt.</li>
-    <li>Fällt etwas aus, klingelt Ihr Telefon.</li>
-    <li>Ein Tipp schaltet die KI aus.</li>
+    <li>{{ t("access.point_1") }}</li>
+    <li>{{ t("access.point_2") }}</li>
+    <li>{{ t("access.point_3") }}</li>
   </ul>
 </div>
 {% endblock %}

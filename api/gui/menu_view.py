@@ -1,5 +1,6 @@
-"""Display of the tab "Menü" (#571, plan number 9, docs/06 §4): German words,
-amounts as euros, and the three fields of the address (`q`, `hinweis`, `seite`).
+"""Display of the tab "Menü" (#571, plan number 9, docs/06 §4): the words in
+the display language, amounts as euros, and the three fields of the address
+(`q`, `hinweis`, `seite`).
 
 The dishes, the price in cents and both notes come from
 `domain/menu/listing.py`; this file decides nothing about a dish. An address
@@ -16,13 +17,15 @@ from api.config import settings
 from api.domain.menu import listing
 from api.domain.menu.sold_out import QUERY_MAX
 from api.gui.orders_view import euro
+from api.gui.text import say
+from api.gui.text import text as plain
 from api.models import Tenant
 
 PATH = "/gui/menue"
 # The value in the address -> the filter of the domain and its words.
 FILTERS = {
-    "allergene": (listing.ONLY_ALLERGENS, "Allergene fehlen"),
-    "preis": (listing.ONLY_PRICE, "Preisabweichung offen"),
+    "allergene": (listing.ONLY_ALLERGENS, say("menu.filter_allergens")),
+    "preis": (listing.ONLY_PRICE, say("menu.filter_price")),
 }
 # The digits read of a page number: far more pages than a menu has. A longer
 # number is past the end.
@@ -80,8 +83,11 @@ def page(
         ],
         "narrowed": narrowed,
         # What a search or a filter left, beside the counts of the whole menu.
-        "found": f"{shown.matching} von {shown.items} "
-        + ("Gericht" if shown.items == 1 else "Gerichten"),
+        "found": plain(
+            "menu.found_one" if shown.items == 1 else "menu.found_many",
+            matching=shown.matching,
+            items=shown.items,
+        ),
         "items": shown.items,
         "allergens_missing": shown.allergens_missing,
         "price_differences": shown.price_differences,

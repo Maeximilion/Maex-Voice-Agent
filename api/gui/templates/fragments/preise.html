@@ -6,20 +6,20 @@
 {% if price_problem %}
 <p class="empty">{{ price_problem }}</p>
 {% elif prices %}
-<h2>Preise <span class="count">{{ prices|length }}</span></h2>
+<h2>{{ t("menu.prices_title") }} <span class="count">{{ prices|length }}</span></h2>
 <ul class="cards">
   {% for p in prices %}
   <li class="card">
     <div class="res-head">
       <b><span class="nr">{{ p.number }}</span> {{ p.name }}</b>
-      <span class="badge danger">Kasse: {{ p.register }}</span>
+      <span class="badge danger">{{ t("menu.register_badge", register=p.register) }}</span>
     </div>
-    <p class="muted">Die KI nennt {{ p.price }}. Das bleibt so bis zu einer Antwort.</p>
+    <p class="muted">{{ t("menu.price_note", price=p.price) }}</p>
     <div class="cb-actions">
       <button class="primary" hx-post="/gui/preise/{{ p.id }}/{{ p.register_cents }}/uebernehmen"
-              hx-target="#preise-liste" hx-swap="innerHTML">Kassenpreis &uuml;bernehmen</button>
+              hx-target="#preise-liste" hx-swap="innerHTML">{{ t("menu.take_price") }}</button>
       <button hx-post="/gui/preise/{{ p.id }}/{{ p.register_cents }}/verwerfen"
-              hx-target="#preise-liste" hx-swap="innerHTML">Verwerfen</button>
+              hx-target="#preise-liste" hx-swap="innerHTML">{{ t("menu.discard") }}</button>
     </div>
   </li>
   {% endfor %}

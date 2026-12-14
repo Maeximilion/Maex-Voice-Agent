@@ -16,6 +16,7 @@
 // files are asked for again on every use since then (api/gui/__init__.py), so a
 // later change needs no new number.
 import { csrfToken } from "./csrf.js";
+import { tx, txCount } from "./texts.js";
 import * as G from "./raumplan-geometry.js";
 import type { Piece, Point, Room, Table, Wall, Side, LabelSize } from "./raumplan-geometry.js";
 
@@ -53,9 +54,20 @@ interface Drag {
   moved: boolean;
 }
 
+// The texts come from the page's table (texts.ts); the German here is the
+// fallback of a page without one.
 const TITLES: Record<Piece["type"], string> = { table: "Tisch", counter: "Theke", door: "Eingang", wall: "Wand", label: "Beschriftung" };
-const LABEL_TURN_TEXT: Record<string, string> = { "0": "Waagerecht", "-90": "Senkrecht, von unten zu lesen", "90": "Senkrecht, von oben zu lesen" };
-const NOT_SAVED = "Nicht gespeichert: keine Verbindung zum Server. Die Änderung bleibt auf diesem Gerät.";
+const TURN_TEXT: Record<string, [string, string]> = {
+  "0": ["js.turn_0", "Waagerecht"],
+  "-90": ["js.turn_m90", "Senkrecht, von unten zu lesen"],
+  "90": ["js.turn_90", "Senkrecht, von oben zu lesen"],
+};
+function title(type: Piece["type"]): string { return tx("js.type_" + type, TITLES[type]); }
+function turnText(angle: number): string {
+  const entry = TURN_TEXT[String(G.readableTurn(angle))];
+  return entry ? tx(entry[0], entry[1]) : "";
+}
+const NOT_SAVED_FALLBACK = "Nicht gespeichert: keine Verbindung zum Server. Die Änderung bleibt auf diesem Gerät.";
 const SIDES: readonly Side[] = ["top", "right", "bottom", "left"];
 const LABEL_SIZES: readonly LabelSize[] = ["small", "normal", "large", "xlarge"];
 
@@ -76,13 +88,13 @@ function oneOf<T extends string>(list: readonly T[], value: string): T | undefin
 }
 
 function fmt(n: number, d?: number): string {
-  return new Intl.NumberFormat("de-DE", { maximumFractionDigits: d === undefined ? 2 : d }).format(n);
+  return new Intl.NumberFormat(document.documentElement.lang === "en" ? "en-GB" : "de-DE", { maximumFractionDigits: d === undefined ? 2 : d }).format(n);
 }
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 function esc(s: string): string { return String(s).replace(/[&<>"']/g, (c) => ESCAPES[c] ?? c); }
-function plural(n: number): string { return n + " " + (n === 1 ? "Platz" : "Plätze"); }
+function plural(n: number): string { return txCount("js.seats", n, "{n} Platz", "{n} Plätze"); }
 function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
-function label(o: Piece): string { return o.type === "label" ? o.text : (o.type === "table" ? "Tisch " : "") + o.name; }
+function label(o: Piece): string { return o.type === "label" ? o.text : o.type === "table" ? tx("js.table_name", "Tisch {name}", { name: o.name }) : o.name; }
 function content(a: Pick<Area, "room" | "objects" | "links">): string {
   return JSON.stringify({ room: a.room, objects: a.objects, links: a.links });
 }
@@ -215,7 +227,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     const lost = (): void => {
       target.unacked = body;
       target.unsaved = true;
-      status(NOT_SAVED, true, true);
+      status(tx("js.not_saved", NOT_SAVED_FALLBACK), true, true);
     };
     send("PUT", "/gui/raumplan/bereiche/" + target.room.id, body)
       .then((res) => {
@@ -231,14 +243,14 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
           if (target.pending && JSON.stringify(target.pending) !== JSON.stringify(body.area)) target.again = true;
           // What was sent is stored: no step waits, the room may be read again (Codex PR #724).
           else target.pending = null;
-          if (!target.again && target === area) status("Gespeichert.");
+          if (!target.again && target === area) status(tx("js.saved", "Gespeichert."));
         } else if (res.status === 409 && data.area) {
           adopt(target, data.area);
           target.unacked = null;
           target.history = [];
           target.again = false;
           replaced = true;
-          status(say || "Ein anderes Gerät hat diesen Raum geändert.", true);
+          status(say || tx("js.other_device", "Ein anderes Gerät hat diesen Raum geändert."), true);
         } else if (res.status >= 400 && res.status < 500) {
           // Refused: back to what the server holds, the step is not kept.
           adopt(target, target.saved);
@@ -247,7 +259,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
           if (top && top === content(target)) target.history.pop();
           target.again = false;
           replaced = true;
-          status(say || "Das hat nicht geklappt, nichts gespeichert.", true);
+          status(say || tx("js.failed_not_saved", "Das hat nicht geklappt, nichts gespeichert."), true);
           // The refusal may come from a name another tablet took in another
           // room: those rooms are read again, or every retry picks it (#680).
           refreshOthers(target);
@@ -279,7 +291,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     el.textContent = text;
     el.classList.toggle("re-error", !!error);
     if (retry) {
-      const b = node("button", "re-btn", "Nochmal speichern");
+      const b = node("button", "re-btn", tx("js.retry_save", "Nochmal speichern"));
       b.type = "button";
       b.dataset.action = "retry";
       el.append(b);
@@ -333,14 +345,14 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     else if (type === "counter") o = { id, type, name: "Theke", x, y, w: 80, h: 220, angle: 0 };
     else if (type === "door") o = { id, type, name: "Eingang", side: "bottom", offset: r.w * 0.7, width: 100 };
     else o = { id, type, text: "Beschriftung", x, y, size: "normal", angle: 0 };
-    if (!G.available(o, r)) { status("Für dieses Objekt ist der Raum zu klein.", true); return; }
+    if (!G.available(o, r)) { status(tx("js.too_small", "Für dieses Objekt ist der Raum zu klein."), true); return; }
     G.fit(o, r);
     a.objects.push(o);
     selectedId = id;
     mode = "select";
     drawStart = null;
     preview = null;
-    commit(TITLES[type] + " hinzugefügt", before);
+    commit(tx("js.added", "{what} hinzugefügt", { what: title(type) }), before);
     if (type === "label") {
       const input = props.querySelector('[data-field="text"]');
       if (input instanceof HTMLInputElement) { input.focus(); input.select(); }
@@ -348,7 +360,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
   }
 
   function finishWall(from: Point, to: Point): void {
-    if (Math.hypot(to.x - from.x, to.y - from.y) < L.wallLengthMin) { status("Die Wand muss mindestens 20 cm lang sein.", true); return; }
+    if (Math.hypot(to.x - from.x, to.y - from.y) < L.wallLengthMin) { status(tx("js.wall_min", "Die Wand muss mindestens 20 cm lang sein."), true); return; }
     const a = cur();
     const before = content(a);
     const o: Wall = { id: newId(), type: "wall", name: "Wand", thickness: 20, x: 0, y: 0, length: 0, angle: 0 };
@@ -359,7 +371,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     drawStart = null;
     preview = null;
     mode = "select";
-    commit("Wand gezeichnet", before);
+    commit(tx("js.wall_drawn", "Wand gezeichnet"), before);
   }
 
   function cloneTable(): void {
@@ -372,18 +384,18 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     G.placeCopy(copy, source, a.objects, a.room);
     a.objects.push(copy);
     selectedId = copy.id;
-    commit("Tisch " + source.name + " als " + copy.name + " kopiert", before);
+    commit(tx("js.copied", "Tisch {source} als {copy} kopiert", { source: source.name, copy: copy.name }), before);
   }
 
   function remove(o: Piece): void {
     const a = cur();
-    const what = o.type === "label" ? "Beschriftung „" + o.text + "“" : TITLES[o.type] + " „" + o.name + "“";
-    if (!window.confirm(what + " entfernen?")) return;
+    const what = o.type === "label" ? tx("js.what_label", "Beschriftung „{text}“", { text: o.text }) : tx("js.what_piece", "{type} „{name}“", { type: title(o.type), name: o.name });
+    if (!window.confirm(tx("js.remove_ask", "{what} entfernen?", { what }))) return;
     const before = content(a);
     a.objects = a.objects.filter((x) => x.id !== o.id);
     a.links = a.links.filter((p) => p.indexOf(o.id) < 0);
     selectedId = "room";
-    commit(what + " entfernt", before);
+    commit(tx("js.removed", "{what} entfernt", { what }), before);
   }
 
   function undo(): void {
@@ -396,7 +408,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     mode = "select"; drawStart = null; preview = null;
     if (!find(selectedId)) selectedId = "room";
     render();
-    status("Letzte Änderung rückgängig gemacht · speichert ...");
+    status(tx("js.undone", "Letzte Änderung rückgängig gemacht · speichert ..."));
     area.pending = G.toServer(area);
     save(area);
   }
@@ -407,20 +419,20 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     const name = nameField.value.trim();
     if (!name) { nameField.focus(); return; }
     const taken = areas.some((a) => a.room.name.toLocaleLowerCase("de-DE") === name.toLocaleLowerCase("de-DE"));
-    if (taken) { status("Dieser Raumname ist schon vergeben. Bitte einen anderen Namen wählen.", true); return; }
+    if (taken) { status(tx("js.name_taken", "Dieser Raumname ist schon vergeben. Bitte einen anderen Namen wählen."), true); return; }
     const body = { name, kind: formField("areaKind").value,
       width_cm: Math.round(Number(formField("areaWidth").value) * 100),
       depth_cm: Math.round(Number(formField("areaHeight").value) * 100) };
-    status("Wird erstellt ...");
+    status(tx("js.creating", "Wird erstellt ..."));
     send("POST", "/gui/raumplan/bereiche", body).then((res) => {
       const data = record(res.data);
-      if (res.status !== 200) { status((typeof data.say === "string" && data.say) || "Das hat nicht geklappt.", true); return; }
+      if (res.status !== 200) { status((typeof data.say === "string" && data.say) || tx("js.failed", "Das hat nicht geklappt."), true); return; }
       const created = fromDoc(data.area);
       areas.push(created);
       form.hidden = true;
       activate(created);
-      status(name + " erstellt.");
-    }, () => { status("Nicht erstellt: keine Verbindung zum Server.", true); });
+      status(tx("js.created", "{name} erstellt.", { name }));
+    }, () => { status(tx("js.create_offline", "Nicht erstellt: keine Verbindung zum Server."), true); });
   }
 
   // ---- drawing ---------------------------------------------------------------
@@ -501,7 +513,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       wrap.style.setProperty("--re-thickness", Math.max(3, o.thickness * scale) + "px");
       const b = node("button", "re-wall-hit");
       b.type = "button";
-      b.setAttribute("aria-label", o.name + ", " + fmt(o.length / 100) + " Meter");
+      b.setAttribute("aria-label", tx("js.aria_meters", "{name}, {length} Meter", { name: o.name, length: fmt(o.length / 100) }));
       b.setAttribute("aria-pressed", String(active));
       b.append(node("span", "re-wall-bar"));
       wrap.append(b);
@@ -521,7 +533,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       b.type = "button";
       b.style.left = (o.side === "left" ? 64 : o.side === "right" ? -64 : 0) + "px";
       b.style.top = (o.side === "top" ? 30 : o.side === "bottom" ? -30 : 0) + "px";
-      b.setAttribute("aria-label", o.name + ", " + fmt(o.width) + " Zentimeter breit");
+      b.setAttribute("aria-label", tx("js.aria_cm", "{name}, {width} Zentimeter breit", { name: o.name, width: fmt(o.width) }));
       b.setAttribute("aria-pressed", String(active));
       wrap.append(gap, b);
       floor.append(wrap);
@@ -533,7 +545,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       const labelTurn = G.readableTurn(o.angle);
       b.style.fontSize = (G.LABEL_PX[o.size] || 20) + "px";
       b.style.setProperty("--re-label-turn", labelTurn + "deg");
-      b.setAttribute("aria-label", "Beschriftung: " + o.text);
+      b.setAttribute("aria-label", tx("js.aria_label", "Beschriftung: {text}", { text: o.text }));
       b.setAttribute("aria-pressed", String(active));
       wrap.append(b);
       floor.append(wrap);
@@ -549,7 +561,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
         e.type = "button";
         e.dataset.endpoint = String(index);
         e.dataset.id = o.id;
-        e.setAttribute("aria-label", "Wand-Endpunkt " + (index + 1));
+        e.setAttribute("aria-label", tx("js.aria_endpoint", "Wand-Endpunkt {n}", { n: index + 1 }));
         e.style.left = pt.x * scale + "px";
         e.style.top = pt.y * scale + "px";
         floor.append(e);
@@ -595,7 +607,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     (["wall", "counter", "table", "label", "door"] as const).forEach((type) => {
       area?.objects.filter((o) => o.type === type).forEach(drawObject);
     });
-    if (!area.objects.length) floor.append(node("div", "re-room-empty", r.name + " · noch leer"));
+    if (!area.objects.length) floor.append(node("div", "re-room-empty", tx("js.empty", "{name} · noch leer", { name: r.name })));
     if (preview) {
       const pv = node("div", "re-preview re-wall-object"), o = { x: 0, y: 0, length: 0, angle: 0 };
       G.wallFromPoints(o, preview.a, preview.b);
@@ -642,73 +654,73 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     if (!area) { selector.replaceChildren(); props.replaceChildren(); return; }
     const current = area;
     selector.innerHTML = '<option value="room">' + esc(current.room.name) + "</option>" + current.objects.map((o) =>
-      '<option value="' + o.id + '">' + esc(o.type === "label" ? "Text: " + o.text : label(o)) + "</option>").join("");
+      '<option value="' + o.id + '">' + esc(o.type === "label" ? tx("js.label_option", "Text: {text}", { text: o.text }) : label(o)) + "</option>").join("");
     selector.value = selectedId;
     let html = "", extra = "";
     const r = current.room, o = selected();
-    let title = r.kind === "terrace" ? "Terrasse" : "Raum";
+    let heading = r.kind === "terrace" ? tx("js.terrace", "Terrasse") : tx("js.room", "Raum");
     if (!o) {
-      html = textField("roomName", "Raumname", r.name, 30) +
-        selectField("roomKind", "Bereich", r.kind, [["inside", "Innenraum"], ["terrace", "Terrasse"]]) +
-        selectField("roomShape", "Grundform", r.shape, [["rectangle", "Rechteck"], ["square", "Quadrat"]]) +
-        numberField("roomW", "Breite (m)", r.w / 100, L.roomMin / 100, L.roomMax / 100, 0.1) +
-        numberField("roomH", "Tiefe (m)", r.h / 100, L.roomMin / 100, L.roomMax / 100, 0.1) +
-        (r.kind === "inside" ? numberField("roomThickness", "Außenwand (cm)", r.thickness, L.wallMin, L.wallMax, 1, true) : "");
-      extra = '<p class="re-meta">' + fmt(r.w * r.h / 10000) + " m² Grundfläche" + (r.shape === "square" ? " · Seitenlängen gekoppelt" : "") + "</p>";
+      html = textField("roomName", tx("js.f_room_name", "Raumname"), r.name, 30) +
+        selectField("roomKind", tx("js.f_area", "Bereich"), r.kind, [["inside", tx("js.inside", "Innenraum")], ["terrace", tx("js.terrace", "Terrasse")]]) +
+        selectField("roomShape", tx("js.f_shape", "Grundform"), r.shape, [["rectangle", tx("js.rectangle", "Rechteck")], ["square", tx("js.square", "Quadrat")]]) +
+        numberField("roomW", tx("js.f_width_m", "Breite (m)"), r.w / 100, L.roomMin / 100, L.roomMax / 100, 0.1) +
+        numberField("roomH", tx("js.f_depth_m", "Tiefe (m)"), r.h / 100, L.roomMin / 100, L.roomMax / 100, 0.1) +
+        (r.kind === "inside" ? numberField("roomThickness", tx("js.f_outer_wall", "Außenwand (cm)"), r.thickness, L.wallMin, L.wallMax, 1, true) : "");
+      extra = '<p class="re-meta">' + tx("js.floor_area", "{area} m² Grundfläche", { area: fmt(r.w * r.h / 10000) }) + (r.shape === "square" ? " · " + tx("js.coupled", "Seitenlängen gekoppelt") : "") + "</p>";
     } else {
-      title = TITLES[o.type];
-      html = o.type === "label" ? textField("text", "Text", o.text, 60) : textField("name", "Bezeichnung", o.name, 25);
+      heading = title(o.type);
+      html = o.type === "label" ? textField("text", tx("js.f_text", "Text"), o.text, 60) : textField("name", tx("js.f_name", "Bezeichnung"), o.name, 25);
       if (o.type === "table") {
-        html += '<div class="re-field re-full"><span>Sitzplätze · Einerschritte</span><div class="re-stepper">' +
-          '<button type="button" class="re-btn" data-action="minus" aria-label="Ein Sitzplatz weniger"' + (o.seats <= L.seatsMin ? " disabled" : "") + ">−</button>" +
-          '<input type="number" data-field="seats" value="' + o.seats + '" min="' + L.seatsMin + '" max="' + L.seatsMax + '" step="1" aria-label="Sitzplätze">' +
-          '<button type="button" class="re-btn" data-action="plus" aria-label="Ein Sitzplatz mehr"' + (o.seats >= L.seatsMax ? " disabled" : "") + ">+</button></div></div>";
-        html += selectField("shape", "Tischform", o.shape, [["rect", "Rechteckig"], ["round", "Rund"]]);
+        html += '<div class="re-field re-full"><span>' + tx("js.seats_title", "Sitzplätze · Einerschritte") + '</span><div class="re-stepper">' +
+          '<button type="button" class="re-btn" data-action="minus" aria-label="' + tx("js.seat_less", "Ein Sitzplatz weniger") + '"' + (o.seats <= L.seatsMin ? " disabled" : "") + ">−</button>" +
+          '<input type="number" data-field="seats" value="' + o.seats + '" min="' + L.seatsMin + '" max="' + L.seatsMax + '" step="1" aria-label="' + tx("js.seats", "Sitzplätze") + '">' +
+          '<button type="button" class="re-btn" data-action="plus" aria-label="' + tx("js.seat_more", "Ein Sitzplatz mehr") + '"' + (o.seats >= L.seatsMax ? " disabled" : "") + ">+</button></div></div>";
+        html += selectField("shape", tx("js.f_table_shape", "Tischform"), o.shape, [["rect", tx("js.rect", "Rechteckig")], ["round", tx("js.round", "Rund")]]);
         const presets = G.PRESETS[o.shape];
         const match = presets.some((p) => p[0] === o.w && p[1] === o.h);
         const choices: [string, string][] = presets.map((p) => [p[0] + "x" + p[1], o.shape === "round" ? "Ø " + p[0] + " cm" : p[0] + " × " + p[1] + " cm"]);
-        if (!match) choices.unshift(["custom", "Individuell: " + (o.shape === "round" ? "Ø " + o.w : o.w + " × " + o.h) + " cm"]);
-        html += selectField("preset", "Tischgröße", match ? o.w + "x" + o.h : "custom", choices);
-        if (G.hasEndChoice(o)) html += selectField("endSeat", "Zusatzplatz an der Stirnseite", o.endSeat || "left", [["left", "Links"], ["right", "Rechts"]]);
-        html += '<label class="re-advanced re-full"><span>Erweiterter Modus<small>Individuelle Tischmaße</small></span><input type="checkbox" role="switch" data-field="advanced"' + (ui.advanced ? " checked" : "") + "></label>";
-        if (!ui.advanced && !match) html += '<p class="re-custom-size re-full">Individuelle Maße bleiben erhalten und sind gesperrt.</p>';
+        if (!match) choices.unshift(["custom", tx("js.custom", "Individuell: {size} cm", { size: o.shape === "round" ? "Ø " + o.w : o.w + " × " + o.h })]);
+        html += selectField("preset", tx("js.f_table_size", "Tischgröße"), match ? o.w + "x" + o.h : "custom", choices);
+        if (G.hasEndChoice(o)) html += selectField("endSeat", tx("js.f_end_seat", "Zusatzplatz an der Stirnseite"), o.endSeat || "left", [["left", tx("js.left", "Links")], ["right", tx("js.right", "Rechts")]]);
+        html += '<label class="re-advanced re-full"><span>' + tx("js.advanced", "Erweiterter Modus") + '<small>' + tx("js.advanced_hint", "Individuelle Tischmaße") + '</small></span><input type="checkbox" role="switch" data-field="advanced"' + (ui.advanced ? " checked" : "") + "></label>";
+        if (!ui.advanced && !match) html += '<p class="re-custom-size re-full">' + tx("js.custom_locked", "Individuelle Maße bleiben erhalten und sind gesperrt.") + "</p>";
       }
       if (o.type === "table" || o.type === "counter") {
         const round = o.type === "table" && o.shape === "round";
         const min = o.type === "table" ? L.tableMin : L.counterMin, max = o.type === "table" ? L.tableMax : L.counterMax;
         if (o.type === "counter" || ui.advanced) {
-          html += numberField("w", round ? "Durchmesser (cm)" : "Breite (cm)", o.w, min, max, 1, round);
-          if (!round) html += numberField("h", "Tiefe (cm)", o.h, min, max, 1);
+          html += numberField("w", round ? tx("js.f_diameter", "Durchmesser (cm)") : tx("js.f_width_cm", "Breite (cm)"), o.w, min, max, 1, round);
+          if (!round) html += numberField("h", tx("js.f_depth_cm", "Tiefe (cm)"), o.h, min, max, 1);
         }
-        if (o.type === "table") html += '<div class="re-table-actions re-full">' + (!round ? '<button type="button" class="re-btn" data-action="rotate">90° drehen</button>' : "") + '<button type="button" class="re-btn" data-action="clone">Tisch kopieren</button></div>';
-        else html += '<button type="button" class="re-btn re-full" data-action="rotate">Um 90° drehen</button>';
+        if (o.type === "table") html += '<div class="re-table-actions re-full">' + (!round ? '<button type="button" class="re-btn" data-action="rotate">' + tx("js.rotate90", "90° drehen") + "</button>" : "") + '<button type="button" class="re-btn" data-action="clone">' + tx("js.clone", "Tisch kopieren") + "</button></div>";
+        else html += '<button type="button" class="re-btn re-full" data-action="rotate">' + tx("js.rotate_by90", "Um 90° drehen") + "</button>";
       }
       if (o.type === "table") {
         const partners = current.objects.filter((x): x is Table => x.type === "table" && x.id !== o.id);
-        extra = '<details class="re-combos"' + (comboOpen ? " open" : "") + '><summary>Tische kombinieren</summary><div class="re-combo-buttons">' +
+        extra = '<details class="re-combos"' + (comboOpen ? " open" : "") + '><summary>' + tx("js.combine", "Tische kombinieren") + '</summary><div class="re-combo-buttons">' +
           (partners.length ? partners.map((x) => {
             const on = current.links.some((p) => p.indexOf(x.id) >= 0 && p.indexOf(o.id) >= 0);
             return '<button class="re-btn" type="button" data-partner="' + x.id + '" aria-pressed="' + on + '">' + esc(x.name) + "</button>";
-          }).join("") : '<p class="re-meta">Noch kein anderer Tisch in diesem Raum.</p>') + "</div></details>";
+          }).join("") : '<p class="re-meta">' + tx("js.no_partner", "Noch kein anderer Tisch in diesem Raum.") + "</p>") + "</div></details>";
       }
       if (o.type === "door") {
         const horizontal = o.side === "top" || o.side === "bottom";
-        html += selectField("side", "Außenwand", o.side, [["top", "Oben"], ["right", "Rechts"], ["bottom", "Unten"], ["left", "Links"]]) +
-          numberField("doorWidth", "Breite (cm)", o.width, L.doorMin, L.doorMax, 5, true) +
-          numberField("offset", horizontal ? "Mitte ab linker Ecke (cm)" : "Mitte ab oberer Ecke (cm)", Math.round(o.offset), 0, horizontal ? r.w : r.h, 1, true);
+        html += selectField("side", tx("js.f_side", "Außenwand"), o.side, [["top", tx("js.top", "Oben")], ["right", tx("js.right", "Rechts")], ["bottom", tx("js.bottom", "Unten")], ["left", tx("js.left", "Links")]]) +
+          numberField("doorWidth", tx("js.f_width_cm", "Breite (cm)"), o.width, L.doorMin, L.doorMax, 5, true) +
+          numberField("offset", horizontal ? tx("js.f_offset_left", "Mitte ab linker Ecke (cm)") : tx("js.f_offset_top", "Mitte ab oberer Ecke (cm)"), Math.round(o.offset), 0, horizontal ? r.w : r.h, 1, true);
       }
       if (o.type === "wall") {
-        html += numberField("length", "Länge (m)", Number((o.length / 100).toFixed(2)), L.wallLengthMin / 100, Math.ceil(Math.hypot(r.w, r.h)) / 100, 0.01) +
-          numberField("thickness", "Dicke (cm)", o.thickness, L.wallMin, L.wallMax, 1) +
-          numberField("angle", "Winkel (°)", Number(o.angle.toFixed(1)), -180, 180, 0.1, true);
+        html += numberField("length", tx("js.f_length", "Länge (m)"), Number((o.length / 100).toFixed(2)), L.wallLengthMin / 100, Math.ceil(Math.hypot(r.w, r.h)) / 100, 0.01) +
+          numberField("thickness", tx("js.f_thickness", "Dicke (cm)"), o.thickness, L.wallMin, L.wallMax, 1) +
+          numberField("angle", tx("js.f_angle", "Winkel (°)"), Number(o.angle.toFixed(1)), -180, 180, 0.1, true);
       }
       if (o.type === "label") {
-        html += selectField("size", "Schriftgröße", o.size, [["small", "Klein"], ["normal", "Normal"], ["large", "Groß"], ["xlarge", "Sehr groß"]]);
-        html += '<button type="button" class="re-btn re-full" data-action="turnLabel">Drehen</button><p class="re-meta re-full">' + (LABEL_TURN_TEXT[String(G.readableTurn(o.angle))] ?? "") + "</p>";
+        html += selectField("size", tx("js.f_font_size", "Schriftgröße"), o.size, [["small", tx("js.size_small", "Klein")], ["normal", tx("js.size_normal", "Normal")], ["large", tx("js.size_large", "Groß")], ["xlarge", tx("js.size_xlarge", "Sehr groß")]]);
+        html += '<button type="button" class="re-btn re-full" data-action="turnLabel">' + tx("js.turn", "Drehen") + '</button><p class="re-meta re-full">' + turnText(o.angle) + "</p>";
       }
-      extra += '<button class="re-btn re-delete" type="button" data-action="delete">' + title + " entfernen</button>";
+      extra += '<button class="re-btn re-delete" type="button" data-action="delete">' + tx("js.remove_piece", "{title} entfernen", { title: heading }) + "</button>";
     }
-    props.innerHTML = "<h3>" + title + '</h3><div class="re-field-grid">' + html + "</div>" + extra;
+    props.innerHTML = "<h3>" + heading + '</h3><div class="re-field-grid">' + html + "</div>" + extra;
     if (focusedField) {
       const f = props.querySelector('[data-field="' + focusedField + '"]');
       if (f instanceof HTMLElement) f.focus({ preventScroll: true });
@@ -719,7 +731,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     const nav = must(root!, ".re-room-tabs", HTMLElement);
     const focusedRoom = document.activeElement instanceof HTMLElement && nav.contains(document.activeElement) ? document.activeElement.dataset.roomId : undefined;
     nav.innerHTML = areas.map((a) => {
-      const tag = a.room.kind === "terrace" && !/terrasse/i.test(a.room.name) ? '<span class="re-area-tag">Terrasse</span>' : "";
+      const tag = a.room.kind === "terrace" && !/terrasse/i.test(a.room.name) ? '<span class="re-area-tag">' + tx("js.terrace", "Terrasse") + '</span>' : "";
       return '<button class="re-btn re-room-tab" type="button" data-room-id="' + a.room.id + '"' + (a === area ? ' aria-current="page"' : "") + ">" + esc(a.room.name) + tag + "</button>";
     }).join("");
     if (focusedRoom) {
@@ -734,9 +746,9 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     if (!area) { summary.textContent = ""; total.textContent = ""; return; }
     const r = area.room, tables = area.objects.filter((o) => o.type === "table");
     const seats = tables.reduce((n, o) => n + (o.type === "table" ? o.seats : 0), 0);
-    summary.textContent = fmt(r.w / 100) + " × " + fmt(r.h / 100) + " m · " + (r.kind === "terrace" ? "Terrasse" : "Raum") + " anpassen";
-    total.textContent = r.name + " · " + tables.length + " Tische · " + plural(seats) + " · " + fmt(r.w * r.h / 10000) + " m²";
-    must(root!, ".re-hint", HTMLElement).textContent = mode === "wall" ? "Zwei Punkte setzen oder ziehen · Esc bricht ab" : "Objekte ziehen · Wände an den Endpunkten ändern · Pfeiltasten verschieben";
+    summary.textContent = tx("js.adjust", "{w} × {h} m · {kind} anpassen", { w: fmt(r.w / 100), h: fmt(r.h / 100), kind: r.kind === "terrace" ? tx("js.terrace", "Terrasse") : tx("js.room", "Raum") });
+    total.textContent = tx("js.total", "{name} · {tables} · {seats} · {area} m²", { name: r.name, tables: txCount("js.tables", tables.length, "{n} Tische", "{n} Tische"), seats: plural(seats), area: fmt(r.w * r.h / 10000) });
+    must(root!, ".re-hint", HTMLElement).textContent = mode === "wall" ? tx("js.hint_wall", "Zwei Punkte setzen oder ziehen · Esc bricht ab") : tx("js.hint_select", "Objekte ziehen · Wände an den Endpunkten ändern · Pfeiltasten verschieben");
   }
 
   function render(): void { controls(); inspector(); layout(); }
@@ -758,7 +770,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     if (!b || b.disabled) return;
     if (b.dataset.roomId) {
       const target = areas.find((a) => a.room.id === b.dataset.roomId);
-      if (target) { form.hidden = true; activate(target); status(target.room.name + " geöffnet."); }
+      if (target) { form.hidden = true; activate(target); status(tx("js.opened", "{name} geöffnet.", { name: target.room.name })); }
       return;
     }
     if (b.dataset.tool === "select" || b.dataset.tool === "wall") { mode = b.dataset.tool; drawStart = null; preview = null; controls(); renderScene(); return; }
@@ -769,12 +781,12 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       const before = content(area), id = b.dataset.partner;
       const index = area.links.findIndex((p) => p.indexOf(o.id) >= 0 && p.indexOf(id) >= 0);
       if (index < 0) area.links.push([o.id, id]); else area.links.splice(index, 1);
-      commit("Kombination angepasst", before);
+      commit(tx("js.combo_changed", "Kombination angepasst"), before);
       return;
     }
     if (action === "newRoom") { openForm(); return; }
     if (action === "cancelRoom") { form.hidden = true; return; }
-    if (action === "retry") { areas.forEach((a) => { if (a.unsaved) save(a); }); status("Speichert ..."); return; }
+    if (action === "retry") { areas.forEach((a) => { if (a.unsaved) save(a); }); status(tx("js.saving", "Speichert ...")); return; }
     if (action === "undo") { undo(); return; }
     if (action === "room") { selectedId = "room"; mode = "select"; render(); return; }
     if (action === "clone") { cloneTable(); return; }
@@ -783,7 +795,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       const turnedFrom = content(area);
       o.angle = G.nextLabelTurn(o.angle);
       G.fit(o, area.room);
-      commit("Text gedreht: " + (LABEL_TURN_TEXT[String(G.readableTurn(o.angle))] ?? ""), turnedFrom);
+      commit(tx("js.turned", "Text gedreht: {turn}", { turn: turnText(o.angle) }), turnedFrom);
       return;
     }
     if (action && o && area) {
@@ -793,10 +805,10 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       if (action === "minus" && o.type === "table") o.seats = Math.max(L.seatsMin, o.seats - 1);
       if (action === "rotate" && (o.type === "table" || o.type === "counter")) {
         o.angle = (o.angle + 90) % 360;
-        if (!G.available(o, area.room)) { o.angle = (o.angle + 270) % 360; status("Für diese Ausrichtung ist der Raum zu klein.", true); return; }
+        if (!G.available(o, area.room)) { o.angle = (o.angle + 270) % 360; status(tx("js.orientation_too_small", "Für diese Ausrichtung ist der Raum zu klein."), true); return; }
         G.fit(o, area.room);
       }
-      commit(action === "rotate" ? TITLES[o.type] + " gedreht" : "Sitzplätze: " + (o.type === "table" ? o.seats : ""), prior);
+      commit(action === "rotate" ? tx("js.rotated", "{type} gedreht", { type: title(o.type) }) : tx("js.seats_changed", "Sitzplätze: {n}", { n: o.type === "table" ? o.seats : "" }), prior);
       return;
     }
     if (floor.contains(b) && mode === "select") {
@@ -823,20 +835,20 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     if (field === "advanced" && input instanceof HTMLInputElement) {
       ui.advanced = input.checked;
       inspector();
-      status(ui.advanced ? "Individuelle Tischmaße freigeschaltet." : "Individuelle Tischmaße gesperrt.");
+      status(ui.advanced ? tx("js.advanced_on", "Individuelle Tischmaße freigeschaltet.") : tx("js.advanced_off", "Individuelle Tischmaße gesperrt."));
       return;
     }
     const a = cur();
     const before = content(a), o = selected(), r = a.room, raw = input.value, n = Number(raw);
     if (input.type === "number" && (raw.trim() === "" || !Number.isFinite(n) || !input.checkValidity())) {
       render();
-      status("Bitte einen gültigen Wert innerhalb des angezeigten Bereichs eingeben.", true);
+      status(tx("js.invalid_value", "Bitte einen gültigen Wert innerhalb des angezeigten Bereichs eingeben."), true);
       return;
     }
     if (field === "roomName") {
       const name = raw.trim().slice(0, 30);
       const taken = areas.some((x) => x !== a && x.room.name.toLocaleLowerCase("de-DE") === name.toLocaleLowerCase("de-DE"));
-      if (!name || taken) { render(); status("Bitte einen freien Raumnamen eingeben.", true); return; }
+      if (!name || taken) { render(); status(tx("js.need_room_name", "Bitte einen freien Raumnamen eingeben."), true); return; }
       r.name = name;
     } else if (field === "roomKind") r.kind = raw;
     else if (field === "roomShape") { r.shape = raw; if (raw === "square") r.h = r.w; }
@@ -847,7 +859,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       if (field === "name" && o.type !== "label") {
         const newName = raw.trim().slice(0, 25);
         const clash = o.type === "table" && allTableNames().some((x) => x !== o.name && x.toLocaleLowerCase("de-DE") === newName.toLocaleLowerCase("de-DE"));
-        if (!newName || clash) { render(); status(clash ? "Den Tischnamen " + newName + " gibt es schon. Bitte einen anderen wählen." : "Bitte einen Namen eingeben.", true); return; }
+        if (!newName || clash) { render(); status(clash ? tx("js.table_name_taken", "Den Tischnamen {name} gibt es schon. Bitte einen anderen wählen.", { name: newName }) : tx("js.need_name", "Bitte einen Namen eingeben."), true); return; }
         o.name = newName;
       }
       if (field === "text" && o.type === "label") o.text = raw.trim().slice(0, 60) || "Beschriftung";
@@ -879,12 +891,12 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       const back = JSON.parse(before) as Pick<Area, "room" | "objects" | "links">;
       a.room = back.room; a.objects = back.objects; a.links = back.links;
       render();
-      status("Raum oder Möbelmaß passt nicht: " + label(tooLarge) + " ist dafür zu groß.", true);
+      status(tx("js.too_large", "Raum oder Möbelmaß passt nicht: {what} ist dafür zu groß.", { what: label(tooLarge) }), true);
       return;
     }
     let moved = 0;
     a.objects.forEach((x) => { const old = JSON.stringify(x); G.fit(x, a.room); if (JSON.stringify(x) !== old) moved++; });
-    commit(field.indexOf("room") === 0 ? "Raum angepasst" + (moved ? " · " + moved + " Objekte an den Raum angepasst" : "") : "Eigenschaften angepasst", before);
+    commit(field.indexOf("room") === 0 ? tx("js.room_adjusted", "Raum angepasst") + (moved ? " · " + tx("js.objects_adjusted", "{n} Objekte an den Raum angepasst", { n: moved }) : "") : tx("js.props_adjusted", "Eigenschaften angepasst"), before);
   });
 
   function point(event: PointerEvent): Point {
@@ -962,17 +974,17 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
     if (event.type === "pointercancel") {
       cancelDrag(d);
       render();
-      status("Bewegung abgebrochen.");
+      status(tx("js.move_cancelled", "Bewegung abgebrochen."));
       return;
     }
     if (d.type === "draw") {
       const p = point(event), moved = Math.hypot(event.clientX - d.startScreen.x, event.clientY - d.startScreen.y) > 4;
       if (moved || d.wasStarted) finishWall(d.start, p);
-      else { preview = { a: d.start, b: d.start }; renderScene(); status("Jetzt den zweiten Wandpunkt setzen."); }
+      else { preview = { a: d.start, b: d.start }; renderScene(); status(tx("js.second_point", "Jetzt den zweiten Wandpunkt setzen.")); }
       return;
     }
     const shown = find(d.id) || d.original;
-    if (d.moved && shown) commit(label(shown) + " verschoben", d.before);
+    if (d.moved && shown) commit(tx("js.moved", "{what} verschoben", { what: label(shown) }), d.before);
     else render();
   }
   floor.addEventListener("pointerup", endPointer);
@@ -983,7 +995,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       cancelDrag(drag);
       mode = "select";
       render();
-      status("Zeichnen oder Verschieben abgebrochen.");
+      status(tx("js.draw_cancelled", "Zeichnen oder Verschieben abgebrochen."));
       return;
     }
     const target = event.target;
@@ -1006,7 +1018,7 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       G.moveDoor(o, { x: dp.x + delta[0] * unit, y: dp.y + delta[1] * unit }, area.room, snap);
     } else { o.x += delta[0] * unit; o.y += delta[1] * unit; }
     G.fit(o, area.room);
-    commit(label(o) + " verschoben", before);
+    commit(tx("js.moved", "{what} verschoben", { what: label(o) }), before);
   });
 
   // ---- start -----------------------------------------------------------------
@@ -1017,21 +1029,21 @@ function send(method: string, url: string, body?: unknown): Promise<Reply> {
       .then((res) => {
         root!.dataset.busy = "false";
         const data = record(res.data);
-        if (res.status !== 200) { status((typeof data.say === "string" && data.say) || "Der Raumplan konnte nicht geladen werden.", true); render(); return; }
+        if (res.status !== 200) { status((typeof data.say === "string" && data.say) || tx("js.load_failed", "Der Raumplan konnte nicht geladen werden."), true); render(); return; }
         areas = Array.isArray(data.areas) ? data.areas.map((doc: unknown) => fromDoc(doc)) : [];
         const first = areas[0];
         if (!first) {
           render();
           openForm();
-          status("Noch kein Raum angelegt. Bitte zuerst einen Raum oder eine Terrasse erstellen.");
+          status(tx("js.no_room", "Noch kein Raum angelegt. Bitte zuerst einen Raum oder eine Terrasse erstellen."));
           return;
         }
         activate(first);
-        status("Raumgröße, Eingänge und Möbel sind frei anpassbar. Jede Änderung wird sofort gespeichert.");
+        status(tx("js.ready", "Raumgröße, Eingänge und Möbel sind frei anpassbar. Jede Änderung wird sofort gespeichert."));
       })
       .catch(() => {
         root!.dataset.busy = "false";
-        status("Der Raumplan konnte nicht geladen werden: keine Verbindung zum Server.", true);
+        status(tx("js.load_offline", "Der Raumplan konnte nicht geladen werden: keine Verbindung zum Server."), true);
       });
   }
 

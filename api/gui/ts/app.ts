@@ -9,6 +9,8 @@
 // Marks the file as a module, so the declaration below can extend `Window`.
 export {};
 
+import { tx } from "./texts.js";
+
 declare global {
   interface Window {
     // htmx is a classic script of its own (htmx.min.js); only what is called here.
@@ -241,7 +243,7 @@ function detail(event: Event): Record<string, unknown> {
       if (!newOrders.length) return;
       // A sheet covers the columns: say so on the sheet, a tap shows the card.
       notifySheet(
-        "Neue Bestellung · ansehen",
+        tx("js.new_order", "Neue Bestellung · ansehen"),
         '#bestellungen-liste [data-id="' + newOrders[0] + '"]'
       );
       // Eigener Ton fuer Bestellungen, dazu kurzes Blinken (docs/06 §3).
@@ -283,12 +285,12 @@ function detail(event: Event): Record<string, unknown> {
     const isComplaint = complaints.length > 0;
     if (isComplaint) {
       notifySheet(
-        "Neue Beschwerde · ansehen",
+        tx("js.new_complaint", "Neue Beschwerde · ansehen"),
         '#rueckrufe-liste [data-id="' + complaints[0] + '"]'
       );
     } else if (changed.length) {
       notifySheet(
-        "Rückruf ergänzt · ansehen",
+        tx("js.callback_added", "Rückruf ergänzt · ansehen"),
         '#rueckrufe-liste [data-id="' + changed[0] + '"]'
       );
     }
@@ -351,7 +353,7 @@ function detail(event: Event): Record<string, unknown> {
           correctionBox.querySelector(".sheet-foot") &&
           !correctionBox.querySelector(".sheet-foot .state-note");
         sheets.forEach(closeSheet);
-        if (dirty) showBoardNote(ABANDONED, "warn");
+        if (dirty) showBoardNote(abandoned(), "warn");
         hideAlert();
         if (target) target.scrollIntoView({ block: "nearest" });
       });
@@ -388,8 +390,8 @@ function detail(event: Event): Record<string, unknown> {
       document.addEventListener("click", () => { if (boardNote === note) dropBoardNote(); }, { capture: true, once: true });
     }
   }
-  const ABANDONED = "Korrektur abgebrochen, nichts gespeichert.";
-  const RELOADED = "Die Liste hat sich geändert, nichts passiert. Bitte nochmal tippen.";
+  const abandoned = (): string => tx("js.abandoned", "Korrektur abgebrochen, nichts gespeichert.");
+  const reloaded = (): string => tx("js.reloaded", "Die Liste hat sich geändert, nichts passiert. Bitte nochmal tippen.");
   // The text a cancel tap sends in its HX-Trigger: the refresh that follows
   // would remove a line inside the column. A value that is no text is not shown.
   document.body.addEventListener("order-notice", (e) => {
@@ -479,11 +481,11 @@ function detail(event: Event): Record<string, unknown> {
     text.textContent = question;
     const no = document.createElement("button");
     no.type = "button";
-    no.textContent = "Nein";
+    no.textContent = tx("js.no", "Nein");
     const yes = document.createElement("button");
     yes.type = "button";
     yes.className = "primary";
-    yes.textContent = "Ja";
+    yes.textContent = tx("js.yes", "Ja");
     // The board stays reachable by keyboard behind an overlay: make everything
     // else inert while the question stands, and keep Tab between its buttons.
     Array.from(document.body.children).forEach((el) => {
@@ -503,7 +505,7 @@ function detail(event: Event): Record<string, unknown> {
       // (confirm() used to freeze the page): htmx drops a request from a
       // detached button, so say so instead of looking as if it had worked.
       if (!elt.isConnected) {
-        showBoardNote(RELOADED, "warn");
+        showBoardNote(reloaded(), "warn");
         return;
       }
       issue(true);
@@ -521,7 +523,7 @@ function detail(event: Event): Record<string, unknown> {
     idleTimer = window.setTimeout(() => {
       const open = correctionBox && correctionBox.firstElementChild;
       closeCorrection();
-      if (open) showBoardNote(ABANDONED, "warn");
+      if (open) showBoardNote(abandoned(), "warn");
     }, IDLE_MS);
   }
   sheets.forEach((box) => {

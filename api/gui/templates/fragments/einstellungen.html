@@ -4,17 +4,17 @@
 {% from "fragments/_sprache.html" import language_switch %}
 <section class="sheet einstellungen" role="dialog" aria-labelledby="einstellungen-titel">
   <div class="sheet-head">
-    <h2 id="einstellungen-titel" tabindex="-1">Einstellungen</h2>
-    <button type="button" class="schliessen" data-schliessen>Schließen</button>
+    <h2 id="einstellungen-titel" tabindex="-1">{{ t("settings.title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("settings.close") }}</button>
   </div>
   <div class="sheet-body choices">
     {{ language_switch(csrf_token, back) }}
-    <button hx-get="/gui/teamnummer" hx-target="#einstellungen" hx-swap="innerHTML">Teamnummer für heute</button>
-    <button hx-get="/gui/tageszeiten" hx-target="#einstellungen" hx-swap="innerHTML">Öffnungszeit für einen Tag</button>
-    <a class="button" href="/gui/zeiten">Öffnungszeiten der Woche (Inhaber-PIN)</a>
-    <a class="button" href="/gui/lieferung">Lieferzonen (Inhaber-PIN)</a>
-    <a class="button" href="/gui/menue">Speisekarte</a>
-    <a class="button" href="/gui/daten">Daten und Anfragen von Gästen (Inhaber-PIN)</a>
-    <a class="button" href="/gui/geraete">Geräte (Inhaber-PIN)</a>
+    <button hx-get="/gui/teamnummer" hx-target="#einstellungen" hx-swap="innerHTML">{{ t("settings.team_number") }}</button>
+    <button hx-get="/gui/tageszeiten" hx-target="#einstellungen" hx-swap="innerHTML">{{ t("settings.day_hours") }}</button>
+    <a class="button" href="/gui/zeiten">{{ t("settings.week_hours") }}</a>
+    <a class="button" href="/gui/lieferung">{{ t("settings.zones") }}</a>
+    <a class="button" href="/gui/menue">{{ t("settings.menu") }}</a>
+    <a class="button" href="/gui/daten">{{ t("settings.data") }}</a>
+    <a class="button" href="/gui/geraete">{{ t("settings.devices") }}</a>
   </div>
 </section>

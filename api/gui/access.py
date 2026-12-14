@@ -17,6 +17,7 @@ from api.core import i18n
 from api.core import time as clock
 from api.core.auth import require_gui_proxy
 from api.core.errors import InvalidInput
+from api.core.i18n import Say
 from api.core.origin import same_origin
 from api.db import get_db
 from api.domain.access.admin import AdminRefused, close_admin, unlock_admin
@@ -40,6 +41,7 @@ from api.gui.session import (
     session_token,
     set_access_cookies,
 )
+from api.gui.text import say
 
 router = APIRouter(
     prefix="/gui",
@@ -55,13 +57,15 @@ front = APIRouter(
 )
 
 BOARD = "/gui/"
-WRONG_PASSWORD = "Das Passwort stimmt nicht."
-WAIT = "Zu viele Versuche. Bitte in {minutes} Minuten nochmal."
-DIFFERENT = "Die beiden Eingaben sind nicht gleich."
-WRONG_PIN = "Die PIN stimmt nicht. Noch {left} Versuche."
-PIN_ENDED = "Fünfmal die falsche PIN: das Gerät ist abgemeldet. Bitte mit dem Passwort anmelden."
-WRONG_ADMIN_PIN = "Die Inhaber-PIN stimmt nicht."
-NO_ADMIN_PIN = "Noch keine Inhaber-PIN. Der Betreiber setzt sie."
+WRONG_PASSWORD = say("access.wrong_password")
+DIFFERENT = say("access.different")
+PIN_ENDED = say("access.pin_ended")
+WRONG_ADMIN_PIN = say("access.wrong_admin_pin")
+NO_ADMIN_PIN = say("access.no_admin_pin")
+
+
+def _wait(minutes: int) -> Say:
+    return say("access.wait", minutes=minutes)
 
 
 def _checked(request: Request, form: dict[str, str]) -> None:
@@ -100,7 +104,7 @@ def front_page() -> Response:
 
 
 def _sign_in_page(
-    request: Request, db: Session, message: str = "", status_code: int = 200
+    request: Request, db: Session, message: str | Say = "", status_code: int = 200
 ) -> Response:
     """The front page: the restaurant's name, the product in a few words and
     the sign-in. The name is all it reads; anyone may open this page."""
@@ -128,7 +132,7 @@ def sign_in_post(
     _checked(request, form)
     tenant_id = stack_tenant_id(db)
     if tenant_id is None:
-        return _sign_in_page(request, db, NO_TENANT, 503)
+        return _sign_in_page(request, db, str(NO_TENANT), 503)
     try:
         signed = sign_in(
             db,
@@ -141,9 +145,7 @@ def sign_in_post(
         )
     except SignInRefused as refused:
         message = (
-            WAIT.format(minutes=refused.wait_minutes)
-            if refused.wait_minutes
-            else WRONG_PASSWORD
+            _wait(refused.wait_minutes) if refused.wait_minutes else WRONG_PASSWORD
         )
         return _sign_in_page(request, db, message, 401)
     response = RedirectResponse(BOARD, status_code=303)
@@ -180,7 +182,7 @@ def setup_post(
     tenant_id = stack_tenant_id(db)
     try:
         if tenant_id is None:
-            raise InvalidInput("no tenant", say=NO_TENANT)
+            raise InvalidInput("no tenant", say=str(NO_TENANT))
         signed = use_link(
             db,
             tenant_id,
@@ -235,7 +237,7 @@ def unlock_post(
     return _page_response(
         request,
         "zugang/entsperren.html",
-        {"message": WRONG_PIN.format(left=left)},
+        {"message": say("access.wrong_pin", left=left)},
         401,
     )
 
@@ -281,7 +283,7 @@ def owner_post(
         message = (
             NO_ADMIN_PIN
             if refused.missing
-            else WAIT.format(minutes=refused.wait_minutes)
+            else _wait(refused.wait_minutes)
             if refused.wait_minutes
             else WRONG_ADMIN_PIN
         )

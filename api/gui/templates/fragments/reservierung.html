@@ -7,30 +7,30 @@
    refusal keeps what was typed; the answer stands above the buttons. #}
 <section class="sheet reservierung" role="dialog" aria-labelledby="reservierung-titel">
   <div class="sheet-head">
-    <h2 id="reservierung-titel" tabindex="-1">Reservierung eintragen</h2>
-    <button type="button" class="schliessen" data-schliessen>Schließen</button>
+    <h2 id="reservierung-titel" tabindex="-1">{{ t("reserv.title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("reserv.close") }}</button>
   </div>
   {% if draft %}
   <div class="sheet-body">
     <dl class="entry-summary">
-      <dt>Wann</dt><dd>{{ when }}</dd>
-      <dt>Personen</dt><dd>{{ draft.party_size }} {{ "Person" if draft.party_size == 1 else "Personen" }}</dd>
-      <dt>Name</dt><dd>{{ draft.guest_name }}</dd>
-      {% if draft.phone %}<dt>Telefon</dt><dd>{{ draft.phone }}</dd>{% endif %}
-      {% if draft.note %}<dt>Hinweis</dt><dd>{{ draft.note }}</dd>{% endif %}
-      <dt>Tisch</dt><dd>{% if draft.tables %}Tisch {{ draft.tables|join(" + ") }}{% else %}Ohne Tisch{% endif %}</dd>
+      <dt>{{ t("reserv.when") }}</dt><dd>{{ when }}</dd>
+      <dt>{{ t("reserv.persons") }}</dt><dd>{{ t("reserv.person_one" if draft.party_size == 1 else "reserv.person_many", n=draft.party_size) }}</dd>
+      <dt>{{ t("reserv.name") }}</dt><dd>{{ draft.guest_name }}</dd>
+      {% if draft.phone %}<dt>{{ t("reserv.phone") }}</dt><dd>{{ draft.phone }}</dd>{% endif %}
+      {% if draft.note %}<dt>{{ t("reserv.note") }}</dt><dd>{{ draft.note }}</dd>{% endif %}
+      <dt>{{ t("reserv.table") }}</dt><dd>{% if draft.tables %}{{ t("reserv.table_named", names=draft.tables|join(" + ")) }}{% else %}{{ t("reserv.no_table") }}{% endif %}</dd>
     </dl>
     <p class="badge {{ 'warn' if draft.window_full else 'ok' }}">{{ load }}</p>
-    {% if draft.off_hours %}<p class="badge warn">Zu dieser Zeit ist laut Öffnungszeiten geschlossen.</p>{% endif %}
+    {% if draft.off_hours %}<p class="badge warn">{{ t("reserv.closed_badge") }}</p>{% endif %}
     <div class="sheet-foot">
       {% if message %}<p class="badge danger">{{ message }}</p>{% endif %}
       {% if not blocked %}
       <form hx-post="/gui/reservierung/{{ draft.reservation_id }}/eintragen" hx-target="#reservierung" hx-swap="innerHTML"
-            {% if draft.off_hours %}hx-confirm="Laut Öffnungszeiten ist zu dieser Zeit geschlossen. Trotzdem eintragen?"{% elif draft.needs_override %}hx-confirm="Laut Reservierungen ist dafür kein Platz frei. Trotzdem eintragen?"{% endif %}>
+            {% if draft.off_hours %}hx-confirm="{{ t('reserv.confirm_closed') }}"{% elif draft.needs_override %}hx-confirm="{{ t('reserv.confirm_full') }}"{% endif %}>
         {# Each word only for what the summary asked (#819). #}
         {% if draft.window_full %}<input type="hidden" name="trotzdem" value="1">{% endif %}
         {% if draft.off_hours %}<input type="hidden" name="geschlossen" value="1">{% endif %}
-        <button type="submit" class="primary">{{ "Trotzdem eintragen" if draft.needs_override else "Eintragen" }}</button>
+        <button type="submit" class="primary">{{ t("reserv.enter_anyway" if draft.needs_override else "reserv.enter") }}</button>
       </form>
       {% endif %}
     </div>
@@ -39,21 +39,21 @@
   <form class="sheet-body" novalidate hx-post="/gui/reservierung" hx-target="#reservierung" hx-swap="innerHTML">
     <input type="hidden" name="schluessel" value="{{ values.schluessel }}">
     <div class="entry-fields">
-      <label for="res-datum">Datum</label>
+      <label for="res-datum">{{ t("reserv.date") }}</label>
       <input type="date" id="res-datum" name="datum" value="{{ values.datum }}" required>
-      <label for="res-uhrzeit">Uhrzeit</label>
+      <label for="res-uhrzeit">{{ t("reserv.time") }}</label>
       <input type="time" id="res-uhrzeit" name="uhrzeit" value="{{ values.uhrzeit }}" step="900" required>
-      <label for="res-personen">Personen</label>
+      <label for="res-personen">{{ t("reserv.persons") }}</label>
       <input type="number" id="res-personen" name="personen" inputmode="numeric" min="1" value="{{ values.personen }}" required>
-      <label for="res-name">Name</label>
+      <label for="res-name">{{ t("reserv.name") }}</label>
       <input type="text" id="res-name" name="name" maxlength="200" value="{{ values.name }}" required>
-      <label for="res-telefon">Telefon</label>
-      <input type="tel" id="res-telefon" name="telefon" maxlength="40" value="{{ values.telefon }}" placeholder="freiwillig">
-      <label for="res-hinweis">Hinweis</label>
+      <label for="res-telefon">{{ t("reserv.phone") }}</label>
+      <input type="tel" id="res-telefon" name="telefon" maxlength="40" value="{{ values.telefon }}" placeholder="{{ t('reserv.optional') }}">
+      <label for="res-hinweis">{{ t("reserv.note") }}</label>
       <input type="text" id="res-hinweis" name="hinweis" maxlength="500" value="{{ values.hinweis }}">
-      <label for="res-tisch">Tisch</label>
+      <label for="res-tisch">{{ t("reserv.table") }}</label>
       <select id="res-tisch" name="tisch">
-        <option value="">Ohne Tisch</option>
+        <option value="">{{ t("reserv.no_table") }}</option>
         {% for value, label in choices %}
         <option value="{{ value }}"{% if values.tisch == value %} selected{% endif %}>{{ label }}</option>
         {% endfor %}
@@ -61,7 +61,7 @@
     </div>
     <div class="sheet-foot">
       {% if message %}<p class="badge danger">{{ message }}</p>{% endif %}
-      <button type="submit" class="primary">Weiter</button>
+      <button type="submit" class="primary">{{ t("reserv.next") }}</button>
     </div>
   </form>
   {% endif %}
