@@ -4,7 +4,7 @@
    One sentence for every refusal, whatever was wrong. The layout is the front
    page's of a customer's site (`.start`, api/gui/static/app.css). #}
 {% extends "base.html" %}
-{% block title %}Sign in{% endblock %}
+{% block title %}{{ t("shell.login_title") }}{% endblock %}
 {% block body_class %}zugang start{% endblock %}
 {% block scripts %}<script type="module" src="/static/passkey.js"></script>{% endblock %}
 
@@ -12,26 +12,26 @@
 <div class="start-seite">
   <div class="start-kopf">
     <p class="start-marke">Maex Operator</p>
-    <h1>Every customer at a glance.</h1>
-    <p class="start-satz">For the operator only. Password and a second factor, always.</p>
+    <h1>{{ t("shell.login_h1") }}</h1>
+    <p class="start-satz">{{ t("shell.login_lead") }}</p>
   </div>
   <form class="card zugang-form" method="post" action="/login">
-    <h2>Sign in</h2>
+    <h2>{{ t("shell.login_title") }}</h2>
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="passkey">
-    <label for="name">Name</label>
+    <label for="name">{{ t("shell.name") }}</label>
     <input id="name" name="name" autocomplete="username" autocapitalize="none" required autofocus>
-    <label for="password">Password</label>
+    <label for="password">{{ t("shell.password") }}</label>
     <div class="zugang-feld">
       <input type="password" id="password" name="password" autocomplete="current-password" required>
-      <button type="button" data-zeigen="password" data-zeigen-an="Hide" data-zeigen-aus="Show" aria-pressed="false">Show</button>
+      <button type="button" data-zeigen="password" data-zeigen-an="{{ t('shell.hide') }}" data-zeigen-aus="{{ t('shell.show') }}" aria-pressed="false">{{ t("shell.show") }}</button>
     </div>
     {% if message %}<p class="badge danger" role="alert">{{ message }}</p>{% endif %}
-    <button type="button" class="primary" hidden data-passkey="get" data-passkey-options="/login/passkey/options">Sign in with a passkey</button>
-    <p class="badge danger" role="alert" hidden data-passkey-message>The passkey was not used. Try again, or sign in with a code.</p>
-    <label for="code">Or a code from the authenticator app, or a recovery code</label>
+    <button type="button" class="primary" hidden data-passkey="get" data-passkey-options="/login/passkey/options">{{ t("shell.login_passkey") }}</button>
+    <p class="badge danger" role="alert" hidden data-passkey-message>{{ t("shell.login_passkey_failed") }}</p>
+    <label for="code">{{ t("shell.login_code") }}</label>
     <input id="code" name="code" autocomplete="one-time-code" inputmode="text">
-    <button type="submit">Sign in with the code</button>
+    <button type="submit">{{ t("shell.login_with_code") }}</button>
   </form>
 </div>
 {% endblock %}

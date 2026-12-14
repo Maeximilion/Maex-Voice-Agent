@@ -188,7 +188,7 @@ def test_a_set_edited_after_the_check_is_not_imported(
     switched = _post(client, "import", apply_price_changes="on", **fields)
 
     assert edited.status_code == 409 and switched.status_code == 409
-    assert web.MENU_CHANGED in edited.text
+    assert str(web.MENU_CHANGED) in edited.text
     assert len(stack) == 1
 
 

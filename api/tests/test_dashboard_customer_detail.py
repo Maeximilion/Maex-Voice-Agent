@@ -868,7 +868,10 @@ def test_bad_input_goes_back_to_the_page_and_asks_nobody(
     assert answer.status_code == 303
     assert answer.headers["location"] == "/customers/alpha?note=reason-needed"
     assert seen == [] and _reads(sessions) == []
-    assert web.NOTES["reason-needed"][1] in client.get(answer.headers["location"]).text
+    assert (
+        str(web.NOTES["reason-needed"][1])
+        in client.get(answer.headers["location"]).text
+    )
 
 
 def test_a_note_the_page_does_not_know_shows_nothing(
@@ -892,7 +895,7 @@ def test_another_pages_note_is_not_said_here(
 
     text = client.get("/customers/alpha?note=totp-removed").text
 
-    assert web.NOTES["totp-removed"][1] not in text
+    assert str(web.NOTES["totp-removed"][1]) not in text
     assert "banner danger" not in text and "banner ok" not in text
 
 

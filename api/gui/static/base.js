@@ -156,8 +156,8 @@ document.addEventListener("click", (event) => {
     }
 });
 // "Anzeigen" beside a password field shows what was typed and hides it again
-// (#571): `data-zeigen` names the field's id. The operator dashboard, which is
-// English, names its two labels in `data-zeigen-an` and `data-zeigen-aus`.
+// (#571): `data-zeigen` names the field's id. The operator dashboard, which
+// shows either language, names its two labels in `data-zeigen-an` and `data-zeigen-aus`.
 document.addEventListener("click", (event) => {
     if (!(event.target instanceof Element))
         return;
