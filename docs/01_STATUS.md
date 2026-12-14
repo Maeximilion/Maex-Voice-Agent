@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.72
+> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.73
 
 ---
 
@@ -173,6 +173,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.3.73 · 14.12.2026:** #1271 the tools prompt says what a null close means; the pickup close case tells services apart
 - **v3.3.72 · 14.12.2026:** #1273 the monitor's pass apart from its heartbeat, /health schema_behind, a missed leg waits for the call's card
 - **v3.3.71 · 14.12.2026:** #1272 spoken numbers in the alias check, review ticks bound to the shown price and dish, an alias that asks stays its own position
 - **v3.3.70 · 13.12.2026:** Migration 050: indexes on audit_log.entity_id, orders.call_id and calls (tenant_id, external_session_id) for per-call lookups (#1266 item 13)
