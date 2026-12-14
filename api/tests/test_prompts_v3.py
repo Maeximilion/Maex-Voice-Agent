@@ -14,7 +14,8 @@ from api.agent.prompt import PROMPT_VERSION
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SYSTEM_PROMPT = REPO_ROOT / "prompts" / "system_v3.md"
 TOOL_DESCRIPTIONS = REPO_ROOT / "prompts" / "tools_v3.md"
-TOKEN_BUDGET = 800
+# docs/05 §5: 800 until the call rules of 14.12.2026.
+TOKEN_BUDGET = 860
 
 
 def _approx_tokens(text: str) -> int:

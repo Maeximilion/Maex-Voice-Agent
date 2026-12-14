@@ -76,6 +76,15 @@ GREETING = (
     "Ich kann einen Tisch für Sie reservieren oder eine Bestellung zum Abholen oder Liefern aufnehmen."
 )
 SAY_ASK_AGAIN = "Was soll ich ändern?"
+# A named person is never put through (prompts/system_v3.md), "Die ist"
+# for a woman.
+SAY_PERSON_AWAY = (
+    "{} ist gerade leider nicht erreichbar. "
+    "Kann ich etwas ausrichten oder Ihnen weiterhelfen?"
+)
+# The prompt's question when the core refused `decline_call`.
+SAY_WHAT_ABOUT = "Worum geht es Ihnen genau?"
+SUMMARY_PERSON = "Gast wollte eine bestimmte Person sprechen, bittet um Rückruf."
 SAY_HANDOVER = "Ich gebe an das Team weiter."
 # After a number the core did not take. Why it did not is not known here, the
 # most likely reason is named.
@@ -188,6 +197,18 @@ _HOUSE_AGAIN = re.compile(r"\bnein\W+(\d+\s?[a-z]?)\b")
 _CITY = re.compile(r"\b(?:in|nach)\s+([A-ZÄÖÜ][\wäöüß-]+)")
 # An objection to recognition goes to the team, by the prompt's rule.
 _OBJECTION = re.compile(r"widersprech|widerspruch|wiedererkannt", re.IGNORECASE)
+# A sales caller and a named person, as the prompt tells a model to hear them
+# (Maxi, 14.12.2026). The stand-in's own words, no rule of the core.
+_SALES = re.compile(
+    r"wir bieten ihnen|ihnen \w+ anbieten|angebot für ihr restaurant", re.IGNORECASE
+)
+# Only the person right before a word of reaching them, or "ist der Chef
+# da": a name for a table says "Frau Müller" too.
+_NAMED_PERSON = re.compile(
+    r"\b(?:[Hh]errn?|(?P<woman>[Ff]rau)) [A-ZÄÖÜ]\w+ (?:sprechen|erreichen)\b"
+    r"|\b[Ii]st (?:der|die) (?:[Cc]hef|(?P<boss>[Cc]hefin)) (?:da|im [Hh]aus)\b"
+)
+_MESSAGE = re.compile(r"ausrichten|zur(?:ü|ue)ckrufen", re.IGNORECASE)
 # "Bis wann haben Sie offen?", "Bis wann kann ich bestellen?": answered from
 # the close of the service asked for, as `prompts/tools_v3.md` tells a model
 # (#1271). "Bis wann ist das fertig?" asks a wait, no close.
@@ -266,6 +287,8 @@ class ScriptedLLM:
         self._price_for: str | None = None
         # The service a close question asked about, until the status answers.
         self._close_for: str | None = None
+        # The guest asked for a named person: a message becomes a callback.
+        self._person_asked = False
 
     def next_turn(
         self,
@@ -305,6 +328,25 @@ class ScriptedLLM:
             return LLMTurn(
                 tool_call=ToolCall("transfer_to_team", {"reason": "out_of_scope"})
             )
+        if state.get("stage") != "readback_pending" and _SALES.search(text):
+            return LLMTurn(tool_call=ToolCall("decline_call", {}))
+        phone = state.get("slots", {}).get("phone")
+        person_asked, self._person_asked = self._person_asked, False
+        if person_asked and _MESSAGE.search(text) and phone:
+            return LLMTurn(
+                tool_call=ToolCall(
+                    "create_callback",
+                    {
+                        "phone": phone,
+                        "reason": "human_requested",
+                        "summary": SUMMARY_PERSON,
+                    },
+                )
+            )
+        if away := _NAMED_PERSON.search(text):
+            self._person_asked = True
+            woman = away.group("woman") or away.group("boss")
+            return LLMTurn(say=SAY_PERSON_AWAY.format("Die" if woman else "Der"))
         # A read-back waits for its yes first.
         price = (
             None
@@ -603,6 +645,9 @@ class ScriptedLLM:
             # The core wants the draft, not a question (`guards.late_read_back`);
             # handing over on it, as on any unknown refusal, would lose the call.
             return self._pickup.draft_now(slots)
+        if name == "decline_call":
+            # Refused by the core: a guest's business stands in the call.
+            return LLMTurn(say=SAY_WHAT_ABOUT)
         if not result.get("ok"):
             if self._pickup is not None:
                 # The tool's sentence offers pickup, or asks for one more dish.

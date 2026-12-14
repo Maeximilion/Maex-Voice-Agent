@@ -411,12 +411,13 @@ def test_the_notes_prompt_names_no_allergen_lookup():
 
 
 def test_the_notes_system_prompt_keeps_its_budget():
-    """The 800 of docs/05 §5 for the system prompt alone, next to the budget
-    of the core's whole request (`test_agent_prompt.py`)."""
+    """The 860 of docs/05 §5 (800 until the call rules of 14.12.2026) for the
+    system prompt alone, next to the budget of the core's whole request
+    (`test_agent_prompt.py`)."""
     alone = len(prompt.build_system_prompt()) / 4
     sent = len(prompt.build_system_prompt(tools=True)) / 4
 
-    assert alone < 800, f"~{alone} tokens"
+    assert alone < 860, f"~{alone} tokens"
     assert sent < CORE_TOKEN_BUDGET
 
 

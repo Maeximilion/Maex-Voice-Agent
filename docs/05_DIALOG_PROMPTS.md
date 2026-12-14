@@ -23,6 +23,8 @@ Sag im ersten Satz, dass du ein KI-Assistent bist.
 - Bei mehreren Treffern fragst du nach. Du wählst nie selbst aus.
 - Lies die Bestellung am Ende vor und hol ein klares Ja, bevor du confirm aufrufst.
 - Bei Beschwerde, Wunsch nach einem Menschen oder Storno: sofort transfer_to_team.
+- Eine bestimmte Person (Name, Chef) verbindest du nicht: sie ist nicht erreichbar, eine Nachricht wird ein Rückruf.
+- Wer dem Restaurant etwas verkaufen will: decline_call. Unsicher: frag, worum es geht.
 - Erfinde nichts. Wenn ein Tool nichts liefert, sag das und biete einen Rückruf an.
 
 # Ablauf
@@ -134,6 +136,34 @@ sofort → transfer_to_team
 ```
 Exception (#678): a plain cancel ("Oh, so lange? Dann stornieren Sie das bitte.") while an order read back waits for its yes drops that draft with a fixed sentence and no team, since nothing was booked (`escalation.only_cancels`). A cancel with anything more (a "nicht", a question, one line, a table, an earlier order) goes to the team as above. A plain decline without a cancel word ("Nein danke, dann lasse ich es", "Vergessen Sie es, tschüss", "Dann doch nicht") does the same, but only when the read-back was the last thing the guest heard (Maxi, 24.11.2026, #977, `escalation.only_declines`): to "Noch etwas?" or an allergy question the same words answer that question. Two forms count, each with its own closed list of words that may stand next to it: "lassen" or "vergessen" with the whole order ("es", "das", "die Bestellung"; "Lassen Sie, äh ..." is a correction cut off by a pause), and "dann doch nicht", "dann eben nicht" or "dann lieber nicht" with nothing but a no, a thanks or a goodbye (not "bis dann", not "bitte", not "äh"). The only question it may hold is disbelief at the time ("Oh, so lange?"); "Dauert das lange? Dann lasse ich es" asks first. A bare "Nein" may say the read-back is wrong and stays the model's; an assent ("Ja, lass machen"), a dish or a kind of order ("Nein, doch nicht Lieferung, Abholung"), a time turned round ("Doch nicht so lange, alles klar") or "Lassen Sie es so" keeps the order too, as does a question, also one whose mark the speech engine lost ("Lasse ich es dann").
 Kein Beschwichtigen, kein Ausfragen, keine Zusagen. Der Agent nimmt auf und gibt ab.
+
+**A wish for a human, a named person, a sales caller (Maxi, 14.12.2026, G1).** Three rules, kept simple: no word lists of their own, the model asks back when it is unsure, and how a real model tells the last two apart goes on the measurement list of #1119.
+```text
+wish for a human ("mit einem Mitarbeiter sprechen", a yes to the team offer, the model's transfer_to_team with human_requested)
+   → to the team at once, as before (rule 5 and the outage paths unchanged)
+   → the sentence says that nobody may pick up at busy times (§6), and promises
+     a callback only where a number is known (caller id or one said in the call)
+a named person ("Kann ich Herrn Müller sprechen?", "Ist der Chef da?")
+   → no transfer: the model says the person is not reachable and offers to pass
+     something on or to help (prompt rule, the sentence of §6)
+   → a message: create_callback (human_requested), the existing callback path;
+     without a number the model asks for one, the core never puts it through
+     (`loop._callback_without_number`)
+   → a wish for any human after that: the rule above
+a sales caller (someone offering the restaurant a product or service)
+   → the model calls decline_call (no args), a step of the core, no tool of dispatch
+   → the core says the sentence of §6, the call ends, no card, no team;
+     the call list shows the intent "Werbeanruf" (intent `sales`, migration 051)
+     and the call counts as completed, not as missed
+   → refused once the call shows a guest's business (`loop._serves_a_guest`):
+     any stage past the start (a draft, also one a correction took back in the
+     same answer, a booking, a card), an order or a booked one, a table read
+     back, a dish named, a table's day or party size, a table wish heard in the
+     guest's words; the model gets the refusal and asks what the call is about
+```
+"Nicht erreichbar", not "nicht da": the sentence is true whoever is in the restaurant. The prompt gives "Der ist"; whether a real model says "Die ist" for a woman is measured on #1119 (the stand-in model does). The core adds no words of its own for a named person or a sales offer: the model decides. The trigger words of §4 still come first, so a sentence that holds one ("Kann ich Ihren Kollegen sprechen, Herrn Weber?", "Ich würde gern jemanden sprechen, der für den Einkauf zuständig ist") goes to the team as a wish for a human, as before. A guest who wants a table, an order, a complaint or information is never turned away by the model's step alone; the core's refusal covers what the call shows (`loop._serves_a_guest`), not a heard order wish, since a supplier's "wir liefern" reads as a delivery. The sentence is said to the end: what the guest says into it makes no turn, so a wrong decline is not undone in the call (a limit to measure on #1119).
+
+The callback promise of the human-wish sentence holds as far as the line's report holds it: a team leg nobody answers writes a card under the number the guest named, else the caller id (`callbacks.team_missed`), and the line then says "Ich habe Ihre Nummer notiert" (`handler.ANNOUNCEMENTS`, `missed_noted`). If that card cannot be written (the database down), the line says to call again instead (`missed_later`), as for every handover. The promise also fails, as every handover's card does, when the caller hangs up within the first seconds of the team ringing (below `voice_left_min_ring_seconds`, no report), when `voice` restarts during the ring while a number said in the call (caller id withheld) is only in its memory, and when a mailbox on a listed number answers (docs/20 §5).
 
 **A complaint and the rule catalogue (D19, T-10.11).** With an empty catalogue, which is the state today, a complaint goes the way above and nothing else happens. A rule is a row of `complaint_rules` (docs/03): the words that select it, the remedy in cents, the two sentences the guest hears.
 ```text
@@ -525,7 +555,7 @@ From 26.10. to 15.11.2026 the core read the allergy itself (`agent/allergies.py`
 ## 4. Eskalation: die Auslöser
 
 Sofort und ohne Diskussion:
-- Kunde sagt Beschwerde, Reklamation, Ärger, „will jemanden sprechen". A complaint meets the rule catalogue first (§3); with an empty catalogue, no match or any doubt it goes to the team as it always did
+- Kunde sagt Beschwerde, Reklamation, Ärger, „will jemanden sprechen". A named person ("Herrn Müller") is no trigger: the model answers it (§3). A complaint meets the rule catalogue first (§3); with an empty catalogue, no match or any doubt it goes to the team as it always did
 - Änderung oder Storno einer laufenden Bestellung
 - Große oder ungewöhnliche Bestellung (Vorschlag: über 150 € oder über 20 Positionen)
 - Catering, Feier, Sonderwunsch außerhalb der Karte
@@ -542,7 +572,7 @@ Sofort und ohne Diskussion:
 | Hebel | Wirkung |
 |---|---|
 | Menü als Index, Details per Tool | größter Hebel, spart ~90 % des Menü-Anteils |
-| System-Prompt unter 800 Tokens | wird bei jedem Zug mitgeschickt. The own core sends more than the file: system prompt, tool reference and answer format are about 2,240 estimated tokens together in a call about a table and about 2,430 in a call about an order, where the answer format also explains the cart and names the slots (07.10.2026, two formats, see below), with a budget of 2,600 for the whole message (Maxi, 06.10.2026; `agent/prompt.py` `CORE_TOKEN_BUDGET`, tested). To be shrunk with the numbers of the first eval run |
+| System-Prompt unter 860 Tokens (800 until the call rules of 14.12.2026, which added 60 to both budgets; Maxi's to confirm) | wird bei jedem Zug mitgeschickt. The own core sends more than the file: system prompt, tool reference and answer format are about 2,240 estimated tokens together in a call about a table and about 2,430 in a call about an order, where the answer format also explains the cart and names the slots (07.10.2026, two formats, see below), with a budget of 2,600 for the whole message (Maxi, 06.10.2026; 2,660 since 14.12.2026 for the named person and the sales caller; `agent/prompt.py` `CORE_TOKEN_BUDGET`, tested). To be shrunk with the numbers of the first eval run |
 | Kompakter Bestellstatus statt Gesprächsverlauf | der Verlauf wächst linear, der Status nicht |
 | Formulierungen für heikle Fälle als `say` aus dem Code | kürzere Antworten, konstante Wortwahl |
 | Prompt-Caching, falls die Plattform es kann | System-Prompt und Index werden zwischengespeichert |
@@ -914,6 +944,16 @@ On „Aufnahme stoppen" (draft), then what the guest had not answered yet:
 
 **Weiterleitung**
 > „Ich verbinde Sie mit einem Mitarbeiter, einen Moment bitte."
+
+**Wish for a human** (Maxi, 14.12.2026; `agent/loop.py` `SAY_HUMAN_WISH`, `SAY_HUMAN_WISH_NOTED`, drafts; §3): the second version where a number is known, so a team leg nobody answers leaves a card (`callbacks.team_missed`):
+> „Ich verbinde Sie mit dem Team. Wenn gerade viel los ist, kann es sein, dass niemand abnimmt."
+> „Ich verbinde Sie mit dem Team. Wenn gerade viel los ist, kann es sein, dass niemand abnimmt; dann notiere ich einen Rückruf."
+
+**A named person** (Maxi, 14.12.2026; the model's sentence from `prompts/system_v3.md`, draft; for a woman a model may say „Die ist", measured on #1119):
+> „Der ist gerade leider nicht erreichbar. Kann ich etwas ausrichten oder Ihnen weiterhelfen?"
+
+**Sales caller** (Maxi, 14.12.2026; `agent/loop.py` `SAY_NO_INTEREST`, draft): said by the core, the line hangs up after it with no second goodbye.
+> „Vielen Dank, daran haben wir kein Interesse. Auf Wiederhören."
 
 **Rückruf**
 > „Ich habe Ihr Anliegen notiert. Ein Mitarbeiter ruft Sie unter dieser Nummer zurück."

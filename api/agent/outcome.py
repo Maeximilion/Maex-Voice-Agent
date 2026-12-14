@@ -16,7 +16,7 @@ from api.core.logging import log
 from api.schemas.calls import Intent, Outcome
 
 # Everything that was neither confirmed nor handed over nor noted as a callback is
-# an abandoned call.
+# an abandoned call, but a sales call the core turned away (`call_outcome`).
 OUTCOME_BY_STAGE: dict[str, Outcome] = {
     "confirmed": "completed",
     "transferred": "transferred",
@@ -32,6 +32,9 @@ CLOSING_STAGES = frozenset({"confirmed", "transferred", "callback", "ended"})
 
 def call_outcome(state: ConversationState) -> tuple[Outcome, Intent | None]:
     outcome = OUTCOME_BY_STAGE.get(state.stage, DEFAULT_OUTCOME)
+    if state.intent == "sales":
+        # Turned away by the core (`loop.DECLINE_CALL`): handled, not missed.
+        outcome = "completed"
     intent = cast(Intent, state.intent) if state.intent in INTENTS else None
     return outcome, intent
 

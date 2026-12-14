@@ -161,6 +161,7 @@ INTENTS = {
     "info": "information",
     "complaint": "complaint",
     "unknown": "unclear",
+    "sales": "sales call",
 }
 LINE_NOTES = {"no_caller_audio": "caller not audible (no sound arrived)"}
 # The call modes of docs/02 §4, and the two steps around the emergency stop.

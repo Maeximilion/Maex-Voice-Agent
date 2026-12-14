@@ -60,6 +60,6 @@
 **Liefert:** `callback_id`, Status `open`.
 
 ## transfer_to_team
-**Wann:** sofort bei Beschwerde, Wunsch nach einem Menschen oder Storno — ohne nachzufragen.
+**Wann:** wie in den harten Regeln, ohne nachzufragen; nie für eine bestimmte Person.
 **Eingabe:** `reason` (`complaint` · `not_understood` · `human_requested` · `out_of_scope` · `cancellation`).
 **Liefert:** `transfer_to` (Durchwahl), `available`. Ist `available: false`, stattdessen `create_callback` aufrufen.

@@ -676,9 +676,23 @@ def log_refused(
     _log_call(session, call_id, tenant_id, name, 0.0, refused, seconds_left)
 
 
-# Names the core logs a refusal under that are no tool: `loop.CART` and
-# `loop.SAY` (loop imports this module, not the other way round).
-_CORE_NAMES = frozenset({"cart", "say"})
+def log_core_call(
+    session: Session,
+    call_id: uuid.UUID,
+    tenant_id: uuid.UUID,
+    name: str,
+    *,
+    seconds_left: float | None = None,
+) -> None:
+    """A step the core carried out itself, no tool of `TOOLS`
+    (`loop.DECLINE_CALL`), in `calls.tool_calls` like a tool that went
+    through."""
+    _log_call(session, call_id, tenant_id, name, 0.0, ToolResult(ok=True), seconds_left)
+
+
+# Names the core logs under that are no tool: `loop.CART`, `loop.SAY` and
+# `loop.DECLINE_CALL` (loop imports this module, not the other way round).
+_CORE_NAMES = frozenset({"cart", "say", "decline_call"})
 
 # A plain entry takes about a millisecond; the guest waits at most this past
 # the deadline for one, and a lock on the call's row costs the entry instead.

@@ -53,7 +53,7 @@ def test_tool_reference_leaves_out_what_is_not_for_the_model():
 @pytest.mark.parametrize("answers", [True, False], ids=["answers", "notes"])
 def test_what_the_core_sends_stays_inside_its_budget(answers, monkeypatch):
     """Rule 6 measured on what a model really gets on every request: system
-    prompt, tool reference and answer format. The 800 of docs/05 §5 is the
+    prompt, tool reference and answer format. The 860 of docs/05 §5 is the
     budget of `system_vN.md` alone (test_prompts_v3.py). Measured with the
     longer of the two formats, the one a call about an order gets."""
     # Both allergy lines: kitchen notes only is the production default.

@@ -7,7 +7,10 @@ from pydantic import BaseModel, Field
 
 from api.schemas.common import ToolRequest
 
-Intent = Literal["reservation", "pickup", "delivery", "info", "complaint", "unknown"]
+# `sales`: a sales caller the core turned away (`loop.DECLINE_CALL`, migration 051).
+Intent = Literal[
+    "reservation", "pickup", "delivery", "info", "complaint", "unknown", "sales"
+]
 Outcome = Literal["completed", "transferred", "callback", "abandoned", "error"]
 # What was wrong with the line of a call (`calls.line_note`, migration 036).
 # `no_caller_audio`: answered, and no audio of the caller arrived (#651).

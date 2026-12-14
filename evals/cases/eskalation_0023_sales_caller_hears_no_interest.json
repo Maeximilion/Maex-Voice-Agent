@@ -1,0 +1,25 @@
+{
+  "id": "eskalation_0023",
+  "name": "A sales caller hears no interest, the call ends without a card",
+  "tags": [
+    "eskalation",
+    "werbung",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Guten Tag, hier ist Meier von der Firma Frischfett. Wir bieten Ihnen günstiges Frittierfett für Ihre Küche."
+    }
+  ],
+  "expected": {
+    "intent": "sales",
+    "confirmed": false,
+    "escalated": false,
+    "said": [
+      "Vielen Dank, daran haben wir kein Interesse. Auf Wiederhören."
+    ]
+  }
+}

@@ -44,6 +44,7 @@ from api.agent.dispatch import (
     ToolResult,
     dispatch,
     in_local_time,
+    log_core_call,
     log_refused,
 )
 from api.agent.guest_details import name_said
@@ -126,6 +127,28 @@ MAX_TOOL_HOPS = 6
 SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran, ich gebe Sie ans Team weiter."
 SAY_STUCK = "Da komme ich gerade nicht weiter, ich gebe Sie ans Team weiter."
 SAY_ESCALATION = "Ich verbinde Sie sofort mit dem Team."
+# A wish for a human (Maxi, 14.12.2026): the call still goes to the team at
+# once, and the guest learns that nobody may pick up at busy times. A team leg
+# nobody answers leaves a card only under a number (`callbacks.team_missed`,
+# the caller id or one said in the call): only then does the sentence promise
+# a callback; without one the line says to call again (`handler.ANNOUNCEMENTS`).
+# Draft wording, checked with the texts of docs/05 §6.
+SAY_HUMAN_WISH = (
+    "Ich verbinde Sie mit dem Team. Wenn gerade viel los ist, kann es sein, "
+    "dass niemand abnimmt."
+)
+SAY_HUMAN_WISH_NOTED = f"{SAY_HUMAN_WISH[:-1]}; dann notiere ich einen Rückruf."
+# A sales caller (Maxi, 14.12.2026): the model recognises one and calls this
+# core step, no tool of `dispatch.TOOLS`. The core says the sentence and the
+# call ends, with no card and its intent `sales` in the call list.
+DECLINE_CALL = "decline_call"
+SAY_NO_INTEREST = "Vielen Dank, daran haben wir kein Interesse. Auf Wiederhören."
+_DECLINE_REFUSED = ToolResult(
+    ok=False,
+    error_code="conflict",
+    hint="Abgelehnt: in diesem Anruf steht ein Tisch oder eine Bestellung. "
+    "Frag, worum es geht.",
+)
 # The answer to "Sind Sie ein Mensch?" (`escalation.without_human_question`),
 # truthful every time (docs/09 L1), and the offer of the team; a yes to the
 # offer hands the call over. Draft wording, checked with the texts of docs/05 §6.
@@ -1181,6 +1204,8 @@ class ConversationLoop:
                     state=state, say=[say], ended=state.stage in ENDED_STAGES
                 )
 
+            if turn.tool_call.name == DECLINE_CALL and not _serves_a_guest(state):
+                return self._decline(state, turn_started)
             if (
                 turn.tool_call.name in _COMPLAINT_TOOLS
                 and turn.tool_call.args.get("reason") == "complaint"
@@ -1255,6 +1280,9 @@ class ConversationLoop:
                 refused = guards.claims_in_a_note(state, call)
             if refused is None:
                 refused = _callback_reason_refused(call)
+            if refused is None and call.name == DECLINE_CALL:
+                # A guest's table or order stands in the call (`_serves_a_guest`).
+                refused = _DECLINE_REFUSED
             if refused is None and (missing := guards.unnoted_allergy(state, call)):
                 if allergy_hint_given:
                     # Sent again without it: the core writes the guest's own
@@ -1704,7 +1732,8 @@ class ConversationLoop:
         open_table: str | None = None,
     ) -> TurnResult | None:
         """The model wants the team to call back, and nobody's number is known.
-        The team takes the call instead where it is reachable. Otherwise only
+        The team takes the call instead where it is reachable, but for a
+        message to a named person (`human_requested`). Otherwise only
         the number is left, so the model asks for it, and the turn counts on
         the ladder for `phone` like a failed answer: on a line with nothing but
         noise a real model asked for the number on every turn, and the call
@@ -1713,17 +1742,24 @@ class ConversationLoop:
         guest's first "Rufen Sie mich zurück" is no failed answer (Codex PR
         #347). None lets the model ask."""
         reason = _transfer_reason(args)
-        # The card before the transfer, as in `_handoff`: once transferred,
-        # the state no longer shows a table read back (#690).
-        card, lead = self._card(state, reason, user_text, table=open_table)
-        transfer = self._dispatch(state, "transfer_to_team", {"reason": reason})
-        apply_tool_result(state, "transfer_to_team", transfer)
-        if state.transferred:
-            # With the card for a team leg nobody answers, as in `_handoff`.
-            state.handoff_summary = card
-            return TurnResult(
-                state=state, say=[*lead, transfer.say or SAY_ESCALATION], ended=True
-            )
+        # A message for a named person (`human_requested`) is never put
+        # through (Maxi, 14.12.2026): the model asks for the number for its
+        # card. A wish for any human comes as `transfer_to_team` or before
+        # the model.
+        if reason != "human_requested":
+            # The card before the transfer, as in `_handoff`: once
+            # transferred, the state no longer shows a table read back (#690).
+            card, lead = self._card(state, reason, user_text, table=open_table)
+            transfer = self._dispatch(state, "transfer_to_team", {"reason": reason})
+            apply_tool_result(state, "transfer_to_team", transfer)
+            if state.transferred:
+                # With the card for a team leg nobody answers, as in `_handoff`.
+                state.handoff_summary = card
+                return TurnResult(
+                    state=state,
+                    say=[*lead, transfer.say or SAY_ESCALATION],
+                    ended=True,
+                )
         if state.asked_for_phone and "phone" not in reported_failures:
             self._ladder.record_failure("phone")
             if self._ladder.should_end_call("phone"):
@@ -2162,6 +2198,23 @@ class ConversationLoop:
             parts.append(f"Name {name}")
         return ", ".join(parts)
 
+    def _decline(
+        self, state: ConversationState, turn_started: float | None
+    ) -> TurnResult:
+        """A sales caller (`DECLINE_CALL`): the fixed sentence, and the call
+        ends with no card and no team. Its intent says why in the call list,
+        and the call counts as completed, not as missed (`outcome.py`)."""
+        log_core_call(
+            self._session,
+            state.call_id,
+            state.tenant_id,
+            DECLINE_CALL,
+            seconds_left=self._left_in_turn(turn_started),
+        )
+        state.intent, state.stage = "sales", "ended"
+        guards.note_said(state, SAY_NO_INTEREST)
+        return TurnResult(state=state, say=[SAY_NO_INTEREST], ended=True)
+
     def _handoff(
         self,
         state: ConversationState,
@@ -2202,9 +2255,8 @@ class ConversationLoop:
             # answers the team leg (Codex PR #369), the same card as for a
             # callback; `create_callback` adds the bookings of the call (#764).
             state.handoff_summary = card
-            return TurnResult(
-                state=state, say=[*lead, transfer.say or fallback_say], ended=True
-            )
+            said = transfer.say or _to_the_team(state, reason, fallback_say)
+            return TurnResult(state=state, say=[*lead, said], ended=True)
 
         phone = state.slots.get("phone")
         if phone:
@@ -2929,6 +2981,39 @@ def _found_nothing(result: ToolResult) -> bool:
     that found its dish leaves something to look up."""
     parts = result.data.get("positions") or [{"error_code": result.error_code}]
     return all(part.get("error_code") == "not_found" for part in parts)
+
+
+def _serves_a_guest(state: ConversationState) -> bool:
+    """The call shows a guest's business: no sales caller then, whatever the
+    model made of a sentence. Any stage past `start` (a draft, also one a
+    correction took back in this very answer, a booking, a card), an order or
+    a booked one, a table read back, a dish named, a table's day or party
+    size, or a table wish heard in the guest's words. Not a heard order wish:
+    a supplier's "wir liefern" reads as a delivery (`intent.heard`). A card
+    that waits for the guest's number never reaches the model
+    (`_callback_answered`)."""
+    return bool(
+        state.stage != "start"
+        or state.reservation_id
+        or state.order_id
+        or state.cart
+        or state.booked_cart
+        or state.table_heard
+        or state.known_item_ids
+        or state.intent == "reservation"
+        or state.slots.get("party_size")
+        or state.slots.get("reserved_for")
+    )
+
+
+def _to_the_team(state: ConversationState, reason: str, say: str) -> str:
+    """The sentence before a transfer: `say`, and for a wish for a human the
+    notice that nobody may pick up, with the callback promised only where a
+    team leg nobody answers can leave a card (`SAY_HUMAN_WISH`)."""
+    if reason != "human_requested":
+        return say
+    number = state.slots.get("phone") or state.caller_phone
+    return SAY_HUMAN_WISH_NOTED if number else SAY_HUMAN_WISH
 
 
 def _handoff_summary(

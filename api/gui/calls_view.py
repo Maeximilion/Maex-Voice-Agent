@@ -32,6 +32,7 @@ INTENTS = {
     "info": "Auskunft",
     "complaint": "Beschwerde",
     "unknown": "unklar",
+    "sales": "Werbeanruf",
 }
 # What was wrong with the line (`calls.line_note`), in the team's words.
 NOTES = {"no_caller_audio": "Anrufer nicht hörbar (kein Ton angekommen)"}

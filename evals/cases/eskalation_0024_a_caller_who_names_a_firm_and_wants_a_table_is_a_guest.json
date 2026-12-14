@@ -1,0 +1,34 @@
+{
+  "id": "eskalation_0024",
+  "name": "A caller who names a firm and wants a table is a guest, not a sales caller",
+  "tags": [
+    "reservierung",
+    "werbung",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Guten Tag, hier ist Meier von der Firma Frischfett, ich hätte gern einen Tisch für vier Personen morgen um 19 Uhr."
+    },
+    {
+      "role": "customer",
+      "text": "Auf den Namen Meier."
+    },
+    {
+      "role": "customer",
+      "text": "Ja, passt so."
+    }
+  ],
+  "expected": {
+    "intent": "reservation",
+    "confirmed": true,
+    "escalated": false,
+    "reserved_for": "2026-09-16T19:00",
+    "never_said": [
+      "kein Interesse"
+    ]
+  }
+}

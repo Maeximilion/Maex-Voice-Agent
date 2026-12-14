@@ -222,7 +222,7 @@ Ein Eintrag je Anruf. Grundlage für KPIs und Kostenkontrolle.
 | caller_id | TEXT NULL | NULL bei unterdrückter Nummer |
 | started_at / ended_at | TIMESTAMPTZ | |
 | duration_seconds | INT | |
-| intent | TEXT | `reservation` / `pickup` / `delivery` / `info` / `complaint` / `unknown` |
+| intent | TEXT | `reservation` / `pickup` / `delivery` / `info` / `complaint` / `unknown` / `sales` (a sales caller turned away, migration 051) |
 | outcome | TEXT | `completed` / `transferred` / `callback` / `abandoned` / `error`. A transferred call whose team leg nobody answered becomes `callback` once its card is written, also when that comes before the log of our leg; `error` stays, logged before or after the card (T-10.8). With no number to write a card for, that call becomes `abandoned`: it reached nobody and must not count as handed over (#655). A card of the call inserted after that (its writer held the card key past the report) lifts it to `callback` (#1287). A call still open `max_call_seconds` plus 10 minutes after `started_at` is closed as `error` by the dispatcher (`close_left_open_calls`, #545): its `voice` process ended before the line reported the end of the leg. `ended_at` is then the time of that pass, `duration_seconds` and `cost_cents` stay empty |
 | transfer_reason | TEXT NULL | the reason of `transfer_to_team` (docs/04); `outage` is a fault of ours, not a guest who was not understood (#769) |
 | line_note | TEXT NULL | what was wrong with the line of the call, a closed list (CHECK, migration 036). `no_caller_audio`: the AI answered at least a silence's length (VOICE_SILENCE_SECONDS) before the end of the call, and nothing of the caller had arrived by then, no frame or only digital zero (#651, Maxi 11.11.2026). The call ends as a silent one, without the team; the note marks it in the call list and feeds the monitor's alarm for calls in a row without audio (docs/20 §5). NULL on every other call |
@@ -676,6 +676,7 @@ Decided by Maxi on 20.10.2026 with the legal check (`docs/09_OPERATIONS_LEGAL.md
 | 048 | Table `eval_runs`, one row per eval run (docs/08 §3, T-5.1); a new table only, up changes no row; down drops it with every stored run, the JSON reports in `evals/reports/` stay |
 | 049 | Table `job_heartbeats`, the end of the dispatcher monitor's last pass, read by `/health` (repo audit of 13.12.2026, infra-1); a new table only, nothing backfilled (`/health` counts from the API's start until the first pass); down drops it |
 | 050 | Indexes `ix_audit_log_entity_id`, `ix_orders_call_id` and `ix_calls_tenant_external_session` (tenant, platform session) for per-call lookups (repo audit of 13.12.2026, #1266 item 13); plain, not concurrent, each built and dropped in a transaction of its own with a 1 s lock timeout, so the migration never holds two tables and cannot deadlock with a live call's write (deep review); a writer that holds a table longer makes it stop at 049 with the indexes built so far, and the next run builds the rest; up and down change no row |
+| 051 | `ck_calls_intent` takes `sales`: a sales caller the agent turned away with a fixed sentence (Maxi, 14.12.2026, `loop.DECLINE_CALL`); up changes no row, down moves sales calls to `unknown` before it narrows the check again |
 | planned, next free number | `eval_cases` |
 
 ### Operator database (#571, docs/23 §5)

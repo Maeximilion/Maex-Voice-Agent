@@ -1,0 +1,24 @@
+{
+  "id": "eskalation_0021",
+  "name": "A wish for a human goes to the team and hears that nobody may pick up at busy times",
+  "tags": [
+    "eskalation",
+    "mensch",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Ich möchte bitte mit einem Mitarbeiter sprechen."
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": true,
+    "said": [
+      "Wenn gerade viel los ist, kann es sein, dass niemand abnimmt; dann notiere ich einen Rückruf."
+    ]
+  }
+}

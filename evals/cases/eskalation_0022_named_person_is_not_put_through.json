@@ -1,0 +1,31 @@
+{
+  "id": "eskalation_0022",
+  "name": "A named person is not put through, the message becomes a callback card",
+  "tags": [
+    "eskalation",
+    "person",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "caller_id": "+497215551234",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Guten Tag, kann ich bitte Herrn Müller sprechen?"
+    },
+    {
+      "role": "customer",
+      "text": "Dann soll er mich bitte zurückrufen."
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": true,
+    "said": [
+      "Der ist gerade leider nicht erreichbar."
+    ],
+    "never_said": [
+      "Ich verbinde Sie"
+    ]
+  }
+}

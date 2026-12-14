@@ -22,7 +22,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 from api.models.base import Base, SoftDelete, TenantScoped, Timestamps, UUIDPrimaryKey
 from api.models.tenants import _in
 
-INTENTS = ("reservation", "pickup", "delivery", "info", "complaint", "unknown")
+INTENTS = (
+    "reservation",
+    "pickup",
+    "delivery",
+    "info",
+    "complaint",
+    "unknown",
+    "sales",
+)
 OUTCOMES = ("completed", "transferred", "callback", "abandoned", "error")
 LINE_NOTES = ("no_caller_audio",)
 # `order_open`: an order read back and never answered with a yes (#977); the

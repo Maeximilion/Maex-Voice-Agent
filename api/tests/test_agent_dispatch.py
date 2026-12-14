@@ -315,12 +315,13 @@ def test_an_unknown_tool_name_is_not_kept_in_the_call_log(session, tenant_id, ca
 
 
 def test_the_cores_own_log_names_are_kept():
-    """The core logs refusals under `loop.CART` and `loop.SAY`; dispatch keeps
-    its own copy of them, which must not drift."""
+    """The core logs refusals under `loop.CART` and `loop.SAY`, and its own
+    step `loop.DECLINE_CALL`; dispatch keeps its own copy of them, which must
+    not drift."""
     from api.agent import loop
     from api.agent.dispatch import _CORE_NAMES
 
-    assert {loop.CART, loop.SAY} == _CORE_NAMES
+    assert {loop.CART, loop.SAY, loop.DECLINE_CALL} == _CORE_NAMES
 
 
 def test_fehlendes_pflichtfeld_ist_invalid_input(session, tenant_id, call_id):

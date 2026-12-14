@@ -34,6 +34,7 @@ from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
     SAY_CALLBACK_NUMBER,
+    SAY_NO_INTEREST,
     SAY_TABLE_BOOKED,
     SUMMARY_ALLERGENS,
     SUMMARY_READBACK_UNANSWERED,
@@ -838,6 +839,34 @@ def test_hangup_comes_after_a_goodbye_said_once(session, tenant):
     assert port.says(sid)[-1].endswith(SAY_CONFIRMED)
     assert FAREWELL not in port.says(sid)
     assert [a.kind for a in port.actions[-2:]] == ["say", "hangup"]
+
+
+def test_a_sales_caller_is_turned_away_with_one_goodbye(session, tenant):
+    """Maxi, 14.12.2026: no interest, the line hangs up after the sentence,
+    with no team, no card and the call listed as a sales call."""
+    port = FakeTelephony()
+    sid = port.play(
+        {
+            "caller_id": "+497215551234",
+            "transcript": [
+                {
+                    "role": "customer",
+                    "text": "Wir bieten Ihnen günstiges Frittierfett für Ihre Küche.",
+                },
+            ],
+        },
+        handler_for(session, tenant, port),
+    )
+
+    assert not port.transfers(sid)
+    assert port.says(sid)[-1] == SAY_NO_INTEREST
+    assert FAREWELL not in port.says(sid)
+    assert port.actions[-1].kind == "hangup"
+    call = the_call(session, sid)
+    assert (call.outcome, call.intent) == ("completed", "sales")
+    assert not session.scalars(
+        select(Callback).where(Callback.call_id == call.id)
+    ).all()
 
 
 def test_every_hangup_in_the_eval_suite_follows_a_goodbye(session, tenant):

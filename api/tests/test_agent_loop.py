@@ -32,6 +32,7 @@ from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
     SAY_CALLBACK_NUMBER,
     SAY_ESCALATION,
+    SAY_HUMAN_WISH_NOTED,
     SAY_NOBODY_REACHABLE,
     SAY_NOT_A_PERSON,
     SAY_ORDER_NOT_PLACED,
@@ -1433,7 +1434,8 @@ def test_a_yes_to_the_offer_hands_the_call_to_the_team(session, state):
     result = loop.run_turn(state, "Ja, gerne.")
 
     assert result.ended is True
-    assert result.say == [SAY_ESCALATION]
+    # A wish for a human: the busy notice, with the callback under the caller id.
+    assert result.say == [SAY_HUMAN_WISH_NOTED]
     assert state.stage == "transferred"
     assert llm.calls == []
     call = session.get(Call, state.call_id)
@@ -1496,20 +1498,22 @@ def test_a_question_next_to_a_complaint_hears_the_truth_before_the_transfer(
 
 
 @pytest.mark.parametrize(
-    ("text", "reason"),
+    ("text", "reason", "said"),
     [
         (
             "Spreche ich mit einem Menschen? Ich möchte meine Reservierung stornieren.",
             "cancellation",
+            SAY_ESCALATION,
         ),
         (
             "Sind Sie ein Mensch? Ich will mit einem Menschen sprechen.",
             "human_requested",
+            SAY_HUMAN_WISH_NOTED,
         ),
     ],
 )
 def test_a_wish_next_to_the_question_still_goes_to_the_team(
-    session, state, text, reason
+    session, state, text, reason, said
 ):
     """Codex PR #372, P1: the question's own words were read as the wish to
     talk to a human and then dropped, and with them a cancellation or the
@@ -1520,7 +1524,7 @@ def test_a_wish_next_to_the_question_still_goes_to_the_team(
     result = loop.run_turn(state, text)
 
     assert result.ended is True
-    assert result.say == [SAY_NOT_A_PERSON, SAY_ESCALATION]
+    assert result.say == [SAY_NOT_A_PERSON, said]
     assert session.get(Call, state.call_id).transfer_reason == reason
 
 
