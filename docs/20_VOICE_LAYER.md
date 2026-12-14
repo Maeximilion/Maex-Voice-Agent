@@ -402,7 +402,10 @@ is rung (Maxi, 20.10.2026). The outage paths (paused, shadow, `voice` down, a fa
   row, and `end_call` keeps an outcome set before it unless it logs an error. `voice` answers
   `noted` only once the card is committed, `none` otherwise (no number, no row, an error). An
   answer later than 4 s counts as none for the caller, and the card may still be written: the
-  caller hears to call again and is called back too, never the other way round.
+  caller hears to call again and is called back too, never the other way round. The report
+  first waits for a card of the call in writing (its key, at most the 2 s statement bound of
+  `voice`, #1273), which can make it later; a wait that runs out writes no card and marks the
+  call `abandoned`, and the writer's card lifts it to `callback` once it lands (#1287).
 - A caller the AI answered then hears a sentence (docs/05 §6): that the restaurant calls back after
   `noted`, to call again after anything else. Asterisk plays it from a file `voice` renders with
   its own mouth at every start into the volume `announcements` (tmpfs, read-only for Asterisk),

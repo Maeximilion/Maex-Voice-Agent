@@ -297,3 +297,65 @@ def test_dev_and_test_run_without_a_dispatcher(heartbeat_health, monkeypatch, en
     heartbeat_health(None)
     monkeypatch.setattr(settings, "env", env)
     assert client.get("/health").status_code == 200
+
+
+def test_a_heartbeat_that_cannot_be_read_is_no_dead_database(
+    heartbeat_health, migrated_db_url, monkeypatch
+):
+    """#1273: the database answers, only the heartbeat table is missing (a late
+    migration, a restore from before 049). `database_down` would send the
+    operator to pause the AI and restore a backup."""
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(migrated_db_url)
+    with engine.begin() as connection:
+        connection.execute(text("drop table job_heartbeats"))
+    engine.dispose()
+    monkeypatch.setattr(settings, "env", "prod")
+
+    r = client.get("/health")
+
+    assert (r.status_code, r.json()["status"]) == (503, "schema_behind")
+
+
+def test_a_heartbeat_read_that_fails_otherwise_stays_database_down(
+    heartbeat_health, monkeypatch
+):
+    """#1273: only an undefined table or column means the schema is behind; a
+    timeout or a lost connection after a good `select 1` is no migration."""
+    from sqlalchemy.exc import OperationalError
+
+    from api.jobs import monitor
+
+    def timeout(*_args):
+        raise OperationalError("select", {}, Exception("statement timeout"))
+
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(monitor, "silent", timeout)
+
+    r = client.get("/health")
+
+    assert (r.status_code, r.json()["status"]) == (503, "database_down")
+
+
+def test_a_heartbeat_read_refused_by_a_grant_stays_database_down(
+    heartbeat_health, monkeypatch
+):
+    """#1287 review: a missing grant (42501) is SQLSTATE class 42 as well, but
+    no migration helps it: only 42P01 and 42703 say the schema is behind."""
+    from sqlalchemy.exc import ProgrammingError
+
+    from api.jobs import monitor
+
+    class Refused(Exception):
+        sqlstate = "42501"
+
+    def refused(*_args):
+        raise ProgrammingError("select", {}, Refused("permission denied"))
+
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(monitor, "silent", refused)
+
+    r = client.get("/health")
+
+    assert (r.status_code, r.json()["status"]) == (503, "database_down")

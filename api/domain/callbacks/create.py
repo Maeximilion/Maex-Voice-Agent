@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import cast
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -125,6 +125,13 @@ def create_callback(
             raise
         return _replay(session, open_task, req, said, actor)
     note_contact(session, req.tenant_id, req.call_id, phone, now)
+    # A report of the missed team leg that took this key first found no card
+    # and marked the call lost (`team_missed`): this card is what became of it.
+    session.execute(
+        update(Call)
+        .where(Call.id == req.call_id, Call.outcome == "abandoned")
+        .values(outcome="callback")
+    )
 
     session.add(
         AuditLog(
@@ -328,6 +335,11 @@ def _lock_call(session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID) -> No
     - wer einen Rückruf anlegt, haelt vorher diese Sperre fuer denselben Anruf,
     - die Datenbank faehrt READ COMMITTED (api/db.py), sonst sieht der Wartende
       den fremden Commit nicht und legt trotzdem ein zweites Mal an.
+    Holders: `create_callback`, the board's writers and `team_missed` (which
+    waits on it for a card in writing, #1273). Lock order: this key first,
+    then the call's row: `create_callback` updates that row under the key (an
+    "abandoned" call gets its card), so nobody may wait on this key while
+    holding it; `team_missed` locks the row only once it holds the key.
     Behind it stands the partial unique index `uq_callbacks_open_per_call`
     (migration 047, #981): a writer without this lock meets it at the insert,
     and `create_callback` answers that conflict as a replay.

@@ -105,21 +105,38 @@ _health_probing = Lock()
 _started = utcnow()
 
 
+# Postgres: undefined table, undefined column.
+SCHEMA_BEHIND = ("42P01", "42703")
+
+
 def _probe(session: Session) -> str:
     try:
         session.execute(text("select 1"))
-        # Its alarms die with the dispatcher, so only this can tell (infra-1).
-        if settings.env not in LOCAL_ENVS and monitor.silent(
-            session, utcnow(), _started
-        ):
-            logger.error("health: no monitor pass of the dispatcher")
-            return "dispatcher_silent"
     except Exception as exc:  # noqa: BLE001 - any failure is a database that is down
         logger.error(
             "health: the database does not answer",
             extra={"extra": {"error": error_text(exc)}},
         )
         return "database_down"
+    if settings.env in LOCAL_ENVS:
+        return "ok"
+    try:
+        # Its alarms die with the dispatcher, so only this can tell (infra-1).
+        silent = monitor.silent(session, utcnow(), _started)
+    except Exception as exc:  # noqa: BLE001 - the database answers, the read fails
+        logger.error(
+            "health: the dispatcher's heartbeat cannot be read",
+            extra={"extra": {"error": error_text(exc)}},
+        )
+        # A missing job_heartbeats or column (a late migration, a restore
+        # from before 049) is no reason to restore a backup, as database_down
+        # says; a timeout, a lost connection or a missing grant is not a
+        # migration either (#1273).
+        behind = getattr(getattr(exc, "orig", None), "sqlstate", None) in SCHEMA_BEHIND
+        return "schema_behind" if behind else "database_down"
+    if silent:
+        logger.error("health: no monitor pass of the dispatcher")
+        return "dispatcher_silent"
     return "ok"
 
 
@@ -128,7 +145,8 @@ def health(session: Session = Depends(health_db)) -> JSONResponse:
     """The off-site uptime check and the container's healthcheck read this,
     and nothing else would see a dead customer database (docs/02 section 5,
     #1130) or a silent dispatcher, whose alarms are gone with it: 503 when
-    either is the case."""
+    either is the case. 503 `schema_behind`: the database answers but a table
+    of the heartbeat is missing (a migration to run, #1273)."""
     bind, now = session.get_bind(), monotonic()
     seen = _health_seen[-1] if _health_seen else None
     if seen is not None and seen[0] is not bind:

@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-from api.domain.callbacks import create_callback, team_missed, transfer
+from api.domain.callbacks import create, create_callback, team_missed, transfer
 from api.domain.callbacks.create import SUMMARY_BOOKED
 from api.domain.callbacks.transfer import (
     SUMMARY_HUNG_UP,
@@ -662,6 +662,276 @@ def test_a_report_waits_for_the_call_log_and_reads_what_it_wrote(
             call = check.get(Call, call_id)
             assert call is not None
             assert call.outcome == after
+    finally:
+        engine.dispose()
+
+
+def _wait_for_advisory_waiter(engine) -> None:
+    """Until a session waits on an advisory lock: proof of waiting, not a sleep."""
+    for _ in range(100):
+        with Session(engine) as probe:
+            if probe.scalar(
+                text(
+                    "select count(*) from pg_locks"
+                    " where locktype = 'advisory' and not granted"
+                    " and database = (select oid from pg_database"
+                    " where datname = current_database())"
+                )
+            ):
+                return
+        threading.Event().wait(0.05)
+    raise AssertionError("nobody waits on the advisory lock")
+
+
+def test_a_report_without_a_number_waits_for_the_card_the_core_is_writing(
+    migrated_db_url,
+):
+    """#1273: the report takes the call's row with FOR NO KEY UPDATE, which the
+    core's card insert does not block. Without a number it found no card yet,
+    marked the call "abandoned" and returned none, and then the core's card
+    came. It waits for the writer's lock of the card and reads it."""
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(setup, tenant_id, caller_id=None).id
+
+        results: list[object] = []
+
+        def report() -> None:
+            with Session(engine) as s:
+                results.append(team_missed(s, tenant_id, "1760000000.1", now=REPORTED))
+
+        # The core's create_callback between its lock and its commit.
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            card = Callback(
+                tenant_id=tenant_id,
+                call_id=call_id,
+                phone="+497215550222",
+                reason="human_requested",
+                summary="Kunde wollte mit einem Menschen sprechen.",
+                status="open",
+                created_at=STARTED,
+            )
+            core.add(card)
+            core.flush()
+            card_id = card.id
+            worker = threading.Thread(target=report)
+            worker.start()
+            _wait_for_advisory_waiter(engine)
+            core.commit()
+        worker.join(timeout=10)
+
+        assert results and getattr(results[0], "callback_id", None) == card_id
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "callback"
+            assert len(cards(check, call_id)) == 1
+    finally:
+        engine.dispose()
+
+
+def test_a_wait_for_the_card_that_runs_out_marks_the_call_abandoned(migrated_db_url):
+    """#1273: the wait is bounded by the statement timeout. A writer that holds
+    the lock longer must not leave the call "transferred" (counted as handed
+    over) beside no card: the old path marks it abandoned."""
+    engine = create_engine(migrated_db_url)
+    quick = create_engine(
+        migrated_db_url, connect_args={"options": "-c statement_timeout=1500"}
+    )
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(setup, tenant_id, caller_id=None).id
+
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            with Session(quick) as reporter:
+                task = team_missed(reporter, tenant_id, "1760000000.1", now=REPORTED)
+            core.rollback()
+
+        assert task is None
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "abandoned"
+    finally:
+        engine.dispose()
+        quick.dispose()
+
+
+def test_a_card_written_after_the_report_lifts_the_abandoned_call(migrated_db_url):
+    """#1287 review: the report took the card lock first, found no card and
+    committed "abandoned"; the core's card came after it. The call must not
+    stay lost beside an open card: the insert of the card lifts it."""
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(setup, tenant_id, caller_id=None).id
+
+        with Session(engine) as reporter:
+            assert (
+                team_missed(reporter, tenant_id, "1760000000.1", now=REPORTED) is None
+            )
+        with Session(engine) as core:
+            create_callback(
+                core,
+                CreateCallbackRequest(
+                    call_id=call_id,
+                    tenant_id=tenant_id,
+                    phone="+497215550222",
+                    reason="human_requested",
+                    summary="Kunde wollte mit einem Menschen sprechen.",
+                ),
+                now=REPORTED,
+            )
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "callback"
+            assert len(cards(check, call_id)) == 1
+    finally:
+        engine.dispose()
+
+
+def test_a_card_keeps_an_error_and_a_completed_call(migrated_db_url):
+    """Only a lost call is lifted: an error stays counted as the outage, and
+    a call the agent completed keeps its outcome beside its card."""
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            ids = {
+                outcome: make_call(setup, tenant_id, sid=sid, outcome=outcome).id
+                for outcome, sid in (("error", "1.1"), ("completed", "1.2"))
+            }
+        for outcome, call_id in ids.items():
+            with Session(engine) as core:
+                create_callback(
+                    core,
+                    CreateCallbackRequest(
+                        call_id=call_id,
+                        tenant_id=tenant_id,
+                        phone=CALLER,
+                        reason="human_requested",
+                        summary="Bitte zurückrufen.",
+                    ),
+                    now=REPORTED,
+                )
+            with Session(engine) as check:
+                call = check.get(Call, call_id)
+                assert call is not None and call.outcome == outcome
+    finally:
+        engine.dispose()
+
+
+def test_a_wait_that_runs_out_with_a_number_marks_the_call_abandoned(
+    migrated_db_url,
+):
+    """#1287 review: with the caller's number known, a writer holding the card
+    lock past the statement timeout raised out of the report, and the call
+    stayed "transferred" with no card. It ends abandoned, as without a number;
+    the writer's card lifts it once it lands."""
+    engine = create_engine(migrated_db_url)
+    quick = create_engine(
+        migrated_db_url, connect_args={"options": "-c statement_timeout=1500"}
+    )
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(setup, tenant_id).id
+
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            with Session(quick) as reporter:
+                task = team_missed(reporter, tenant_id, "1760000000.1", now=REPORTED)
+            core.rollback()
+
+        assert task is None
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "abandoned"
+            assert cards(check, call_id) == []
+    finally:
+        engine.dispose()
+        quick.dispose()
+
+
+def test_a_report_waiting_on_a_card_of_an_abandoned_call_does_not_deadlock(
+    migrated_db_url,
+):
+    """#1287 Codex: the log made the call "abandoned"; the core inserts its
+    card under the key while the report holds the call's row (FOR NO KEY
+    UPDATE) and waits for that key. The card's lift of the outcome must not
+    wait for that row: a deadlock would abort one of them, the card maybe."""
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(
+                setup, tenant_id, caller_id=None, outcome="abandoned"
+            ).id
+
+        results: list[object] = []
+        errors: list[BaseException] = []
+
+        def report() -> None:
+            try:
+                with Session(engine) as s:
+                    results.append(
+                        team_missed(s, tenant_id, "1760000000.1", now=REPORTED)
+                    )
+            except BaseException as exc:  # noqa: BLE001 - the test reads it
+                errors.append(exc)
+
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            worker = threading.Thread(target=report)
+            worker.start()
+            _wait_for_advisory_waiter(engine)
+            card = create_callback(
+                core,
+                CreateCallbackRequest(
+                    call_id=call_id,
+                    tenant_id=tenant_id,
+                    phone="+497215550222",
+                    reason="human_requested",
+                    summary="Kunde wollte mit einem Menschen sprechen.",
+                ),
+                now=REPORTED,
+            )
+        worker.join(timeout=10)
+
+        assert not errors
+        assert results and getattr(results[0], "callback_id", None) == card.callback_id
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "callback"
+            assert len(cards(check, call_id)) == 1
     finally:
         engine.dispose()
 

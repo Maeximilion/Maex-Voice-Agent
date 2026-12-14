@@ -40,7 +40,8 @@ push is only logged (development, tests); outside them the dispatcher does not
 start (`require_push_token`). Counts and amounts only, no guest
 details.
 
-Every pass ends with its row in `job_heartbeats`: a dispatcher that does not
+Every pass ends with its row in `job_heartbeats`, written in its own transaction
+after the pass has committed its audit rows (#1273): a dispatcher that does not
 start or hangs takes these alarms with it, so `/health` reads the row and
 answers 503 after SILENT_SECONDS without a pass (`silent`, api/main.py), and
 the uptime check from outside pushes (repo audit of 13.12.2026, infra-1).
@@ -77,7 +78,7 @@ from api.models import (
 logger = get_logger("api.jobs.monitor")
 
 INTERVAL_SECONDS = 300.0
-# Its row in `job_heartbeats`, written at the end of every pass.
+# Its row in `job_heartbeats`, written after every pass in its own transaction.
 HEARTBEAT = "monitor"
 # Three passes missed: a slow pass or a restart of the dispatcher is no silence.
 SILENT_SECONDS = 3 * INTERVAL_SECONDS
@@ -217,13 +218,19 @@ def check(
                 tenant_id=str(tenant.id),
                 error=error_text(exc),
             )
+    # The pass first: a heartbeat that cannot be written (its table missing
+    # after a late migration or an old restore) must not take the audit rows
+    # of pushes that went out with it, or they go out again next pass (#1273).
+    session.commit()
     note_pass(session, now)
     session.commit()
     return sent
 
 
 def note_pass(session: Session, now: datetime) -> None:
-    """Part of the caller's transaction: a pass that fails to commit is none."""
+    """The heartbeat of a pass; `check` commits it in a short transaction of
+    its own after the pass's, so its error ends the pass after the alarms
+    are kept, and /health sees no heartbeat."""
     statement = insert(JobHeartbeat).values(job=HEARTBEAT, seen_at=now)
     session.execute(
         statement.on_conflict_do_update(
