@@ -923,32 +923,34 @@ class DraftsATable:
 
 def read_back_reservation(session, state, then_say: str | None = None):
     """One guest turn that ends with a draft read back to the guest, or, with
-    `then_say`, with a draft and another sentence."""
-    llm = DraftsATable(then_say)
-    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
-        state, READBACK_TURN
-    )
-    assert state.stage == "readback_pending"
-    return session.get(Reservation, state.reservation_id)
-
-
-def test_a_hop_with_a_read_back_shows_no_answered_question(session, state):
-    """#1114: next to a draft's read-back a real model said the question of the
-    last turn again word for word instead of the read-back (3 of 56 hops,
-    28.11.2026). The draft answered that question: the hop after it, and every
-    later hop of the turn, shows no `answered_say`; the first request of the
-    turn still has it as `last_say`."""
-    state.last_say = "Auf welchen Namen darf ich reservieren?"
+    `then_say`, with a draft and another sentence after it. The core speaks
+    the read-back itself (#1104), so the other sentence is said as the last
+    one of the turn, as a model's later answer would be."""
     llm = DraftsATable()
     ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
         state, READBACK_TURN
     )
+    if then_say is not None:
+        note_said(state, then_say)
+    assert state.stage == "readback_pending"
+    return session.get(Reservation, state.reservation_id)
 
-    first, hop = (call[1] for call in llm.calls)
-    assert first["last_say"] == "Auf welchen Namen darf ich reservieren?"
-    assert hop["guest_said"] == READBACK_TURN
-    assert "answered_say" not in hop
-    assert "last_say" not in hop
+
+def test_a_read_back_ends_the_turn_with_no_hop_for_the_old_question(session, state):
+    """#1114: next to a draft's read-back a real model said the question of the
+    last turn again word for word instead of the read-back (3 of 56 hops,
+    28.11.2026). The core now speaks the read-back itself (#1104): there is no
+    hop after the draft in which the model could, and a false booking sentence
+    after it has no request to come from either."""
+    state.last_say = "Auf welchen Namen darf ich reservieren?"
+    llm = DraftsATable(then_say="Ihr Tisch ist reserviert.")
+    result = ConversationLoop(
+        session, llm, "system", now=NOW, clock=clock_from([0])
+    ).run_turn(state, READBACK_TURN)
+
+    assert len(llm.calls) == 1
+    assert llm.calls[0][1]["last_say"] == "Auf welchen Namen darf ich reservieren?"
+    assert result.say == [state.readback] and state.readback_heard is True
 
 
 def test_a_hop_after_a_refused_draft_keeps_the_answered_question(session, state):
@@ -973,54 +975,6 @@ def test_a_hop_after_a_refused_draft_keeps_the_answered_question(session, state)
     hop = llm.calls[1][1]
     assert json.loads(llm.calls[1][2])["ok"] is False
     assert hop["answered_say"] == "Für wie viele Personen?"
-
-
-def test_a_refused_sentence_after_a_read_back_shows_no_answered_question(
-    session, state
-):
-    """#1114 edge: once the read-back was delivered in the turn, a later hop
-    of the same turn (here the model's false booking sentence sent back,
-    `guards.false_booking`) does not bring the old question back either."""
-    state.last_say = "Auf welchen Namen darf ich reservieren?"
-    llm = DraftsATable(then_say="Ihr Tisch ist reserviert.")
-    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
-        state, READBACK_TURN
-    )
-
-    assert len(llm.calls) >= 3
-    assert json.loads(llm.calls[2][2])["tool"] == "say"
-    assert all("answered_say" not in call[1] for call in llm.calls[1:])
-
-
-def test_a_hop_after_a_dropped_read_back_keeps_the_answered_question(session, state):
-    """#1114 edge (deep review of #1169): a read-back that a later tool of the
-    same turn takes back (`check_slot` supersedes the draft) no longer stands,
-    so the hop after that tool shows the question the guest answered again
-    (Codex PR #291)."""
-    state.last_say = "Auf welchen Namen darf ich reservieren?"
-    table = {
-        "guest_name": "Müller",
-        "phone": "+4972215551234",
-        "party_size": 4,
-        "reserved_for": "2026-09-16T19:00:00+02:00",
-    }
-    slot = {"reserved_for": table["reserved_for"], "party_size": 4}
-    llm = FakeLLM(
-        [
-            LLMTurn(tool_call=ToolCall("create_reservation", table)),
-            LLMTurn(tool_call=ToolCall("check_slot", slot)),
-            LLMTurn(say="Für wie viele Personen?"),
-        ]
-    )
-    ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0])).run_turn(
-        state, READBACK_TURN
-    )
-
-    assert json.loads(llm.calls[1][2])["data"]["readback"]
-    assert "answered_say" not in llm.calls[1][1]
-    assert json.loads(llm.calls[2][2])["tool"] == "check_slot"
-    assert state.readback is None
-    assert llm.calls[2][1]["answered_say"] == "Auf welchen Namen darf ich reservieren?"
 
 
 def confirming(state, then_say="Was soll ich ändern?"):
@@ -4056,17 +4010,17 @@ def test_a_checked_slot_stays_in_the_state_without_the_model(session, state):
     llm = FakeLLM(
         [
             LLMTurn(tool_call=ToolCall("check_slot", slot)),
-            LLMTurn(say="Morgen um 19 Uhr ist frei. Auf welchen Namen?"),
             LLMTurn(say="Und Ihre Nummer?", state_patch={"guest_name": "Mueller"}),
         ]
     )
     loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
 
-    loop.run_turn(
+    first = loop.run_turn(
         state,
         "Guten Tag, ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr.",
     )
-    assert json.loads(llm.calls[1][2])["data"]["available"] is True
+    # The core says the free table and asks for the name itself (#1104).
+    assert first.say[0].endswith("Auf welchen Namen darf ich reservieren?")
     loop.run_turn(state, "Auf den Namen Mueller.")
 
     assert state.slots == {**slot, "guest_name": "Mueller"}
@@ -4120,3 +4074,84 @@ def test_a_failure_reported_with_the_check_still_counts(session, state):
     loop.run_turn(state, "vier")
 
     assert loop._ladder.active_levels() == {"party_size": 2}
+
+
+# The core speaks a table tool's result itself (#1104 lever 1): one model
+# request per tool turn instead of two.
+SLOT_AT_SEVEN = {"reserved_for": "2026-09-16T19:00:00+02:00", "party_size": 4}
+FREE_AT_SEVEN = "Ein Tisch für vier Personen morgen um sieben Uhr abends ist frei."
+
+
+def test_a_free_table_is_said_by_the_core_with_the_name_question(session, state):
+    llm = FakeLLM([LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN))])
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Einen Tisch für vier Personen morgen um 19 Uhr.")
+
+    assert len(llm.calls) == 1
+    assert result.say == [f"{FREE_AT_SEVEN} Auf welchen Namen darf ich reservieren?"]
+    assert state.last_said == result.say[0]
+    assert state.slots["party_size"] == 4
+
+
+def test_a_free_table_with_a_name_asks_for_the_number(session, state):
+    """The question for the number is one `note_said` knows: the bare digits
+    of the answer count as the number (`asked_for_phone`)."""
+    state.slots["guest_name"] = "Müller"
+    llm = FakeLLM([LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN))])
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Für vier morgen um 19 Uhr auf Müller.")
+
+    assert len(llm.calls) == 1
+    assert result.say[0].startswith(FREE_AT_SEVEN)
+    assert result.say[0].endswith(
+        "Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"
+    )
+    assert state.asked_for_phone is True
+
+
+def test_a_draft_is_read_back_by_the_core(session, state):
+    """Name and number known: the model drafts on the free table, and the
+    draft's own read-back ends the turn, heard, with no third request."""
+    state.slots.update(guest_name="Müller", phone=CALLER)
+    table = {**SLOT_AT_SEVEN, "guest_name": "Müller", "phone": CALLER}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN)),
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, READBACK_TURN)
+
+    assert len(llm.calls) == 2
+    assert result.say == [state.readback]
+    assert state.readback.endswith("Passt das so?")
+    assert state.readback_heard is True and state.stage == "readback_pending"
+
+
+@pytest.mark.parametrize("why", ["order", "allergy", "draft"])
+def test_the_model_speaks_the_result_where_the_core_stays_quiet(session, state, why):
+    """An order or an allergy in the call, or a draft that a new time will
+    replace: the result goes back to the model as before."""
+    if why == "order":
+        state.cart = [{"menu_item_id": str(uuid.uuid4()), "quantity": 1}]
+    elif why == "allergy":
+        state.allergy_said = ["Erdnüsse"]
+    else:
+        state.slots["guest_name"] = "Müller"
+        state.reservation_id = uuid.uuid4()
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN)),
+            LLMTurn(say="Um 19 Uhr ist frei."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Einen Tisch für vier Personen morgen um 19 Uhr.")
+
+    assert len(llm.calls) == 2
+    assert result.say[-1] == "Um 19 Uhr ist frei."

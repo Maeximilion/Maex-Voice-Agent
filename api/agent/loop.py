@@ -110,7 +110,11 @@ from api.domain.menu.wishes import (
     words_behind_gegen,
 )
 from api.domain.ordering.readback import spoken_euro
-from api.domain.reservations.spoken import WEEKDAYS
+from api.domain.reservations.spoken import (
+    WEEKDAYS,
+    spoken_party_size,
+    spoken_when,
+)
 from api.models import Address, Order, Reservation, Tenant
 from api.schemas.callbacks import CallbackReason
 from api.schemas.orders import OrderAddress
@@ -157,6 +161,14 @@ CALLBACK_NUMBER_ASKS = 2
 SAY_NOBODY_REACHABLE = (
     "Ich kann Ihnen gerade leider nicht weiterhelfen und erreiche im Restaurant "
     "niemanden. Rufen Sie gern später nochmal an."
+)
+# What a free table asks for next, in the order of the prompt's reservation
+# flow, when the core speaks the result itself (`_said_by_the_core`, #1104).
+# Draft wording, checked with the texts of docs/05 §6.
+SAY_TABLE_FREE = "Ein Tisch für {party} {when} ist frei."
+ASK_FOR_THE_TABLE = (
+    ("guest_name", "Auf welchen Namen darf ich reservieren?"),
+    ("phone", "Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"),
 )
 
 # What the core took from the guest in a call. A guest turn that leaves all of
@@ -1501,11 +1513,94 @@ class ConversationLoop:
                     self._spoken = True
                     if turn_started is not None:
                         turn_started += self._clock() - began
+            spoken = self._said_by_the_core(
+                state,
+                call.name,
+                call.args,
+                result,
+                quiet=bool(kept or pending or staged or reported_failures or echo),
+                drafted=read_back is not None,
+            )
+            if spoken is not None:
+                # No second model request to relay the result (#1104). The
+                # eval recorder reads tool results from the model's input, so
+                # it is told this one (`evals/recorder.py` `told`).
+                if (tell := getattr(self._llm, "told", None)) is not None:
+                    tell(_tool_result_as_input(call.name, result, zone))
+                guards.note_said(state, spoken)
+                _keep_question(state, staged, spoken, allergy=kept)
+                return TurnResult(
+                    state=state, say=[spoken], ended=state.stage in ENDED_STAGES
+                )
             pending_input = _tool_result_as_input(
                 turn.tool_call.name, result, zone, said=echo
             )
 
         return self._outage(state, SAY_STUCK, user_text, open_table)
+
+    def _said_by_the_core(
+        self,
+        state: ConversationState,
+        name: str,
+        args: Mapping[str, Any],
+        result: ToolResult,
+        *,
+        quiet: bool,
+        drafted: bool,
+    ) -> str | None:
+        """The table tool's result, said by the core instead of asking the
+        model again (#1104): every such hop cost a second request, 0.74 s of
+        the 2.97 s p50 turn on the workbench. Only words the tool returned or
+        the state holds: a draft's `readback`, the domain's own question for a
+        taken or closed time, or the checked table with the next field the
+        prompt's flow asks for. None leaves the result to the model, as
+        before: an order or an allergy in the call, a question about which
+        dish was meant, a failed field, and a free table with name and number
+        known, which goes on to `create_reservation`.
+        shortcut: a side question in the guest's sentence ("und haben Sie
+        Parkplätze?") goes unanswered this turn; route such turns to the model
+        if a call log shows it."""
+        if (
+            quiet
+            or not result.ok
+            or state.cart
+            or state.order_id is not None
+            or state.allergy_said
+            or state.allergy_talk
+            or guards.sticky(state)
+        ):
+            return None
+        if name == "create_reservation":
+            read = result.data.get("readback")
+            return state.readback if read and read == state.readback else None
+        if name != "check_slot":
+            return None
+        if result.data.get("available") is not True:
+            said = (result.say or "").strip()
+            # A statement alone ("Am Montag haben wir geschlossen.") needs the
+            # model's question after it.
+            return said if said.endswith("?") else None
+        question = next(
+            (ask for field, ask in ASK_FOR_THE_TABLE if not state.slots.get(field)),
+            None,
+        )
+        party = state.slots.get("party_size")
+        # A table drafted before this check holds name and number, which may
+        # be in no slot: the model drafts the new time anew (prompt rule).
+        if question is None or not isinstance(party, int) or drafted:
+            return None
+        # The time as the tool read it: the same conversion as `_check_slot`.
+        checked = in_local_time(self._session, state.tenant_id, dict(args))
+        try:
+            moment = datetime.fromisoformat(str(checked.get("reserved_for")))
+        except ValueError:
+            return None
+        if moment.tzinfo is None:
+            return None
+        now = self._local_now(state)
+        when = spoken_when(moment.astimezone(now.tzinfo), now)
+        free = SAY_TABLE_FREE.format(party=spoken_party_size(party), when=when)
+        return f"{free} {question}"
 
     def _offer_remedy(
         self, state: ConversationState, user_text: str
