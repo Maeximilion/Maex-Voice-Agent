@@ -453,7 +453,8 @@ _NO_FILLER = (_FILLER - {"doch"}) | {"lieber", "besser", "nicht", "nötig", "noe
 # close a read-back and decline an offer (#1110 item 47a), so behind this
 # question they decide nothing. "Gerne" alone is a yes here: the guest is
 # asked, and "Ich hätte gerne ..." holds more words. Its yes also books a
-# complaint rule's remedy (`accepts_offer`), which costs money.
+# complaint rule's remedy (`accepts_offer`, with `_OFFER_YES` besides), which
+# costs money.
 _KEPT_YES = frozenset(
     {"ja", "jawohl", "jo", "jup", "jupp", "jep", "jap", "japp"}
     | {"genau", "richtig", "korrekt", "exakt", "gern", "gerne"}
@@ -504,10 +505,10 @@ KeptAnswer = Literal["yes", "no", "correction"]
 def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     """The guest's answer to the search's question about `choices` dishes,
     None for any other sentence: the model reads that one as it is. Behind
-    that question nothing hangs on it but what the model is told (#1244); its
-    yes with `choices` 1 also books a complaint rule's remedy, which costs
-    money (`accepts_offer`, #1248), so a word added to the yes must be a
-    plain yes to an offer too.
+    that question nothing hangs on it but what the model is told (#1244). Its
+    yes words also book a complaint rule's remedy, which costs money
+    (`accepts_offer`, #1248, which has its own check since #1298), so a word
+    added to `_KEPT_YES` must be a plain yes to an offer too.
 
     - yes: a yes word and at most "bitte" or "danke"; only to a question
       about one dish.
@@ -541,21 +542,46 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
 # What the yes to a dish may carry and the yes to an offer may not: behind
 # "Möchten Sie das?" "Ja, die" was cut off before the rest of its sentence.
 _ARTICLES = frozenset({"das", "die", "den", "der"})
+# A clear yes in other words books an offer too (Maxi, 14.12.2026, #1298).
+# Never "passt", "stimmt", "okay" or "danke" alone: behind "Möchten Sie
+# das?" they decline or say nothing (#1248).
+_OFFER_YES = _KEPT_YES | {"einverstanden", "klar", "natürlich", "natuerlich"}
 
 
 def accepts_offer(text: str) -> bool:
     """The guest's yes to a complaint rule's offer, which books its remedy
-    (#1248): the plain yes of `kept_answer` to one choice ("Ja", "Ja, gerne",
-    "Gerne", "Genau", at most with "bitte" or "danke"), never the read-back's
-    (`is_yes`): behind "Möchten Sie das?" "Danke, passt so." declines. Not
-    what that yes lets pass behind a question about a dish: a sound in front
-    hedges ("Ach ja", "Äh, ja", G0 review #1130 finding 7), an article was
-    cut off before its noun ("Ja, die ..."). Anything else goes to the team,
-    which costs no money."""
-    words = _WORD.findall(_lowered(text))
-    return kept_answer(text, 1) == "yes" and all(
-        word in _KEPT_YES or (word in _KEPT_POLITE and word not in _ARTICLES)
-        for word in words
+    (#1248): a yes word of the kept question ("Ja", "Gerne", "Genau") or a
+    clear yes in other words (`_OFFER_YES`: "Einverstanden", "Ja, klar",
+    "Ja, natürlich", "Ja, sehr gerne", #1298), at most with "bitte" or
+    "danke". Never the read-back's yes (`is_yes`): behind "Möchten Sie das?"
+    "Danke, passt so." declines. Not what the yes to a dish lets pass: a
+    sound in front hedges ("Ach ja", "Äh, ja", G0 review #1130 finding 7),
+    an article was cut off before its noun ("Ja, die ..."). A question, a
+    digit, a sign it cannot read or any other word ("nicht", "aber") makes no
+    yes. Its own check, no longer `kept_answer`'s: a guard added there does
+    not reach the offer. Anything else goes to the team, which costs no
+    money."""
+    lowered = _lowered(text)
+    # Besides the words, only spaces and punctuation: a digit, an emoji or a
+    # letter `_WORD` cannot read ("Ja, нет") is something the check never saw.
+    rest = _WORD.sub("", lowered)
+    if "?" in rest or any(
+        not (char.isspace() or unicodedata.category(char).startswith("P"))
+        for char in rest
+    ):
+        return False
+    words = _WORD.findall(lowered)
+    # "sehr" only as the "sehr" of "sehr gerne": "Ja, sehr." says nothing.
+    said = [
+        word
+        for i, word in enumerate(words)
+        if not (word == "sehr" and words[i + 1 : i + 2] in (["gern"], ["gerne"]))
+    ]
+    # The closed word list is the question guard too: every word `asks` reads
+    # a question by ("ist", "hat", "passt", "stimmt") makes no yes here.
+    return any(word in _OFFER_YES for word in said) and all(
+        word in _OFFER_YES or (word in _KEPT_POLITE and word not in _ARTICLES)
+        for word in said
     )
 
 

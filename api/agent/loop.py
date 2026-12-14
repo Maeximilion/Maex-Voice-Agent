@@ -249,7 +249,7 @@ _MARKER = f"{SUMMARY_NOTE_TO_CLEAR}."
 # guest's sentence behind them. Draft wording.
 SUMMARY_REMEDY_BOOKED = "Beschwerde, Gast hat zugestimmt, bitte ausführen: {remedy}."
 # "Nicht gebucht", not "nicht angenommen": the card also carries an answer the
-# core could not take as a plain yes ("Einverstanden", #1248), a yes whose card
+# core could not take as a yes ("Passt so", #1248), a yes whose card
 # failed and a guest who hung up; the guest's words follow on the card.
 SUMMARY_REMEDY_OPEN = "Kunde hat sich beschwert, Angebot nicht gebucht: {remedy}."
 # The order a rule's card is for, the line's newest (#888 S8): without it the line reads like an
@@ -1556,7 +1556,8 @@ class ConversationLoop:
 
     def _offer_answered(self, state: ConversationState, user_text: str) -> TurnResult:
         """The answer to a rule the core offered. Only a plain yes
-        (`consent.accepts_offer`: "Ja", "Ja, gerne", "Gerne", "Genau"), to the
+        (`consent.accepts_offer`: "Ja", "Ja, gerne", "Gerne", "Genau", or in
+        other words "Einverstanden", "Ja, klar", #1298), to the
         offer as the last thing the guest heard, books it (rule 3). The
         read-back's yes (`is_yes`) is not enough: behind "Möchten Sie das?"
         "Danke, passt so." declines (#1248). A card tells the team what to

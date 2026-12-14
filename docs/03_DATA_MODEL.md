@@ -259,7 +259,7 @@ The catalogue of fixed answers to a complaint, per tenant (D19, T-10.11, migrati
 | name | TEXT | what the team reads on the card; not blank, at most 100 characters so a card always fits |
 | phrases | TEXT[] | the words that select the rule, at least one and none NULL (migration 037, #692); any of them matches, as whole words and as written (`kalt` does not cover `kalte`) |
 | remedy_cents | INTEGER | the remedy, above 0: every remedy is money (D19). The amount on the card and in `audit_log`; a sentence that names an amount has to name this one |
-| offer_say | TEXT | the offer in German, closing with the question the guest's yes answers; not blank. A plain yes books (`consent.accepts_offer`, #1248), so the question is one a plain "Ja" answers ("Möchten Sie das?"): "Passt so" or "Stimmt so" never book |
+| offer_say | TEXT | the offer in German, closing with the question the guest's yes answers; not blank. A plain yes books, or a clear yes in other words such as "Einverstanden" (`consent.accepts_offer`, #1248, #1298), so the question is one a plain "Ja" answers ("Möchten Sie das?"): "Passt so" or "Stimmt so" never book |
 | granted_say | TEXT | what the guest hears after the yes, the last sentence of the call; not blank |
 | active | BOOLEAN | false on a new row: a remedy is money, so a rule is switched on by someone |
 
