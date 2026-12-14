@@ -621,7 +621,8 @@ on the workbench 28.11.2026: missed, docs/22 "Result of 28.11.2026"); silent wro
 - **Voice to voice: ear and mouth are not what decides it.** Together they take 0.24 to 0.41 s. The
   silence that ends a turn (0.5 s) and the text model come on top; the local text model alone needs
   about 1.1 s per request (docs/18 §5) and a turn with a tool hop is two requests. So 1.5 s is out of
-  reach on the workbench whatever ear and mouth do, and is a number for the server (G1).
+  reach on the workbench whatever ear and mouth do. D42 (Maxi, 14.12.2026) sets it as the G1 rule on the
+  workbench all the same, to the start of the real answer (`docs/01_STATUS.md`).
 
 **The measured comparison (T-10.10, attached to T-5.3).** Three variants on the same cases: the
 chain; a model that hears the audio itself and answers as text; a speech-to-speech model in an EU
