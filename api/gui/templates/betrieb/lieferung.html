@@ -4,10 +4,10 @@
    is a fragment, swapped for a zone's form and back. #}
 {% extends "base.html" %}
 {% from "betrieb/_kopf.html" import admin_kopf with context %}
-{% block title %}Lieferung{% endblock %}
+{% block title %}{{ t("delivery.title") }}{% endblock %}
 {% block body_class %}betrieb{% endblock %}
 
-{% block header %}{{ admin_kopf("Lieferung", "Lieferung", tenant) }}{% endblock %}
+{% block header %}{{ admin_kopf(t("delivery.title"), "Lieferung", tenant) }}{% endblock %}
 
 {% block main %}
 <div class="zeiten zonen">
@@ -16,7 +16,7 @@
   </section>
   <form method="post" action="/gui/inhaber/schliessen">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-    <button type="submit">Inhaber-Bereich schließen</button>
+    <button type="submit">{{ t("hours.close_owner") }}</button>
   </form>
 </div>
 {% endblock %}

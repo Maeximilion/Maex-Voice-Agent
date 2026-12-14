@@ -4,49 +4,49 @@
    /gui/raumplan/plan; every finished step is saved at once. #}
 {% extends "base.html" %}
 {% from "betrieb/_kopf.html" import kopf with context %}
-{% block title %}Raumplan{% endblock %}
+{% block title %}{{ t("plan.title") }}{% endblock %}
 {% block body_class %}betrieb raumplan-seite{% endblock %}
 {% block head %}<link rel="stylesheet" href="/gui/static/raumplan.css">{% endblock %}
 
-{% block header %}{{ kopf("Raumplan", tenant) }}{% endblock %}
+{% block header %}{{ kopf(t("plan.title"), tenant) }}{% endblock %}
 
 {% block main %}
 {% if tenant %}
-<div id="raumplan" class="re" aria-label="Raumplan mit frei bearbeitbarem Grundriss" data-busy="true">
+<div id="raumplan" class="re" aria-label="{{ t('plan.editor') }}" data-busy="true">
   <div class="re-room-bar">
-    <nav class="re-room-tabs" aria-label="Räume und Terrassen"></nav>
-    <button type="button" class="re-btn" data-action="newRoom">Neuer Raum</button>
+    <nav class="re-room-tabs" aria-label="{{ t('plan.rooms_nav') }}"></nav>
+    <button type="button" class="re-btn" data-action="newRoom">{{ t("plan.new_room") }}</button>
   </div>
-  <form class="re-room-form" hidden aria-label="Raum oder Terrasse erstellen">
-    <h2>Raum oder Terrasse erstellen</h2>
+  <form class="re-room-form" hidden aria-label="{{ t('plan.create_form') }}">
+    <h2>{{ t("plan.create_form") }}</h2>
     <div class="re-room-form-fields">
-      <label class="re-field"><span>Name</span><input class="re-input" name="areaName" type="text" maxlength="30" required value="Gastraum"></label>
-      <label class="re-field"><span>Bereich</span><select class="re-input" name="areaKind"><option value="inside">Innenraum</option><option value="terrace">Terrasse</option></select></label>
-      <label class="re-field"><span>Breite (m)</span><input class="re-input" name="areaWidth" type="number" min="2" max="50" step="0.1" value="10" required></label>
-      <label class="re-field"><span>Tiefe (m)</span><input class="re-input" name="areaHeight" type="number" min="2" max="50" step="0.1" value="7" required></label>
+      <label class="re-field"><span>{{ t("plan.name") }}</span><input class="re-input" name="areaName" type="text" maxlength="30" required value="Gastraum"></label>
+      <label class="re-field"><span>{{ t("plan.kind") }}</span><select class="re-input" name="areaKind"><option value="inside">{{ t("plan.inside") }}</option><option value="terrace">{{ t("plan.terrace") }}</option></select></label>
+      <label class="re-field"><span>{{ t("plan.width") }}</span><input class="re-input" name="areaWidth" type="number" min="2" max="50" step="0.1" value="10" required></label>
+      <label class="re-field"><span>{{ t("plan.depth") }}</span><input class="re-input" name="areaHeight" type="number" min="2" max="50" step="0.1" value="7" required></label>
     </div>
     <div class="re-room-form-actions">
-      <button class="re-btn re-primary" type="submit">Bereich erstellen</button>
-      <button class="re-btn" type="button" data-action="cancelRoom">Abbrechen</button>
+      <button class="re-btn re-primary" type="submit">{{ t("plan.create") }}</button>
+      <button class="re-btn" type="button" data-action="cancelRoom">{{ t("plan.cancel") }}</button>
     </div>
   </form>
-  <div class="re-tools" aria-label="Objekte und Zeichenwerkzeuge">
-    <button type="button" class="re-btn" data-tool="select" aria-pressed="true">Auswählen</button>
-    <button type="button" class="re-btn" data-add="table">Tisch</button>
-    <button type="button" class="re-btn" data-add="counter">Theke</button>
-    <button type="button" class="re-btn" data-add="door">Eingang</button>
-    <button type="button" class="re-btn" data-tool="wall" aria-pressed="false">Wand zeichnen</button>
-    <button type="button" class="re-btn" data-add="label">Text</button>
-    <button type="button" class="re-btn re-undo" data-action="undo" disabled aria-label="Letzte Änderung rückgängig machen">Rückgängig</button>
+  <div class="re-tools" aria-label="{{ t('plan.tools') }}">
+    <button type="button" class="re-btn" data-tool="select" aria-pressed="true">{{ t("plan.select") }}</button>
+    <button type="button" class="re-btn" data-add="table">{{ t("plan.table") }}</button>
+    <button type="button" class="re-btn" data-add="counter">{{ t("plan.counter") }}</button>
+    <button type="button" class="re-btn" data-add="door">{{ t("plan.door") }}</button>
+    <button type="button" class="re-btn" data-tool="wall" aria-pressed="false">{{ t("plan.wall") }}</button>
+    <button type="button" class="re-btn" data-add="label">{{ t("plan.text") }}</button>
+    <button type="button" class="re-btn re-undo" data-action="undo" disabled aria-label="{{ t('plan.undo_label') }}">{{ t("plan.undo") }}</button>
   </div>
   <div class="re-content">
     <div class="re-work">
       <div class="re-context">
         <button type="button" class="re-room-summary" data-action="room"><span class="re-room-value"></span></button>
-        <label class="re-grid-control"><input type="checkbox" data-field="grid" checked>10-cm-Raster</label>
+        <label class="re-grid-control"><input type="checkbox" data-field="grid" checked>{{ t("plan.grid") }}</label>
       </div>
       <div class="re-stage">
-        <div class="re-floor re-grid" aria-label="Grundriss. Objekte auswählen und ziehen; Pfeiltasten verschieben die Auswahl.">
+        <div class="re-floor re-grid" aria-label="{{ t('plan.floor') }}">
           <div class="re-dimension re-dimension-x"></div>
           <div class="re-dimension re-dimension-y"></div>
           <svg class="re-connections" aria-hidden="true"></svg>
@@ -58,13 +58,13 @@
       </div>
       <p class="re-hint"></p>
     </div>
-    <aside class="re-aside" aria-label="Eigenschaften">
-      <label class="re-field"><span>Auswahl</span><select class="re-input" data-field="selection"></select></label>
+    <aside class="re-aside" aria-label="{{ t('plan.properties') }}">
+      <label class="re-field"><span>{{ t("plan.selection") }}</span><select class="re-input" data-field="selection"></select></label>
       <div class="re-properties"></div>
     </aside>
   </div>
   <footer class="re-foot"><span class="re-total"></span></footer>
-  <div class="re-status" role="status" aria-live="polite">Der Raumplan wird geladen.</div>
+  <div class="re-status" role="status" aria-live="polite">{{ t("plan.loading") }}</div>
 </div>
 {% endif %}
 {% endblock %}

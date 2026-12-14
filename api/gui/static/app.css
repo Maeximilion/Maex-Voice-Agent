@@ -584,3 +584,5 @@ details.dish-group:not([open]) > summary{border-bottom-color:var(--line)}
 .sprache .seg button[aria-pressed=true]{background:var(--accent-bg);color:var(--accent-text);font-weight:700}
 .sprache .seg button[aria-pressed=true]::after{content:"\00a0\2713"}
 .ops-kopf-leer{justify-content:flex-end}
+.sprache{margin:0 0 var(--s3)}
+.sprache .seg{display:inline-flex}

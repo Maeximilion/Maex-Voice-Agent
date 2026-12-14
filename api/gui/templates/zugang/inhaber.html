@@ -2,19 +2,19 @@
    the admin area on this device for 60 minutes, or until 15 minutes without a
    change lock it. Wrong PINs wait as wrong passwords do. #}
 {% extends "base.html" %}
-{% block title %}Inhaber-PIN{% endblock %}
+{% block title %}{{ t("access.owner_title") }}{% endblock %}
 {% block body_class %}betrieb zugang{% endblock %}
 
 {% block main %}
 <form class="card zugang-form" method="post" action="/gui/inhaber">
-  <h1>Inhaber-PIN</h1>
-  <p>Dieser Bereich ist für den Inhaber. Die PIN gilt auf diesem Gerät 60 Minuten, nach 15 Minuten ohne Eingabe endet sie früher.</p>
+  <h1>{{ t("access.owner_title") }}</h1>
+  <p>{{ t("access.owner_intro") }}</p>
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
   <input type="hidden" name="weiter" value="{{ back }}">
-  <label for="pin">Inhaber-PIN</label>
+  <label for="pin">{{ t("access.owner_title") }}</label>
   <input type="password" id="pin" name="pin" inputmode="numeric" pattern="[0-9]{4,6}" autocomplete="off" required autofocus>
   {% if message %}<p class="badge danger" role="alert">{{ message }}</p>{% endif %}
-  <button type="submit" class="primary">Öffnen</button>
-  <a class="button" href="/gui/">Zurück zur Übersicht</a>
+  <button type="submit" class="primary">{{ t("access.owner_open") }}</button>
+  <a class="button" href="/gui/">{{ t("access.back") }}</a>
 </form>
 {% endblock %}

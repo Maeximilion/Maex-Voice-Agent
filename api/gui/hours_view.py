@@ -1,5 +1,6 @@
-"""Display and form reading of the tab "Zeiten" (#571, docs/06 §4): German
-words, and the typed fields turned into what `domain/status` takes.
+"""Display and form reading of the tab "Zeiten" (#571, docs/06 §4): the words
+in the display language, and the typed fields turned into what `domain/status`
+takes.
 
 Every hour shown comes from the database through `domain/status/weekly.py`
 and `staff_changes.py`; this file formats them and reads the forms.
@@ -13,22 +14,23 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from api.core.i18n import Say
 from api.core.time import business_day
-from api.domain.reservations.spoken import WEEKDAYS
 from api.domain.status import staff_changes as staff
 from api.domain.status import weekly
 from api.gui import form_view
 from api.gui.figures_view import DASH
-from api.gui.figures_view import WEEKDAYS as SHORT
+from api.gui.text import say
+from api.gui.text import text as plain
 from api.models import Tenant
 from api.models.tenants import SERVICES as MODEL_SERVICES
 
 # The columns of the week: every service the model knows, with its word on
 # the tablet. A service added to the model without a word fails here, at the
 # start, instead of being saved by a form that never showed it.
-LABELS = {"dinein": "Im Haus", "pickup": "Abholung", "delivery": "Lieferung"}
-SERVICES = tuple((key, LABELS[key]) for key in MODEL_SERVICES)
-CLOSED = "geschlossen"
+SERVICES: tuple[tuple[str, Say], ...] = tuple(
+    (key, say(f"hours.service_{key}")) for key in MODEL_SERVICES
+)
 # What a field echoes back at most: "HH:MM" and a little of a typing error.
 ECHO = 8
 # The length of `weekly.token`.
@@ -37,6 +39,31 @@ TOKEN = 16
 # far above what a restaurant stores (a span per half hour of the day).
 ROWS = 48
 HHMM = re.compile(r"[0-9]{2}:[0-9]{2}")
+
+
+def weekday(number: int) -> str:
+    """A weekday's name in the display language (0 = Monday)."""
+    return plain(f"hours.weekday_{number}")
+
+
+def weekday_short(number: int) -> str:
+    return plain(f"hours.weekday_short_{number}")
+
+
+def day_text(hours: staff.DayHours) -> str:
+    """What a date holds, as `DayHours.text` says it in German, in the display
+    language."""
+    if hours.closed:
+        return plain("hours.closed")
+    if hours.opens is not None and hours.closes is not None:
+        return plain(
+            "hours.day_span",
+            opens=f"{hours.opens:%H:%M}",
+            closes=f"{hours.closes:%H:%M}",
+        )
+    if hours.like_weekday is not None:
+        return plain("hours.day_like", weekday=weekday(hours.like_weekday))
+    return plain("hours.day_normal")
 
 
 def hhmm(text: str) -> dt_time:
@@ -58,25 +85,27 @@ def typed_day(text: str) -> date | None:
 
 
 def _cell(spans: list[weekly.Span]) -> str:
-    return ", ".join(f"{s.opens:%H:%M}{DASH}{s.closes:%H:%M}" for s in spans) or CLOSED
+    return ", ".join(f"{s.opens:%H:%M}{DASH}{s.closes:%H:%M}" for s in spans) or plain(
+        "hours.closed"
+    )
 
 
 def week_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
     week = weekly.week(session, tenant.id)
     return [
         {
-            "weekday": weekday,
-            "name": WEEKDAYS[weekday],
-            "cells": [(label, _cell(week[weekday][key])) for key, label in SERVICES],
+            "weekday": day_number,
+            "name": weekday(day_number),
+            "cells": [(label, _cell(week[day_number][key])) for key, label in SERVICES],
         }
-        for weekday in range(7)
+        for day_number in range(7)
     ]
 
 
 def day_form(
     session: Session,
     tenant: Tenant,
-    weekday: int,
+    weekday_number: int,
     typed: dict[str, str] | None = None,
     errors: dict[str, str] | None = None,
 ) -> dict[str, Any]:
@@ -86,7 +115,7 @@ def day_form(
     a fresh token: its rows come from the old hours, and with a new token the
     corrected save would write over what another device changed meanwhile.
     `errors`: the faults by row ("pickup-1") or service ("pickup")."""
-    day = weekly.week(session, tenant.id)[weekday]
+    day = weekly.week(session, tenant.id)[weekday_number]
     groups = []
     for key, label in SERVICES:
         if typed is None:
@@ -112,8 +141,8 @@ def day_form(
         groups.append({"key": key, "label": label, "rows": rows})
     errors = errors or {}
     return {
-        "weekday": weekday,
-        "name": WEEKDAYS[weekday],
+        "weekday": weekday_number,
+        "name": weekday(weekday_number),
         "groups": groups,
         "errors": errors,
         "summary": form_view.summary(errors, _row_names(groups)),
@@ -164,7 +193,7 @@ def row_errors(form: dict[str, str], faults: dict[str, str]) -> dict[str, str]:
     service) by the rows of the form that typed them ("pickup-1"); a span
     typed twice marks both rows."""
     errors: dict[str, str] = {}
-    for key, say in faults.items():
+    for key, fault in faults.items():
         service, _, span = key.partition(" ")
         rows = [
             f"{service}-{i}"
@@ -172,7 +201,7 @@ def row_errors(form: dict[str, str], faults: dict[str, str]) -> dict[str, str]:
             if span and "-".join(_typed_row(form, service, i)) == span
         ]
         for row in rows or [service]:
-            errors.setdefault(row, say)
+            errors.setdefault(row, fault)
     return errors
 
 
@@ -187,10 +216,13 @@ def _row_names(groups: list[dict[str, Any]]) -> form_view.Fields:
     jumps to the row's first field."""
     names: form_view.Fields = {}
     for group in groups:
-        key, label = group["key"], group["label"]
+        key, label = group["key"], str(group["label"])
         names[key] = (f"f-{key}-von-0", label)
         for i in range(len(group["rows"])):
-            names[f"{key}-{i}"] = (f"f-{key}-von-{i}", f"{label}, Zeile {i + 1}")
+            names[f"{key}-{i}"] = (
+                f"f-{key}-von-{i}",
+                plain("hours.row_name", label=label, n=i + 1),
+            )
     return names
 
 
@@ -216,7 +248,7 @@ def echo(form: dict[str, str]) -> dict[str, Any]:
 
 
 def _when(day: date) -> str:
-    return f"{SHORT[day.weekday()]}, {day:%d.%m.%Y}"
+    return f"{weekday_short(day.weekday())}, {day:%d.%m.%Y}"
 
 
 def day_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
@@ -225,7 +257,7 @@ def day_rows(session: Session, tenant: Tenant) -> list[dict[str, Any]]:
         {
             "day": day.isoformat(),
             "when": _when(day),
-            "text": hours.text(),
+            "text": day_text(hours),
             "note": hours.note or "",
         }
         for day, hours in staff.coming_days(session, tenant.id, today)
@@ -239,7 +271,12 @@ def guest_rows(
     less those a check card on the board lists already (`leave_out`)."""
     return [
         {
-            "when": f"{SHORT[b.at.weekday()]}, {b.at:%d.%m.} {b.at:%H:%M} Uhr",
+            "when": plain(
+                "hours.guest_when",
+                weekday=weekday_short(b.at.weekday()),
+                date=f"{b.at:%d.%m.}",
+                time=f"{b.at:%H:%M}",
+            ),
             "name": b.guest_name,
             "party": b.party_size,
             "phone": b.phone,

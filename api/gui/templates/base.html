@@ -2,7 +2,7 @@
    Mockup gui/mockups/admin-desktop.html (docs/06 §7). Keine CDN-Einbindung:
    die GUI muss auch ohne Internet laufen (docs/06 §2). #}
 <!DOCTYPE html>
-<html lang="de">
+<html lang="{{ lang() }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -20,13 +20,13 @@
 <script type="module" src="/gui/static/base.js"></script>
 {% block head %}{% endblock %}
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% block body_class %}{% endblock %}" data-texts="{{ texts('js.')|tojson|forceescape }}">
 <div id="verbindung" class="banner warn" hidden>
-  Keine Verbindung &mdash; Anrufe gehen ans Telefon
+  {{ t("shell.no_connection") }}
 </div>
 <div id="stoerung" class="banner danger" hidden>
-  Das hat nicht geklappt.
-  <button type="button" data-neu-laden>Nochmal versuchen</button>
+  {{ t("shell.failed") }}
+  <button type="button" data-neu-laden>{{ t("shell.retry") }}</button>
 </div>
 {% if problem %}<div class="banner danger">{{ problem }}</div>{% endif %}
 {% block header %}{% endblock %}

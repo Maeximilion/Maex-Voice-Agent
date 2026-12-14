@@ -3,7 +3,7 @@
 {% macro kopf(title, tenant) %}
 <header>
   <div class="top">
-    <a class="button" href="/gui">Zur Betriebsansicht</a>
+    <a class="button" href="/gui">{{ t("kopf.back") }}</a>
     <h1 class="kz-title">{{ title }}</h1>
     <div class="brand"><span>{{ tenant.name if tenant else "" }}</span></div>
   </div>
@@ -18,27 +18,28 @@
 {% macro admin_kopf(title, active, tenant) %}
 <header class="admin">
   <div class="top">
-    <a class="button" href="/gui">Zur Betriebsansicht</a>
+    <a class="button" href="/gui">{{ t("kopf.back") }}</a>
     <h1 class="kz-title">{{ title }}</h1>
     <div class="brand"><span>{{ tenant.name if tenant else "" }}</span></div>
   </div>
   {% if week %}
-  <section class="admin-bar" aria-label="Kennzahlen der letzten 7 Tage">
-    <p class="muted">Letzte 7 Tage</p>
+  <section class="admin-bar" aria-label="{{ t('kopf.week_label') }}">
+    <p class="muted">{{ t("kopf.week") }}</p>
     <div class="kz-bar">
       {% for label, text in week %}
       <div class="kz"><span class="muted">{{ label }}</span><b>{{ text }}</b></div>
       {% endfor %}
     </div>
     {% if week_unknown_cost %}
-    <p class="note">Bei {{ week_unknown_cost }} Anrufen sind die Kosten nicht bekannt und nicht mitgezählt.</p>
+    <p class="note">{{ t("kopf.unknown_cost_one" if week_unknown_cost == 1 else "kopf.unknown_cost_many", n=week_unknown_cost) }}</p>
     {% endif %}
   </section>
   {% endif %}
 </header>
-<nav class="tabs" aria-label="Bereiche">
-  {% for label, href in (("Zeiten", "/gui/zeiten"), ("Lieferung", "/gui/lieferung"), ("Menü", "/gui/menue"), ("Anrufe", "/gui/anrufe"), ("Kennzahlen", "/gui/kennzahlen"), ("Daten", "/gui/daten"), ("Geräte", "/gui/geraete")) %}
-  <a href="{{ href }}"{% if label == active %} aria-current="page"{% endif %}>{{ label }}</a>
+<nav class="tabs" aria-label="{{ t('kopf.areas') }}">
+  {# `active` is the German name of the tab, whatever the display language. #}
+  {% for label, slug, href in (("Zeiten", "zeiten", "/gui/zeiten"), ("Lieferung", "lieferung", "/gui/lieferung"), ("Menü", "menue", "/gui/menue"), ("Anrufe", "anrufe", "/gui/anrufe"), ("Kennzahlen", "kennzahlen", "/gui/kennzahlen"), ("Daten", "daten", "/gui/daten"), ("Geräte", "geraete", "/gui/geraete")) %}
+  <a href="{{ href }}"{% if label == active %} aria-current="page"{% endif %}>{{ t("kopf.tab_" ~ slug) }}</a>
   {% endfor %}
 </nav>
 {% endmacro %}

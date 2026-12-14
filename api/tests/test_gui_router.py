@@ -799,7 +799,7 @@ def test_nur_html_fehler_ersetzen_die_kopfzeile():
 
     assert 'getResponseHeader("Content-Type")' in js and "text/html" in js
     # Alles andere zeigt die rote Leiste mit "Nochmal versuchen" (docs/06 §5).
-    assert 'id="stoerung"' in base and "Nochmal versuchen" in base
+    assert 'id="stoerung"' in base and "shell.retry" in base
 
 
 def test_fremder_status_kommt_als_json(client, tenant_id):

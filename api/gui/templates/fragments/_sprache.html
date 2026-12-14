@@ -1,0 +1,13 @@
+{# The language switch (Maxi, 14.12.2026): a plain form with two buttons, the
+   chosen one pressed. It sits on the sign-in page and in the settings sheet,
+   never in the header bar, where a wrong tap would cost an order. `back` is the
+   path the form leads back to. #}
+{% macro language_switch(csrf_token, back) %}
+<form class="sprache" method="post" action="/gui/sprache">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ back }}">
+  <div class="seg" role="group" aria-label="{{ t('shell.language') }}">
+    {% for code in languages %}<button type="submit" name="lang" value="{{ code }}" lang="{{ code }}"{% if code == lang() %} class="primary" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ t("shell.lang_" ~ code) }}</button>{% endfor %}
+  </div>
+</form>
+{% endmacro %}

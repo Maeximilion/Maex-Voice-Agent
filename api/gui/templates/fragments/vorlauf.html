@@ -4,12 +4,12 @@
    next to "Speichern", so the form does not move under the finger. #}
 <section class="sheet vorlauf" role="dialog" aria-labelledby="vorlauf-titel">
   <div class="sheet-head">
-    <h2 id="vorlauf-titel" tabindex="-1">Reservierungs-Vorlauf</h2>
-    <button type="button" class="schliessen" data-schliessen>Schließen</button>
+    <h2 id="vorlauf-titel" tabindex="-1">{{ t("board.lead_title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("board.close") }}</button>
   </div>
   <div class="sheet-tools">
-    <p>Wie lange vorher muss ein Tisch spätestens reserviert werden?</p>
-    <p class="muted">Kürzer vorher reserviert die KI nichts und sagt nur, ob laut Reservierungen noch Platz ist. 0 heißt: keine Grenze.</p>
+    <p>{{ t("board.lead_question") }}</p>
+    <p class="muted">{{ t("board.lead_hint") }}</p>
   </div>
   <form class="sheet-body" novalidate hx-post="/gui/vorlauf" hx-target="#vorlauf" hx-swap="innerHTML">
     <ul class="notices">
@@ -17,17 +17,17 @@
       <li>
         <label for="tag-{{ weekday }}">{{ name }}</label>
         {% if minutes is none %}
-        <span class="muted">geschlossen</span>
+        <span class="muted">{{ t("board.lead_closed") }}</span>
         {% else %}
         <input type="number" id="tag-{{ weekday }}" name="tag-{{ weekday }}" inputmode="numeric"
                value="{{ minutes }}" min="0" max="{{ max_notice }}" required>
-        <span>Min vorher</span>
+        <span>{{ t("board.lead_ahead") }}</span>
         {% endif %}
       </li>
       {% endfor %}
     </ul>
     <div class="sheet-foot">
-      <button type="submit" class="primary">Speichern</button>
+      <button type="submit" class="primary">{{ t("board.save") }}</button>
       {% if message %}<span class="badge {{ tone }}">{{ message }}</span>{% endif %}
     </div>
   </form>

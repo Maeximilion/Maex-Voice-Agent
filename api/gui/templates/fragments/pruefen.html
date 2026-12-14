@@ -14,16 +14,16 @@
   <li class="card check" data-id="{{ c.id }}">
     <div class="res-head">
       <b>{{ c.title }}</b>
-      {% if c.waiting %}<span class="badge warn">Wartet auf den Inhaber</span>{% elif c.by_operator %}<span class="badge">Vom Betreiber geändert</span>{% else %}<span class="badge">Vom Team geändert</span>{% endif %}
+      {% if c.waiting %}<span class="badge warn">{{ t("board.check_waiting") }}</span>{% elif c.by_operator %}<span class="badge">{{ t("board.check_operator") }}</span>{% else %}<span class="badge">{{ t("board.check_team") }}</span>{% endif %}
     </div>
-    <p>Vorher: {{ c.before }}</p>
-    <p>{% if c.waiting %}Beantragt{% else %}Jetzt{% endif %}: <b>{{ c.after }}</b></p>
-    {% if c.waiting and c.now != c.before %}<p class="muted">Gilt bis dahin: {{ c.now }}</p>{% endif %}
+    <p>{{ t("board.check_before", before=c.before) }}</p>
+    <p>{% if c.waiting %}{{ t("board.check_requested") }}{% else %}{{ t("board.check_now") }}{% endif %}: <b>{{ c.after }}</b></p>
+    {% if c.waiting and c.now != c.before %}<p class="muted">{{ t("board.check_holds", now=c.now) }}</p>{% endif %}
     {% if c.calls %}
-    <p><b>Diese Gäste bitte selbst anrufen:</b></p>
+    <p><b>{{ t("board.check_call") }}</b></p>
     <ul>
       {% for b in c.calls %}
-      <li>{{ b.at.strftime("%H:%M") }} Uhr, {{ b.guest_name }}, {{ b.party_size }} Personen, {% if b.costly %}{{ b.phone }} <span class="badge danger">Teure Sondernummer &ndash; vor dem Anruf pr&uuml;fen</span>{% else %}<a href="tel:{{ b.phone }}">{{ b.phone }}</a>{% endif %}</li>
+      <li>{{ t("board.check_guest", time=b.at.strftime("%H:%M"), name=b.guest_name, party=b.party_size) }}{% if b.costly %}{{ b.phone }} <span class="badge danger">{{ t("board.check_costly") }}</span>{% else %}<a href="tel:{{ b.phone }}">{{ b.phone }}</a>{% endif %}</li>
       {% endfor %}
     </ul>
     {% endif %}
@@ -31,7 +31,7 @@
       <button class="primary" hx-post="/gui/pruefen/{{ c.id }}/uebernehmen" hx-vals='{"gesehen": "{{ c.seen }}"}'
               hx-target="#pruefen-liste" hx-swap="innerHTML">{{ c.keep }}</button>
       <button hx-post="/gui/pruefen/{{ c.id }}/zuruecknehmen" hx-vals='{"gesehen": "{{ c.seen }}"}'
-              hx-target="#pruefen-liste" hx-swap="innerHTML">Zurücknehmen</button>
+              hx-target="#pruefen-liste" hx-swap="innerHTML">{{ t("board.check_undo") }}</button>
     </div>
   </li>
   {% endfor %}

@@ -18,7 +18,7 @@
 <div class="nummer">
   <label for="number">{{ label }}</label>
   <input type="text" id="number" name="number" inputmode="text" autocomplete="off">
-  <button type="submit">Übernehmen</button>
+  <button type="submit">{{ t("orders.apply") }}</button>
 </div>
 {% if message %}<p class="blocker" id="number-error" role="alert">{{ message }}</p>{% endif %}
 {%- endmacro %}
@@ -26,30 +26,30 @@
 <li class="edit-line {{ l.kind }}">
   <div class="edit-head">
     <span>{{ l.quantity }}&times; <span class="nr">{{ l.number }}</span> {{ l.name }}</span>
-    {% if l.kind == "removed" %}<span class="badge danger">wird entfernt</span>
-    {% elif l.kind == "swapped" %}<span class="badge accent">getauscht</span>
-    {% elif l.kind == "added" %}<span class="badge accent">neu</span>
-    {% elif l.kind == "changed" %}<span class="badge accent">Menge geändert</span>{% endif %}
-    {% if l.sold_out %}<span class="badge warn">heute aus</span>{% endif %}
+    {% if l.kind == "removed" %}<span class="badge danger">{{ t("orders.removed") }}</span>
+    {% elif l.kind == "swapped" %}<span class="badge accent">{{ t("orders.swapped") }}</span>
+    {% elif l.kind == "added" %}<span class="badge accent">{{ t("orders.new") }}</span>
+    {% elif l.kind == "changed" %}<span class="badge accent">{{ t("orders.qty_changed") }}</span>{% endif %}
+    {% if l.sold_out %}<span class="badge warn">{{ t("orders.sold_out") }}</span>{% endif %}
     {% if l.price %}<b class="price">{{ l.price }}</b>{% endif %}
   </div>
   {% for opt in l.options %}<div class="opt">&boxur; {{ opt }}</div>{% endfor %}
-  {% if l.note %}<div class="note">Hinweis: {{ l.note }}</div>{% endif %}
+  {% if l.note %}<div class="note">{{ t("orders.line_note", note=l.note) }}</div>{% endif %}
   {% for g in l.groups %}
   {% set gi = loop.index0 %}
   <div class="choice">
-    <span class="choice-name">{{ g.name }}{% if g.required %} <span class="muted">(Pflicht)</span>{% endif %}</span>
+    <span class="choice-name">{{ g.name }}{% if g.required %} <span class="muted">{{ t("orders.required") }}</span>{% endif %}</span>
     {% for o in g.options %}
     {{ tap("opt:" ~ l.where ~ ":" ~ l.index ~ ":" ~ gi ~ ":" ~ loop.index0,
-           ("Gewählt: " if o.picked else "") ~ o.name ~ (" " ~ o.delta if o.delta else ""),
+           (t("orders.picked") if o.picked else "") ~ o.name ~ (" " ~ o.delta if o.delta else ""),
            "picked" if o.picked else "") }}
     {% endfor %}
   </div>
   {% endfor %}
-  {% if l.missing %}<p class="blocker">Fehlt noch: {{ l.missing|join(", ") }}</p>{% endif %}
+  {% if l.missing %}<p class="blocker">{{ t("orders.missing", list=l.missing|join(", ")) }}</p>{% endif %}
   <div class="edit-actions">
     {% if l.kind == "removed" %}
-    {{ tap("restore:" ~ l.index, "Zurück") }}
+    {{ tap("restore:" ~ l.index, t("orders.back")) }}
     {% else %}
     {{ tap("minus:" ~ l.where ~ ":" ~ l.index, "−", "qty") }}
     {{ tap("plus:" ~ l.where ~ ":" ~ l.index, "+", "qty") }}
@@ -57,27 +57,27 @@
     {% if l.note %}
     {# Ein Hinweis kann eine Allergie sein (E14): Entfernen nur mit Rueckfrage,
        Tauschen behaelt ihn. #}
-    {{ tap("remove:" ~ l.index, "Entfernen", "", "Der Hinweis fällt mit weg: " ~ l.note ~ " - Wirklich entfernen?") }}
+    {{ tap("remove:" ~ l.index, t("orders.remove"), "", t("orders.remove_confirm", note=l.note)) }}
     {% endif %}
     {% if swapping == l.index %}
-    {{ tap("unswap", "Nicht tauschen") }}
+    {{ tap("unswap", t("orders.unswap")) }}
     {% else %}
-    {{ tap("swap:" ~ l.index, "Tauschen") }}
+    {{ tap("swap:" ~ l.index, t("orders.swap")) }}
     {% endif %}
-    {% if l.kind == "swapped" %}{{ tap("restore:" ~ l.index, "Zurück") }}{% endif %}
+    {% if l.kind == "swapped" %}{{ tap("restore:" ~ l.index, t("orders.back")) }}{% endif %}
     {% endif %}
     {% endif %}
   </div>
   {% if l.where == "r" and swapping == l.index %}
-  <p class="hint">Menge und Hinweis bleiben.</p>
-  {{ number_field("Tauschen gegen Nummer", message) }}
+  <p class="hint">{{ t("orders.swap_keeps") }}</p>
+  {{ number_field(t("orders.swap_for"), message) }}
   {% endif %}
 </li>
 {%- endmacro %}
 <section class="sheet korrektur" data-order="{{ order_id }}" role="dialog" aria-labelledby="korrektur-titel">
   <div class="sheet-head">
-    <h2 id="korrektur-titel" tabindex="-1">Bestellung korrigieren</h2>
-    <button type="button" class="schliessen" data-schliessen>Abbrechen</button>
+    <h2 id="korrektur-titel" tabindex="-1">{{ t("orders.sheet_title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("orders.cancel_sheet") }}</button>
   </div>
   <div class="sheet-body">
   {# With a state the message stands at the number field, in coral: it is an error. #}
@@ -99,13 +99,13 @@
       </ul>
       {# The field of a swap stands under the line it swaps (T-3.16); only when no
          swap is open does "Gericht dazu" take the bottom. #}
-      {% if swapping is none or swapping not in rows|map(attribute="index")|list %}{{ number_field("Tauschen gegen Nummer" if swapping is not none else "Gericht dazu, Nummer", message) }}{% endif %}
+      {% if swapping is none or swapping not in rows|map(attribute="index")|list %}{{ number_field(t("orders.swap_for") if swapping is not none else t("orders.add_dish"), message) }}{% endif %}
       {% if delivery %}
       {# The address of a delivery (#525). Its fields belong to the form after
          this one (the `form` attribute): Enter in them takes the address, not
          a number. #}
       <div class="adresse">
-        <h3>Lieferadresse</h3>
+        <h3>{{ t("orders.address_title") }}</h3>
         {% if address_edit is not none %}
         <div class="adresse-felder">
           {% for name, label in address_fields %}
@@ -117,26 +117,26 @@
           {% endfor %}
         </div>
         <div class="edit-actions">
-          <button type="submit" form="korrektur-adresse">Adresse übernehmen</button>
-          {{ tap("address:reset", "Alte Adresse behalten") }}
+          <button type="submit" form="korrektur-adresse">{{ t("orders.address_apply") }}</button>
+          {{ tap("address:reset", t("orders.address_keep")) }}
         </div>
         {% if address_blocker %}<p class="blocker" role="alert">{{ address_blocker }}</p>{% endif %}
         {% if note %}<p class="state-note" role="status">{{ note }}</p>{% endif %}
         {% else %}
         <p>{% if address %}{{ address }}{% if floor_note %} <span class="muted">&middot; {{ floor_note }}</span>{% endif %}
-          {% else %}<span class="badge danger">Adresse fehlt</span>{% endif %}</p>
-        <div class="edit-actions">{{ tap("address:open", "Adresse ändern") }}</div>
+          {% else %}<span class="badge danger">{{ t("orders.address_missing") }}</span>{% endif %}</p>
+        <div class="edit-actions">{{ tap("address:open", t("orders.address_change")) }}</div>
         {% endif %}
-        <p>Lieferpauschale {{ fee }}{% if fee != before_fee %} <span class="muted">vorher {{ before_fee }}</span>{% endif %}</p>
+        <p>{{ t("orders.delivery_fee", fee=fee) }}{% if fee != before_fee %} <span class="muted">{{ t("orders.sum_before", before=before_fee) }}</span>{% endif %}</p>
       </div>
       {% endif %}
       <div class="sheet-foot">
       <div class="order-foot">
-        <b>Summe {{ total }}</b>
-        <span class="muted">vorher {{ before }}</span>
+        <b>{{ t("orders.total", total=total) }}</b>
+        <span class="muted">{{ t("orders.sum_before", before=before) }}</span>
       </div>
       {% if foot_blocker %}<p class="{{ 'blocker' if foot_is_error else 'state-note' }}">{{ foot_blocker }}</p>{% endif %}
-      <p class="muted">Grund antippen, dann ist gespeichert:</p>
+      <p class="muted">{{ t("orders.tap_reason") }}</p>
       <div class="reasons">
         {% for key, label in reasons.items() %}
         <button type="button" class="primary"

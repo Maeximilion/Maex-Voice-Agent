@@ -538,7 +538,7 @@ def test_korrektur_shows_a_typed_address_before_it_saves_it(client, db, tenant_i
     )
 
     assert shown.status_code == 200 and "HX-Trigger" not in shown.headers
-    assert ADDRESS_TAKEN in shown.text and "Summe 17,80 €" in shown.text
+    assert str(ADDRESS_TAKEN) in shown.text and "Summe 17,80 €" in shown.text
     assert _fresh(db, order_id).delivery_fee_cents == 250
 
     saved = client.post(

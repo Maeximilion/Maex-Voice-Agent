@@ -104,6 +104,7 @@ RECORDED = {
 }
 # The pages behind the owner's PIN (`locked` routes hang off them): every control on
 # them is shown and disabled, with the note, so nothing opens by mouse or keyboard.
+LANGUAGE_FORM = re.compile(r'<form class="sprache".*?</form>', re.S)
 LOCKED_PAGES = ("/gui/zeiten", "/gui/lieferung", "/gui/daten", "/gui/geraete")
 LOCKED_NOTE = (
     '<p class="banner warn demo-locked" role="note">In der Demo gesperrt: Diese '
@@ -215,8 +216,9 @@ def board_state(
         "menu": menu,
         "sold_out": data.SOLD_OUT,
         "phones": [data.example_number(n) for n in range(200, 210)],
-        "mode_labels": {k: list(v) for k, v in MODE_LABELS.items()},
-        "callback_labels": {k: list(v) for k, v in CALLBACK_LABELS.items()},
+        # The demo is German: the labels are `Say`s, put into words here.
+        "mode_labels": {k: [str(x) for x in v] for k, v in MODE_LABELS.items()},
+        "callback_labels": {k: [str(x) for x in v] for k, v in CALLBACK_LABELS.items()},
         "clock": "12:00",
         "table": EXAMPLE_TABLE,
     }
@@ -283,6 +285,13 @@ def rewrite(html: str, whole_page: bool) -> str:
         return f'href="{BASE}/{file_for(path).removesuffix("index.html")}"'
 
     html = html.replace('"/gui/static/', '"/static/')
+    # The demo is German only (the language switch posts to the real view).
+    html = LANGUAGE_FORM.sub(
+        lambda m: CONTROL.sub(
+            lambda c: f'<{c.group(1)} disabled aria-disabled="true"', m.group(0)
+        ),
+        html,
+    )
     html = HREF.sub(link, html)
     if whole_page:
         # The figures are an invented week and the menu an invented card: said
