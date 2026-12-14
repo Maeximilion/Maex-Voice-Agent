@@ -57,6 +57,6 @@ def log_usage(logger: logging.Logger, call_id: uuid.UUID, usage: Usage) -> None:
             logging.INFO,
             "model usage",
             call_id=str(call_id),
-            **asdict(usage),
+            **(asdict(usage) | {"seconds": round(usage.seconds, 2)}),
             cost_cents=cost_cents(usage),
         )

@@ -32,6 +32,7 @@ whatever it is, recorded only after a yes. A caller who hangs up before the line
 hands such a call on leaves a callback card: the team never rang (#252 no. 9).
 """
 
+import logging
 import re
 import threading
 import time
@@ -58,7 +59,7 @@ from api.agent.outcome import CLOSING_STAGES, call_outcome, call_usage, log_usag
 from api.agent.prompt import build_system_prompt
 from api.agent.state import ConversationState, initial_state
 from api.config import settings
-from api.core.logging import bind_call_id, get_logger
+from api.core.logging import bind_call_id, get_logger, log
 from api.core.time import utcnow
 from api.domain.callbacks import team_missed
 from api.domain.callbacks.create import SAY_NOTED
@@ -920,6 +921,18 @@ class CallHandler:
         try:
             usage = call_usage(live.llm)
             log_usage(logger, live.call_id, usage)
+            if speech is not None:
+                # The ear seconds and mouth characters of the G1 cost figure
+                # (docs/08 §9): with local engines the cost stays unknown, so
+                # the quantities are all a run can report.
+                log(
+                    logger,
+                    logging.INFO,
+                    "speech usage",
+                    call_id=str(live.call_id),
+                    heard_seconds=round(speech.heard_seconds, 2),
+                    spoken_characters=speech.spoken_characters,
+                )
             # A statement that failed and was caught leaves the transaction
             # aborted, and nothing more would run in it.
             try:
