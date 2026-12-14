@@ -3,18 +3,18 @@
    to divide by. A cost marked * leaves out calls whose cost is unknown. #}
 {% extends "base.html" %}
 {% from "betrieb/_kopf.html" import admin_kopf with context %}
-{% block title %}Kennzahlen{% endblock %}
+{% block title %}{{ t("figures.title") }}{% endblock %}
 {% block body_class %}betrieb{% endblock %}
 
-{% block header %}{{ admin_kopf("Kennzahlen", "Kennzahlen", tenant) }}{% endblock %}
+{% block header %}{{ admin_kopf(t("figures.title"), "Kennzahlen", tenant) }}{% endblock %}
 
 {% block main %}
 {% if tenant %}
 <section class="card kz-history">
-  <h2>Verlauf</h2>
+  <h2>{{ t("figures.history") }}</h2>
   <table class="tbl">
     <thead>
-      <tr><th>Tag</th><th>Anrufe</th><th>Bestellungen</th>{% for label in labels %}<th>{{ label }}</th>{% endfor %}</tr>
+      <tr><th>{{ t("figures.th_day") }}</th><th>{{ t("figures.th_calls") }}</th><th>{{ t("figures.th_orders") }}</th>{% for label in labels %}<th>{{ label }}</th>{% endfor %}</tr>
     </thead>
     <tbody>
       {% for row in history %}
@@ -26,7 +26,7 @@
     </tbody>
   </table>
   {% if history|selectattr("unknown_cost")|list %}
-  <p class="note">* An diesem Tag sind bei einigen Anrufen die Kosten nicht bekannt und nicht mitgezählt.</p>
+  <p class="note">{{ t("figures.unknown_cost") }}</p>
   {% endif %}
 </section>
 {% endif %}

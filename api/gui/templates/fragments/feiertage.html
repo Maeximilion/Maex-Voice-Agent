@@ -6,23 +6,23 @@
 {% endif %}
 {% if holidays %}
 <details class="fold" id="feiertage-fold">
-<summary><span class="count">{{ holidays|length }}</span><span class="fold-text">Feiertage warten auf Antwort</span><span class="fold-toggle"><span class="fold-more">Öffnen</span><span class="fold-less">Schließen</span></span></summary>
+<summary><span class="count">{{ holidays|length }}</span><span class="fold-text">{{ t("hours.holidays_waiting") }}</span><span class="fold-toggle"><span class="fold-more">{{ t("hours.fold_open") }}</span><span class="fold-less">{{ t("hours.close") }}</span></span></summary>
 <ul class="cards">
   {% for h in holidays %}
   <li class="card holiday" data-id="{{ h.id }}">
     <div class="res-head">
       <b>{{ h.date }}</b>
-      <span class="badge warn">Vorschlag</span>
+      <span class="badge warn">{{ t("hours.suggestion") }}</span>
     </div>
     <div class="name">{{ h.name }}</div>
-    <p class="muted">Gesetzlicher Feiertag. Bis zu einer Antwort gelten die normalen Zeiten. Wie {{ h.like }} behandeln?</p>
+    <p class="muted">{{ t("hours.holiday_note", like=h.like) }}</p>
     <div class="cb-actions">
       <button class="primary" hx-post="/gui/feiertage/{{ h.id }}/wie"
-              hx-target="#feiertage-liste" hx-swap="innerHTML">Wie {{ h.like }}</button>
+              hx-target="#feiertage-liste" hx-swap="innerHTML">{{ t("hours.like_button", like=h.like) }}</button>
       <button hx-post="/gui/feiertage/{{ h.id }}/geschlossen"
-              hx-target="#feiertage-liste" hx-swap="innerHTML">Geschlossen</button>
+              hx-target="#feiertage-liste" hx-swap="innerHTML">{{ t("hours.close_day") }}</button>
       <button hx-post="/gui/feiertage/{{ h.id }}/normal"
-              hx-target="#feiertage-liste" hx-swap="innerHTML">Normal ge&ouml;ffnet</button>
+              hx-target="#feiertage-liste" hx-swap="innerHTML">{{ t("hours.open_normal") }}</button>
     </div>
   </li>
   {% endfor %}

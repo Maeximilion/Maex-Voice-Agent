@@ -3,13 +3,13 @@
    "orders". Die Ueberschrift gehoert dazu, damit die Zahl mitwandert. data-id
    nutzt app.js fuer Ton und Blinken bei neuen Karten. Zustand immer als Text
    neben der Farbe (docs/06 §1 Regel 4). #}
-<h2>Neue Bestellungen{% if orders %} <span class="count">{{ orders|length }}</span>{% endif %}</h2>
+<h2>{{ t("orders.title") }}{% if orders %} <span class="count">{{ orders|length }}</span>{% endif %}</h2>
 {% if problem %}
 <p class="empty">{{ problem }}</p>
 {% else %}
 {% if order_problem %}<p class="banner danger">{{ order_problem }}</p>{% endif %}
 {% if not orders %}
-<p class="empty">Noch keine Bestellungen heute.</p>
+<p class="empty">{{ t("orders.none") }}</p>
 {% else %}
 {# Red cards also stick to the top of the column as one-line bars (T-3.16); the
    full card keeps its place below. #}
@@ -17,10 +17,10 @@
 <ul class="red-bars">
   {% for o in orders if o.failed %}
   <li class="red-bar" data-bar-for="{{ o.id }}">
-    {% if o.pickup_code %}<span class="code" title="Abholcode">{{ o.pickup_code }}</span>{% endif %}
+    {% if o.pickup_code %}<span class="code" title="{{ t('orders.pickup_code') }}">{{ o.pickup_code }}</span>{% endif %}
     <b>{{ o.state }}</b>
     <button class="stop" hx-post="/gui/bestellungen/{{ o.id }}/nochmal-senden"
-            hx-target="#bestellungen-liste" hx-swap="innerHTML">Nochmal senden</button>
+            hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ t("orders.resend") }}</button>
   </li>
   {% endfor %}
 </ul>
@@ -37,26 +37,26 @@
        one line; a tap on the line opens the full card (Korrigieren, Stornieren).
        A button in the summary acts on its own and does not toggle. #}
     <details><summary>
-      {% if o.pickup_code %}<span class="code" title="Abholcode">{{ o.pickup_code }}</span>{% endif %}
+      {% if o.pickup_code %}<span class="code" title="{{ t('orders.pickup_code') }}">{{ o.pickup_code }}</span>{% endif %}
       <span class="name">{{ o.name }}</span>
       <b class="time">{{ o.time }}</b>
       <button class="primary" hx-post="/gui/bestellungen/{{ o.id }}/in-kasse/{{ o.version }}"
-              hx-target="#bestellungen-liste" hx-swap="innerHTML">In Kasse eingegeben</button>
+              hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ t("orders.in_register") }}</button>
     </summary>
     {% endif %}
     <div class="res-head">
       <b class="time">{{ o.time }}</b>
       <span class="badge accent">{{ o.type }}</span>
-      {% if o.pickup_code %}<span class="code" title="Abholcode">{{ o.pickup_code }}</span>{% endif %}
+      {% if o.pickup_code %}<span class="code" title="{{ t('orders.pickup_code') }}">{{ o.pickup_code }}</span>{% endif %}
     </div>
     <div class="name">{{ o.name }} <span class="muted">&middot; {{ o.phone }}</span></div>
     {% if o.delivery %}
     <div class="address">
       {% if o.address %}{{ o.address }}{% if o.floor_note %} <span class="muted">&middot; {{ o.floor_note }}</span>{% endif %}
-      {% else %}<span class="badge danger">Adresse fehlt</span>{% endif %}
+      {% else %}<span class="badge danger">{{ t("orders.address_missing") }}</span>{% endif %}
     </div>
     {% endif %}
-    {% if o.note %}<div class="note">Für die ganze Bestellung: {{ o.note }}</div>{% endif %}
+    {% if o.note %}<div class="note">{{ t("orders.note_whole", note=o.note) }}</div>{% endif %}
     <ul class="lines">
       {% for l in o.lines %}
       <li>
@@ -68,38 +68,38 @@
     </ul>
     <div class="order-foot">
       <b>{{ o.total }}</b>
-      {% if o.fee %}<span>Lieferpauschale {{ o.fee }}</span>{% endif %}
-      {% if o.ready %}<span>fertig {{ o.ready }}</span>{% endif %}
+      {% if o.fee %}<span>{{ t("orders.delivery_fee", fee=o.fee) }}</span>{% endif %}
+      {% if o.ready %}<span>{{ t("orders.ready", ready=o.ready) }}</span>{% endif %}
     </div>
     <div class="state">
       <span class="badge {{ o.tone }}">{{ o.state }}</span>
-      {% if o.cancelled %}<span class="badge accent">Storniert</span>{% endif %}
-      {% if o.corrected %}<span class="badge accent">Korrigiert: {{ o.corrected }}</span>{% endif %}
+      {% if o.cancelled %}<span class="badge accent">{{ t("orders.cancelled") }}</span>{% endif %}
+      {% if o.corrected %}<span class="badge accent">{{ t("orders.corrected", reason=o.corrected) }}</span>{% endif %}
       {% if o.register %}<span class="badge {{ o.register[0] }}">{{ o.register[1] }}</span>{% endif %}
     </div>
     <div class="cb-actions">
       {% if o.failed %}
       <button class="stop" hx-post="/gui/bestellungen/{{ o.id }}/nochmal-senden"
-              hx-target="#bestellungen-liste" hx-swap="innerHTML">Nochmal senden</button>
+              hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ t("orders.resend") }}</button>
       {% elif o.can_approve %}
       {# Ausserhalb von primary ist Passt die Freigabe: der Knopf sagt es. #}
       <button class="primary" hx-post="/gui/bestellungen/{{ o.id }}/passt"
-              hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ "Passt, Zettel an die Kasse" if o.awaiting else "Passt" }}</button>
+              hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ t("orders.approve_slip") if o.awaiting else t("orders.approve") }}</button>
       {% endif %}
       {% if o.can_mark %}
       {# The state the card shows: a correction on another tablet in the
          meantime is refused, the register holds what was typed (T-11.6). #}
       <button class="primary" hx-post="/gui/bestellungen/{{ o.id }}/in-kasse/{{ o.version }}"
-              hx-target="#bestellungen-liste" hx-swap="innerHTML">In Kasse eingegeben</button>
+              hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ t("orders.in_register") }}</button>
       {% endif %}
       {% if o.can_change %}
       <button hx-get="/gui/bestellungen/{{ o.id }}/korrigieren"
-              hx-target="#korrektur" hx-swap="innerHTML">Korrigieren</button>
+              hx-target="#korrektur" hx-swap="innerHTML">{{ t("orders.correct") }}</button>
       {# The guest cancelled or never came (docs/09 §1 L18): the question back of
          docs/06 §1 rule 6, and the state the card shows, as for the mark. #}
       <button class="quiet" hx-post="/gui/bestellungen/{{ o.id }}/storniert/{{ o.version }}"
-              hx-confirm="Bestellung{{ ' ' ~ o.pickup_code if o.pickup_code }} stornieren? Steht sie schon in der Kasse, dort auch stornieren."
-              hx-target="#bestellungen-liste" hx-swap="innerHTML">Bestellung stornieren</button>
+              hx-confirm="{{ t('orders.cancel_confirm_code', code=o.pickup_code) if o.pickup_code else t('orders.cancel_confirm') }}"
+              hx-target="#bestellungen-liste" hx-swap="innerHTML">{{ t("orders.cancel") }}</button>
       {% endif %}
     </div>
   </li>

@@ -84,6 +84,7 @@
     {"method": "POST", "path": "/gui/inhaber/schliessen", "answer": "locked"},
     {"method": "GET", "path": "/gui/anmelden", "answer": "absent", "note": "the demo has no sign-in"},
     {"method": "POST", "path": "/gui/anmelden", "answer": "absent"},
+    {"method": "POST", "path": "/gui/sprache", "answer": "absent", "note": "the demo is German only"},
     {"method": "GET", "path": "/gui/einrichten", "answer": "absent"},
     {"method": "POST", "path": "/gui/einrichten", "answer": "absent"},
     {"method": "GET", "path": "/gui/entsperren", "answer": "absent"},
@@ -95,7 +96,7 @@
     "fragments/lieferung_zone.html": ["/gui/lieferung/neu", "/gui/lieferung/zone/{zone_id}"]
   },
   "not_in_demo": {
-    "templates": ["dev/", "fragments/dev_anruf.html", "zugang/"],
+    "templates": ["dev/", "fragments/dev_anruf.html", "fragments/_sprache.html", "zugang/"],
     "scripts": ["anfrage.ts", "dev-console.ts", "passkey.ts", "site-logic.ts", "site.ts", "demo-backend.ts", "demo-board.ts", "demo-sheets.ts"],
     "scripts_note": "demo-backend.ts, demo-board.ts and demo-sheets.ts are the fake backend itself: they name the routes it answers, and api/tests/demo_board.mjs and demo_sheets.mjs compare the markup they make with the real fragments instead"
   }

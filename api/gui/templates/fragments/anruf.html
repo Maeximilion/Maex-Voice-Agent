@@ -5,7 +5,7 @@
 {% if problem %}
 <p class="note" role="status" tabindex="-1" data-fokus>{{ problem }}</p>
 {% else %}
-<h2 id="anruf-detail-titel" tabindex="-1" data-fokus>Anruf im Einzelnen</h2>
+<h2 id="anruf-detail-titel" tabindex="-1" data-fokus>{{ t("board.call_title") }}</h2>
 <table class="tbl week">
   <tbody>
     {% for label, text in facts %}
@@ -13,25 +13,25 @@
     {% endfor %}
   </tbody>
 </table>
-<h3>Tool-Aufrufe</h3>
+<h3>{{ t("board.call_tools") }}</h3>
 {% if tools %}
 <table class="tbl week">
   <thead>
-    <tr><th>Tool</th><th>Dauer</th><th>Antwort</th></tr>
+    <tr><th>{{ t("board.call_tool") }}</th><th>{{ t("board.call_duration") }}</th><th>{{ t("board.call_answer") }}</th></tr>
   </thead>
   <tbody>
     {% for tool in tools %}
     <tr>
       <th scope="row">{{ loop.index }}. {{ tool.name }}</th>
-      <td data-label="Dauer">{{ tool.duration }}</td>
-      <td data-label="Antwort">{% if tool.ok %}ok{% else %}<span class="badge warn">Fehler{% if tool.error %}: {{ tool.error }}{% endif %}</span>{% endif %}</td>
+      <td data-label="{{ t('board.call_duration') }}">{{ tool.duration }}</td>
+      <td data-label="{{ t('board.call_answer') }}">{% if tool.ok %}{{ t("board.call_ok") }}{% else %}<span class="badge warn">{{ t("board.call_error") }}{% if tool.error %}: {{ tool.error }}{% endif %}</span>{% endif %}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
-{% if tools_left > 0 %}<p class="muted">und {{ tools_left }} weitere.</p>{% endif %}
+{% if tools_left > 0 %}<p class="muted">{{ t("board.call_more", n=tools_left) }}</p>{% endif %}
 {% else %}
-<p class="muted">Keine Tool-Aufrufe.</p>
+<p class="muted">{{ t("board.call_no_tools") }}</p>
 {% endif %}
-<p class="muted">Ein Transkript wird nicht gespeichert.</p>
+<p class="muted">{{ t("board.call_no_transcript") }}</p>
 {% endif %}

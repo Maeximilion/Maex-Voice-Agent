@@ -7,16 +7,17 @@ in a hidden field, the sign-in too (login CSRF, docs/23 §6). The checks
 themselves live in `domain/access/`.
 """
 
-import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from api.core import i18n
 from api.core import time as clock
 from api.core.auth import require_gui_proxy
 from api.core.errors import InvalidInput
+from api.core.i18n import Say
 from api.core.origin import same_origin
 from api.db import get_db
 from api.domain.access.admin import AdminRefused, close_admin, unlock_admin
@@ -29,36 +30,42 @@ from api.domain.access.sessions import (
     unlock,
 )
 from api.domain.access.setup import use_link
+from api.gui.language import BACK, cookie_args, use_language
 from api.gui.router import NO_TENANT, _form, _page_response, _tenant
 from api.gui.session import (
     LOGIN,
     client_address,
+    cookie_name,
     csrf_ok,
     device_token,
     session_token,
     set_access_cookies,
 )
+from api.gui.text import say
 
 router = APIRouter(
-    prefix="/gui", tags=["gui"], dependencies=[Depends(require_gui_proxy)]
+    prefix="/gui",
+    tags=["gui"],
+    dependencies=[Depends(require_gui_proxy), Depends(use_language)],
 )
 
 # The bare host name leads to the view (#571): a signed-in device lands on the
 # board, any other on the sign-in, which is the front page. A redirect only, so
 # the site gains no second page that could show anything.
-front = APIRouter(tags=["gui"], dependencies=[Depends(require_gui_proxy)])
+front = APIRouter(
+    tags=["gui"], dependencies=[Depends(require_gui_proxy), Depends(use_language)]
+)
 
 BOARD = "/gui/"
-WRONG_PASSWORD = "Das Passwort stimmt nicht."
-WAIT = "Zu viele Versuche. Bitte in {minutes} Minuten nochmal."
-DIFFERENT = "Die beiden Eingaben sind nicht gleich."
-WRONG_PIN = "Die PIN stimmt nicht. Noch {left} Versuche."
-PIN_ENDED = "Fünfmal die falsche PIN: das Gerät ist abgemeldet. Bitte mit dem Passwort anmelden."
-WRONG_ADMIN_PIN = "Die Inhaber-PIN stimmt nicht."
-NO_ADMIN_PIN = "Noch keine Inhaber-PIN. Der Betreiber setzt sie."
-# Where the admin PIN page may lead back to: a path of the view, nothing else,
-# and not the owner pages themselves (review of #587).
-BACK = re.compile(r"/gui/((?!inhaber)(?!.*\.\.)[A-Za-z0-9/._-]*)")
+WRONG_PASSWORD = say("access.wrong_password")
+DIFFERENT = say("access.different")
+PIN_ENDED = say("access.pin_ended")
+WRONG_ADMIN_PIN = say("access.wrong_admin_pin")
+NO_ADMIN_PIN = say("access.no_admin_pin")
+
+
+def _wait(minutes: int) -> Say:
+    return say("access.wait", minutes=minutes)
 
 
 def _checked(request: Request, form: dict[str, str]) -> None:
@@ -75,13 +82,29 @@ def _access(request: Request, db: Session, now: datetime) -> Access | None:
     return resolve(db, session_token(request), stack_tenant_id(db), now)
 
 
+@router.post("/sprache", include_in_schema=False)
+def set_language(request: Request, form: dict[str, str] = Depends(_form)) -> Response:
+    """The language switch (Maxi, 14.12.2026): no session needed, so the sign-in
+    page has it too; a plain form with the page's CSRF token. Back to the page
+    it was pressed on, a path of this view and nothing else."""
+    _checked(request, form)
+    back = form.get("next", "")
+    # The same shape the admin PIN page leads back to, and not the owner pages.
+    target = back if BACK.fullmatch(back) else BOARD
+    response = RedirectResponse(target, status_code=303)
+    response.set_cookie(
+        cookie_name(i18n.COOKIE), i18n.pick(form.get("lang")), **cookie_args()
+    )
+    return response
+
+
 @front.get("/", include_in_schema=False)
 def front_page() -> Response:
     return RedirectResponse(BOARD, status_code=303)
 
 
 def _sign_in_page(
-    request: Request, db: Session, message: str = "", status_code: int = 200
+    request: Request, db: Session, message: str | Say = "", status_code: int = 200
 ) -> Response:
     """The front page: the restaurant's name, the product in a few words and
     the sign-in. The name is all it reads; anyone may open this page."""
@@ -109,7 +132,7 @@ def sign_in_post(
     _checked(request, form)
     tenant_id = stack_tenant_id(db)
     if tenant_id is None:
-        return _sign_in_page(request, db, NO_TENANT, 503)
+        return _sign_in_page(request, db, str(NO_TENANT), 503)
     try:
         signed = sign_in(
             db,
@@ -122,9 +145,7 @@ def sign_in_post(
         )
     except SignInRefused as refused:
         message = (
-            WAIT.format(minutes=refused.wait_minutes)
-            if refused.wait_minutes
-            else WRONG_PASSWORD
+            _wait(refused.wait_minutes) if refused.wait_minutes else WRONG_PASSWORD
         )
         return _sign_in_page(request, db, message, 401)
     response = RedirectResponse(BOARD, status_code=303)
@@ -161,7 +182,7 @@ def setup_post(
     tenant_id = stack_tenant_id(db)
     try:
         if tenant_id is None:
-            raise InvalidInput("no tenant", say=NO_TENANT)
+            raise InvalidInput("no tenant", say=str(NO_TENANT))
         signed = use_link(
             db,
             tenant_id,
@@ -216,7 +237,7 @@ def unlock_post(
     return _page_response(
         request,
         "zugang/entsperren.html",
-        {"message": WRONG_PIN.format(left=left)},
+        {"message": say("access.wrong_pin", left=left)},
         401,
     )
 
@@ -262,7 +283,7 @@ def owner_post(
         message = (
             NO_ADMIN_PIN
             if refused.missing
-            else WAIT.format(minutes=refused.wait_minutes)
+            else _wait(refused.wait_minutes)
             if refused.wait_minutes
             else WRONG_ADMIN_PIN
         )

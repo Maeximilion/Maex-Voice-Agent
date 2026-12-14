@@ -4,14 +4,14 @@
    time, a second tap takes it back. No confirmation (§1 rule 6). #}
 <section class="sheet gericht-aus" role="dialog" aria-labelledby="gericht-titel">
   <div class="sheet-head">
-    <h2 id="gericht-titel" tabindex="-1">Gericht aus</h2>
-    <button type="button" class="schliessen" data-schliessen>Fertig</button>
+    <h2 id="gericht-titel" tabindex="-1">{{ t("menu.sold_out_title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("menu.done") }}</button>
   </div>
   <div class="sheet-tools">
-    <p class="muted">Antippen: heute aus bis Betriebsschluss. Die KI bietet es nicht mehr an. Nochmal antippen: wieder da.</p>
+    <p class="muted">{{ t("menu.tap_hint") }}</p>
     <input type="search" id="gericht-suche" name="q" value="{{ query }}"
-           placeholder="Nummer oder Name" autocomplete="off" inputmode="search"
-           aria-label="Nummer oder Name"
+           placeholder="{{ t("menu.search_label") }}" autocomplete="off" inputmode="search"
+           aria-label="{{ t("menu.search_label") }}"
            hx-get="/gui/fragments/gericht-aus" hx-target="#gericht-liste"
            hx-trigger="input changed delay:250ms, search">
   </div>

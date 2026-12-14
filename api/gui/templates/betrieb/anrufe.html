@@ -6,51 +6,51 @@
    because every look leaves an audit row. #}
 {% extends "base.html" %}
 {% from "betrieb/_kopf.html" import admin_kopf with context %}
-{% block title %}Anrufe{% endblock %}
+{% block title %}{{ t("calls.title") }}{% endblock %}
 {% block body_class %}betrieb{% endblock %}
 
-{% block header %}{{ admin_kopf("Anrufe", "Anrufe", tenant) }}{% endblock %}
+{% block header %}{{ admin_kopf(t("calls.title"), "Anrufe", tenant) }}{% endblock %}
 
 {% block main %}
 {% if tenant %}
 <section class="card kz-history calls">
   <form class="call-filter" method="get" action="/gui/anrufe">
-    <select name="tag" aria-label="Tag">
+    <select name="tag" aria-label="{{ t("calls.aria_day") }}">
       {% for value, label, chosen in days %}<option value="{{ value }}"{% if chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
-    <select name="ergebnis" aria-label="Ergebnis">
-      <option value="">Alle Ergebnisse</option>
+    <select name="ergebnis" aria-label="{{ t("calls.aria_outcome") }}">
+      <option value="">{{ t("calls.all_outcomes") }}</option>
       {% for value, label, chosen in outcomes %}<option value="{{ value }}"{% if chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
-    <select name="anliegen" aria-label="Anliegen">
-      <option value="">Alle Anliegen</option>
+    <select name="anliegen" aria-label="{{ t("calls.aria_intent") }}">
+      <option value="">{{ t("calls.all_intents") }}</option>
       {% for value, label, chosen in intents %}<option value="{{ value }}"{% if chosen %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
-    <button type="submit">Anzeigen</button>
+    <button type="submit">{{ t("calls.show") }}</button>
     <span class="muted">{{ count }}</span>
   </form>
   {% if rows %}
   <table class="tbl">
     <thead>
-      <tr><th>Zeit</th><th>Nummer</th><th>Anliegen</th><th>Ergebnis</th><th>Dauer</th><th>Kosten</th><th>Tools</th><th></th></tr>
+      <tr><th>{{ t("calls.th_time") }}</th><th>{{ t("calls.th_number") }}</th><th>{{ t("calls.th_intent") }}</th><th>{{ t("calls.th_outcome") }}</th><th>{{ t("calls.th_duration") }}</th><th>{{ t("calls.th_cost") }}</th><th>{{ t("calls.th_tools") }}</th><th></th></tr>
     </thead>
     <tbody>
       {% for row in rows %}
       <tr>
         <th scope="row">{{ row.time }}</th>
-        <td data-label="Nummer"{% if row.note %} class="call-note"{% endif %}>{{ row.number }}</td>
-        <td data-label="Anliegen">{{ row.intent }}</td>
-        <td data-label="Ergebnis">{{ row.outcome }}{% if row.note %} <span class="badge warn">{{ row.note }}</span>{% endif %}</td>
-        <td data-label="Dauer">{{ row.duration }}</td>
-        <td data-label="Kosten">{{ row.cost }}</td>
-        <td data-label="Tools">{{ row.tools }}</td>
-        <td><button hx-post="/gui/anrufe/anruf" hx-vals='{"anruf": "{{ row.id }}"}' hx-target="#anruf-detail" hx-swap="innerHTML" aria-expanded="false" aria-controls="anruf-detail" data-anruf aria-label="Anruf von {{ row.time }} Uhr im Einzelnen">Details</button></td>
+        <td data-label="{{ t("calls.th_number") }}"{% if row.note %} class="call-note"{% endif %}>{{ row.number }}</td>
+        <td data-label="{{ t("calls.th_intent") }}">{{ row.intent }}</td>
+        <td data-label="{{ t("calls.th_outcome") }}">{{ row.outcome }}{% if row.note %} <span class="badge warn">{{ row.note }}</span>{% endif %}</td>
+        <td data-label="{{ t("calls.th_duration") }}">{{ row.duration }}</td>
+        <td data-label="{{ t("calls.th_cost") }}">{{ row.cost }}</td>
+        <td data-label="{{ t("calls.th_tools") }}">{{ row.tools }}</td>
+        <td><button hx-post="/gui/anrufe/anruf" hx-vals='{"anruf": "{{ row.id }}"}' hx-target="#anruf-detail" hx-swap="innerHTML" aria-expanded="false" aria-controls="anruf-detail" data-anruf aria-label="{{ t("calls.aria_details", time=row.time) }}">{{ t("calls.details") }}</button></td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% else %}
-  <p class="note">Keine Anrufe für diese Auswahl.</p>
+  <p class="note">{{ t("calls.none") }}</p>
   {% endif %}
   <div class="zeiten" id="anruf-detail" aria-live="polite"></div>
 </section>

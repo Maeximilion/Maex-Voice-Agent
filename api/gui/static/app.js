@@ -7,6 +7,7 @@
 // Loaded as a module by betrieb/index.html, after htmx.
 // Marks the file as a module, so the declaration below can extend `Window`.
 export {};
+import { tx } from "./texts.js";
 function record(value) {
     return typeof value === "object" && value !== null ? value : {};
 }
@@ -230,7 +231,7 @@ function detail(event) {
             if (!newOrders.length)
                 return;
             // A sheet covers the columns: say so on the sheet, a tap shows the card.
-            notifySheet("Neue Bestellung · ansehen", '#bestellungen-liste [data-id="' + newOrders[0] + '"]');
+            notifySheet(tx("js.new_order", "Neue Bestellung · ansehen"), '#bestellungen-liste [data-id="' + newOrders[0] + '"]');
             // Eigener Ton fuer Bestellungen, dazu kurzes Blinken (docs/06 §3).
             // Die erste neue Karte rollt ins Bild: steht sie unten, saehe sonst
             // niemand das Blinken. A card that turned red in the same redraw keeps
@@ -272,10 +273,10 @@ function detail(event) {
             return;
         const isComplaint = complaints.length > 0;
         if (isComplaint) {
-            notifySheet("Neue Beschwerde · ansehen", '#rueckrufe-liste [data-id="' + complaints[0] + '"]');
+            notifySheet(tx("js.new_complaint", "Neue Beschwerde · ansehen"), '#rueckrufe-liste [data-id="' + complaints[0] + '"]');
         }
         else if (changed.length) {
-            notifySheet("Rückruf ergänzt · ansehen", '#rueckrufe-liste [data-id="' + changed[0] + '"]');
+            notifySheet(tx("js.callback_added", "Rückruf ergänzt · ansehen"), '#rueckrufe-liste [data-id="' + changed[0] + '"]');
         }
         playTone(isComplaint ? [660, 440, 660, 440] : [880, 1175]);
     });
@@ -337,7 +338,7 @@ function detail(event) {
                     !correctionBox.querySelector(".sheet-foot .state-note");
                 sheets.forEach(closeSheet);
                 if (dirty)
-                    showBoardNote(ABANDONED, "warn");
+                    showBoardNote(abandoned(), "warn");
                 hideAlert();
                 if (target)
                     target.scrollIntoView({ block: "nearest" });
@@ -380,8 +381,8 @@ function detail(event) {
                 dropBoardNote(); }, { capture: true, once: true });
         }
     }
-    const ABANDONED = "Korrektur abgebrochen, nichts gespeichert.";
-    const RELOADED = "Die Liste hat sich geändert, nichts passiert. Bitte nochmal tippen.";
+    const abandoned = () => tx("js.abandoned", "Korrektur abgebrochen, nichts gespeichert.");
+    const reloaded = () => tx("js.reloaded", "Die Liste hat sich geändert, nichts passiert. Bitte nochmal tippen.");
     // The text a cancel tap sends in its HX-Trigger: the refresh that follows
     // would remove a line inside the column. A value that is no text is not shown.
     document.body.addEventListener("order-notice", (e) => {
@@ -482,11 +483,11 @@ function detail(event) {
         text.textContent = question;
         const no = document.createElement("button");
         no.type = "button";
-        no.textContent = "Nein";
+        no.textContent = tx("js.no", "Nein");
         const yes = document.createElement("button");
         yes.type = "button";
         yes.className = "primary";
-        yes.textContent = "Ja";
+        yes.textContent = tx("js.yes", "Ja");
         // The board stays reachable by keyboard behind an overlay: make everything
         // else inert while the question stands, and keep Tab between its buttons.
         Array.from(document.body.children).forEach((el) => {
@@ -508,7 +509,7 @@ function detail(event) {
             // (confirm() used to freeze the page): htmx drops a request from a
             // detached button, so say so instead of looking as if it had worked.
             if (!elt.isConnected) {
-                showBoardNote(RELOADED, "warn");
+                showBoardNote(reloaded(), "warn");
                 return;
             }
             issue(true);
@@ -528,7 +529,7 @@ function detail(event) {
             const open = correctionBox && correctionBox.firstElementChild;
             closeCorrection();
             if (open)
-                showBoardNote(ABANDONED, "warn");
+                showBoardNote(abandoned(), "warn");
         }, IDLE_MS);
     }
     sheets.forEach((box) => {

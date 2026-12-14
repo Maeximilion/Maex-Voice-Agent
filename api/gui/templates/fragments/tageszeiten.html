@@ -4,28 +4,28 @@
    owner's PIN on a check card. Each button sends its choice (`art`). #}
 <section class="sheet tageszeiten" role="dialog" aria-labelledby="tageszeiten-titel">
   <div class="sheet-head">
-    <h2 id="tageszeiten-titel" tabindex="-1">Öffnungszeit für einen Tag</h2>
-    <button type="button" class="schliessen" data-schliessen>Schließen</button>
+    <h2 id="tageszeiten-titel" tabindex="-1">{{ t("hours.sheet_title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("hours.close") }}</button>
   </div>
   <form class="sheet-body" novalidate hx-post="/gui/tageszeiten" hx-target="#einstellungen" hx-swap="innerHTML">
     <div class="entry-fields">
-      <label for="datum">Tag</label>
+      <label for="datum">{{ t("hours.day") }}</label>
       <input type="date" id="datum" name="datum" value="{{ day }}" min="{{ today }}" required
              hx-get="/gui/tageszeiten" hx-trigger="change" hx-include="this" hx-target="#einstellungen" hx-swap="innerHTML">
-      <span>Gilt jetzt</span>
+      <span>{{ t("hours.holds_now") }}</span>
       <b>{{ holding }}</b>
-      <label for="von">Von</label>
+      <label for="von">{{ t("hours.from") }}</label>
       <input type="time" id="von" name="von" value="{{ opens }}" step="900">
-      <label for="bis">Bis</label>
+      <label for="bis">{{ t("hours.to") }}</label>
       <input type="time" id="bis" name="bis" value="{{ closes }}" step="900">
       <span></span>
-      <label><input type="checkbox" name="nachts" value="1"> Ende nach Mitternacht</label>
+      <label><input type="checkbox" name="nachts" value="1"> {{ t("hours.overnight") }}</label>
     </div>
-    <p class="muted">Heute und kürzere Zeiten gelten sofort. Längere oder zusätzliche Zeiten an einem späteren Tag und eigene Zeiten an einem Tag „wie Sonntag“ (oder einem anderen Wochentag) gelten erst, wenn der Inhaber sie übernimmt.</p>
+    <p class="muted">{{ t("hours.sheet_note") }}</p>
     <div class="sheet-foot">
-      <button type="submit" name="art" value="zeiten" class="primary">Diese Zeiten</button>
-      <button type="submit" name="art" value="geschlossen">Geschlossen</button>
-      <button type="submit" name="art" value="normal">Normale Zeiten</button>
+      <button type="submit" name="art" value="zeiten" class="primary">{{ t("hours.these_times") }}</button>
+      <button type="submit" name="art" value="geschlossen">{{ t("hours.close_day") }}</button>
+      <button type="submit" name="art" value="normal">{{ t("hours.regular") }}</button>
       {% if message %}<span class="badge {{ tone }}" role="status">{{ message }}</span>{% endif %}
     </div>
   </form>

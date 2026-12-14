@@ -1,14 +1,14 @@
 {# Simulator console (T-2.5): the text phone of sim/ in the browser, ENV=dev only.
    Not for the team, so no tablet rules apply. #}
 {% extends "base.html" %}
-{% block title %}Simulator{% endblock %}
+{% block title %}{{ t("dev.title") }}{% endblock %}
 {% block body_class %}betrieb{% endblock %}
 {% block main %}
-<h1>Simulator</h1>
-<p class="muted">Text-Telefon: Anrufe landen in derselben Datenbank wie echte.</p>
+<h1>{{ t("dev.title") }}</h1>
+<p class="muted">{{ t("dev.intro") }}</p>
 <div id="anruf">
   <button type="button" class="primary"
-          hx-post="/gui/dev/console/call" hx-target="#anruf" hx-swap="innerHTML">Neuer Anruf</button>
+          hx-post="/gui/dev/console/call" hx-target="#anruf" hx-swap="innerHTML">{{ t("dev.new_call") }}</button>
 </div>
 {% endblock %}
 {# The red bar for a failed tap (api/gui/ts/dev-console.ts): this page does not load app.js. #}

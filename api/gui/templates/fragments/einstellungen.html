@@ -1,18 +1,20 @@
 {# The staff's settings (#570 part b): one button in the header, so the command
    bar keeps its rows (D26). Team number and a date's hours need no PIN; the
    weekly hours and the device list ask the owner's admin PIN. Each choice opens in this sheet. #}
+{% from "fragments/_sprache.html" import language_switch %}
 <section class="sheet einstellungen" role="dialog" aria-labelledby="einstellungen-titel">
   <div class="sheet-head">
-    <h2 id="einstellungen-titel" tabindex="-1">Einstellungen</h2>
-    <button type="button" class="schliessen" data-schliessen>Schließen</button>
+    <h2 id="einstellungen-titel" tabindex="-1">{{ t("settings.title") }}</h2>
+    <button type="button" class="schliessen" data-schliessen>{{ t("settings.close") }}</button>
   </div>
   <div class="sheet-body choices">
-    <button hx-get="/gui/teamnummer" hx-target="#einstellungen" hx-swap="innerHTML">Teamnummer für heute</button>
-    <button hx-get="/gui/tageszeiten" hx-target="#einstellungen" hx-swap="innerHTML">Öffnungszeit für einen Tag</button>
-    <a class="button" href="/gui/zeiten">Öffnungszeiten der Woche (Inhaber-PIN)</a>
-    <a class="button" href="/gui/lieferung">Lieferzonen (Inhaber-PIN)</a>
-    <a class="button" href="/gui/menue">Speisekarte</a>
-    <a class="button" href="/gui/daten">Daten und Anfragen von Gästen (Inhaber-PIN)</a>
-    <a class="button" href="/gui/geraete">Geräte (Inhaber-PIN)</a>
+    {% if csrf_token %}{{ language_switch(csrf_token, back) }}{% endif %}
+    <button hx-get="/gui/teamnummer" hx-target="#einstellungen" hx-swap="innerHTML">{{ t("settings.team_number") }}</button>
+    <button hx-get="/gui/tageszeiten" hx-target="#einstellungen" hx-swap="innerHTML">{{ t("settings.day_hours") }}</button>
+    <a class="button" href="/gui/zeiten">{{ t("settings.week_hours") }}</a>
+    <a class="button" href="/gui/lieferung">{{ t("settings.zones") }}</a>
+    <a class="button" href="/gui/menue">{{ t("settings.menu") }}</a>
+    <a class="button" href="/gui/daten">{{ t("settings.data") }}</a>
+    <a class="button" href="/gui/geraete">{{ t("settings.devices") }}</a>
   </div>
 </section>

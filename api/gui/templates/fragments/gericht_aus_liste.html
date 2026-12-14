@@ -9,13 +9,13 @@
   {% set out = g.dishes|selectattr("sold_out")|list|length %}
   {% if g.sold_out_group %}
   <section class="dish-group">
-    <h3 class="dish-cat">Heute aus</h3>
+    <h3 class="dish-cat">{{ t("menu.out_today") }}</h3>
   {% else %}
   <details class="dish-group" data-cat="{{ g.category }}"{{ " open" if query.strip() }}>
     <summary class="dish-cat">
       <span class="cat-name">{{ g.category }}</span>
       <span class="count">{{ g.dishes|length }}</span>
-      {% if out %}<span class="badge warn">{{ out }} heute aus</span>{% endif %}
+      {% if out %}<span class="badge warn">{{ t("menu.out_count", out=out) }}</span>{% endif %}
     </summary>
   {% endif %}
     <ul class="dishes">
@@ -25,6 +25,6 @@
     </ul>
   {% if g.sold_out_group %}</section>{% else %}</details>{% endif %}
   {% else %}
-  <p class="empty">Kein Gericht gefunden.</p>
+  <p class="empty">{{ t("menu.none_found") }}</p>
   {% endfor %}
 </div>

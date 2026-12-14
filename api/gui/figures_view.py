@@ -11,18 +11,26 @@ from sqlalchemy.orm import Session
 from api.core.time import business_day
 from api.domain.calls.figures import Figures, span_figures
 from api.gui.orders_view import euro
+from api.gui.text import say, text
 from api.models import Tenant
 
 WEEK_DAYS = 7
 HISTORY_DAYS = 14
 DASH = "\N{EN DASH}"
+# The German names, for the pages that still index them; `weekday` follows the
+# display language.
 WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
 LABELS = (
-    "Genauigkeit",
-    "Kosten je Bestellung",
-    "An das Team übergeben",
-    "Verpasste Anrufe",
+    say("figures.l_accuracy"),
+    say("figures.l_cost"),
+    say("figures.l_handed"),
+    say("figures.l_missed"),
 )
+
+
+def weekday(number: int) -> str:
+    """The short name of a weekday (0 is Monday) in this request's language."""
+    return text(f"figures.wd_{number}")
 
 
 def _percent(value: int | None) -> str:
@@ -58,7 +66,7 @@ def page(session: Session, tenant: Tenant) -> dict[str, Any]:
         figures = span_figures(session, tenant, day, day)
         history.append(
             {
-                "day": f"{WEEKDAYS[day.weekday()]} {day:%d.%m.}",
+                "day": f"{weekday(day.weekday())} {day:%d.%m.}",
                 "calls": figures.calls,
                 "orders": figures.orders,
                 "values": values(figures),

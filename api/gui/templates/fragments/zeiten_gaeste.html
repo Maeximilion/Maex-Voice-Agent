@@ -6,11 +6,11 @@
    list beside its own part (`oob`). #}
 <section id="zeiten-gaeste"{% if oob %} hx-swap-oob="true"{% endif %}{% if guests %} class="card warn-card"{% endif %}>
   {% if guests %}
-  <h2>Reservierte Tische außerhalb der Öffnungszeiten</h2>
-  <p>Zu diesen Zeiten ist nach den Öffnungszeiten geschlossen. Hat das Team einen Tisch bewusst so eingetragen, ist nichts zu tun. Sonst: <b>Diese Gäste bitte selbst anrufen</b>, es wird nichts storniert und niemand benachrichtigt.</p>
+  <h2>{{ t("hours.guests_title") }}</h2>
+  <p>{{ t("hours.guests_text") }}</p>
   <ul>
     {% for g in guests %}
-    <li>{{ g.when }}, {{ g.name }}, {{ g.party }} Personen, {% if g.costly %}{{ g.phone }} <span class="badge danger">Teure Sondernummer &ndash; vor dem Anruf pr&uuml;fen</span>{% elif g.phone %}<a href="tel:{{ g.phone }}">{{ g.phone }}</a>{% else %}<span class="muted">keine Nummer eingetragen</span>{% endif %}</li>
+    <li>{{ t("hours.guest_head", when=g.when, name=g.name, party=g.party) }}{% if g.costly %}{{ g.phone }} <span class="badge danger">{{ t("hours.costly") }}</span>{% elif g.phone %}<a href="tel:{{ g.phone }}">{{ g.phone }}</a>{% else %}<span class="muted">{{ t("hours.no_number") }}</span>{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}

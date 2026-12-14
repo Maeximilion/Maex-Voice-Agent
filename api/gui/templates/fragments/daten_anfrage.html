@@ -6,66 +6,66 @@
    goes back with the same details. Everything shown here is personal data: the
    answer is never cached, and nothing of it is in an address. Erasing and the
    objection itself run on the server (backup first, erasure ledger). #}
-<h2 id="daten-anfrage-titel" tabindex="-1"{% if not message %} data-fokus{% endif %}>Anfrage {{ reference }}</h2>
+<h2 id="daten-anfrage-titel" tabindex="-1"{% if not message %} data-fokus{% endif %}>{{ t("data.req_title", ref=reference) }}</h2>
 {% if message %}<p class="badge {{ tone }}" role="{{ 'alert' if tone == 'danger' else 'status' }}" tabindex="-1" data-fokus>{{ message }}</p>{% endif %}
 <table class="tbl week">
   <tbody>
-    <tr><th scope="row">Art</th><td>{{ kind }}</td></tr>
-    <tr><th scope="row">Gekommen über</th><td>{{ channel }}</td></tr>
-    <tr><th scope="row">Eingegangen am</th><td>{{ received }}</td></tr>
-    <tr><th scope="row">Frist</th><td>{{ deadline }}{% if is_open %} <span class="badge {{ 'warn' if soon else 'ok' }}">{{ left }}</span>{% endif %}</td></tr>
-    <tr><th scope="row">Zustand</th><td>{% if is_open %}offen{% else %}beantwortet: {{ outcome }}{% endif %}</td></tr>
-    <tr><th scope="row">Angaben des Gastes</th><td class="codes">{% if note %}{{ note }}{% else %}<span class="muted">Keine Notiz.</span>{% endif %}</td></tr>
+    <tr><th scope="row">{{ t("data.r_kind") }}</th><td>{{ kind }}</td></tr>
+    <tr><th scope="row">{{ t("data.r_channel") }}</th><td>{{ channel }}</td></tr>
+    <tr><th scope="row">{{ t("data.r_received") }}</th><td>{{ received }}</td></tr>
+    <tr><th scope="row">{{ t("data.r_deadline") }}</th><td>{{ deadline }}{% if is_open %} <span class="badge {{ 'warn' if soon else 'ok' }}">{{ left }}</span>{% endif %}</td></tr>
+    <tr><th scope="row">{{ t("data.r_state") }}</th><td>{% if is_open %}{{ t("data.r_open") }}{% else %}{{ t("data.r_answered", outcome=outcome) }}{% endif %}</td></tr>
+    <tr><th scope="row">{{ t("data.r_guest_note") }}</th><td class="codes">{% if note %}{{ note }}{% else %}<span class="muted">{{ t("data.r_no_note") }}</span>{% endif %}</td></tr>
   </tbody>
 </table>
 
 {% if is_open %}
-<h3 id="daten-pruefen-titel">Person prüfen</h3>
-<p class="muted">Eine Nummer ist keine Person: mehrere Gäste können eine Nummer teilen. Gefragt ist der Name mit dem Tag einer Bestellung oder Reservierung oder mit der Lieferadresse. Jede Prüfung wird im Protokoll vermerkt.</p>
+<h3 id="daten-pruefen-titel">{{ t("data.check_title") }}</h3>
+<p class="muted">{{ t("data.check_intro") }}</p>
 <form class="week-form zone-form" novalidate hx-post="/gui/daten/anfrage/{{ reference }}/pruefen" hx-target="#daten-anfragen" hx-swap="innerHTML" hx-disabled-elt="find button" aria-labelledby="daten-pruefen-titel">
-  <label>Name, wie bei der Bestellung genannt <input type="text" name="name" value="{{ sent.name }}" autocomplete="off"></label>
+  <label>{{ t("data.l_person_name") }} <input type="text" name="name" value="{{ sent.name }}" autocomplete="off"></label>
   {% for field in day_fields %}
-  <label>{% if loop.first %}Tag einer Bestellung oder Reservierung{% else %}Weiterer Tag (wenn genannt){% endif %} <input type="date" name="{{ field }}" value="{{ sent[field] }}"></label>
+  <label>{% if loop.first %}{{ t("data.l_day_first") }}{% else %}{{ t("data.l_day_more") }}{% endif %} <input type="date" name="{{ field }}" value="{{ sent[field] }}"></label>
   {% endfor %}
-  <label>Straße der Lieferadresse <input type="text" name="strasse" value="{{ sent.strasse }}" autocomplete="off"></label>
-  <label>Hausnummer <input type="text" name="hausnummer" value="{{ sent.hausnummer }}" autocomplete="off"></label>
-  <label>Postleitzahl <input type="text" name="plz" value="{{ sent.plz }}" inputmode="numeric" autocomplete="off"></label>
-  <label>Nummern, von denen der Gast angerufen hat <input type="text" name="nummern" value="{{ sent.nummern }}" autocomplete="off"></label>
-  <p class="muted">Mehrere Nummern mit Komma trennen. Eine Nummer grenzt nur ein, was Tag oder Adresse öffnen; sie allein öffnet nichts.</p>
+  <label>{{ t("data.l_street") }} <input type="text" name="strasse" value="{{ sent.strasse }}" autocomplete="off"></label>
+  <label>{{ t("data.l_house") }} <input type="text" name="hausnummer" value="{{ sent.hausnummer }}" autocomplete="off"></label>
+  <label>{{ t("data.l_zip") }} <input type="text" name="plz" value="{{ sent.plz }}" inputmode="numeric" autocomplete="off"></label>
+  <label>{{ t("data.l_numbers") }} <input type="text" name="nummern" value="{{ sent.nummern }}" autocomplete="off"></label>
+  <p class="muted">{{ t("data.numbers_help") }}</p>
   <div class="cb-actions">
-    <button type="submit" class="primary">Prüfen</button>
+    <button type="submit" class="primary">{{ t("data.check") }}</button>
   </div>
   {% if found and (found.ask_calls or found.ask_callbacks or found.confirmed) %}
   <fieldset>
-    <legend>Beim Gast nachfragen</legend>
-    <p class="muted">Diese Zeilen tragen nur die Nummer oder gehören zu einem Anruf mit einem zweiten Gast. Sie können von jemand anderem sein: nicht herausgeben. Den Gast nach Tag, Uhrzeit und Anliegen fragen und nur ankreuzen, was er bestätigt.</p>
+    <legend>{{ t("data.ask_legend") }}</legend>
+    <p class="muted">{{ t("data.ask_intro") }}</p>
     {% for row in found.confirmed %}
     <div class="span-row">
-      <label class="check"><input type="checkbox" name="claim-{{ row.id }}" value="1" checked> {{ row.word }}, vom Gast bestätigt: {% for label, text in row.fields %}{{ label }} <bdi>{{ text }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</label>
+      <label class="check"><input type="checkbox" name="claim-{{ row.id }}" value="1" checked> {{ t("data.confirmed_head", word=row.word) }} {% for label, text in row.fields %}{{ label }} <bdi>{{ text }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</label>
     </div>
     {% endfor %}
     {% for row in found.ask_calls %}
     <div class="span-row">
-      <label class="check"><input type="checkbox" name="claim-{{ row.id }}" value="1"> Anruf: {% for label, text in row.fields %}{{ label }} <bdi>{{ text }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}{% if row.recorded %} <span class="badge warn">mit Aufnahme</span>{% endif %}</label>
+      <label class="check"><input type="checkbox" name="claim-{{ row.id }}" value="1"> {{ t("data.call_head") }} {% for label, text in row.fields %}{{ label }} <bdi>{{ text }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}{% if row.recorded %} <span class="badge warn">{{ t("data.with_recording") }}</span>{% endif %}</label>
     </div>
     {% endfor %}
     {% for row in found.ask_callbacks %}
     <div class="span-row">
-      <label class="check"><input type="checkbox" name="claim-{{ row.id }}" value="1"> Rückruf: {% for label, text in row.fields %}{{ label }} <bdi>{{ text }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</label>
+      <label class="check"><input type="checkbox" name="claim-{{ row.id }}" value="1"> {{ t("data.callback_head") }} {% for label, text in row.fields %}{{ label }} <bdi>{{ text }}</bdi>{% if not loop.last %}, {% endif %}{% endfor %}</label>
     </div>
     {% endfor %}
     <div class="cb-actions">
-      <button type="submit">Mit den angekreuzten Zeilen neu prüfen</button>
+      <button type="submit">{{ t("data.recheck") }}</button>
     </div>
   </fieldset>
   {% endif %}
 </form>
 
 {% if found %}
-<h3>Bestätigt: die Zeilen dieser Person</h3>
+<h3>{{ t("data.found_title") }}</h3>
 {% if found.sections %}
-<p class="muted">Das gehört in die Auskunft an den Gast, und das trifft eine Löschung. Nichts davon gehört einem anderen Gast.</p>
-<p class="muted">Auskunft, Löschung und Widerspruch nur nach einem Rückruf an die geprüfte Nummer: die Auskunft dort vorlesen oder dort eine Mailadresse vereinbaren. Nie an eine Nummer oder Adresse, die der Gast nur nennt, und nicht per Post an eine gespeicherte Adresse: eine angezeigte Nummer lässt sich fälschen.</p>
+<p class="muted">{{ t("data.found_intro") }}</p>
+<p class="muted">{{ t("data.found_callback") }}</p>
 {% for section in found.sections %}
 <h3>{{ section.title }} ({{ section.rows|length }})</h3>
 <table class="tbl week">
@@ -77,51 +77,51 @@
 </table>
 {% endfor %}
 {% else %}
-<p class="muted">Zu dieser Person ist nichts mehr gespeichert.</p>
+<p class="muted">{{ t("data.nothing_stored") }}</p>
 {% endif %}
 {% if found.objections %}
-<p class="badge warn" role="status">Für eine Nummer dieser Person liegt ein Widerspruch gegen das Wiedererkennen vor.</p>
-<p class="muted">Er hängt an der Nummer und kann von jemand anderem stammen: nur nennen, wenn der Gast ihn bestätigt.</p>
+<p class="badge warn" role="status">{{ t("data.objection_badge") }}</p>
+<p class="muted">{{ t("data.objection_help") }}</p>
 {% endif %}
 {% if found.blocking %}
-<h3>Das hält eine Löschung noch auf</h3>
+<h3>{{ t("data.blocking_title") }}</h3>
 <ul>
   {% for line in found.blocking %}<li>{{ line }}</li>{% endfor %}
 </ul>
-<p class="muted">Diese Vorgänge laufen noch (ein Tisch, der noch kommt, ein offener Rückruf, eine Bestellung in der Küche). Erst mit dem Gast abschließen, dann löschen.</p>
+<p class="muted">{{ t("data.blocking_help") }}</p>
 {% endif %}
 {% endif %}
 
 {% if runs_on_server %}
-<h3>{% if kind_code == "erasure" %}Löschen{% else %}Widerspruch eintragen{% endif %}</h3>
+<h3>{% if kind_code == "erasure" %}{{ t("data.run_erase") }}{% else %}{{ t("data.run_objection") }}{% endif %}</h3>
 {% if has_run %}
-<p class="badge ok" role="status">Auf dem Server gelaufen.</p>
+<p class="badge ok" role="status">{{ t("data.ran") }}</p>
 {% else %}
-<p class="badge warn" role="status">Auf dem Server noch nicht gelaufen.</p>
+<p class="badge warn" role="status">{{ t("data.not_ran") }}</p>
 {% endif %}
-<p>Das läuft auf dem Server, nicht von diesem Gerät: vorher wird gesichert, und jede gelöschte Zeile kommt in eine Liste außerhalb der Datenbank, damit eine Sicherung sie nicht zurückbringt. Bitte dem Betreiber das Zeichen <b>{{ reference }}</b> nennen, die Angaben, mit denen die Prüfung oben geklappt hat, und jede Zeile, die der Gast bestätigt hat (Tag und Uhrzeit).</p>
+<p>{{ t("data.run_help", reference=reference) }}</p>
 {% endif %}
 
-<h3>Frist und Antwort</h3>
+<h3>{{ t("data.deadline_answer") }}</h3>
 {% if can_extend %}
 <div class="cb-actions">
   <button hx-post="/gui/daten/anfrage/{{ reference }}/frist" hx-target="#daten-anfragen" hx-swap="innerHTML" hx-disabled-elt="this"
-          hx-confirm="Frist auf drei Monate nach Eingang verlängern? Das geht nur einmal, und der Gast muss den Grund innerhalb des ersten Monats erfahren.">Frist verlängern (schwierige Anfrage)</button>
+          hx-confirm="{{ t("data.extend_confirm") }}">{{ t("data.extend") }}</button>
 </div>
 {% endif %}
 <form class="week-form zone-form" novalidate hx-post="/gui/daten/anfrage/{{ reference }}/antwort" hx-target="#daten-anfragen" hx-swap="innerHTML" hx-disabled-elt="find button"
-      hx-confirm="Anfrage {{ reference }} als beantwortet eintragen? Das lässt sich hier nicht zurücknehmen." aria-label="Antwort eintragen">
-  <label>Ergebnis
+      hx-confirm="{{ t("data.answer_confirm", ref=reference) }}" aria-label="{{ t("data.answer_aria") }}">
+  <label>{{ t("data.l_outcome") }}
     <select name="ergebnis">
       {% for value, label in outcomes %}<option value="{{ value }}">{{ label }}</option>{% endfor %}
     </select>
   </label>
-  <p class="muted">Erst eintragen, wenn die schriftliche Antwort an den Gast gegangen ist. Auch eine Ablehnung oder „nicht bestätigt“ wird schriftlich beantwortet, mit dem Grund und dem Hinweis auf das Beschwerderecht bei der Aufsichtsbehörde.</p>
+  <p class="muted">{{ t("data.answer_help") }}</p>
   <div class="cb-actions">
-    <button type="submit" class="primary">Als beantwortet eintragen</button>
+    <button type="submit" class="primary">{{ t("data.answer_submit") }}</button>
   </div>
 </form>
 {% endif %}
 <div class="cb-actions">
-  <button type="button" hx-get="/gui/daten/anfragen" hx-target="#daten-anfragen" hx-swap="innerHTML">Zurück zur Liste</button>
+  <button type="button" hx-get="/gui/daten/anfragen" hx-target="#daten-anfragen" hx-swap="innerHTML">{{ t("data.back") }}</button>
 </div>
