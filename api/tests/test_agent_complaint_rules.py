@@ -544,6 +544,13 @@ def test_a_delivery_named_in_the_complaint_is_no_other_business(
         "Ja, sehr.",
         "Sehr.",
         "Einverstanden, 2 bitte.",
+        "Passt schon",
+        # No word the check can read: no yes, and no crash (#1298 review).
+        "...",
+        "♪",
+        # A letter the check cannot read is no yes either.
+        "Ja, нет",
+        "Klar 😡",
     ],
 )
 def test_anything_but_a_plain_yes_goes_to_the_team(session, tenant_id, state, answer):

@@ -249,7 +249,7 @@ _MARKER = f"{SUMMARY_NOTE_TO_CLEAR}."
 # guest's sentence behind them. Draft wording.
 SUMMARY_REMEDY_BOOKED = "Beschwerde, Gast hat zugestimmt, bitte ausführen: {remedy}."
 # "Nicht gebucht", not "nicht angenommen": the card also carries an answer the
-# core could not take as a plain yes ("Einverstanden", #1248), a yes whose card
+# core could not take as a yes ("Passt so", #1248), a yes whose card
 # failed and a guest who hung up; the guest's words follow on the card.
 SUMMARY_REMEDY_OPEN = "Kunde hat sich beschwert, Angebot nicht gebucht: {remedy}."
 # The order a rule's card is for, the line's newest (#888 S8): without it the line reads like an

@@ -505,10 +505,10 @@ KeptAnswer = Literal["yes", "no", "correction"]
 def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     """The guest's answer to the search's question about `choices` dishes,
     None for any other sentence: the model reads that one as it is. Behind
-    that question nothing hangs on it but what the model is told (#1244); its
-    yes with `choices` 1 also books a complaint rule's remedy, which costs
-    money (`accepts_offer`, #1248), so a word added to the yes must be a
-    plain yes to an offer too.
+    that question nothing hangs on it but what the model is told (#1244). Its
+    yes words also book a complaint rule's remedy, which costs money
+    (`accepts_offer`, #1248, which has its own check since #1298), so a word
+    added to `_KEPT_YES` must be a plain yes to an offer too.
 
     - yes: a yes word and at most "bitte" or "danke"; only to a question
       about one dish.
@@ -557,20 +557,28 @@ def accepts_offer(text: str) -> bool:
     "Danke, passt so." declines. Not what the yes to a dish lets pass: a
     sound in front hedges ("Ach ja", "Äh, ja", G0 review #1130 finding 7),
     an article was cut off before its noun ("Ja, die ..."). A question, a
-    digit or any other word ("nicht", "aber") makes no yes. Anything else
-    goes to the team, which costs no money."""
+    digit, a sign it cannot read or any other word ("nicht", "aber") makes no
+    yes. Its own check, no longer `kept_answer`'s: a guard added there does
+    not reach the offer. Anything else goes to the team, which costs no
+    money."""
     lowered = _lowered(text)
+    # Besides the words, only spaces and punctuation: a digit, an emoji or a
+    # letter `_WORD` cannot read ("Ja, нет") is something the check never saw.
+    rest = _WORD.sub("", lowered)
+    if "?" in rest or any(
+        not (char.isspace() or unicodedata.category(char).startswith("P"))
+        for char in rest
+    ):
+        return False
     words = _WORD.findall(lowered)
-    if "?" in lowered or any(char.isdigit() for char in lowered):
-        return False
-    if asks(" ".join(words)):
-        return False
     # "sehr" only as the "sehr" of "sehr gerne": "Ja, sehr." says nothing.
     said = [
         word
-        for word, after in zip(words, [*words[1:], ""], strict=True)
-        if not (word == "sehr" and after in ("gern", "gerne"))
+        for i, word in enumerate(words)
+        if not (word == "sehr" and words[i + 1 : i + 2] in (["gern"], ["gerne"]))
     ]
+    # The closed word list is the question guard too: every word `asks` reads
+    # a question by ("ist", "hat", "passt", "stimmt") makes no yes here.
     return any(word in _OFFER_YES for word in said) and all(
         word in _OFFER_YES or (word in _KEPT_POLITE and word not in _ARTICLES)
         for word in said
