@@ -536,6 +536,14 @@ def test_a_delivery_named_in_the_complaint_is_no_other_business(
         "Stimmt das so?",
         "Hm, ich weiß nicht.",
         "Moment.",
+        # The yes in other words takes no word around it that limits it (#1298).
+        "Nicht einverstanden.",
+        "Natürlich nicht.",
+        "Klar?",
+        "Ja klar, aber nur die Hälfte.",
+        "Ja, sehr.",
+        "Sehr.",
+        "Einverstanden, 2 bitte.",
     ],
 )
 def test_anything_but_a_plain_yes_goes_to_the_team(session, tenant_id, state, answer):
@@ -550,7 +558,23 @@ def test_anything_but_a_plain_yes_goes_to_the_team(session, tenant_id, state, an
 
 
 @pytest.mark.parametrize(
-    "answer", ["Ja", "Ja, gerne", "Gerne", "Genau", "Ja bitte", "Danke, ja"]
+    "answer",
+    [
+        "Ja",
+        "Ja, gerne",
+        "Gerne",
+        "Genau",
+        "Ja bitte",
+        "Danke, ja",
+        # A clear yes in other words books too (Maxi, 14.12.2026, #1298).
+        "Einverstanden",
+        "Ja, klar",
+        "Ja, natürlich",
+        "Ja, sehr gerne",
+        "Klar, danke.",
+        "Natürlich, gerne.",
+        "Sehr gern",
+    ],
 )
 def test_a_plain_yes_books_the_remedy(session, tenant_id, state, answer):
     rule(session, tenant_id)

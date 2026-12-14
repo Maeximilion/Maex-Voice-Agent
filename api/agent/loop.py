@@ -1550,7 +1550,8 @@ class ConversationLoop:
 
     def _offer_answered(self, state: ConversationState, user_text: str) -> TurnResult:
         """The answer to a rule the core offered. Only a plain yes
-        (`consent.accepts_offer`: "Ja", "Ja, gerne", "Gerne", "Genau"), to the
+        (`consent.accepts_offer`: "Ja", "Ja, gerne", "Gerne", "Genau", or in
+        other words "Einverstanden", "Ja, klar", #1298), to the
         offer as the last thing the guest heard, books it (rule 3). The
         read-back's yes (`is_yes`) is not enough: behind "Möchten Sie das?"
         "Danke, passt so." declines (#1248). A card tells the team what to
