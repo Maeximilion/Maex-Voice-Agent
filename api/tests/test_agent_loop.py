@@ -1795,7 +1795,13 @@ def test_number_the_guest_says_in_this_very_turn_books(session, state):
 
     loop.run_turn(state, READBACK_TURN + ", meine Nummer ist 0171 2345678")
 
-    assert state.slots == {"guest_name": "Müller", "phone": "+491712345678"}
+    # The draft keeps its table in the slots too (#1104).
+    assert state.slots == {
+        "guest_name": "Müller",
+        "phone": "+491712345678",
+        "party_size": 4,
+        "reserved_for": "2026-09-16T19:00:00+02:00",
+    }
     assert session.scalars(select(Reservation)).one().phone == "+491712345678"
 
 
@@ -4010,3 +4016,27 @@ def test_a_checked_slot_stays_in_the_state_without_the_model(session, state):
     loop.run_turn(state, "Auf den Namen Mueller.")
 
     assert state.slots == {**slot, "guest_name": "Mueller"}
+
+
+def test_a_checked_table_restarts_the_ladder_of_its_details(session, state):
+    """The core keeps the checked party size itself, so a model that leaves
+    it out of `slots` has nothing to report as understood. The level-ups of
+    the field go, as for the phone number the core takes (Codex PR #244, P2;
+    deep review of #1104)."""
+    slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Wie bitte?", understanding_failure="party_size"),
+            LLMTurn(say="Wie bitte?", understanding_failure="party_size"),
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Morgen um 19 Uhr ist frei. Auf welchen Namen?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Einen Tisch bitte")
+    loop.run_turn(state, "wie bitte")
+    loop.run_turn(state, "Fuer vier Personen morgen um 19 Uhr.")
+
+    assert loop._ladder.level_for("party_size") == 1
+    assert loop._ladder.level_for("reserved_for") == 1

@@ -1320,7 +1320,10 @@ class ConversationLoop:
                 # below (#862, #940).
                 open_table = self._open_draft(state, call) or open_table
             read_back = state.reservation_id
-            apply_tool_result(state, call.name, result, call.args)
+            for field_name in apply_tool_result(state, call.name, result, call.args):
+                # Kept by the core, so a model has nothing to report as
+                # understood (as for the phone number, Codex PR #244, P2).
+                self._ladder.record_success(field_name)
             guards.note_tool(aturn, call.name, result, call.args)
             if call.name == "search_menu" and (
                 question := search_question(result, user_text)

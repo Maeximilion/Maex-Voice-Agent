@@ -697,7 +697,7 @@ def apply_tool_result(
     name: str,
     result: ToolResult,
     args: dict[str, Any] | None = None,
-) -> None:
+) -> list[str]:
     """Schreibt ein erfolgreiches Tool-Ergebnis in den Zustand. Fehlschläge ändern
     den Zustand nicht: das Modell entscheidet auf Basis von `say`/`error_code`,
     was als Nächstes versucht wird (Verständnis-Leiter, T-2.2).
@@ -706,7 +706,10 @@ def apply_tool_result(
     Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert.
 
     A second exception: a refusal of `confirm` or `draft_order` that names a
-    dish gone from the menu takes it out of the order (`_dish_gone`, #1184)."""
+    dish gone from the menu takes it out of the order (`_dish_gone`, #1184).
+
+    Returns the guest details the core kept in `slots` itself (`_keep_table`),
+    for the understanding ladder."""
     # A refused confirm forgets the table heard only when that table was the
     # draft refused: an order's dish gone at its yes leaves it open (#1126).
     if name in _CORRECTING_THE_TABLE or (
@@ -726,7 +729,7 @@ def apply_tool_result(
             gone := result.data.get("menu_item_id")
         ):
             _dish_gone(state, str(gone))
-        return
+        return []
     status = result.data.get("status", "draft")
     if name in ("create_reservation", "draft_order") and status != "draft":
         # The same key replays a draft that was decided since: the confirmed
@@ -734,7 +737,8 @@ def apply_tool_result(
         # A cancelled one takes the booking sentence back (Codex PR #347).
         if status == "cancelled":
             state.booking_say = None
-        return
+        return []
+    kept: list[str] = []
     # Aktiv ist der Vorgang, der zuletzt vorgelesen wurde: wechselt der Gast
     # zwischen Reservierung und Bestellung, faellt die andere ID heraus. Sonst
     # stuenden zwei bestaetigbare Vorgaenge im Prompt, und das naechste Ja
@@ -747,6 +751,7 @@ def apply_tool_result(
         state.booking_say = None
         state.table_note = _note_of(args)
         _to_read_out(state, result)
+        kept = _keep_table(state, args or {}, with_time=True)
     elif name == "draft_order":
         state.intent = (args or {}).get("type", "pickup")
         state.order_id = uuid.UUID(result.data["order_id"])
@@ -761,7 +766,8 @@ def apply_tool_result(
         with suppress(ValidationError):
             state.cart = cart_lines((args or {}).get("items"))
     elif name == "check_slot":
-        _keep_checked_slot(state, result, args or {})
+        free = result.data.get("available") is True
+        kept = _keep_table(state, args or {}, with_time=free)
     elif name == "search_menu":
         _note_search(state, result.data)
     elif name == "find_customer":
@@ -801,28 +807,33 @@ def apply_tool_result(
         state.transferred = True
         state.stage = "transferred"
         state.transfer_to = result.data.get("transfer_to")
+    return kept
 
 
-def _keep_checked_slot(
-    state: ConversationState, result: ToolResult, args: dict[str, Any]
-) -> None:
-    """A good check of a table keeps what it checked in `slots`, so the turn
-    that brings name and phone can draft without the model writing them down
-    again. The workbench model left them out and asked for the time anew
-    (G1 run of 14.12.2026, #1104). Both values are what the guest asked for,
-    the size let through by the core (`guards`, #1183), not what the database
-    answered: availability is asked again by `create_reservation`.
+def _keep_table(
+    state: ConversationState, args: dict[str, Any], *, with_time: bool
+) -> list[str]:
+    """A good `check_slot` or table draft keeps its table in `slots`, so the
+    turn that brings name and phone can draft without the model writing it
+    down again. The workbench model left it out and asked for the time anew
+    (G1 run of 14.12.2026, #1104). These are the model's tool arguments, not
+    the database's answer: the size is one the guest said (`guards`, #1183),
+    the time is the one the model checked or drafted, and the read-back with
+    the guest's yes still decides (rule 3). `create_reservation` asks for
+    availability again.
 
-    A taken time is not the guest's table any more: it leaves the slots, also
-    one kept from an earlier check, and the size stays for the next time
-    they name. Only a refused check (`ok` false) leaves the slots untouched,
-    which `apply_tool_result` returns before."""
+    A taken time leaves `slots` as they were: the domain's other times name
+    no day, so the day the guest named, or a free time kept before, must stay
+    (deep review of #1104; Codex PR #104, P1). A refused call
+    (`ok` false) keeps nothing; `apply_tool_result` returns before."""
+    kept = []
     with suppress(ValidationError):
         state.slots["party_size"] = _COUNT.validate_python(args.get("party_size"))
-    if result.data.get("available") is True and args.get("reserved_for"):
+        kept.append("party_size")
+    if with_time and args.get("reserved_for"):
         state.slots["reserved_for"] = args["reserved_for"]
-    else:
-        state.slots.pop("reserved_for", None)
+        kept.append("reserved_for")
+    return kept
 
 
 def _dish_gone(state: ConversationState, item_id: str) -> None:
