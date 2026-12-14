@@ -3984,3 +3984,29 @@ def test_a_held_back_draft_with_an_unsaid_party_size_is_named_open(session, stat
 
     assert loop._draft_on_card(state, unsaid, None) == SUMMARY_TABLE_UNREAD
     assert (loop._draft_on_card(state, said, None) or "").startswith("4 Personen")
+
+
+def test_a_checked_slot_stays_in_the_state_without_the_model(session, state):
+    """G1 run of 14.12.2026 (#1104, `reservierung_0001`): after a good
+    `check_slot` the workbench model wrote only name and phone into `slots`,
+    and two turns later asked for the time again; the table was never
+    drafted. The core keeps what it checked, so the turn that brings the name
+    sees day, time and party size."""
+    slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Morgen um 19 Uhr ist frei. Auf welchen Namen?"),
+            LLMTurn(say="Und Ihre Nummer?", state_patch={"guest_name": "Mueller"}),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(
+        state,
+        "Guten Tag, ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr.",
+    )
+    assert json.loads(llm.calls[1][2])["data"]["available"] is True
+    loop.run_turn(state, "Auf den Namen Mueller.")
+
+    assert state.slots == {**slot, "guest_name": "Mueller"}

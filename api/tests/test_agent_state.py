@@ -679,3 +679,49 @@ def test_a_refusal_that_names_no_dish_keeps_the_cart(refused):
     assert state.cart == [{"menu_item_id": GONE, "quantity": 2}]
     assert state.seen_items[GONE] == {"sold_out": False}
     assert not state.gone_dish_asked
+
+
+CHECKED = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+
+
+def test_a_free_slot_replaces_the_one_kept_before():
+    """The guest changes the time: the newer good check is the table they
+    want (#1104)."""
+    state = make_state(slots={"reserved_for": "2026-09-16T18:00:00", "party_size": 2})
+
+    apply_tool_result(
+        state, "check_slot", ToolResult(ok=True, data={"available": True}), CHECKED
+    )
+
+    assert state.slots == CHECKED
+
+
+def test_a_refused_check_keeps_nothing():
+    """A check the core or the validation refused says nothing the guest
+    wants, so the slots stay as they were (#1104)."""
+    state = make_state(slots={"guest_name": "Mueller"})
+
+    apply_tool_result(
+        state,
+        "check_slot",
+        ToolResult(ok=False, error_code="invalid_input", hint="Abgelehnt"),
+        {"reserved_for": "2026-09-15T18:00", "party_size": 2},
+    )
+
+    assert state.slots == {"guest_name": "Mueller"}
+
+
+def test_a_taken_slot_keeps_the_party_size_and_drops_the_time():
+    """The time is taken: the guest picks another, and a time kept from an
+    earlier check is no longer theirs. The party size the guest said and the
+    core let through still holds (`reservierung_0042`, #1104)."""
+    state = make_state(slots={"reserved_for": "2026-09-16T18:00:00"})
+
+    apply_tool_result(
+        state,
+        "check_slot",
+        ToolResult(ok=True, data={"available": False, "alternatives": []}),
+        {"reserved_for": "2026-09-16T18:30:00", "party_size": "4"},
+    )
+
+    assert state.slots == {"party_size": 4}

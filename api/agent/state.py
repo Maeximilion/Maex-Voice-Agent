@@ -760,6 +760,8 @@ def apply_tool_result(
         # readback starts from these lines.
         with suppress(ValidationError):
             state.cart = cart_lines((args or {}).get("items"))
+    elif name == "check_slot":
+        _keep_checked_slot(state, result, args or {})
     elif name == "search_menu":
         _note_search(state, result.data)
     elif name == "find_customer":
@@ -799,6 +801,28 @@ def apply_tool_result(
         state.transferred = True
         state.stage = "transferred"
         state.transfer_to = result.data.get("transfer_to")
+
+
+def _keep_checked_slot(
+    state: ConversationState, result: ToolResult, args: dict[str, Any]
+) -> None:
+    """A good check of a table keeps what it checked in `slots`, so the turn
+    that brings name and phone can draft without the model writing them down
+    again. The workbench model left them out and asked for the time anew
+    (G1 run of 14.12.2026, #1104). Both values are what the guest asked for,
+    the size let through by the core (`guards`, #1183), not what the database
+    answered: availability is asked again by `create_reservation`.
+
+    A taken time is not the guest's table any more: it leaves the slots, also
+    one kept from an earlier check, and the size stays for the next time
+    they name. Only a refused check (`ok` false) leaves the slots untouched,
+    which `apply_tool_result` returns before."""
+    with suppress(ValidationError):
+        state.slots["party_size"] = _COUNT.validate_python(args.get("party_size"))
+    if result.data.get("available") is True and args.get("reserved_for"):
+        state.slots["reserved_for"] = args["reserved_for"]
+    else:
+        state.slots.pop("reserved_for", None)
 
 
 def _dish_gone(state: ConversationState, item_id: str) -> None:
