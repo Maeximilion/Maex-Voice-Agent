@@ -94,7 +94,7 @@ def check_health(client: httpx.Client, url: str) -> str:
         "schema_behind",
     ):
         # The API runs: the database check right after names what is wrong.
-        return f"{url} answers, its database does not"
+        return f"{url} answers {answer.status_code} {body['status']}"
     if answer.status_code != 200 or body.get("status") != "ok":
         raise Failed(f"{url} answered {answer.status_code}, not ok")
     return f"{url} ok, env {body.get('env')}"

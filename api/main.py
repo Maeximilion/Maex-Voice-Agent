@@ -14,7 +14,6 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException
 
@@ -106,6 +105,10 @@ _health_probing = Lock()
 _started = utcnow()
 
 
+# Postgres: undefined table, undefined column.
+SCHEMA_BEHIND = ("42P01", "42703")
+
+
 def _probe(session: Session) -> str:
     try:
         session.execute(text("select 1"))
@@ -125,10 +128,12 @@ def _probe(session: Session) -> str:
             "health: the dispatcher's heartbeat cannot be read",
             extra={"extra": {"error": error_text(exc)}},
         )
-        # A missing job_heartbeats (a late migration, a restore from before
-        # 049) is no reason to restore a backup, as database_down says; a
-        # timeout or a lost connection is not a migration either (#1273).
-        return "schema_behind" if isinstance(exc, ProgrammingError) else "database_down"
+        # A missing job_heartbeats or column (a late migration, a restore
+        # from before 049) is no reason to restore a backup, as database_down
+        # says; a timeout, a lost connection or a missing grant is not a
+        # migration either (#1273).
+        behind = getattr(getattr(exc, "orig", None), "sqlstate", None) in SCHEMA_BEHIND
+        return "schema_behind" if behind else "database_down"
     if silent:
         logger.error("health: no monitor pass of the dispatcher")
         return "dispatcher_silent"

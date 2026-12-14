@@ -21,7 +21,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from api.core.errors import SAY_ON_FAILURE, NotFound
-from api.core.logging import get_logger
+from api.core.logging import error_text, get_logger
 from api.core.time import utcnow
 from api.domain.callbacks.create import (
     SUMMARY_MAX,
@@ -54,6 +54,8 @@ from api.schemas.transfer import TransferResult, TransferToTeamRequest
 logger = get_logger("api.domain.callbacks.transfer")
 
 ACTOR_AGENT = "agent"
+# Postgres: a statement cancelled, here by the statement timeout.
+QUERY_CANCELED = "57014"
 ACTOR_TELEPHONY = "telephony"
 ACTION_TRANSFERRED = "call.transferred"
 # A call the line reports is at most this old: the dialplan's backstop of an
@@ -157,7 +159,9 @@ def team_missed(
     outcome becomes "callback",
     also when its log is still being written (`end_call` keeps it); an "error"
     stays, logged before or after. A team leg that rang with no number left
-    for a card makes the outcome "abandoned": the call reached nobody (#655)."""
+    for a card makes the outcome "abandoned": the call reached nobody (#655);
+    so does a card writer that holds the call's key past the statement
+    timeout, until its card lands (#1287)."""
     now = now or utcnow()
     call = session.execute(
         select(Call)
@@ -171,25 +175,23 @@ def team_missed(
         .with_for_update(key_share=True),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
+    # The call's card may be in writing: the core wrote it under a number only
+    # the gone process knew, or the line wrote it with the caller id. Its
+    # writer holds this key until it commits, the call's row it does not: wait
+    # for it before the call changes, or the call counts as lost beside its
+    # card (#1273), and take it once for `create_callback` below.
+    written = call is not None and _waited_for_the_card(session, tenant_id, call.id)
+    # Without a number named, an open card of the call still counts
+    # (`create_callback` returns it, one open card per call). A wait that ran
+    # out writes no card: it would wait again. The writer's card, once it
+    # lands, lifts the call (`create_callback`).
     number = (
         None
-        if call is None
-        else number_or_none(phone) or number_or_none(call.caller_id)
+        if call is None or not written
+        else number_or_none(phone)
+        or number_or_none(call.caller_id)
+        or _open_card_phone(session, call)
     )
-    if call is not None and number is None:
-        # Without a number left, an open card of the call still counts: the
-        # core wrote it under a number only the gone process knew
-        # (`create_callback` returns it, one open card per call). Its writer
-        # holds this lock until it commits, the call's row it does not: wait
-        # for it, or the call counts as lost beside its card (#1273).
-        try:
-            # A savepoint: a wait that runs out (statement timeout) must not
-            # leave the call "transferred" below.
-            with session.begin_nested():
-                _lock_call(session, tenant_id, call.id)
-        except OperationalError:
-            logger.warning("team_missed: the card of the call is still being written")
-        number = _open_card_phone(session, call)
     if call is None or number is None:
         if call is not None and rang and call.outcome != "error":
             # The team was rung, nobody took the call and nobody can call
@@ -226,6 +228,26 @@ def team_missed(
         now=now,
         actor=ACTOR_TELEPHONY,
     )
+
+
+def _waited_for_the_card(
+    session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID
+) -> bool:
+    """Take the call's card key; False when the wait ran out (statement
+    timeout). A savepoint: that must not leave the call "transferred". Any
+    other failure (a deadlock, a lost connection) is raised."""
+    try:
+        with session.begin_nested():
+            _lock_call(session, tenant_id, call_id)
+    except OperationalError as exc:
+        if getattr(exc.orig, "sqlstate", None) != QUERY_CANCELED:
+            raise
+        logger.warning(
+            "team_missed: the card of the call is still being written",
+            extra={"extra": {"error": error_text(exc)}},
+        )
+        return False
+    return True
 
 
 def _what_happened(*, rang: bool, left: bool) -> str:

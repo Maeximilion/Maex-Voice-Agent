@@ -336,3 +336,26 @@ def test_a_heartbeat_read_that_fails_otherwise_stays_database_down(
     r = client.get("/health")
 
     assert (r.status_code, r.json()["status"]) == (503, "database_down")
+
+
+def test_a_heartbeat_read_refused_by_a_grant_stays_database_down(
+    heartbeat_health, monkeypatch
+):
+    """#1287 review: a missing grant (42501) is SQLSTATE class 42 as well, but
+    no migration helps it: only 42P01 and 42703 say the schema is behind."""
+    from sqlalchemy.exc import ProgrammingError
+
+    from api.jobs import monitor
+
+    class Refused(Exception):
+        sqlstate = "42501"
+
+    def refused(*_args):
+        raise ProgrammingError("select", {}, Refused("permission denied"))
+
+    monkeypatch.setattr(settings, "env", "prod")
+    monkeypatch.setattr(monitor, "silent", refused)
+
+    r = client.get("/health")
+
+    assert (r.status_code, r.json()["status"]) == (503, "database_down")

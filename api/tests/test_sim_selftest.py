@@ -237,13 +237,13 @@ def test_an_api_without_its_database_goes_on_to_the_database_check():
         engine.dispose()
 
     assert code == selftest.CODES["database"]
-    assert lines[0].startswith("ok    health: ")
+    assert lines[0].endswith(" answers 503 database_down")
     assert lines[-1] == "not connected: database"
 
 
 def test_an_api_with_a_schema_behind_goes_on_to_the_database_check():
     """/health answers 503 schema_behind when job_heartbeats is missing (#1273):
-    the database check right after names the migration to run (exit 4)."""
+    the health line says so, and the database check runs on (exit 4)."""
     behind = httpx.Client(
         transport=httpx.MockTransport(
             lambda _request: httpx.Response(
@@ -258,7 +258,7 @@ def test_an_api_with_a_schema_behind_goes_on_to_the_database_check():
         engine.dispose()
 
     assert code == selftest.CODES["database"]
-    assert lines[0].startswith("ok    health: ")
+    assert lines[0].endswith(" answers 503 schema_behind")
 
 
 def test_the_health_check_reads_the_real_route(stack):

@@ -228,8 +228,9 @@ def check(
 
 
 def note_pass(session: Session, now: datetime) -> None:
-    """Its own short transaction after the pass; its error ends the pass
-    after the alarms are kept, and /health sees no heartbeat."""
+    """The heartbeat of a pass; `check` commits it in a short transaction of
+    its own after the pass's, so its error ends the pass after the alarms
+    are kept, and /health sees no heartbeat."""
     statement = insert(JobHeartbeat).values(job=HEARTBEAT, seen_at=now)
     session.execute(
         statement.on_conflict_do_update(
