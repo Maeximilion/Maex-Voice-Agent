@@ -579,3 +579,8 @@ details.dish-group:not([open]) > summary{border-bottom-color:var(--line)}
 .review-haken{display:flex;gap:var(--s1);align-items:center;min-height:2.75rem;white-space:nowrap}
 .review-auffaellig{background:var(--warn-bg)}
 .review-warn{margin:0;color:var(--warn);font-weight:600}
+/* Language switch of both apps (German default, English): two segments, the language shown is
+   filled. On the dashboard's sign-in page the bar holds only this switch, at the right. */
+.sprache .seg button[aria-pressed=true]{background:var(--accent-bg);color:var(--accent-text);font-weight:700}
+.sprache .seg button[aria-pressed=true]::after{content:"\00a0\2713"}
+.ops-kopf-leer{justify-content:flex-end}

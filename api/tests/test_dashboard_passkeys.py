@@ -240,7 +240,8 @@ def _anna(sessions, clock) -> TestClient:
     return browser
 
 
-def _refused(client, answer, message: str = web.FAILED) -> None:
+def _refused(client, answer, message: str = "") -> None:
+    message = message or str(web.FAILED)
     assert answer.status_code == 401 and message in answer.text
     assert client.cookies.get("ops_session") is None
 
@@ -322,10 +323,10 @@ def test_the_password_alone_never_signs_in_with_a_passkey_registered(
     client.get("/login")
     for fields in ({}, {"passkey": "{}"}):
         answer = _post(client, "/login", name="maxi", password=PASSWORD, **fields)
-        assert answer.status_code == 401 and web.FAILED in answer.text
+        assert answer.status_code == 401 and str(web.FAILED) in answer.text
     # A wrong password with a right passkey is refused the same way.
     answer = _passkey_sign_in(client, device, password="falsches-passwort")
-    assert answer.status_code == 401 and web.FAILED in answer.text
+    assert answer.status_code == 401 and str(web.FAILED) in answer.text
 
 
 def test_an_answer_is_taken_once(client, factors, clock):
@@ -633,7 +634,7 @@ def test_three_failed_passkey_sign_ins_bring_the_wait(client, factors, clock):
     device = _with_passkey(client, factors, clock)
     for _ in range(3):
         _refused(client, _passkey_sign_in(client, device, verified=False))
-    wait = web.WAIT.format(minutes=1)
+    wait = web.wait_message(1)
     _refused(client, _passkey_sign_in(client, device, verified=False), wait)
     assert _passkey_sign_in(client, device).status_code == 303
 
@@ -644,7 +645,7 @@ def test_a_sign_in_challenge_does_not_step_up(client, factors, clock):
     clock.at += timedelta(minutes=6)
     asked = _post(client, "/login/passkey/options")
     answer = _post(client, "/step-up", passkey=device.get(asked.text, ORIGIN))
-    assert answer.status_code == 401 and web.FAILED in answer.text
+    assert answer.status_code == 401 and str(web.FAILED) in answer.text
     stale = _post(client, "/factors/totp/new")
     assert stale.status_code == 303 and "step-up" in stale.headers["location"]
 
@@ -792,7 +793,7 @@ def test_a_recovery_code_is_no_step_up(client, factors, clock, sessions):
     _signed_in(client, factors, clock)
     clock.at += timedelta(minutes=5)
     answer = _post(client, "/step-up", code=factors.recovery_codes[0])
-    assert answer.status_code == 401 and web.FAILED in answer.text
+    assert answer.status_code == 401 and str(web.FAILED) in answer.text
     assert _recovery_left(sessions) == 10
     assert _post(client, "/factors/passkeys/options").status_code == 303
 
@@ -814,7 +815,7 @@ def test_three_wrong_step_up_codes_bring_the_wait(client, factors, clock):
         wrong = _wrong(factors.totp_secret, clock.at)
         assert _post(client, "/step-up", code=wrong).status_code == 401
     answer = _step_up_with_code(client, factors, clock)
-    assert answer.status_code == 401 and web.WAIT.format(minutes=1) in answer.text
+    assert answer.status_code == 401 and web.wait_message(1) in answer.text
     clock.at += timedelta(minutes=1, seconds=1)
     assert _step_up_with_code(client, factors, clock).status_code == 303
 
@@ -1376,7 +1377,7 @@ def test_a_passkey_field_the_parser_chokes_on_registers_and_steps_up_nothing(
     assert answer.headers["location"] == "/factors?note=passkey-refused"
     _post(client, "/step-up/passkey/options")
     answer = _post(client, "/step-up", next="/factors", passkey=NESTED)
-    assert answer.status_code == 401 and web.FAILED in answer.text
+    assert answer.status_code == 401 and str(web.FAILED) in answer.text
     assert _rows(sessions) == []
 
 
@@ -2137,7 +2138,7 @@ def test_the_device_cookie_gives_the_step_up_no_second_wait(client, factors, clo
         _wrong_step_up(client, factors, clock)
     client.cookies.delete("ops_device")
     answer = _step_up_with_code(client, factors, clock)
-    assert answer.status_code == 401 and web.WAIT.format(minutes=1) in answer.text
+    assert answer.status_code == 401 and web.wait_message(1) in answer.text
     clock.at += timedelta(minutes=1, seconds=1)
     assert _step_up_with_code(client, factors, clock).status_code == 303
 
@@ -2408,7 +2409,7 @@ def test_a_first_passkey_registered_while_a_code_step_up_waited_refuses_it(
     monkeypatch.setattr(access, "_locked", the_owner_registers_first)
     answer = _step_up_with_code(client, factors, clock)
     assert answer.status_code == 401 and fired
-    assert web.PASSKEY_ONLY in answer.text
+    assert str(web.PASSKEY_ONLY) in answer.text
     assert not _operator(client, sessions, clock).fresh(clock.at)
     assert _audited(sessions, "operator.stepped_up") == []
     assert pushes == ["maxi: new passkey 'Owner key'"]
@@ -2430,7 +2431,7 @@ def _guesser_keeps_the_account_waiting(clock, client=None) -> None:
         answer = _sign_in(guesser, "000000", password=GUESS)
         assert answer.status_code == 401
     answer = _sign_in(guesser, "000000", password=GUESS)
-    assert web.WAIT.format(minutes=1) in answer.text
+    assert web.wait_message(1) in answer.text
 
 
 @pytest.mark.parametrize("guesser", [None, ELSEWHERE], ids=["same", "elsewhere"])
@@ -2455,7 +2456,7 @@ def test_a_code_from_a_new_browser_still_meets_the_wait(client, factors, clock):
     client.cookies.clear()
     _guesser_keeps_the_account_waiting(clock, ELSEWHERE)
     answer = _sign_in(client, _code(factors.totp_secret, clock.at))
-    _refused(client, answer, web.WAIT.format(minutes=1))
+    _refused(client, answer, web.wait_message(1))
 
 
 def test_a_passkey_that_does_not_hold_meets_the_wait(client, factors, clock):
@@ -2464,7 +2465,7 @@ def test_a_passkey_that_does_not_hold_meets_the_wait(client, factors, clock):
     device = _with_passkey(client, factors, clock)
     client.cookies.clear()
     _guesser_keeps_the_account_waiting(clock, ELSEWHERE)
-    wait = web.WAIT.format(minutes=1)
+    wait = web.wait_message(1)
     _refused(client, _passkey_sign_in(client, device, verified=False), wait)
     _refused(client, _passkey_sign_in(client, device, origin=EVIL_ORIGIN), wait)
     _asked(client)
@@ -2480,7 +2481,7 @@ def test_wrong_passwords_with_a_right_passkey_wait_on_the_passkey(
     device = _with_passkey(client, factors, clock)
     for _ in range(3):
         _refused(client, _passkey_sign_in(client, device, password=GUESS))
-    wait = web.WAIT.format(minutes=1)
+    wait = web.wait_message(1)
     _refused(client, _passkey_sign_in(client, device), wait)
     clock.at += timedelta(minutes=1, seconds=1)
     assert _passkey_sign_in(client, device).status_code == 303
@@ -2550,7 +2551,7 @@ def test_a_passkey_step_up_that_does_not_hold_meets_the_wait(client, factors, cl
     bent = device.get(asked.text, ORIGIN, verified=False)
     answer = _post(client, "/step-up", passkey=bent)
     assert answer.status_code == 401
-    assert web.WAIT.format(minutes=1) in answer.text
+    assert web.wait_message(1) in answer.text
 
 
 def test_a_counter_jump_with_a_wrong_password_moves_nothing(

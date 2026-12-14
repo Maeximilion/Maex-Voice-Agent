@@ -2,53 +2,53 @@
    data, shown once and not stored by the browser. No phone number: the stack
    sends none. Everything a stack says is shown as text. #}
 {% extends "base.html" %}
-{% block title %}Call log of {{ key }}{% endblock %}
+{% block title %}{{ t("customer.log_title", key=key) }}{% endblock %}
 
 {% block main %}
 <section class="ops-seite" aria-labelledby="log-title">
-  <p><a href="/dev">Back to the dev tools</a></p>
+  <p><a href="/dev">{{ t("customer.log_back") }}</a></p>
   <h1 id="log-title">{{ name or key }}<span class="muted ops-key">{{ key }}</span></h1>
-  <p>Call <code>{{ call_id }}</code>. Reason: {{ reason }}, {{ reference }}. Recorded with your account {{ operator.name }}.</p>
+  <p>{{ t("customer.log_intro", call_id=call_id, reason=reason, reference=reference, name=operator.name) }}</p>
   {% if not answered %}
-  <p class="banner danger" role="alert"><span class="badge danger">down</span> {{ problem }}</p>
+  <p class="banner danger" role="alert"><span class="badge danger">{{ t("shell.down") }}</span> {{ problem | problem }}</p>
   {% elif not call %}
-  <p class="card">The stack {{ problem }}.</p>
+  <p class="card">{{ t("customer.log_stack", problem=problem | problem) }}</p>
   {% else %}
   <table class="tbl ops-liste">
     <thead>
-      <tr><th scope="col">Started</th><th scope="col">Ended</th><th scope="col">Duration</th><th scope="col">Intent</th><th scope="col">Outcome</th><th scope="col">Cost</th><th scope="col">Model</th></tr>
+      <tr><th scope="col">{{ t("customer.started") }}</th><th scope="col">{{ t("customer.ended") }}</th><th scope="col">{{ t("customer.duration") }}</th><th scope="col">{{ t("customer.intent") }}</th><th scope="col">{{ t("customer.outcome") }}</th><th scope="col">{{ t("customer.cost") }}</th><th scope="col">{{ t("customer.model") }}</th></tr>
     </thead>
     <tbody>
       <tr>
-        <th scope="row" data-label="Started">{{ call.started_at | shown }}</th>
-        <td data-label="Ended">{{ call.ended_at | shown or "not ended" }}</td>
-        <td data-label="Duration">{{ call.duration_seconds | duration }}</td>
-        <td data-label="Intent">{{ call.intent | intent }}</td>
-        <td data-label="Outcome">{{ call.outcome | outcome }}{% if call.transfer_reason %} ({{ call.transfer_reason }}){% endif %}{% if call.line_note %} <span class="badge warn">{{ call.line_note | line_note }}</span>{% endif %}{% if call.is_test %} <span class="badge warn">self-test call</span>{% endif %}</td>
-        <td data-label="Cost">{{ call.cost_cents | euro }}</td>
-        <td data-label="Model">{{ call.model or "not noted" }}</td>
+        <th scope="row" data-label="{{ t('customer.started') }}">{{ call.started_at | shown }}</th>
+        <td data-label="{{ t('customer.ended') }}">{{ call.ended_at | shown or t("customer.not_ended") }}</td>
+        <td data-label="{{ t('customer.duration') }}">{{ call.duration_seconds | duration }}</td>
+        <td data-label="{{ t('customer.intent') }}">{{ call.intent | intent }}</td>
+        <td data-label="{{ t('customer.outcome') }}">{{ call.outcome | outcome }}{% if call.transfer_reason %} ({{ call.transfer_reason }}){% endif %}{% if call.line_note %} <span class="badge warn">{{ call.line_note | line_note }}</span>{% endif %}{% if call.is_test %} <span class="badge warn">{{ t("customer.self_test") }}</span>{% endif %}</td>
+        <td data-label="{{ t('customer.cost') }}">{{ call.cost_cents | euro }}</td>
+        <td data-label="{{ t('customer.model') }}">{{ call.model or t("customer.not_noted") }}</td>
       </tr>
     </tbody>
   </table>
   {% if not call.tool_calls %}
-  <p class="card">The call made no tool call.</p>
+  <p class="card">{{ t("customer.no_tool_call") }}</p>
   {% else %}
   <table class="tbl ops-liste">
     <thead>
-      <tr><th scope="col">No.</th><th scope="col">Tool</th><th scope="col">Duration</th><th scope="col">Answer</th></tr>
+      <tr><th scope="col">{{ t("customer.no") }}</th><th scope="col">{{ t("customer.tool") }}</th><th scope="col">{{ t("customer.duration") }}</th><th scope="col">{{ t("customer.answer") }}</th></tr>
     </thead>
     <tbody>
       {% for tool in call.tool_calls %}
       <tr>
-        <th scope="row" data-label="No.">{{ loop.index }}</th>
-        <td data-label="Tool"><code>{{ tool.name }}</code></td>
-        <td data-label="Duration">{% if tool.duration_ms is none %}not noted{% else %}{{ "%.0f" | format(tool.duration_ms) }} ms{% endif %}</td>
-        <td data-label="Answer">{% if tool.ok %}ok{% else %}<span class="badge danger">failed</span>{% if tool.error_code %} <code>{{ tool.error_code }}</code>{% endif %}{% endif %}</td>
+        <th scope="row" data-label="{{ t('customer.no') }}">{{ loop.index }}</th>
+        <td data-label="{{ t('customer.tool') }}"><code>{{ tool.name }}</code></td>
+        <td data-label="{{ t('customer.duration') }}">{% if tool.duration_ms is none %}{{ t("customer.not_noted") }}{% else %}{{ "%.0f" | format(tool.duration_ms) }} ms{% endif %}</td>
+        <td data-label="{{ t('customer.answer') }}">{% if tool.ok %}{{ t("shell.ok") }}{% else %}<span class="badge danger">{{ t("customer.failed") }}</span>{% if tool.error_code %} <code>{{ tool.error_code }}</code>{% endif %}{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  <p class="muted">{% if call.tool_calls_total > call.tool_calls | length %}The first {{ call.tool_calls | length }} of {{ call.tool_calls_total }} tool calls{% else %}{{ call.tool_calls | length }} tool calls{% endif %}, in their order. Times in the restaurants' time.</p>
+  <p class="muted">{% if call.tool_calls_total > call.tool_calls | length %}{{ t("customer.log_foot_part", n=call.tool_calls | length, total=call.tool_calls_total) }}{% else %}{{ t("customer.log_foot_all", n=call.tool_calls | length) }}{% endif %}</p>
   {% endif %}
   {% endif %}
 </section>

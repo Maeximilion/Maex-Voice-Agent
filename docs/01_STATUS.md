@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.5.3
+> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.6.0
 
 ---
 
@@ -173,6 +173,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.6.0 · 14.12.2026:** Display language of the operator dashboard switchable between German (default) and English; the tablet follows in its own PR
 - **v3.5.3 · 14.12.2026:** G1 cost per call: model seconds and speech usage per call in the logs
 - **v3.5.2 · 14.12.2026:** Wish for a person warns that nobody may pick up; named persons and sellers are not transferred (Maxi, 14.12.2026)
 - **v3.5.1 · 14.12.2026:** STATUS upkeep: one finished row (runner removal after PR #217) moved to HISTORY; nothing else older than 14 days

@@ -350,7 +350,7 @@ def test_rows_edited_after_the_check_are_checked_again(
     edited = _post(client, intake, draft, "import", "/import", **fields)
 
     assert edited.status_code == 409
-    assert web.MENU_CHANGED in edited.text
+    assert str(web.MENU_CHANGED) in edited.text
     assert review.unconfirmed(review.from_json(_stored(sessions, intake).draft)) == 0
     assert len(stack) == 1
     assert _stored(sessions, intake).deleted_at is None

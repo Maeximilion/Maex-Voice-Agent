@@ -4,74 +4,74 @@
    a reason and both audits. Read-only: nothing here changes a stack. Every
    cell is shown as text. #}
 {% extends "base.html" %}
-{% block title %}Dev tools{% endblock %}
+{% block title %}{{ t("shell.nav_dev") }}{% endblock %}
 
 {% macro results(table, empty) %}
     {% if table.problem %}
-    <p><span class="badge warn">check</span> <code>{{ table.name }}</code>: {{ table.problem }}.</p>
+    <p><span class="badge warn">{{ t("shell.check") }}</span> <code>{{ table.name }}</code>: {{ table.problem | result_word }}.</p>
     {% elif not table.rows %}
     <p>{{ empty }}</p>
     {% else %}
     <div class="ops-scroll">
     <table class="tbl ops-liste ops-dicht">
       <thead>
-        <tr>{% for column in table.columns %}<th scope="col">{{ column }}</th>{% endfor %}</tr>
+        <tr>{% for column in table.columns %}<th scope="col">{{ column | result_word }}</th>{% endfor %}</tr>
       </thead>
       <tbody>
         {% for row in table.rows %}
-        <tr>{% for cell in row %}<td data-label="{{ table.columns[loop.index0] }}">{{ cell }}</td>{% endfor %}</tr>
+        <tr>{% for cell in row %}<td data-label="{{ table.columns[loop.index0] | result_word }}">{{ cell }}</td>{% endfor %}</tr>
         {% endfor %}
       </tbody>
     </table>
     </div>
-    <p class="muted">The newest {{ table.rows | length }} of {{ table.total }} rows of <code>{{ table.name }}</code>, the newest first.</p>
+    <p class="muted">{{ t("dev.table_foot", n=table.rows | length, total=table.total, name=table.name) }}</p>
     {% endif %}
 {% endmacro %}
 
 {% block main %}
 <section class="ops-seite" aria-labelledby="dev-title">
-  <h1 id="dev-title">Dev tools</h1>
-  <p class="muted">Read-only: nothing on this page changes a customer's stack.</p>
+  <h1 id="dev-title">{{ t("shell.nav_dev") }}</h1>
+  <p class="muted">{{ t("dev.readonly") }}</p>
   {% if note %}<p class="banner {{ note[0] }}" role="status">{{ note[1] }}</p>{% endif %}
 
   <div class="card ops-teil">
-    <h2>Eval runs</h2>
-    <p class="muted">Recorded runs of the eval suite (docs/08). Guessed, unconfirmed and missed escalations are the hard metrics and must be 0.</p>
-    {{ results(evals, "No eval run is recorded yet.") }}
+    <h2>{{ t("dev.evals_h") }}</h2>
+    <p class="muted">{{ t("dev.evals_lead") }}</p>
+    {{ results(evals, t("dev.evals_none")) }}
   </div>
 
   <div class="card ops-teil">
-    <h2>Measurements</h2>
-    <p class="muted">Measurements of the voice layer, each with its limit and verdict.</p>
-    {{ results(measurements, "No measurement is recorded yet.") }}
+    <h2>{{ t("dev.meas_h") }}</h2>
+    <p class="muted">{{ t("dev.meas_lead") }}</p>
+    {{ results(measurements, t("dev.meas_none")) }}
   </div>
 
   <div class="card ops-teil">
-    <h2>Log of one call</h2>
-    <p class="muted">Guest data. Each request is recorded with your account and the reason, here and in the customer's own audit log. The log holds the call's course and its tool calls (which tool, how long, whether it answered); no phone number and nothing that was said.</p>
+    <h2>{{ t("dev.log_h") }}</h2>
+    <p class="muted">{{ t("dev.log_lead") }}</p>
     {% if not keys %}
-    <p>No customer is registered yet.</p>
+    <p>{{ t("dev.no_customer") }}</p>
     {% elif not fresh %}
-    <p class="banner warn">This needs a fresh second factor. <a href="/step-up?next=/dev">Confirm it is you</a></p>
+    <p class="banner warn">{{ t("customer.fresh", link="/step-up?next=/dev") }}</p>
     {% else %}
     <form class="ops-zeile" method="post" action="/dev/call">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="back" value="/dev">
-      <label for="customer">Customer</label>
+      <label for="customer">{{ t("shell.col_customer") }}</label>
       <select id="customer" name="customer" required>
-        <option value="">Choose a customer</option>
+        <option value="">{{ t("dev.customer_choose") }}</option>
         {% for key in keys %}<option value="{{ key }}">{{ key }}</option>{% endfor %}
       </select>
-      <label for="call_id">Call id</label>
+      <label for="call_id">{{ t("dev.call_id") }}</label>
       <input id="call_id" name="call_id" autocomplete="off" spellcheck="false" size="36" maxlength="36" pattern="[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}" required>
-      <label for="reason">Reason</label>
+      <label for="reason">{{ t("customer.reason") }}</label>
       <select id="reason" name="reason" required>
-        <option value="">Choose a reason</option>
+        <option value="">{{ t("customer.reason_choose") }}</option>
         {% for code, words in reasons.items() %}<option value="{{ code }}">{{ words }}</option>{% endfor %}
       </select>
-      <label for="reference">Ticket or issue number</label>
-      <input title="A ticket or issue number: digits, with or without a leading #, for example 829 or #829" id="reference" name="reference" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
-      <button type="submit" class="primary">Show the log</button>
+      <label for="reference">{{ t("customer.reference") }}</label>
+      <input title="{{ t('customer.reference_hint') }}" id="reference" name="reference" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
+      <button type="submit" class="primary">{{ t("dev.log_show") }}</button>
     </form>
     {% endif %}
   </div>
