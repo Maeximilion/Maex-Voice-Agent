@@ -163,8 +163,8 @@ def team_missed(
     so does a card writer that holds the call's key past the statement
     timeout, until its card lands (#1287)."""
     now = now or utcnow()
-    call = session.execute(
-        select(Call)
+    call_id = session.scalar(
+        select(Call.id)
         .where(
             Call.tenant_id == tenant_id,
             Call.external_session_id == external_session_id,
@@ -172,15 +172,21 @@ def team_missed(
         )
         .order_by(Call.started_at.desc())
         .limit(1)
-        .with_for_update(key_share=True),
-        execution_options={"populate_existing": True},
-    ).scalar_one_or_none()
+    )
     # The call's card may be in writing: the core wrote it under a number only
     # the gone process knew, or the line wrote it with the caller id. Its
-    # writer holds this key until it commits, the call's row it does not: wait
-    # for it before the call changes, or the call counts as lost beside its
-    # card (#1273), and take it once for `create_callback` below.
-    written = call is not None and _waited_for_the_card(session, tenant_id, call.id)
+    # writer holds this key until it commits: wait for it, or the call counts
+    # as lost beside its card (#1273). The key before the call's row, which
+    # the writer updates under the key (`_lock_call`, #1287).
+    written = call_id is not None and _waited_for_the_card(session, tenant_id, call_id)
+    call = (
+        None
+        if call_id is None
+        else session.execute(
+            select(Call).where(Call.id == call_id).with_for_update(key_share=True),
+            execution_options={"populate_existing": True},
+        ).scalar_one()
+    )
     # Without a number named, an open card of the call still counts
     # (`create_callback` returns it, one open card per call). A wait that ran
     # out writes no card: it would wait again. The writer's card, once it

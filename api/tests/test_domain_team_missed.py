@@ -877,6 +877,65 @@ def test_a_wait_that_runs_out_with_a_number_marks_the_call_abandoned(
         quick.dispose()
 
 
+def test_a_report_waiting_on_a_card_of_an_abandoned_call_does_not_deadlock(
+    migrated_db_url,
+):
+    """#1287 Codex: the log made the call "abandoned"; the core inserts its
+    card under the key while the report holds the call's row (FOR NO KEY
+    UPDATE) and waits for that key. The card's lift of the outcome must not
+    wait for that row: a deadlock would abort one of them, the card maybe."""
+    engine = create_engine(migrated_db_url)
+    try:
+        with Session(engine) as setup:
+            tenant_id = uuid.UUID(
+                seed(
+                    setup, tenant_name="Testbetrieb", timezone="Europe/Berlin"
+                ).tenant_id
+            )
+            call_id = make_call(
+                setup, tenant_id, caller_id=None, outcome="abandoned"
+            ).id
+
+        results: list[object] = []
+        errors: list[BaseException] = []
+
+        def report() -> None:
+            try:
+                with Session(engine) as s:
+                    results.append(
+                        team_missed(s, tenant_id, "1760000000.1", now=REPORTED)
+                    )
+            except BaseException as exc:  # noqa: BLE001 - the test reads it
+                errors.append(exc)
+
+        with Session(engine) as core:
+            create._lock_call(core, tenant_id, call_id)
+            worker = threading.Thread(target=report)
+            worker.start()
+            _wait_for_advisory_waiter(engine)
+            card = create_callback(
+                core,
+                CreateCallbackRequest(
+                    call_id=call_id,
+                    tenant_id=tenant_id,
+                    phone="+497215550222",
+                    reason="human_requested",
+                    summary="Kunde wollte mit einem Menschen sprechen.",
+                ),
+                now=REPORTED,
+            )
+        worker.join(timeout=10)
+
+        assert not errors
+        assert results and getattr(results[0], "callback_id", None) == card.callback_id
+        with Session(engine) as check:
+            call = check.get(Call, call_id)
+            assert call is not None and call.outcome == "callback"
+            assert len(cards(check, call_id)) == 1
+    finally:
+        engine.dispose()
+
+
 # -- the kitchen marker of a guest who spoke of an allergy (#956) ---------------
 
 MARKER = f"{SUMMARY_NOTE_TO_CLEAR}."

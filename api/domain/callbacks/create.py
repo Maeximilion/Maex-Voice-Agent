@@ -336,10 +336,10 @@ def _lock_call(session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID) -> No
     - die Datenbank faehrt READ COMMITTED (api/db.py), sonst sieht der Wartende
       den fremden Commit nicht und legt trotzdem ein zweites Mal an.
     Holders: `create_callback`, the board's writers and `team_missed` (which
-    waits on it for a card in writing, #1273). `create_callback` updates the
-    call's row under it (an "abandoned" call gets its card): nobody may wait
-    on this key while holding that row beyond FOR KEY SHARE, so a holder
-    takes the key before it changes or flushes the call.
+    waits on it for a card in writing, #1273). Lock order: this key first,
+    then the call's row: `create_callback` updates that row under the key (an
+    "abandoned" call gets its card), so nobody may wait on this key while
+    holding it; `team_missed` locks the row only once it holds the key.
     Behind it stands the partial unique index `uq_callbacks_open_per_call`
     (migration 047, #981): a writer without this lock meets it at the insert,
     and `create_callback` answers that conflict as a replay.
