@@ -101,7 +101,15 @@ def test_the_switch_sets_the_cookie_and_leads_back(client, tenant_id):
 
 
 @pytest.mark.parametrize(
-    "target", ["https://evil.example/", "//evil.example", "/gui/../x", "/gui/inhaber"]
+    "target",
+    [
+        "https://evil.example/",
+        "//evil.example",
+        "/gui/../x",
+        "/gui/inhaber",
+        "//[",
+        "http://[::1",
+    ],
 )
 def test_the_switch_leads_nowhere_but_the_view(client, tenant_id, target):
     answer = client.post(
