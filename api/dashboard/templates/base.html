@@ -2,14 +2,18 @@
    the operations view, as files of this site: no inline script, so the CSP of
    ops.<domain> holds without exceptions. HTMX is used for one thing, the
    refresh of the customer list. A page with a passkey button adds
-   passkey.js in `scripts`; a page sets `nav` to mark its entry. #}
+   passkey.js in `scripts`; a page sets `nav` to mark its entry. Text comes
+   from `api/dashboard/text/` by `t("key")`, in the language of the `lang`
+   cookie (German by default); the language switch is a form that posts back
+   to the page it was pressed on (its path; a page whose address carries a
+   checked query says it in `switch_to`). #}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ lang() }}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>{% block title %}Operator{% endblock %} - Maex</title>
+<title>{% block title %}{{ t("shell.title") }}{% endblock %} - Maex</title>
 <link rel="icon" type="image/png" href="/static/icon-192.png">
 <link rel="stylesheet" href="/static/app.css">
 {# The CSP refuses the style element htmx inserts for indicators; none is used. #}
@@ -19,21 +23,33 @@
 {% block scripts %}{% endblock %}
 </head>
 <body class="betrieb ops {% block body_class %}{% endblock %}">
+{% macro language_switch() %}
+<form class="sprache" method="post" action="/language">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="next" value="{{ switch_to | default(request.url.path) }}">
+  <div class="seg" role="group" aria-label="{{ t('shell.language') }}">
+    {% for code in languages %}<button type="submit" name="lang" value="{{ code }}" lang="{{ code }}"{% if code == lang() %} class="on" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ t("shell.lang_" ~ code) }}</button>{% endfor %}
+  </div>
+</form>
+{% endmacro %}
 {% if operator %}
 <header class="ops-kopf">
   <a class="ops-marke" href="/">Maex Operator</a>
-  <nav aria-label="Main">
-    <a href="/"{% if nav | default("customers") == "customers" %} aria-current="page"{% endif %}>Customers</a>
-    <a href="/new-customer"{% if nav | default("") == "new" %} aria-current="page"{% endif %}>New customer</a>
-    <a href="/dev"{% if nav | default("") == "dev" %} aria-current="page"{% endif %}>Dev tools</a>
-    <a href="/factors"{% if nav | default("") == "factors" %} aria-current="page"{% endif %}>Sign-in factors</a>
+  <nav aria-label="{{ t('shell.nav') }}">
+    <a href="/"{% if nav | default("customers") == "customers" %} aria-current="page"{% endif %}>{{ t("shell.nav_customers") }}</a>
+    <a href="/new-customer"{% if nav | default("") == "new" %} aria-current="page"{% endif %}>{{ t("shell.nav_new") }}</a>
+    <a href="/dev"{% if nav | default("") == "dev" %} aria-current="page"{% endif %}>{{ t("shell.nav_dev") }}</a>
+    <a href="/factors"{% if nav | default("") == "factors" %} aria-current="page"{% endif %}>{{ t("shell.nav_factors") }}</a>
   </nav>
+  {{ language_switch() }}
   <form method="post" action="/logout">
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <span class="muted">{{ operator.name }}</span>
-    <button type="submit">Sign out</button>
+    <button type="submit">{{ t("shell.sign_out") }}</button>
   </form>
 </header>
+{% else %}
+<header class="ops-kopf ops-kopf-leer">{{ language_switch() }}</header>
 {% endif %}
 <main>{% block main %}{% endblock %}</main>
 </body>

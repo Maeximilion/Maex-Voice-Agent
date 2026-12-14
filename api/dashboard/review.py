@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, fields, replace
 from typing import Any
 
+from api.dashboard.text import text as words
 from api.domain.menu.csv_form import csv_text
 from api.domain.menu.numberwords import canonical_card
 
@@ -246,8 +247,13 @@ def loaded(files: dict[str, str], pages: int, told: list[str] | None = None) -> 
     options = _rows(files.get(OPTIONS_FILE))
     if len(items) > MAX_ITEMS or len(options) > MAX_OPTIONS:
         raise ValueError(
-            f"The set has {len(items)} dishes and {len(options)} options; the review "
-            f"holds at most {MAX_ITEMS} and {MAX_OPTIONS}. Import it with scripts/import_menu.py."
+            words(
+                "review.too_big",
+                items=len(items),
+                options=len(options),
+                max_items=MAX_ITEMS,
+                max_options=MAX_OPTIONS,
+            )
         )
     draft = Draft()
     for row in items:
@@ -277,8 +283,10 @@ def loaded(files: dict[str, str], pages: int, told: list[str] | None = None) -> 
     left = sum(len(v) for k, v in aliases.items() if k not in numbered)
     if left and told is not None:
         told.append(
-            f"{left} alias{'es' if left != 1 else ''} named no dish by its number "
-            "and {} left out.".format("were" if left != 1 else "was")
+            words(
+                "review.alias_left_one" if left == 1 else "review.alias_left_many",
+                n=left,
+            )
         )
     for row in options:
         draft.options.append(
@@ -414,13 +422,13 @@ def _odd(text: str) -> str | None:
     """Control or format characters, or one word in two alphabets (a Cyrillic
     "a" in a Latin word reads the same and is never found by the search)."""
     if any(unicodedata.category(c) in ("Cc", "Cf") for c in text):
-        return "a control character"
+        return words("review.odd_control")
     for word in text.split():
         seen = {
             unicodedata.name(c, "").split(" ", 1)[0] for c in word if c.isalpha()
         } & set(_SCRIPTS)
         if len(seen) > 1:
-            return f'"{word}" mixes alphabets'
+            return words("review.odd_mixed", word=word)
     return None
 
 
@@ -464,7 +472,7 @@ def check(
         )
     for message, error in told:
         found.errors += error
-        text = message if error else f"Warning: {message}"
+        text = message if error else words("review.warn", message=message)
         hit = _LINE.match(message)
         name, line = (hit.group(1), int(hit.group(2))) if hit else ("", 0)
         group = _GROUP.match(message)
@@ -489,13 +497,9 @@ def check(
         mine = found.items.setdefault(index, [])
         if not _EUR.fullmatch(item.price):
             found.errors += 1
-            mine.append(
-                f'The price "{item.price}" is not in the form 6,90 (digits and a comma).'
-            )
+            mine.append(words("review.price_form", price=item.price))
         if item.unreadable:
-            mine.append(
-                "The extraction could not read this row for sure: compare it with the page."
-            )
+            mine.append(words("review.unreadable"))
         for value in (
             item.number,
             item.name,
@@ -505,7 +509,7 @@ def check(
         ):
             odd = _odd(value)
             if odd:
-                mine.append(f"Odd characters: {odd}.")
+                mine.append(words("review.odd", odd=odd))
                 break
     groups: dict[tuple[str, str], list[int]] = {}
     for index, option in enumerate(draft.options):
@@ -515,25 +519,17 @@ def check(
         ).append(index)
         if not _EUR.fullmatch(option.delta.removeprefix("-")):
             found.errors += 1
-            mine.append(
-                f'The surcharge "{option.delta}" is not in the form 2,00 '
-                "(0,00 when there is none)."
-            )
+            mine.append(words("review.delta_form", delta=option.delta))
         odd = _odd(option.group + " " + option.option)
         if odd:
-            mine.append(f"Odd characters: {odd}.")
+            mine.append(words("review.odd", odd=odd))
     for members in groups.values():
         if not any(draft.options[i].default for i in members):
-            found.options[members[0]].append(
-                "Warning: this group has no default option."
-            )
+            found.options[members[0]].append(words("review.no_default"))
         elif not any(draft.options[i].required for i in members):
             # A default counts only in a required group: sizes that came back
             # optional would never be asked for on the phone.
-            found.options[members[0]].append(
-                "Warning: this group has a default but is not required, so the "
-                "guest is never asked: tick required, or untick the default."
-            )
+            found.options[members[0]].append(words("review.default_not_required"))
     found.items = {k: v for k, v in found.items.items() if v}
     found.options = {k: v for k, v in found.options.items() if v}
     return found

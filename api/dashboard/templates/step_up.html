@@ -4,34 +4,35 @@
    route. An account with a passkey confirms with the passkey only
    (`passkey_only`, D37; Maxi, 23.11.2026). #}
 {% extends "base.html" %}
-{% block title %}Confirm it is you{% endblock %}
+{% block title %}{{ t("shell.step_title") }}{% endblock %}
 {% set nav = "" %}
+{% set switch_to = "/step-up?next=" ~ (next | urlencode) %}
 {% block scripts %}<script type="module" src="/static/passkey.js"></script>{% endblock %}
 
 {% block main %}
 <section class="ops-seite">
   <form class="card zugang-form" method="post" action="/step-up">
-    <h1>Confirm it is you</h1>
+    <h1>{{ t("shell.step_title") }}</h1>
     {% if passkey_only %}
-    <p>This account confirms with its passkey: this needs one from the last five minutes. No passkey button below? This browser cannot use a passkey: open the page in a current one. Lost every passkey? Ask for the reset on the host.</p>
+    <p>{{ t("shell.step_passkey_only") }}</p>
     <input type="hidden" name="for_factors" value="1">
     {% else %}
-    <p>This needs a second factor from the last five minutes.</p>
+    <p>{{ t("shell.step_needs_factor") }}</p>
     {% endif %}
     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
     <input type="hidden" name="next" value="{{ next }}">
     <input type="hidden" name="passkey">
     {% if message %}<p class="badge danger" role="alert">{{ message }}</p>{% endif %}
     {% if has_passkey %}
-    <button type="button" class="primary" hidden data-passkey="get" data-passkey-options="/step-up/passkey/options">Confirm with a passkey</button>
-    <p class="badge danger" role="alert" hidden data-passkey-message>The passkey was not used. Try again{% if has_totp and not passkey_only %}, or use a code{% endif %}.</p>
+    <button type="button" class="primary" hidden data-passkey="get" data-passkey-options="/step-up/passkey/options">{{ t("shell.step_passkey") }}</button>
+    <p class="badge danger" role="alert" hidden data-passkey-message>{% if has_totp and not passkey_only %}{{ t("shell.step_passkey_failed_code") }}{% else %}{{ t("shell.step_passkey_failed") }}{% endif %}</p>
     {% endif %}
     {% if has_totp and not passkey_only %}
-    <label for="code">{% if has_passkey %}Or a code{% else %}A code{% endif %} from the authenticator app</label>
+    <label for="code">{% if has_passkey %}{{ t("shell.step_or_code") }}{% else %}{{ t("shell.step_a_code") }}{% endif %}</label>
     <input id="code" name="code" autocomplete="one-time-code" inputmode="numeric"{% if not has_passkey %} required autofocus{% endif %}>
-    <button type="submit"{% if not has_passkey %} class="primary"{% endif %}>Confirm with the code</button>
+    <button type="submit"{% if not has_passkey %} class="primary"{% endif %}>{{ t("shell.step_with_code") }}</button>
     {% endif %}
-    <p><a href="{{ next }}">Back</a></p>
+    <p><a href="{{ next }}">{{ t("shell.back") }}</a></p>
   </form>
 </section>
 {% endblock %}

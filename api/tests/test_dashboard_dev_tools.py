@@ -972,11 +972,12 @@ def test_the_new_customer_page_names_the_commands_and_runs_nothing(
         "Never give it as an argument",
     ):
         assert expected in page.text, expected
-    # The sign-out is the page's only form, and it has no field to fill in.
-    assert page.text.count("<form") == 1
+    # The language switch and the sign-out are the page's only forms, and neither has a
+    # field to fill in.
+    assert page.text.count("<form") == 2
     assert "<input" not in page.text.replace(
         '<input type="hidden" name="csrf_token"', ""
-    )
+    ).replace('<input type="hidden" name="next"', "")
     assert "<select" not in page.text and "<textarea" not in page.text
     assert seen == []
     assert TOKEN_A not in page.text and TOKEN_B not in page.text

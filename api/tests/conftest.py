@@ -248,3 +248,19 @@ def lift_party_limits(session, tenant_id) -> None:
     config.reservation_max_party_size = 1000
     config.reservation_max_party_size_same_day = 1000
     session.commit()
+
+
+@pytest.fixture(autouse=True)
+def _dashboard_tests_in_english(request, monkeypatch):
+    """The dashboard's German is the default since the language switch; its
+    older tests assert the English text, so they run with English as the
+    default language. Tests of the switch itself live in `test_i18n_*.py`."""
+    if request.module.__name__.rsplit(".", 1)[-1].startswith(
+        ("test_dashboard_", "test_menu_extract")
+    ):
+        from contextvars import ContextVar
+
+        from api.core import i18n
+
+        monkeypatch.setattr(i18n, "DEFAULT", "en")
+        monkeypatch.setattr(i18n, "_current", ContextVar("lang_test", default="en"))

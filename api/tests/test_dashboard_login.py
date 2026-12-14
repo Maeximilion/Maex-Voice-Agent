@@ -170,7 +170,7 @@ def test_every_wrong_input_gets_the_same_answer(
         code = _wrong(factors.totp_secret, clock.at)
     answer = _sign_in(client, code, name=name, password=password)
     assert answer.status_code == 401
-    assert web.FAILED in answer.text
+    assert str(web.FAILED) in answer.text
     assert "ops_session" not in answer.cookies
     assert client.get("/", follow_redirects=False).headers["location"] == "/login"
 
@@ -248,7 +248,7 @@ def test_every_third_failure_brings_a_wait_even_for_the_right_input(
     right = _code(factors.totp_secret, clock.at)
     answer = _sign_in(client, right)
     assert answer.status_code == 401
-    assert web.WAIT.format(minutes=1) in answer.text
+    assert web.wait_message(1) in answer.text
     clock.at += timedelta(minutes=1, seconds=1)
     assert _sign_in(client, _code(factors.totp_secret, clock.at)).status_code == 303
 
@@ -259,7 +259,7 @@ def test_an_address_waits_on_its_own_and_is_forgotten_after_a_day(
     # Unknown names have no account count: only the address brings the wait.
     for name in ("anna", "bert", "carl"):
         assert _sign_in(client, "000001", name=name).status_code == 401
-    assert web.WAIT.format(minutes=1) in _sign_in(client, "000001", name="dora").text
+    assert web.wait_message(1) in _sign_in(client, "000001", name="dora").text
     with sessions() as db:
         db.add(
             OperatorLoginFailure(
@@ -312,7 +312,7 @@ def test_a_browser_that_signed_in_before_gets_past_the_account_wait(
             )
             for _ in range(3):
                 _sign_in(guesser, "000001", password="falsch-falsch-falsch")
-            assert web.WAIT.format(minutes=1) in _sign_in(guesser, "000001").text
+            assert web.wait_message(1) in _sign_in(guesser, "000001").text
             clock.at += timedelta(seconds=totp.STEP_SECONDS)
             # The device cookie of the earlier sign-in counts on its own.
             answer = _sign_in(known, _code(factors.totp_secret, clock.at))
@@ -390,6 +390,8 @@ PUBLIC = {
     ("GET", "/login"),
     ("POST", "/login"),
     ("POST", "/login/passkey/options"),
+    # The language switch changes nothing but the display language.
+    ("POST", "/language"),
 }
 
 

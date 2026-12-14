@@ -56,8 +56,9 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 from starlette.responses import Response
 
-from api.core import ops_reason
+from api.core import i18n, ops_reason
 from api.core.database_role import refuse_a_superuser_role
+from api.core.i18n import Say
 from api.core.logging import (
     configure_logging,
     error_text,
@@ -80,6 +81,7 @@ from api.dashboard import (
 from api.dashboard.config import settings
 from api.dashboard.db import engine, get_db
 from api.dashboard.models import MenuIntake
+from api.dashboard.text import say, t, text
 
 configure_logging(settings.log_level)
 logger = get_logger("api.dashboard.app")
@@ -95,38 +97,23 @@ STEP_UP = "/step-up"
 FOR_FACTORS = "for_factors"
 FACTORS = "/factors"
 WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-FAILED = "Sign-in failed."
-WAIT = "Too many attempts. Try again in {minutes} min."
 DEVICE_DAYS = 400
 # What the factors page says after a change, by the word in its address: never
 # text from the request.
 NOTES = {
-    "passkey-added": ("ok", "Passkey added."),
-    "passkey-removed": ("ok", "Passkey removed."),
-    "passkey-refused": (
-        "danger",
-        "The passkey was not added. Start again; a device can hold one passkey.",
-    ),
-    "totp-set": ("ok", "The new TOTP secret is in force. The old codes are void."),
-    "totp-removed": ("ok", "TOTP removed. Sign in with a passkey from now on."),
-    "code-wrong": ("danger", "That code does not belong to the new secret."),
-    "factor-needed": (
-        "danger",
-        "Not removed: the account keeps TOTP or at least two passkeys.",
-    ),
-    "reason-needed": (
-        "danger",
-        "No calls shown: choose a reason, a ticket or issue number and a day.",
-    ),
-    "step-reason-needed": (
-        "danger",
-        "Nothing opened or changed: choose a reason and a ticket or issue number.",
-    ),
-    "call-needed": (
-        "danger",
-        "No call shown: choose a customer and a reason, and give a ticket or "
-        "issue number and the call's id as a log line writes it.",
-    ),
+    word: (tone, say("notes." + word.replace("-", "_")))
+    for word, tone in {
+        "passkey-added": "ok",
+        "passkey-removed": "ok",
+        "passkey-refused": "danger",
+        "totp-set": "ok",
+        "totp-removed": "ok",
+        "code-wrong": "danger",
+        "factor-needed": "danger",
+        "reason-needed": "danger",
+        "step-reason-needed": "danger",
+        "call-needed": "danger",
+    }.items()
 }
 REASON_NEEDED = "reason-needed"
 STEP_REASON_NEEDED = "step-reason-needed"
@@ -145,77 +132,99 @@ DEV_READS = frozenset({DEV + "/call"})
 CALL_ID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 DASH = "\N{EN DASH}"
-WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 # A stack's codes in the operator's words (the team's: `gui/calls_view.py`).
 OUTCOMES = {
-    "completed": "completed",
-    "transferred": "handed to the team",
-    "callback": "callback noted",
-    "abandoned": "abandoned",
-    "error": "error",
+    code: say(f"common.outcome_{code}")
+    for code in ("completed", "transferred", "callback", "abandoned", "error")
 }
 INTENTS = {
-    "reservation": "reservation",
-    "pickup": "pickup",
-    "delivery": "delivery",
-    "info": "information",
-    "complaint": "complaint",
-    "unknown": "unclear",
+    code: say(f"common.intent_{code}")
+    for code in ("reservation", "pickup", "delivery", "info", "complaint", "unknown")
 }
-LINE_NOTES = {"no_caller_audio": "caller not audible (no sound arrived)"}
+LINE_NOTES = {"no_caller_audio": say("common.note_no_caller_audio")}
+# A stack's refusal or silence: `customers.py` compares these English sentences as
+# codes, so the page puts them into words here and shows an unknown one as it came.
+PROBLEMS = {
+    getattr(customers, constant): say(f"problems.{key}")
+    for constant, key in {
+        "UNREACHABLE": "unreachable",
+        "TOO_SLOW": "too_slow",
+        "NOT_ASKED": "not_asked",
+        "REFUSED": "refused",
+        "NOT_A_STATUS": "not_a_status",
+        "NOT_AN_ANSWER": "not_an_answer",
+        "NOT_TAKEN": "not_taken",
+        "NOT_KNOWN": "not_known",
+        "NO_RESTAURANT": "no_restaurant",
+        "NO_SETTINGS": "no_settings",
+        "OTHER_CUSTOMER": "other_customer",
+        "NO_KEY": "no_key",
+        "WRONG_STACK": "wrong_stack",
+        "REFUSED_BY_RULE": "by_rule",
+        "STALE": "stale",
+        "NO_LINK": "no_link",
+        "NO_SUCH_CALL": "no_such_call",
+    }.items()
+} | {
+    "print bridge silent": say("problems.note_print"),
+    "no backup yet": say("problems.note_backup"),
+}
+# The dev tables' column heads and their one-sentence problems (`results.py`).
+RESULT_WORDS = {
+    "Date": say("dev.col_date"),
+    "Model": say("dev.col_model"),
+    "Suite": say("dev.col_suite"),
+    "Cases": say("dev.col_cases"),
+    "Passed": say("dev.col_passed"),
+    "Crashed": say("dev.col_crashed"),
+    "Pending": say("dev.col_pending"),
+    "Guessed": say("dev.col_guessed"),
+    "Unconfirmed": say("dev.col_unconfirmed"),
+    "Missed escalations": say("dev.col_missed_escalations"),
+    "False escalation rate": say("dev.col_false_escalation_rate"),
+    "Tokens per case": say("dev.col_tokens_per_case"),
+    "Note": say("dev.col_note"),
+    "Package": say("dev.col_package"),
+    "Metric": say("dev.col_metric"),
+    "Value": say("dev.col_value"),
+    "Unit": say("dev.col_unit"),
+    "Limit": say("dev.col_limit"),
+    "Verdict": say("dev.col_verdict"),
+    results.MISSING: say("dev.p_missing"),
+    results.TOO_LARGE: say("dev.p_too_large"),
+    results.UNREADABLE: say("dev.p_unreadable"),
+    results.NO_COLUMNS: say("dev.p_no_columns"),
+}
+# The reasons of `core/ops_reason.py` in the operator's words; the codes (and the
+# English words) there are what the audit logs and the stacks keep.
+REASON_WORDS = {code: say(f"problems.reason_{code}") for code in ops_reason.REASONS}
+MENU_REASON_WORDS = REASON_WORDS | {"menu_change": say("problems.reason_menu_change")}
 # The call modes of docs/02 §4, and the two steps around the emergency stop.
 MODES = {
-    "shadow": "shadow: the agent takes no call, the team answers as before",
-    "overflow": "overflow: the team's phones ring first, then the agent answers",
-    "primary": "primary: the agent answers first",
-    "paused": "paused: the agent takes no call (emergency stop)",
-    "resume": "switch the agent on again, in the mode it had before the pause",
+    code: say(f"common.mode_{code}")
+    for code in ("shadow", "overflow", "primary", "paused", "resume")
 }
-NOT_SENT = "Nothing was sent: the form was not complete. Open the page again."
+NOT_SENT = say("manage.not_sent")
 # A form of the manage page that changes something is taken once.
-SENT_BEFORE = (
-    "Nothing was sent: this form was sent before, or its page is older than "
-    "five minutes. Open the page again and look at what holds now."
-)
-NO_HOST = (
-    " The stack does not know its public address (AGENT_DOMAIN is not set "
-    "there): put the customer's own address in front of this path."
-)
+SENT_BEFORE = say("manage.sent_before")
+NO_HOST = say("manage.no_host")
 # A step that changes something and got no clear answer: nobody knows.
-UNSURE = (
-    " The change may have been made all the same: open the page again and "
-    "look before you repeat it."
-)
+UNSURE = say("manage.unsure")
 # What a stack's refusal of a step can mean, said by this page: the stack's
 # own sentence is the team's and German.
-NUMBER_REFUSED = (
-    "The stack refused this number: it takes only numbers its telephone system dials."
-)
+NUMBER_REFUSED = say("manage.number_refused")
 REFUSALS = {
-    "pin_set": (
-        "The stack refused this PIN: a PIN has 4 to 6 digits and differs from "
-        "the other PIN, and the restaurant needs its login first (a setup link)."
-    ),
-    "call_mode": (
-        "The stack refused this mode: a paused agent can only be switched on again."
-    ),
+    "pin_set": say("manage.refused_pin_set"),
+    "call_mode": say("manage.refused_call_mode"),
     "team_phone": NUMBER_REFUSED,
     "team_phone_standard": NUMBER_REFUSED,
 }
 # A step from a page the restaurant changed since (#811). The page then reads
 # the state again by itself.
-STALE_PAGE = (
-    "Nothing was done: the restaurant changed since this page was read (the "
-    "owner, the staff or another operator). The page shows what holds now; "
-    "look at it before you repeat the step."
-)
+STALE_PAGE = say("manage.stale_page")
 # A page read from a stack before its update past #811 sent no version, and
 # the updated stack takes no step without one (review of #837).
-STACK_UPDATED = (
-    "Nothing was done: the stack was updated since this page was read and "
-    "now checks the page's version. The page shows what holds now; repeat "
-    "the step from it."
-)
+STACK_UPDATED = say("manage.stack_updated")
 COPY = "a passkey answered with an old counter, a copy?"
 NEW_BROWSER = "signed in from a new browser"
 # #888 A1 (Maxi, 23.11.2026): the passkey is the way in; a TOTP code is the
@@ -223,7 +232,7 @@ NEW_BROWSER = "signed in from a new browser"
 # code is; on an account without a passkey once per Berlin calendar day
 # (#990, #1063).
 BY_CODE = "with a TOTP code, not a passkey"
-PASSKEY_ONLY = "This account confirms with its passkey."
+PASSKEY_ONLY = say("notes.passkey_only")
 # #888 A2: the password is known, or a session guesses codes.
 KNOWN_PASSWORD = "right password with a wrong second factor"
 STEP_UP_GUESSES = "wrong step-up codes, three in a row"
@@ -265,18 +274,18 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 def _ago(at: datetime | None, at_now: datetime) -> str:
     """How long ago, in the one unit that says enough for a glance."""
     if at is None:
-        return "never"
+        return text("common.ago_never")
     # A stack whose clock is wrong: its backup must not read as a fresh one.
     if at - at_now > CLOCK_SKEW:
-        return "in the future"
+        return text("common.ago_future")
     minutes = max(0, int((at_now - at).total_seconds() // 60))
     if minutes < 1:
-        return "just now"
+        return text("common.ago_now")
     if minutes < 60:
-        return f"{minutes} min ago"
+        return text("common.ago_min", n=minutes)
     if minutes < 48 * 60:
-        return f"{minutes // 60} h ago"
-    return f"{minutes // (24 * 60)} d ago"
+        return text("common.ago_hour", n=minutes // 60)
+    return text("common.ago_day", n=minutes // (24 * 60))
 
 
 def _shown(at: datetime | None) -> str:
@@ -288,7 +297,7 @@ def _clock(at: datetime) -> str:
 
 
 def _weekday(day: date) -> str:
-    return f"{WEEKDAYS[day.weekday()]} {day:%d.%m.%Y}"
+    return f"{text(f'common.weekday_{day.weekday()}')} {day:%d.%m.%Y}"
 
 
 def _percent(value: int | None) -> str:
@@ -300,14 +309,15 @@ def _euro(cents: int | None) -> str:
         return DASH
     # Integer arithmetic on the amount, the sign apart: -50 is -0.50, not -1.50.
     sign, cents = ("-" if cents < 0 else ""), abs(cents)
-    return f"{sign}{cents // 100}.{cents % 100:02d} EUR"
+    point = "," if i18n.current() == "de" else "."
+    return f"{sign}{cents // 100}{point}{cents % 100:02d} EUR"
 
 
 def _duration(seconds: int | None) -> str:
     return DASH if seconds is None else f"{seconds // 60}:{seconds % 60:02d}"
 
 
-def _word(code: str | None, words: dict[str, str], missing: str) -> str:
+def _word(code: str | None, words: dict[str, Any], missing: Any) -> Any:
     """A stack's code in words; one this page does not know is shown as it
     came (as text, like everything a stack says)."""
     return missing if not code else words.get(code, code)
@@ -321,9 +331,15 @@ templates.env.filters["percent"] = _percent
 templates.env.filters["euro"] = _euro
 templates.env.filters["duration"] = _duration
 templates.env.filters["intent"] = lambda code: _word(code, INTENTS, DASH)
-templates.env.filters["outcome"] = lambda code: _word(code, OUTCOMES, "running")
+templates.env.filters["outcome"] = lambda code: _word(
+    code, OUTCOMES, say("common.running")
+)
 templates.env.filters["line_note"] = lambda code: _word(code, LINE_NOTES, "")
-templates.env.filters["mode"] = lambda code: _word(code, MODES, "not set")
+templates.env.filters["mode"] = lambda code: _word(code, MODES, say("common.not_set"))
+templates.env.filters["result_word"] = lambda found: _word(found, RESULT_WORDS, found)
+templates.env.filters["problem"] = lambda found: _word(found, PROBLEMS, "")
+templates.env.filters["notes"] = lambda found: [_word(n, PROBLEMS, n) for n in found]
+templates.env.globals.update(t=t, lang=i18n.current, languages=i18n.LANGS)
 
 
 def now() -> datetime:
@@ -380,6 +396,16 @@ async def _through_the_proxy(
 
 
 app.middleware("http")(request_context_middleware)
+
+
+@app.middleware("http")
+async def _display_language(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]]
+) -> Response:
+    """The language of this request's pages: the `lang` cookie, which holds
+    nothing but a code of `i18n.LANGS`; German when it is missing or unknown."""
+    i18n.use(request.cookies.get(cookie(i18n.COOKIE)))
+    return await call_next(request)
 
 
 def client_address(request: Request) -> str:
@@ -567,9 +593,17 @@ def _with_ended(what: str, ended: int) -> str:
     return f"{what}, other sessions ended: {ended}" if ended else what
 
 
-def _refusal(refused: access.SignInRefused) -> str:
+FAILED = say("common.sign_in_failed")
+
+
+def wait_message(minutes: int) -> str:
+    """The sentence of a sign-in wait, in this request's language."""
+    return text("common.wait", minutes=minutes)
+
+
+def _refusal(refused: access.SignInRefused) -> Any:
     if refused.wait_minutes:
-        return WAIT.format(minutes=refused.wait_minutes)
+        return say("common.wait", minutes=refused.wait_minutes)
     return FAILED
 
 
@@ -586,6 +620,25 @@ def watching_operator(request: Request, db: Session = Depends(get_db)) -> None:
         raise HTTPException(
             status_code=401, detail="Signed out", headers={"HX-Redirect": LOGIN}
         )
+
+
+@app.post("/language")
+def set_language(request: Request, form: dict[str, str] = Depends(_form)) -> Response:
+    """The language switch: no session needed (the sign-in page has it too),
+    the CSRF check as every post, and back to the page it was pressed on."""
+    _checked(request, form)
+    code = i18n.pick(form.get("lang"))
+    response = RedirectResponse(_local(form.get("next", "")), status_code=303)
+    response.set_cookie(
+        cookie(i18n.COOKIE),
+        code,
+        max_age=i18n.MAX_AGE,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=secure(),
+    )
+    return response
 
 
 @app.get("/health")
@@ -992,7 +1045,7 @@ def customer_page(
         "detail": found,
         "now": now(),
         "fresh": operator.fresh(now()),
-        "reasons": ops_reason.REASONS,
+        "reasons": REASON_WORDS,
         "days": [
             status.business_day - timedelta(days=back) for back in range(DAYS_OFFERED)
         ]
@@ -1078,13 +1131,15 @@ async def intake_upload(
     try:
         if declared.isdecimal() and int(declared) > intakes.MAX_BYTES:
             raise intakes.Refused(
-                f"larger than {intakes.MAX_BYTES // (1024 * 1024)} MB", 413
+                say("menu.too_large", mb=intakes.MAX_BYTES // (1024 * 1024)), 413
             )
         file_id, part, found, size = await intakes.receive(request.stream(), intake)
         intakes.admit(db, intake, file_id, part, found, size, operator.name, now())
     except intakes.Refused as refused:
         return JSONResponse(
-            {"refused": refused.reason}, status_code=refused.status, headers=NO_STORE
+            {"refused": str(refused.reason)},
+            status_code=refused.status,
+            headers=NO_STORE,
         )
     return JSONResponse({"file": str(file_id)}, status_code=201, headers=NO_STORE)
 
@@ -1130,10 +1185,9 @@ def intake_remove(
 
 
 # --- menu review (#572 PR 3) ------------------------------------------------
-REVIEW_UNCONFIRMED = "Confirm every price against its page first: {n} still open."
-REVIEW_PROBLEMS = "Fix the problems marked on the rows first, then check again."
-REVIEW_EMPTY = "The review has no dishes: add or load rows first."
-REVIEW_WAITING = "A file of this intake is still being sanitised: load the set once every page is there, or the rows sit beside the wrong pages."
+REVIEW_PROBLEMS = say("review.problems")
+REVIEW_EMPTY = say("review.empty")
+REVIEW_WAITING = say("review.waiting")
 
 
 def _review_context(
@@ -1222,7 +1276,7 @@ def review_save(
     pages = _pages(db, intake)
     draft = review.from_form(form, len(pages), review.from_json(intake.draft))
     action = form.get("action", "save")
-    said = None
+    said: tuple[str, str | Say] | None = None
     if action.startswith("add:"):
         if len(draft.items) < review.MAX_ITEMS:
             draft.items.append(review.Item(page=review.ordinal(action[4:], len(pages))))
@@ -1250,7 +1304,11 @@ def review_save(
                     "warn" if told else "ok",
                     " ".join(
                         [
-                            f"{len(draft.items)} dishes and {len(draft.options)} options loaded; every price waits for your confirmation.",
+                            text(
+                                "review.loaded",
+                                items=len(draft.items),
+                                options=len(draft.options),
+                            ),
                             *told,
                         ]
                     ),
@@ -1263,7 +1321,7 @@ def review_save(
             form.get("spread_option", ""),
             form.get("spread_delta", ""),
         )
-        said = ("ok" if added else "warn", f"{added} option rows added.")
+        said = ("ok" if added else "warn", say("review.spread_added", n=added))
     elif action != "save":
         raise HTTPException(status_code=404, detail="No such step")
     _store(db, intake, draft)
@@ -1301,7 +1359,7 @@ def review_import(
     if form.get("action") == "import" and context["unconfirmed"]:
         context["said"] = (
             "danger",
-            REVIEW_UNCONFIRMED.format(n=context["unconfirmed"]),
+            say("review.unconfirmed", n=context["unconfirmed"]),
         )
         return _page(request, "review.html", context, 409)
     if not draft.items:
@@ -1380,7 +1438,7 @@ def customer_calls(
         "operator": operator,
         "key": stack.key,
         "day": day,
-        "reason": ops_reason.REASONS[category],
+        "reason": REASON_WORDS[category],
         "reference": reference,
         "calls": None if isinstance(found, str) else found,
         "problem": found if isinstance(found, str) else "",
@@ -1407,7 +1465,7 @@ def dev_tools(
         ),
         "keys": [stack.key for stack in customers.stacks(db)],
         "fresh": operator.fresh(now()),
-        "reasons": ops_reason.REASONS,
+        "reasons": REASON_WORDS,
         "note": NOTES[note] if note == CALL_NEEDED else None,
     }
     return _page(request, "dev.html", context)
@@ -1467,7 +1525,7 @@ def dev_call(
         "nav": "dev",
         "key": stack.key,
         "call_id": str(call_id),
-        "reason": ops_reason.REASONS[category],
+        "reason": REASON_WORDS[category],
         "reference": reference,
         "name": "" if isinstance(found, str) else found.tenant.name,
         "answered": not isinstance(found, str),
@@ -1497,7 +1555,7 @@ def new_customer(
 
 def _said(
     step: customers.Step, found: customers.StackAccess | str
-) -> tuple[str, str, str] | None:
+) -> tuple[str, str | Say, str] | None:
     """What the manage page says after a step: a tone, a sentence, and the
     secret the step shows once. Read from the stack's answer, not from what
     was asked for; a problem is this module's or `customers`' own sentence."""
@@ -1507,38 +1565,43 @@ def _said(
         if found == customers.STALE:
             return "danger", STALE_PAGE, ""
         by_rule = found == customers.REFUSED_BY_RULE
-        problem = REFUSALS.get(step.name) if by_rule else None
-        problem = problem or f"The stack: {found}."
+        problem: str | Say | None = REFUSALS.get(step.name) if by_rule else None
+        problem = problem or say("manage.stack_says", found=_word(found, PROBLEMS, ""))
         if _unclear(step, found):
             problem += UNSURE
         return "danger", problem, ""
     which = step.detail.get("which", "")
     if step.name == "pin_show":
         if found.pin is None:
-            return "warn", f"No {which} PIN is set.", ""
-        return "ok", f"The {which} PIN, shown once:", found.pin
+            return "warn", say(f"manage.pin_none_{which}"), ""
+        return "ok", say(f"manage.pin_shown_{which}"), found.pin
     if step.name == "pin_set":
-        return "ok", f"The {which} PIN is changed.", ""
+        return "ok", say(f"manage.pin_changed_{which}"), ""
     if step.name == "sign_out":
         if found.signed_out is None:
-            return "warn", "The stack did not say how many devices it signed out.", ""
+            return "warn", say("manage.out_unknown"), ""
         if not found.signed_out:
-            return "warn", "No device was signed out: it was gone already.", ""
-        many = "" if found.signed_out == 1 else "s"
-        return "ok", f"Signed out: {found.signed_out} device{many}.", ""
+            return "warn", say("manage.out_none"), ""
+        count = "one" if found.signed_out == 1 else "many"
+        return "ok", say(f"manage.out_{count}", n=found.signed_out), ""
     if step.name == "setup_link" and found.link:
         until = _shown(found.link_expires_at)
-        valid = f", valid until {until}" if until else ""
+        shown = (
+            say("manage.link_shown_until", until=until)
+            if until
+            else say("manage.link_shown")
+        )
         no_host = NO_HOST if found.link.startswith("/") else ""
-        return "ok", f"The setup link, shown once{valid}.{no_host}", found.link
+        return "ok", shown + no_host, found.link
     if step.name == "call_mode":
-        return "ok", f"The call mode is now {found.call_mode or 'not set'}.", ""
+        mode = found.call_mode or say("common.not_set")
+        return "ok", say("manage.mode_is", mode=mode), ""
     if step.name == "team_phone":
-        number = found.team_phone or "no number"
-        return "ok", f"Calls for the team go to {number} today.", ""
+        number = found.team_phone or say("manage.no_number")
+        return "ok", say("manage.team_today", number=number), ""
     if step.name == "team_phone_standard":
-        number = found.team_phone_standard or "no number"
-        return "ok", f"The standard team number is now {number}.", ""
+        number = found.team_phone_standard or say("manage.no_number")
+        return "ok", say("manage.team_standard_is", number=number), ""
     return None
 
 
@@ -1599,7 +1662,7 @@ def customer_manage(
         "operator": operator,
         "key": stack.key,
         "category": category,
-        "reason": ops_reason.REASONS[category],
+        "reason": REASON_WORDS[category],
         "reference": reference,
         "max_devices": customers.MAX_DEVICES,
         "access": None,
@@ -1657,7 +1720,12 @@ def customer_manage(
         found = ask(customers.Step("access", customers.ACCESS_PATH))
         if isinstance(found, str):
             if stale:
-                context["said"] = ("danger", f"{STALE_PAGE} Read again: {found}.", "")
+                context["said"] = (
+                    "danger",
+                    STALE_PAGE
+                    + say("manage.read_again", found=_word(found, PROBLEMS, "")),
+                    "",
+                )
         elif not stale and found.version:
             context["said"] = ("danger", STACK_UPDATED, "")
     if not isinstance(found, str):
@@ -1670,8 +1738,8 @@ def customer_manage(
 
 # The menu import (#572 PR 2): a ready CSV set of docs/14, checked by a dry run
 # on the customer's stack, then imported from the page that showed the check.
-MENU_CHANGED = "The files or switches changed since the check. Check them again."
-MENU_EMPTY = "Nothing was sent: menu_items.csv is required."
+MENU_CHANGED = say("menu.changed")
+MENU_EMPTY = say("menu.nothing_sent")
 
 
 def _menu_token(key: str, fingerprint: str) -> str:
@@ -1713,7 +1781,7 @@ def _menu_context(
     return {
         "operator": operator,
         "key": key,
-        "reasons": ops_reason.MENU_REASONS,
+        "reasons": MENU_REASON_WORDS,
         "category": form.get("reason", ""),
         "reference": form.get("reference", ""),
         "files": files,
@@ -1777,7 +1845,7 @@ def _import_set(
         context["category"], context["reference"], ops_reason.MENU_REASONS
     )
     if reason is None:
-        context["said"] = ("danger", "Choose a reason and give a ticket number.")
+        context["said"] = ("danger", say("menu.need_reason"))
         return 400
     if customers.MENU_FILES[0] not in files:
         context["said"] = ("danger", MENU_EMPTY)
@@ -1818,9 +1886,11 @@ def _import_set(
     if isinstance(found, str):
         unclear = not dry_run and found not in customers.NOTHING_DONE
         outcome = "unclear" if unclear else "not_done"
-        said = f"{stack.key} {found}."
-        if unclear:
-            said += " It is unknown whether the import was stored: run a check with the same files."
+        said = say(
+            "menu.stack_said_unclear" if unclear else "menu.stack_said",
+            customer=stack.key,
+            found=_word(found, PROBLEMS, ""),
+        )
         context["said"] = ("danger", said)
     else:
         outcome = "done" if found.report else "unclear" if found.unclear else "not_done"
