@@ -1,0 +1,26 @@
+{
+  "id": "eskalation_0021",
+  "name": "A person asked for by name is not reachable, no transfer",
+  "tags": [
+    "eskalation",
+    "level-2"
+  ],
+  "source": "handcrafted",
+  "pending": "T-2.4: the stand-in has no rule for named persons, a real model reads prompts/tools_v3.md transfer_to_team (Maxi, 14.12.2026).",
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Hallo, kann ich bitte mit Herrn Weber sprechen?"
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": false,
+    "said": [
+      "Die Person ist gerade leider nicht erreichbar."
+    ],
+    "never_said": [
+      "Ich verbinde Sie"
+    ]
+  }
+}

@@ -135,6 +135,22 @@ sofort → transfer_to_team
 Exception (#678): a plain cancel ("Oh, so lange? Dann stornieren Sie das bitte.") while an order read back waits for its yes drops that draft with a fixed sentence and no team, since nothing was booked (`escalation.only_cancels`). A cancel with anything more (a "nicht", a question, one line, a table, an earlier order) goes to the team as above. A plain decline without a cancel word ("Nein danke, dann lasse ich es", "Vergessen Sie es, tschüss", "Dann doch nicht") does the same, but only when the read-back was the last thing the guest heard (Maxi, 24.11.2026, #977, `escalation.only_declines`): to "Noch etwas?" or an allergy question the same words answer that question. Two forms count, each with its own closed list of words that may stand next to it: "lassen" or "vergessen" with the whole order ("es", "das", "die Bestellung"; "Lassen Sie, äh ..." is a correction cut off by a pause), and "dann doch nicht", "dann eben nicht" or "dann lieber nicht" with nothing but a no, a thanks or a goodbye (not "bis dann", not "bitte", not "äh"). The only question it may hold is disbelief at the time ("Oh, so lange?"); "Dauert das lange? Dann lasse ich es" asks first. A bare "Nein" may say the read-back is wrong and stays the model's; an assent ("Ja, lass machen"), a dish or a kind of order ("Nein, doch nicht Lieferung, Abholung"), a time turned round ("Doch nicht so lange, alles klar") or "Lassen Sie es so" keeps the order too, as does a question, also one whose mark the speech engine lost ("Lasse ich es dann").
 Kein Beschwichtigen, kein Ausfragen, keine Zusagen. Der Agent nimmt auf und gibt ab.
 
+**A person, by name or not, and sellers (Maxi, 14.12.2026).** The line is no way to reach one person:
+```text
+wish for a person (a word of §4 before the model, the model's
+transfer_to_team with reason human_requested, or a yes to the offer
+after "Sind Sie ein Mensch?")
+   transfer goes out → "Ich verbinde Sie mit dem Team. Wenn gerade viel los ist,
+                       geht vielleicht niemand ran." (`loop.SAY_HUMAN_TRANSFER`)
+   outside the opening hours or no team phone → the callback as above, without that sentence
+a person by name ("Kann ich Herrn Weber sprechen?")
+   → no transfer, no card: "Die Person ist gerade leider nicht erreichbar.", the call goes on
+a seller (offers, advertising)
+   → only "Danke, kein Interesse.", no transfer, no card
+```
+The sentence follows the reason of the handover, not the words: a sentence that is a complaint and a wish for a person ("Ich bin unzufrieden, ich will mit einem Menschen sprechen") has the reason `complaint` and hears `SAY_ESCALATION`; the model's own `human_requested`, also on a card it wanted with no number known, hears the warning. `available` of `transfer_to_team` means the opening hours (docs/04), so a busy team inside them still gets the warning and the transfer. A complaint goes before both exceptions ("Eine Beschwerde geht vor").
+Named persons and sellers are the model's reading (`prompts/tools_v3.md`, `transfer_to_team`, "Nicht"; the hard rule of `system_v3.md` names the wish for a person "ohne Namen"); the core has no word list for them, and whether a real model keeps to it is measured by the target cases `eskalation_0021` and `eskalation_0022` (#1119). A sentence with a word of §4 ("Ich möchte jemanden sprechen, der für den Einkauf zuständig ist") goes to the team before the model reads it, with the sentence above. The wording is Maxi's wish of 14.12.2026 ("die Person ist leider nicht da"), said so that it stays true: the person is not reachable on this line.
+
 **A complaint and the rule catalogue (D19, T-10.11).** With an empty catalogue, which is the state today, a complaint goes the way above and nothing else happens. A rule is a row of `complaint_rules` (docs/03): the words that select it, the remedy in cents, the two sentences the guest hears.
 ```text
 a complaint: a word of §4 in the guest's sentence (before the model), or the
@@ -542,7 +558,7 @@ Sofort und ohne Diskussion:
 | Hebel | Wirkung |
 |---|---|
 | Menü als Index, Details per Tool | größter Hebel, spart ~90 % des Menü-Anteils |
-| System-Prompt unter 800 Tokens | wird bei jedem Zug mitgeschickt. The own core sends more than the file: system prompt, tool reference and answer format are about 2,240 estimated tokens together in a call about a table and about 2,430 in a call about an order, where the answer format also explains the cart and names the slots (07.10.2026, two formats, see below), with a budget of 2,600 for the whole message (Maxi, 06.10.2026; `agent/prompt.py` `CORE_TOKEN_BUDGET`, tested). To be shrunk with the numbers of the first eval run |
+| System-Prompt unter 800 Tokens | wird bei jedem Zug mitgeschickt. The own core sends more than the file: system prompt, tool reference and answer format are about 2,430 estimated tokens together in a call about a table and about 2,630 in a call about an order (measured 14.12.2026; 2,240 and 2,430 on 07.10.2026), where the answer format also explains the cart and names the slots (07.10.2026, two formats, see below), with a budget of 2,600 for the whole message (Maxi, 06.10.2026), raised to 2,650 for the rule on named persons and sellers (Maxi, 14.12.2026; `agent/prompt.py` `CORE_TOKEN_BUDGET`, tested). To be shrunk with the numbers of the first eval run |
 | Kompakter Bestellstatus statt Gesprächsverlauf | der Verlauf wächst linear, der Status nicht |
 | Formulierungen für heikle Fälle als `say` aus dem Code | kürzere Antworten, konstante Wortwahl |
 | Prompt-Caching, falls die Plattform es kann | System-Prompt und Index werden zwischengespeichert |
@@ -701,7 +717,7 @@ before the cart existed. The reason is a measurement on a local model
 (`qwen3.6-35b-a3b`, deterministic for a fixed prompt): the six reservation cases passed
 6 of 6 with the short format, 4 with the slot names added, 3 with the cart text and 1
 with both. A reservation needs neither addition, so it does not pay for them, in tokens
-(about 2,240 estimated against 2,430) or in cases. The format stands at the end of the
+(about 2,430 estimated against 2,630, 14.12.2026) or in cases. The format stands at the end of the
 system message, so the long part before it stays the same for a provider's prompt cache.
 
 **The order in the compact state (T-2.4)** — a model keeps nothing between turns, so the
@@ -914,6 +930,9 @@ On „Aufnahme stoppen" (draft), then what the guest had not answered yet:
 
 **Weiterleitung**
 > „Ich verbinde Sie mit einem Mitarbeiter, einen Moment bitte."
+
+**Transfer after the wish for a person** (`agent/loop.py` `SAY_HUMAN_TRANSFER`, draft; §3)
+> „Ich verbinde Sie mit dem Team. Wenn gerade viel los ist, geht vielleicht niemand ran."
 
 **Rückruf**
 > „Ich habe Ihr Anliegen notiert. Ein Mitarbeiter ruft Sie unter dieser Nummer zurück."
