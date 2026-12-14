@@ -18,8 +18,9 @@ PROMPTS_DIR = Path(__file__).resolve().parents[2] / "prompts"
 # Budget in estimated tokens (characters / 4) for everything the own core sends
 # as system message on every request: system prompt, tool reference and answer
 # format (CLAUDE.md §2 rule 6). `system_vN.md` alone keeps its own budget of
-# 800 (docs/05 §5).
-CORE_TOKEN_BUDGET = 2600
+# 800 (docs/05 §5). 2600 until Maxi raised it to 2650 on 2026-12-14 for the
+# rule on named persons and sellers in `transfer_to_team`.
+CORE_TOKEN_BUDGET = 2650
 # The line of `system_vN.md` that `allergy_notes_vN.md` replaces.
 ALLERGY_LINE = "- Allergien:"
 # Kitchen notes only: the allergen words of the other lines go too, from the

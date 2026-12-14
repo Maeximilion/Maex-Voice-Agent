@@ -32,6 +32,7 @@ from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
     SAY_CALLBACK_NUMBER,
     SAY_ESCALATION,
+    SAY_HUMAN_TRANSFER,
     SAY_NOBODY_REACHABLE,
     SAY_NOT_A_PERSON,
     SAY_ORDER_NOT_PLACED,
@@ -262,6 +263,8 @@ def test_a_transfer_of_the_model_without_the_team_becomes_a_callback(session, st
     result = loop.run_turn(state, "Ich hätte gern jemanden vom Team")
 
     assert result.ended is True and state.stage == "callback"
+    # Nobody is rung: the warning that nobody may pick up belongs to a transfer.
+    assert SAY_HUMAN_TRANSFER not in result.say
     assert len(llm.calls) == 1
     card = session.scalars(select(Callback)).one()
     assert card.reason == "human_requested"
@@ -269,6 +272,32 @@ def test_a_transfer_of_the_model_without_the_team_becomes_a_callback(session, st
         "Kunde wollte mit einem Menschen sprechen. Kunde sagte: "
         "Ich hätte gern jemanden vom Team"
     )
+
+
+def test_the_models_transfer_for_a_person_warns_that_nobody_may_pick_up(session, state):
+    """Maxi, 14.12.2026: a guest who asked for a person hears before the
+    team rings that nobody may answer at busy times."""
+    llm = _model_asks_for_the_team()
+    loop = ConversationLoop(session, llm, "system", now=OPEN_NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Ich hätte gern jemanden vom Team")
+
+    assert result.ended is True
+    assert result.say == [SAY_HUMAN_TRANSFER]
+    assert state.stage == "transferred"
+    assert session.get(Call, state.call_id).transfer_reason == "human_requested"
+
+
+def test_the_wish_for_a_person_warns_before_the_model_is_asked(session, state):
+    llm = FakeLLM([])  # must not be asked
+    loop = ConversationLoop(session, llm, "system", now=OPEN_NOW, clock=lambda: 0)
+
+    result = loop.run_turn(state, "Ich will mit einem Menschen sprechen.")
+
+    assert result.ended is True
+    assert result.say == [SAY_HUMAN_TRANSFER]
+    assert llm.calls == []
+    assert session.get(Call, state.call_id).transfer_reason == "human_requested"
 
 
 @pytest.mark.parametrize(
@@ -1433,7 +1462,7 @@ def test_a_yes_to_the_offer_hands_the_call_to_the_team(session, state):
     result = loop.run_turn(state, "Ja, gerne.")
 
     assert result.ended is True
-    assert result.say == [SAY_ESCALATION]
+    assert result.say == [SAY_HUMAN_TRANSFER]
     assert state.stage == "transferred"
     assert llm.calls == []
     call = session.get(Call, state.call_id)
@@ -1496,20 +1525,22 @@ def test_a_question_next_to_a_complaint_hears_the_truth_before_the_transfer(
 
 
 @pytest.mark.parametrize(
-    ("text", "reason"),
+    ("text", "reason", "say"),
     [
         (
             "Spreche ich mit einem Menschen? Ich möchte meine Reservierung stornieren.",
             "cancellation",
+            SAY_ESCALATION,
         ),
         (
             "Sind Sie ein Mensch? Ich will mit einem Menschen sprechen.",
             "human_requested",
+            SAY_HUMAN_TRANSFER,
         ),
     ],
 )
 def test_a_wish_next_to_the_question_still_goes_to_the_team(
-    session, state, text, reason
+    session, state, text, reason, say
 ):
     """Codex PR #372, P1: the question's own words were read as the wish to
     talk to a human and then dropped, and with them a cancellation or the
@@ -1520,7 +1551,7 @@ def test_a_wish_next_to_the_question_still_goes_to_the_team(
     result = loop.run_turn(state, text)
 
     assert result.ended is True
-    assert result.say == [SAY_NOT_A_PERSON, SAY_ESCALATION]
+    assert result.say == [SAY_NOT_A_PERSON, say]
     assert session.get(Call, state.call_id).transfer_reason == reason
 
 

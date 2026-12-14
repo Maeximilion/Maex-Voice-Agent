@@ -126,6 +126,13 @@ MAX_TOOL_HOPS = 6
 SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran, ich gebe Sie ans Team weiter."
 SAY_STUCK = "Da komme ich gerade nicht weiter, ich gebe Sie ans Team weiter."
 SAY_ESCALATION = "Ich verbinde Sie sofort mit dem Team."
+# A guest who asked for a person hears before the team rings that nobody may
+# pick up at busy times (Maxi, 14.12.2026); every other handover keeps its own
+# sentence. Draft wording, checked with the texts of docs/05 §6.
+SAY_HUMAN_TRANSFER = (
+    "Ich verbinde Sie mit dem Team. Wenn gerade viel los ist, "
+    "geht vielleicht niemand ran."
+)
 # The answer to "Sind Sie ein Mensch?" (`escalation.without_human_question`),
 # truthful every time (docs/09 L1), and the offer of the team; a yes to the
 # offer hands the call over. Draft wording, checked with the texts of docs/05 §6.
@@ -1722,7 +1729,9 @@ class ConversationLoop:
             # With the card for a team leg nobody answers, as in `_handoff`.
             state.handoff_summary = card
             return TurnResult(
-                state=state, say=[*lead, transfer.say or SAY_ESCALATION], ended=True
+                state=state,
+                say=[*lead, transfer.say or _transfer_say(reason, SAY_ESCALATION)],
+                ended=True,
             )
         if state.asked_for_phone and "phone" not in reported_failures:
             self._ladder.record_failure("phone")
@@ -2203,7 +2212,9 @@ class ConversationLoop:
             # callback; `create_callback` adds the bookings of the call (#764).
             state.handoff_summary = card
             return TurnResult(
-                state=state, say=[*lead, transfer.say or fallback_say], ended=True
+                state=state,
+                say=[*lead, transfer.say or _transfer_say(reason, fallback_say)],
+                ended=True,
             )
 
         phone = state.slots.get("phone")
@@ -2943,6 +2954,12 @@ def _handoff_summary(
 def _card_tail(detail: str | None) -> str:
     """What follows the first sentence of a card: the guest's words, cut."""
     return f"{_SAID_TAIL}{detail[:_SUMMARY_DETAIL_MAX]}" if detail else ""
+
+
+def _transfer_say(reason: str, say: str) -> str:
+    """The sentence of a live transfer: `SAY_HUMAN_TRANSFER` where the guest
+    asked for a person, else `say` as the caller gave it."""
+    return SAY_HUMAN_TRANSFER if reason == "human_requested" else say
 
 
 def _transfer_reason(args: dict[str, Any]) -> str:
