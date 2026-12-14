@@ -2488,6 +2488,29 @@ def test_a_callback_without_a_number_goes_to_the_team_when_it_is_there(
     )
 
 
+def test_a_numberless_callback_for_a_person_warns_that_nobody_may_pick_up(
+    session, tenant_id, call_id
+):
+    """The model's card for a person, with no number known: the team takes
+    the call, and the guest hears the warning (Maxi, 14.12.2026)."""
+    state = numberless(tenant_id, call_id)
+    wants = LLMTurn(
+        tool_call=ToolCall(
+            name="create_callback",
+            args={"phone": None, "reason": "human_requested", "summary": "Mensch"},
+        )
+    )
+    llm = FakeLLM([wants, LLMTurn(say="Unter welcher Nummer?")])
+    loop = ConversationLoop(session, llm, "system", now=OPEN_NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Ich hätte gern jemanden vom Team")
+
+    assert result.ended is True
+    assert result.say == [SAY_HUMAN_TRANSFER]
+    assert "niemand ran" in SAY_HUMAN_TRANSFER
+    assert state.stage == "transferred"
+
+
 def test_a_callback_without_a_number_asks_for_it_when_nobody_is_there(
     session, tenant_id, call_id
 ):

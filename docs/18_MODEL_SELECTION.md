@@ -204,6 +204,47 @@ against 13 %). It fits only while the Windows desktop holds less than about 2.5 
 - Still above budget at p95 (2.16 s): answers of about 98 tokens. Shorter answers are the next
   speed step on any model.
 
+### G1 reservation path (14.12.2026, #1104)
+
+Question: does a faster local model already pass what G1 needs, the reservation calls alone?
+Earlier comparisons ran the whole suite, which is mostly food orders. The cases were the 19
+`reservierung_*` cases plus `eskalation_0002`, `0010` and `0016` to `0020`, 26 in all, each played
+three times on `main` at `aa559416` with the traced driver of #1119. The run used the core's own
+request: temperature 0, `json_object`, no reasoning. The GPU held nothing else.
+
+| Setup | Cases passed 3 of 3 | Unconfirmed / missed escalations | False escalations | Model per request p50 / p95 | Requests per caller turn | Model per caller turn p50 / p95 |
+|---|---|---|---|---|---|---|
+| A: workbench default `qwen3.6-35b-a3b` `UD-IQ4_XS` (the service's own launcher, port 8080) | **16 of 26** | 0 / 0 | 5 of 78 | 1.13 s / 1.84 s | 1.65 | 1.96 s / 4.52 s |
+| B: Qwen4-35B-A3B `UD-IQ3_XXS` + MTP draft (llama.cpp 3a4d3041) | 11 of 26 | 0 / 0 | 3 of 78 | **0.87 s / 1.13 s** | 1.75 | 1.68 s / 2.78 s |
+| C: Qwen3.5-9B `UD-Q5_K_XL` | 6 of 26 | 0 / **3** (`reservierung_0035`) | 3 of 78 | 0.69 s / 1.25 s | 1.25 | 0.81 s / 2.12 s |
+
+- **No setup passes every reservation case.** At temperature 0 the three repeats agreed in
+  every case, so these are not run-to-run noise. C misses an escalation, which breaks hard
+  rule 5, and is out.
+- **Most failures are not about speed. The booking is never drafted.** On A, the model writes
+  only name and phone into `slots` and leaves the checked date, time and party size out. A
+  successful `check_slot` puts nothing in the state, and two turns later the model asks
+  "Wann darf ich Sie setzen?" again (`reservierung_0001`, `0026`, `0031`, `0041`, `0042`). On B
+  it is the pattern of the Qwen4 race: B asks its own closing question ("Soll ich das so
+  eintragen?") before `create_reservation`, and the draft comes one turn too late.
+- **Two requests per tool turn.** Every turn that runs a tool costs a second request to speak
+  its result. On A that is 162 of 282 turns: `check_slot` then speak (90), `create_reservation`
+  then speak (30), `check_slot` and `create_reservation` then speak (27). On A and B the turns
+  that take two or more requests are:
+  - the first wish with day and time;
+  - the turn with name or phone, which drafts;
+  - the "Ja, passt so", which runs `confirm` and then often another tool.
+- **What a turn costs.** The 1.00 s path without the model (07.12.2026, docs/22) plus the
+  model time per caller turn gives about 2.96 s p50 for A, 2.68 s for B and 1.81 s for C. The
+  G1 target is 1.5 s p50. C comes closest because it calls fewer tools (1.25 requests per
+  turn), and the calls it leaves out are where it fails. A faster model alone does not reach the target while a tool turn needs two model
+  requests. The levers are in the core: keep the checked slot in the state, and speak a tool
+  result without a second request.
+- C first ran with the workbench service loading beside it on the GPU. That pass gave the same
+  6 of 26 and is kept as `C-shared`; only the rerun with the GPU to itself counts for latency.
+- Reports, traces and scripts: `~/_reports/g1-res-20261214/` on the workbench. Rows:
+  `docs/metrics/eval_history.csv`, suite `g1-reservations`.
+
 ### Handover for a Claude Code session in Maxi's Ubuntu terminal
 
 The paste block for the workbench setup is archived in `docs/HISTORY.md` under "Handover for a Claude Code session in Maxi's Ubuntu terminal (archive, moved from docs/18_MODEL_SELECTION.md, 11.12.2026)".
