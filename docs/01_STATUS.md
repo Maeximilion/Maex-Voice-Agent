@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.0
+> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.1
 
 ---
 
@@ -173,6 +173,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.1 · 14.12.2026:** CodeQL: language switch redirect and cookie value pass the sanitiser forms CodeQL knows (tablet and dashboard)
 - **v3.8.0 · 14.12.2026:** Display language of the tablet GUI switchable between German (default) and English, on the mechanism of the dashboard
 - **v3.7.0 · 14.12.2026:** D42 decided (workbench p50 1.5 s to the real answer); the core keeps the checked table (#1104): setup A 16 to 23 of 26
 - **v3.6.0 · 14.12.2026:** Display language of the operator dashboard switchable between German (default) and English; the tablet follows in its own PR

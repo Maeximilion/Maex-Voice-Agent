@@ -30,7 +30,7 @@ from api.domain.access.sessions import (
     unlock,
 )
 from api.domain.access.setup import use_link
-from api.gui.language import BACK, cookie_args, use_language
+from api.gui.language import BACK, back_to, cookie_args, use_language
 from api.gui.router import NO_TENANT, _form, _page_response, _tenant
 from api.gui.session import (
     LOGIN,
@@ -88,10 +88,8 @@ def set_language(request: Request, form: dict[str, str] = Depends(_form)) -> Res
     page has it too; a plain form with the page's CSRF token. Back to the page
     it was pressed on, a path of this view and nothing else."""
     _checked(request, form)
-    back = form.get("next", "")
     # The same shape the admin PIN page leads back to, and not the owner pages.
-    target = back if BACK.fullmatch(back) else BOARD
-    response = RedirectResponse(target, status_code=303)
+    response = RedirectResponse(back_to(form.get("next", ""), BOARD), status_code=303)
     response.set_cookie(
         cookie_name(i18n.COOKIE), i18n.pick(form.get("lang")), **cookie_args()
     )
