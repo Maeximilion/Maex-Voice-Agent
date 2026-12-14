@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.3.73
+> Status: 14.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.4.0
 
 ---
 
@@ -94,6 +94,8 @@ Decided D1 to D30: `docs/HISTORY.md` section "What's Next and Open Decisions (ar
 | D23 | A `deny` rule for `.env` in `.claude/settings.json` (Claude setup audit, 19.10.2026). Since 19.10.2026 an `ask` rule makes Claude ask before its Read tool opens a `.env`; tested headless, the Grep tool and `cat .env` still read it. (full text: docs/HISTORY.md) | Maxi | after the next gates (Maxi, 19.10.2026) |
 | D31 | Which further mechanics of MaexSocial's labels and gates are taken over (Maxi asked 05.11.2026 to look; names stay this repo's)? Already the same here: assignee, type label and milestone per PR and issue, project status sync, daily maintenance. (full text: docs/HISTORY.md) | Maxi | open |
 | D40 | ~~Does G0 need two AI calls at once over the pilot's router (T-10.1 step 2), and which access goes to sales (found 30.11.2026 while asking what G0 still misses)?~~ **decided 30.11.2026 (Maxi):** G0 takes the telephony path with one AI call at a time: T-10.1 step 2 showed the registration at the router, the caller number, audio both ways and keys, and T-10.2 ran six of eight rows go. Several calls at once (the open point of T-10.1 step 2, D16's up to three) and the access for sales move to the optional gate G6 at the end. For sales Maxi prefers a device in the restaurant (a Raspberry Pi 5 or a mini PC registered at the restaurant's router) to a SIP trunk contract, more upkeep accepted; the trunk stays the fallback. During the pilot nothing that costs money is bought or booked (no device, no trunk), since the pilot earns nothing yet; this replaces the line "no hardware in the restaurant" of docs/20 §13. Condition (hard rule 5): before the first real customer call (G4, G5) a second caller during an AI call reaches the team; that stays in #769, not in G6. Free facts for G6, optional: the voice channels of the restaurant's tariff and a second IP telephone account at the router. **Gate review of G0 (30.11.2026), Maxi's two answers:** (1) G0 takes the wire run of 14.11.2026 as it is, although it ran before the own Asterisk image 22.12.0 (#775), the fix of #768 and #1124; the go rows run again on current main before G1. (2) The open duties of the legal check (docs/09 §1) block the first real customer call (G4, G5), not G0: G0 asks for the legal frame clarified, and its questions are answered (D9, D20) | Maxi | decided |
+| D41 | ~~Course: which gate comes first?~~ **decided 14.12.2026 (Maxi):** the project works gate by gate, G1 first. G1 covers table reservations only (`docs/00_PCF.md`, "Gate G1"): 20 role-play calls (noise, dialect, interruption, human request) all booked correctly or escalated cleanly, latency on target, cost per call measured, outage test. Until G1 is passed no new guards, word lists or invented eval cases are built for order, wish or allergy edge cases; an allergy stays a kitchen note on the dish. A review of 14.12.2026 found three G1 criteria without a written definition; they are defined in `docs/vorlagen/g1_rollenspiel_protokoll.md` and `docs/08_EVALS.md` section 9 (the cost formula there is a proposal Maxi confirms). | Maxi | decided |
+| D42 | Where is the G1 latency measured, and against which number? `docs/20_VOICE_LAYER.md` section 6 calls p50 1.5 s "a number for the server (G1)" and `docs/08_EVALS.md` section 8 says voice to voice for G1 is measured with the operation engines on the server, but the text model runs on the workbench (decision of 23.11.2026) and the production server (T-9.2) is not ordered. Measured 07.12.2026 (#1104): 4.35 s p50 per turn at one call, 1.00 s without the model; target p50 1.5 s and p95 2.5 s (Maxi, 27.11.2026). Options: (A) measure G1 on the workbench against 1.5 s and 2.5 s; (B) set a workbench figure for G1 and keep 1.5 s for the server; (C) move the model to a faster setup first, then measure. Not decided here. | Maxi | before the first G1 run |
 
 ---
 
@@ -173,6 +175,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.4.0 · 14.12.2026:** D41 course decision of 14.12.2026 (gate by gate, G1 first), D42 open (where G1 latency is measured); G1 role-play protocol and proof definitions (docs only)
 - **v3.3.73 · 14.12.2026:** #1271 the tools prompt says what a null close means; the pickup close case tells services apart
 - **v3.3.72 · 14.12.2026:** #1273 the monitor's pass apart from its heartbeat, /health schema_behind, a missed leg waits for the call's card
 - **v3.3.71 · 14.12.2026:** #1272 spoken numbers in the alias check, review ticks bound to the shown price and dish, an alias that asks stays its own position
