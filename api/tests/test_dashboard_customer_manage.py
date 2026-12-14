@@ -631,11 +631,11 @@ def test_open_shows_the_state_and_every_form_carries_the_reason(
     # Every form posts the page's token, the way back and the reason. The
     # sign-out in the page's bar is the one form without a reason.
     assert text.count('name="csrf_token"') == forms
-    assert text.count('name="reason" value="restaurant_report"') == forms - 1
-    assert text.count('name="reference" value="#812"') == forms - 1
-    assert text.count('name="back" value="/customers/alpha"') == forms - 1
+    assert text.count('name="reason" value="restaurant_report"') == forms - 2
+    assert text.count('name="reference" value="#812"') == forms - 2
+    assert text.count('name="back" value="/customers/alpha"') == forms - 2
     # And the version of what it shows: a step from it acts on that (#811).
-    assert text.count(f'name="seen" value="{SEEN}"') == forms - 1
+    assert text.count(f'name="seen" value="{SEEN}"') == forms - 2
     assert PIN not in text and TOKEN_A not in text
     assert len(seen) == 1
     _took(sessions, "open")

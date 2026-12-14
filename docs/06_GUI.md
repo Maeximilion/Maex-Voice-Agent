@@ -303,3 +303,7 @@ gradual mypy hardening (#552) and the TypeScript toolchain for the browser code
 (#553, decided 09.11.2026: the handwritten JavaScript moves to TypeScript file by
 file, #626; Jinja2, HTMX and SSE stay). No runtime migration and no separate
 interface has been approved.
+
+## 12. Display language (Maxi, 14.12.2026)
+
+Both apps show German or English, German by default. The choice is kept per browser in a cookie that holds the language code and nothing else; an unknown code means German. The text of a page is product content in two tables (`docs/11_MODULE.md` `core/i18n.py`; the dashboard's tables are `api/dashboard/text/`). Dates and times keep their form; an amount is "12,50 EUR" in German and "12.50 EUR" in English, and stays integer cents underneath. The dashboard's switch is in the page header, two buttons (`POST /language`, checked like every other form, the page it came from is the only place it can send the browser back to). The tablet follows in its own PR.

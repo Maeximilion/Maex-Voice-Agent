@@ -28,11 +28,13 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from api.core.i18n import Say
 from api.core.logging import error_text, get_logger, log
 from api.dashboard.access import audit
 from api.dashboard.config import settings
 from api.dashboard.db import SessionLocal
 from api.dashboard.models import MenuIntake, MenuIntakeFile
+from api.dashboard.text import say
 
 logger = get_logger("api.dashboard.intakes")
 
@@ -58,7 +60,7 @@ PAGE_BYTES = 64 * 1024 * 1024
 class Refused(Exception):
     """An upload the dashboard does not keep, with the reason the operator reads."""
 
-    def __init__(self, reason: str, status: int) -> None:
+    def __init__(self, reason: str | Say, status: int) -> None:
         super().__init__(reason)
         # The words the operator reads, a fixed sentence of this module.
         self.reason = reason
@@ -73,7 +75,7 @@ class FileState:
     added_at: datetime
     # Both None while the sanitiser has not answered.
     pages: int | None
-    refused: str | None
+    refused: str | Say | None
 
 
 def root() -> Path:
@@ -189,15 +191,17 @@ async def receive(
             async for chunk in chunks:
                 size += len(chunk)
                 if size > MAX_BYTES:
-                    raise Refused(f"larger than {MAX_BYTES // (1024 * 1024)} MB", 413)
+                    raise Refused(
+                        say("menu.too_large", mb=MAX_BYTES // (1024 * 1024)), 413
+                    )
                 if len(head) < 8:
                     head += chunk[: 8 - len(head)]
                 out.write(chunk)
         found = kind(head)
         if size == 0:
-            raise Refused("the file is empty", 400)
+            raise Refused(say("menu.empty_file"), 400)
         if found is None:
-            raise Refused("not a JPEG, PNG or PDF (judged by its first bytes)", 415)
+            raise Refused(say("menu.wrong_type"), 415)
     except BaseException:
         part.unlink(missing_ok=True)
         raise
@@ -222,17 +226,17 @@ def admit(
     try:
         locked = lock_row(db, intake.id)
         if locked is None or locked.deleted_at is not None:
-            raise Refused("this intake was removed", 409)
+            raise Refused(say("menu.intake_gone"), 409)
         count = db.scalar(
             select(func.count()).where(MenuIntakeFile.intake_id == intake.id)
         )
         if (count or 0) >= MAX_FILES:
-            raise Refused(f"this intake has its {MAX_FILES} files already", 409)
+            raise Refused(say("menu.intake_files_full", n=MAX_FILES), 409)
         try:
             part.replace(final)
         except FileNotFoundError as gone:
             # Its folder went with a removal that committed before the lock.
-            raise Refused("this intake was removed", 409) from gone
+            raise Refused(say("menu.intake_gone"), 409) from gone
         db.add(
             MenuIntakeFile(
                 id=file_id,
@@ -273,9 +277,11 @@ def admit(
     db.commit()
 
 
-def _result(intake: MenuIntake, file_id: uuid.UUID) -> tuple[int | None, str | None]:
+def _result(
+    intake: MenuIntake, file_id: uuid.UUID
+) -> tuple[int | None, str | Say | None]:
     path = folder(intake) / "out" / f"{file_id}.json"
-    unreadable = None, "the sanitiser's answer is unreadable"
+    unreadable = None, say("menu.sanitiser_unreadable")
     try:
         text = _read(path, RESULT_BYTES)
         result = json.loads(text) if text is not None else None
@@ -288,7 +294,7 @@ def _result(intake: MenuIntake, file_id: uuid.UUID) -> tuple[int | None, str | N
     pages, refused = result.get("pages"), result.get("refused")
     if isinstance(pages, int) and not isinstance(pages, bool):
         return (pages, None) if 0 < pages <= MAX_PAGES else unreadable
-    return None, refused if isinstance(refused, str) else "no page came out"
+    return None, refused if isinstance(refused, str) else say("menu.no_page")
 
 
 def files(db: Session, intake: MenuIntake) -> list[FileState]:

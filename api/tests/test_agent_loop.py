@@ -1826,7 +1826,13 @@ def test_number_the_guest_says_in_this_very_turn_books(session, state):
 
     loop.run_turn(state, READBACK_TURN + ", meine Nummer ist 0171 2345678")
 
-    assert state.slots == {"guest_name": "Müller", "phone": "+491712345678"}
+    # The draft keeps its table in the slots too (#1104).
+    assert state.slots == {
+        "guest_name": "Müller",
+        "phone": "+491712345678",
+        "party_size": 4,
+        "reserved_for": "2026-09-16T19:00:00+02:00",
+    }
     assert session.scalars(select(Reservation)).one().phone == "+491712345678"
 
 
@@ -4038,3 +4044,79 @@ def test_a_held_back_draft_with_an_unsaid_party_size_is_named_open(session, stat
 
     assert loop._draft_on_card(state, unsaid, None) == SUMMARY_TABLE_UNREAD
     assert (loop._draft_on_card(state, said, None) or "").startswith("4 Personen")
+
+
+def test_a_checked_slot_stays_in_the_state_without_the_model(session, state):
+    """G1 run of 14.12.2026 (#1104, `reservierung_0001`): after a good
+    `check_slot` the workbench model wrote only name and phone into `slots`,
+    and two turns later asked for the time again; the table was never
+    drafted. The core keeps what it checked, so the turn that brings the name
+    sees day, time and party size."""
+    slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Morgen um 19 Uhr ist frei. Auf welchen Namen?"),
+            LLMTurn(say="Und Ihre Nummer?", state_patch={"guest_name": "Mueller"}),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(
+        state,
+        "Guten Tag, ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr.",
+    )
+    assert json.loads(llm.calls[1][2])["data"]["available"] is True
+    loop.run_turn(state, "Auf den Namen Mueller.")
+
+    assert state.slots == {**slot, "guest_name": "Mueller"}
+
+
+def test_a_checked_table_restarts_the_ladder_of_its_details(session, state):
+    """The core keeps the checked party size and time itself, so a model that
+    leaves them out of `slots` has nothing to report as understood. The
+    level-ups of both fields go, as for the phone number the core takes
+    (Codex PR #244, P2; deep review of #1104)."""
+    slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(say="Wie bitte?", understanding_failure="party_size"),
+            LLMTurn(say="Wie bitte?", understanding_failure="party_size"),
+            LLMTurn(say="Wann?", understanding_failure="reserved_for"),
+            LLMTurn(say="Wann?", understanding_failure="reserved_for"),
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Morgen um 19 Uhr ist frei. Auf welchen Namen?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    for said in ("Einen Tisch bitte", "wie bitte", "aeh", "hm"):
+        loop.run_turn(state, said)
+    assert loop._ladder.active_levels() == {"party_size": 2, "reserved_for": 2}
+    loop.run_turn(state, "Fuer vier Personen morgen um 19 Uhr.")
+
+    assert loop._ladder.active_levels() == {}
+
+
+def test_a_failure_reported_with_the_check_still_counts(session, state):
+    """A model that reports the party size as not understood and checks a
+    table in the same answer: the core's keep must not wipe that report, or
+    the ladder never climbs and the call never reaches the team (sweep of
+    the deep review of #1104)."""
+    slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+    llm = FakeLLM(
+        [
+            LLMTurn(
+                tool_call=ToolCall("check_slot", slot),
+                understanding_failure="party_size",
+            ),
+            LLMTurn(say="Wie viele Personen genau?"),
+        ]
+        * 2
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Fuer vier Personen morgen um 19 Uhr.")
+    loop.run_turn(state, "vier")
+
+    assert loop._ladder.active_levels() == {"party_size": 2}

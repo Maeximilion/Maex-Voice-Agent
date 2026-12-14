@@ -679,3 +679,89 @@ def test_a_refusal_that_names_no_dish_keeps_the_cart(refused):
     assert state.cart == [{"menu_item_id": GONE, "quantity": 2}]
     assert state.seen_items[GONE] == {"sold_out": False}
     assert not state.gone_dish_asked
+
+
+CHECKED = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
+
+
+def test_a_free_slot_replaces_the_one_kept_before():
+    """The guest changes the time: the newer good check is the table they
+    want (#1104)."""
+    state = make_state(slots={"reserved_for": "2026-09-16T18:00:00", "party_size": 2})
+
+    apply_tool_result(
+        state, "check_slot", ToolResult(ok=True, data={"available": True}), CHECKED
+    )
+
+    assert state.slots == CHECKED
+
+
+def test_a_refused_check_keeps_nothing():
+    """A check the core or the validation refused says nothing the guest
+    wants, so the slots stay as they were (#1104)."""
+    state = make_state(slots={"guest_name": "Mueller"})
+
+    apply_tool_result(
+        state,
+        "check_slot",
+        ToolResult(ok=False, error_code="invalid_input", hint="Abgelehnt"),
+        {"reserved_for": "2026-09-15T18:00", "party_size": 2},
+    )
+
+    assert state.slots == {"guest_name": "Mueller"}
+
+
+def test_a_taken_slot_keeps_the_time_the_guest_named():
+    """The time is taken and the domain offers others without naming the
+    day: the day the guest named stays in `slots`, so "Dann halb acht" is
+    still for Saturday (deep review of #1104; Codex PR #104, P1). The party
+    size the core let through is kept (`reservierung_0042`)."""
+    saturday = "2026-09-19T19:00:00"
+    state = make_state(slots={"reserved_for": saturday})
+
+    apply_tool_result(
+        state,
+        "check_slot",
+        ToolResult(ok=True, data={"available": False, "alternatives": []}),
+        {"reserved_for": saturday, "party_size": "4"},
+    )
+
+    assert state.slots == {"reserved_for": saturday, "party_size": 4}
+
+
+def test_a_taken_second_time_leaves_the_free_one_kept():
+    """ "Morgen 19 Uhr, oder geht 18 Uhr?": 19:00 is free, 18:00 taken. The
+    guest takes the free one, so it stays (deep review of #1104)."""
+    state = make_state()
+    free, taken = (
+        ToolResult(ok=True, data={"available": True}),
+        ToolResult(ok=True, data={"available": False}),
+    )
+
+    apply_tool_result(state, "check_slot", free, CHECKED)
+    apply_tool_result(
+        state,
+        "check_slot",
+        taken,
+        {"reserved_for": "2026-09-16T18:00:00", "party_size": 4},
+    )
+
+    assert state.slots == CHECKED
+
+
+def test_a_draft_keeps_its_table_in_the_slots():
+    """A model may draft without checking first; the domain checks again.
+    A draft dropped later (a new number) is drafted again from `slots`, so
+    they name the table of the last draft, not an older check (deep review
+    of #1104)."""
+    state = make_state(slots=dict(CHECKED))
+    later = {"reserved_for": "2026-09-16T19:30:00", "party_size": 4}
+
+    apply_tool_result(
+        state,
+        "create_reservation",
+        ToolResult(ok=True, data={"reservation_id": str(uuid.uuid4())}),
+        later,
+    )
+
+    assert state.slots == later

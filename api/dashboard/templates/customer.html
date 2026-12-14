@@ -12,27 +12,27 @@
 
 {% block main %}
 <section class="ops-seite" aria-labelledby="customer-title">
-  <p><a href="/">All customers</a></p>
+  <p><a href="/">{{ t("customer.all") }}</a></p>
   <h1 id="customer-title">{% if s %}{{ s.tenant.name }}{% else %}{{ key }}{% endif %}<span class="muted ops-key">{{ key }}</span></h1>
   {% if note %}<p class="banner {{ note[0] }}" role="status">{{ note[1] }}</p>{% endif %}
 
   <div class="card ops-teil">
-    <h2>Stack</h2>
+    <h2>{{ t("shell.col_stack") }}</h2>
     {% if not s %}
-    <p><span class="badge danger">down</span> {{ detail.row.problem }}</p>
+    <p><span class="badge danger">{{ t("shell.down") }}</span> {{ detail.row.problem | problem }}</p>
     {% else %}
-    <p>{% if detail.row.notes %}<span class="badge warn">check</span> {{ detail.row.notes | join(", ") }}{% else %}<span class="badge ok">ok</span>{% endif %}</p>
+    <p>{% if detail.row.notes %}<span class="badge warn">{{ t("shell.check") }}</span> {{ detail.row.notes | notes | join(", ") }}{% else %}<span class="badge ok">{{ t("shell.ok") }}</span>{% endif %}</p>
     <table class="tbl ops-liste">
       <thead>
-        <tr><th scope="col">Call mode</th><th scope="col">Last call</th><th scope="col">Today</th><th scope="col">Print bridge</th><th scope="col">Backup</th></tr>
+        <tr><th scope="col">{{ t("shell.col_mode") }}</th><th scope="col">{{ t("shell.col_last_call") }}</th><th scope="col">{{ t("shell.col_today") }}</th><th scope="col">{{ t("shell.col_print") }}</th><th scope="col">{{ t("shell.col_backup") }}</th></tr>
       </thead>
       <tbody>
         <tr>
-          <td data-label="Call mode">{{ s.call_mode or "not set" }}</td>
-          <td data-label="Last call" title="{{ s.last_call_at | shown }}">{{ s.last_call_at | ago(now) }}</td>
-          <td data-label="Today">{{ s.today.calls }} calls, {{ s.today.orders }} orders</td>
-          <td data-label="Print bridge" title="{{ s.print_bridge.last_poll_at | shown }}">{% if not s.print_bridge.configured %}not set up{% elif s.print_bridge.silent %}silent{% else %}connected{% endif %}</td>
-          <td data-label="Backup" title="{{ s.backup_at | shown }}">{{ s.backup_at | ago(now) }}</td>
+          <td data-label="{{ t('shell.col_mode') }}">{{ s.call_mode or t("shell.not_set") }}</td>
+          <td data-label="{{ t('shell.col_last_call') }}" title="{{ s.last_call_at | shown }}">{{ s.last_call_at | ago(now) }}</td>
+          <td data-label="{{ t('shell.col_today') }}">{{ t("shell.today", calls=s.today.calls, orders=s.today.orders) }}</td>
+          <td data-label="{{ t('shell.col_print') }}" title="{{ s.print_bridge.last_poll_at | shown }}">{% if not s.print_bridge.configured %}{{ t("shell.print_none") }}{% elif s.print_bridge.silent %}{{ t("shell.print_silent") }}{% else %}{{ t("shell.print_ok") }}{% endif %}</td>
+          <td data-label="{{ t('shell.col_backup') }}" title="{{ s.backup_at | shown }}">{{ s.backup_at | ago(now) }}</td>
         </tr>
       </tbody>
     </table>
@@ -40,113 +40,113 @@
   </div>
 
   <div class="card ops-teil">
-    <h2>Last 7 business days</h2>
+    <h2>{{ t("customer.week_h") }}</h2>
     {% if not f %}
-    <p><span class="badge danger">down</span> {{ detail.figures_problem }}</p>
+    <p><span class="badge danger">{{ t("shell.down") }}</span> {{ detail.figures_problem | problem }}</p>
     {% else %}
     <div class="kz-bar">
-      <div class="kz"><span class="muted">Accuracy</span><b>{{ f.week.accuracy_percent | percent }}</b></div>
-      <div class="kz"><span class="muted">Cost per order</span><b>{{ f.week.cost_per_order_cents | euro }}</b></div>
-      <div class="kz"><span class="muted">Handed to the team</span><b>{{ f.week.handed_over_percent | percent }}</b></div>
-      <div class="kz"><span class="muted">Missed calls</span><b>{{ f.week.missed }}</b></div>
+      <div class="kz"><span class="muted">{{ t("customer.accuracy") }}</span><b>{{ f.week.accuracy_percent | percent }}</b></div>
+      <div class="kz"><span class="muted">{{ t("customer.cost_per_order") }}</span><b>{{ f.week.cost_per_order_cents | euro }}</b></div>
+      <div class="kz"><span class="muted">{{ t("customer.handed") }}</span><b>{{ f.week.handed_over_percent | percent }}</b></div>
+      <div class="kz"><span class="muted">{{ t("customer.missed") }}</span><b>{{ f.week.missed }}</b></div>
     </div>
-    <p class="muted">{{ f.week.calls }} calls, {{ f.week.orders }} orders. A dash: nothing to divide by.{% if f.week.unknown_cost_calls %} Calls of unknown cost, not counted: {{ f.week.unknown_cost_calls }}.{% endif %}</p>
+    <p class="muted">{{ t("customer.week_totals", calls=f.week.calls, orders=f.week.orders) }}{% if f.week.unknown_cost_calls %} {{ t("customer.week_unknown", n=f.week.unknown_cost_calls) }}{% endif %}</p>
     <table class="tbl ops-liste">
       <thead>
-        <tr><th scope="col">Business day</th><th scope="col">Calls</th><th scope="col">Orders</th><th scope="col">Accuracy</th><th scope="col">Cost per order</th><th scope="col">Handed to the team</th><th scope="col">Missed calls</th></tr>
+        <tr><th scope="col">{{ t("customer.day") }}</th><th scope="col">{{ t("customer.calls") }}</th><th scope="col">{{ t("customer.orders") }}</th><th scope="col">{{ t("customer.accuracy") }}</th><th scope="col">{{ t("customer.cost_per_order") }}</th><th scope="col">{{ t("customer.handed") }}</th><th scope="col">{{ t("customer.missed") }}</th></tr>
       </thead>
       <tbody>
         {% for d in f.days %}
         <tr>
-          <th scope="row" data-label="Business day">{{ d.day | weekday }}</th>
-          <td data-label="Calls">{{ d.calls }}</td>
-          <td data-label="Orders">{{ d.orders }}</td>
-          <td data-label="Accuracy">{{ d.accuracy_percent | percent }}</td>
-          <td data-label="Cost per order">{{ d.cost_per_order_cents | euro }}{% if d.unknown_cost_calls %} *{% endif %}</td>
-          <td data-label="Handed to the team">{{ d.handed_over_percent | percent }}</td>
-          <td data-label="Missed calls">{{ d.missed }}</td>
+          <th scope="row" data-label="{{ t('customer.day') }}">{{ d.day | weekday }}</th>
+          <td data-label="{{ t('customer.calls') }}">{{ d.calls }}</td>
+          <td data-label="{{ t('customer.orders') }}">{{ d.orders }}</td>
+          <td data-label="{{ t('customer.accuracy') }}">{{ d.accuracy_percent | percent }}</td>
+          <td data-label="{{ t('customer.cost_per_order') }}">{{ d.cost_per_order_cents | euro }}{% if d.unknown_cost_calls %} *{% endif %}</td>
+          <td data-label="{{ t('customer.handed') }}">{{ d.handed_over_percent | percent }}</td>
+          <td data-label="{{ t('customer.missed') }}">{{ d.missed }}</td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
     {% if f.days | selectattr("unknown_cost_calls") | list %}
-    <p class="muted">* The cost of some calls of that day is not known and not counted.</p>
+    <p class="muted">{{ t("customer.star_note") }}</p>
     {% endif %}
     {% endif %}
   </div>
 
   {% if s %}
   <div class="card ops-teil">
-    <h2>Menu</h2>
-    <p>{{ s.menu.items }} dishes, {{ s.menu.price_differences }} price differences to the register, {{ s.menu.without_allergen_information }} dishes without allergen information.</p>
-    {% if s.menu.without_allergen_information %}<p class="muted">The agent names no allergen for such a dish. With the allergen answers off, the default, it names none for any dish and takes an allergy as a note for the kitchen.</p>{% endif %}
+    <h2>{{ t("shell.col_menu") }}</h2>
+    <p>{{ t("customer.menu_line", items=s.menu.items, diff=s.menu.price_differences, none=s.menu.without_allergen_information) }}</p>
+    {% if s.menu.without_allergen_information %}<p class="muted">{{ t("customer.menu_allergen_note") }}</p>{% endif %}
   </div>
   {% endif %}
 
   <div class="card ops-teil">
-    <h2>Menu intake</h2>
-    <p class="muted">Pictures or PDFs of the customer's menu, kept on the operator server for at most {{ kept_days }} days without a touch. No guest data.</p>
+    <h2>{{ t("customer.intake_h") }}</h2>
+    <p class="muted">{{ t("customer.intake_lead", days=kept_days) }}</p>
     {% if intakes %}
     <ul>
-      {% for intake, count in intakes %}<li><a href="/customers/{{ key }}/intakes/{{ intake.id }}">Intake of {{ intake.created_at | shown }}</a> by {{ intake.created_by }}, {{ count }} file{{ "s" if count != 1 }}</li>{% endfor %}
+      {% for intake, count in intakes %}<li><a href="/customers/{{ key }}/intakes/{{ intake.id }}">{{ t("customer.intake_of", at=intake.created_at | shown) }}</a> {{ t("customer.intake_by_one" if count == 1 else "customer.intake_by_many", who=intake.created_by, n=count) }}</li>{% endfor %}
     </ul>
     {% endif %}
     <form class="ops-zeile" method="post" action="/customers/{{ key }}/intakes">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-      <button type="submit">Open a new intake</button>
+      <button type="submit">{{ t("customer.intake_open") }}</button>
     </form>
   </div>
 
   <div class="card ops-teil">
-    <h2>Calls of one business day</h2>
-    <p class="muted">Guest data. Each request is recorded with your account and the reason, here and in the customer's own audit log. No phone number is shown: callers are counted per day, so repeated calls of one guest still show.</p>
+    <h2>{{ t("customer.calls_h") }}</h2>
+    <p class="muted">{{ t("customer.calls_lead") }}</p>
     {% if not days %}
-    <p>The stack gives no status, so no day can be chosen.</p>
+    <p>{{ t("customer.calls_no_status") }}</p>
     {% elif not fresh %}
-    <p class="banner warn">This needs a fresh second factor. <a href="/step-up?next=/customers/{{ key }}">Confirm it is you</a></p>
+    <p class="banner warn">{{ t("customer.fresh", link="/step-up?next=/customers/" ~ key) }}</p>
     {% else %}
     <form class="ops-zeile" method="post" action="/customers/{{ key }}/calls">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="back" value="/customers/{{ key }}">
-      <label for="reason">Reason</label>
+      <label for="reason">{{ t("customer.reason") }}</label>
       <select id="reason" name="reason" required>
-        <option value="">Choose a reason</option>
+        <option value="">{{ t("customer.reason_choose") }}</option>
         {% for code, words in reasons.items() %}<option value="{{ code }}">{{ words }}</option>{% endfor %}
       </select>
-      <label for="reference">Ticket or issue number</label>
-      <input title="A ticket or issue number: digits, with or without a leading #, for example 829 or #829" id="reference" name="reference" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
-      <label for="day">Business day</label>
+      <label for="reference">{{ t("customer.reference") }}</label>
+      <input title="{{ t('customer.reference_hint') }}" id="reference" name="reference" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
+      <label for="day">{{ t("customer.day") }}</label>
       <select id="day" name="day">
         {% for d in days %}<option value="{{ d.isoformat() }}">{{ d | weekday }}</option>{% endfor %}
       </select>
-      <button type="submit" class="primary">Show the calls</button>
+      <button type="submit" class="primary">{{ t("customer.calls_show") }}</button>
     </form>
     {% endif %}
   </div>
 
   <div class="card ops-teil">
-    <h2>Menu import</h2>
-    <p class="muted">A ready CSV set (docs/14), from the register converter or typed by hand: checked on the stack first, then imported. Recorded with your account and a reason.</p>
-    <p><a href="/customers/{{ key }}/menu">Open the menu import</a></p>
+    <h2>{{ t("customer.import_h") }}</h2>
+    <p class="muted">{{ t("customer.import_lead") }}</p>
+    <p><a href="/customers/{{ key }}/menu">{{ t("customer.import_open") }}</a></p>
   </div>
 
   <div class="card ops-teil">
-    <h2>Access and call routing</h2>
-    <p class="muted">Both PINs, the signed-in devices, a setup link, the call mode and the team number. Opening the page and every step on it is recorded with your account and the reason, here and in the customer's own audit log.</p>
+    <h2>{{ t("customer.manage_h") }}</h2>
+    <p class="muted">{{ t("customer.manage_lead") }}</p>
     {% if not fresh %}
-    <p class="banner warn">This needs a fresh second factor. <a href="/step-up?next=/customers/{{ key }}">Confirm it is you</a></p>
+    <p class="banner warn">{{ t("customer.fresh", link="/step-up?next=/customers/" ~ key) }}</p>
     {% else %}
     <form class="ops-zeile" method="post" action="/customers/{{ key }}/manage/open">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
       <input type="hidden" name="back" value="/customers/{{ key }}">
-      <label for="manage-reason">Reason</label>
+      <label for="manage-reason">{{ t("customer.reason") }}</label>
       <select id="manage-reason" name="reason" required>
-        <option value="">Choose a reason</option>
+        <option value="">{{ t("customer.reason_choose") }}</option>
         {% for code, words in reasons.items() %}<option value="{{ code }}">{{ words }}</option>{% endfor %}
       </select>
-      <label for="manage-reference">Ticket or issue number</label>
-      <input title="A ticket or issue number: digits, with or without a leading #, for example 829 or #829" id="manage-reference" name="reference" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
-      <button type="submit" class="primary">Open access and call routing</button>
+      <label for="manage-reference">{{ t("customer.reference") }}</label>
+      <input title="{{ t('customer.reference_hint') }}" id="manage-reference" name="reference" inputmode="numeric" pattern="#?[1-9][0-9]{0,8}" maxlength="10" required>
+      <button type="submit" class="primary">{{ t("customer.manage_open") }}</button>
     </form>
     {% endif %}
   </div>

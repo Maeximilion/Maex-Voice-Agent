@@ -133,7 +133,7 @@ Not one of the 20 calls; run it once on the same build, steps in `docs/20_VOICE_
 | Calls WRONG | 0 | |
 | Each of the four conditions covered | noise, dialect, interruption, human wish: each at least 3 calls done | |
 | Severity A stumbles | 0 | |
-| Pauses rated "bad" | 0 (the measured latency of `docs/08_EVALS.md` section 9 decides the criterion; "bad" is a flag for it) | |
+| Pauses rated "bad" | 0 (the measured latency of `docs/08_EVALS.md` section 9 decides the criterion: p50 1.5 s per caller turn on the workbench to the start of the real answer, a filler sentence does not count, D42; "bad" is a flag for it) | |
 | Outage test (section 4) | rings the team | |
 
 **Verdict:** PASS · PASS WITH CHANGES · FAIL
