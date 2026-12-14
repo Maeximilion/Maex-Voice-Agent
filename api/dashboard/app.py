@@ -51,6 +51,7 @@ from fastapi.responses import (
     PlainTextResponse,
     RedirectResponse,
 )
+from fastapi.routing import APIRoute
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
@@ -339,7 +340,12 @@ templates.env.filters["mode"] = lambda code: _word(code, MODES, say("common.not_
 templates.env.filters["result_word"] = lambda found: _word(found, RESULT_WORDS, found)
 templates.env.filters["problem"] = lambda found: _word(found, PROBLEMS, "")
 templates.env.filters["notes"] = lambda found: [_word(n, PROBLEMS, n) for n in found]
-templates.env.globals.update(t=t, lang=i18n.current, languages=i18n.LANGS)
+templates.env.globals.update(
+    switch_page=lambda request: _get_page(request),
+    t=t,
+    lang=i18n.current,
+    languages=i18n.LANGS,
+)
 
 
 def now() -> datetime:
@@ -620,6 +626,23 @@ def watching_operator(request: Request, db: Session = Depends(get_db)) -> None:
         raise HTTPException(
             status_code=401, detail="Signed out", headers={"HX-Redirect": LOGIN}
         )
+
+
+def _get_page(request: Request) -> str:
+    """Where the language switch leads back to: this page when a GET shows it,
+    else the nearest page above it that one does (a page a POST rendered, such
+    as a call list, has no GET of its own: the redirect would answer 405)."""
+    path = request.url.path
+    while path:
+        if any(
+            isinstance(route, APIRoute)
+            and "GET" in route.methods
+            and route.path_regex.match(path)
+            for route in app.routes
+        ):
+            return path
+        path = path.rsplit("/", 1)[0]
+    return "/"
 
 
 @app.post("/language")

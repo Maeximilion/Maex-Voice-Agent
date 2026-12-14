@@ -26,7 +26,7 @@
 {% macro language_switch() %}
 <form class="sprache" method="post" action="/language">
   <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-  <input type="hidden" name="next" value="{{ switch_to | default(request.url.path) }}">
+  <input type="hidden" name="next" value="{{ switch_to | default(switch_page(request)) }}">
   <div class="seg" role="group" aria-label="{{ t('shell.language') }}">
     {% for code in languages %}<button type="submit" name="lang" value="{{ code }}" lang="{{ code }}"{% if code == lang() %} class="on" aria-pressed="true"{% else %} aria-pressed="false"{% endif %}>{{ t("shell.lang_" ~ code) }}</button>{% endfor %}
   </div>

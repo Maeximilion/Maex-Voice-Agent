@@ -190,3 +190,22 @@ def test_how_long_ago_follows_the_language():
     i18n.use("en")
     assert web._ago(at_now - timedelta(minutes=5), at_now) == "5 min ago"
     i18n.use(None)
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "back"),
+    [
+        ("GET", "/factors", "/factors"),
+        ("POST", "/customers/alpha/calls", "/customers/alpha"),
+        ("POST", "/customers/alpha/manage/pin", "/customers/alpha"),
+        ("POST", "/dev/call", "/dev"),
+        ("POST", "/login", "/login"),
+        ("POST", "/nowhere/at/all", "/"),
+    ],
+)
+def test_the_switch_leads_back_to_a_page_a_get_can_show(method, path, back):
+    """A page a POST rendered has no GET of its own: the redirect would be a 405."""
+    from starlette.requests import Request
+
+    request = Request({"type": "http", "method": method, "path": path, "headers": []})
+    assert web._get_page(request) == back
