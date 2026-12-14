@@ -61,6 +61,6 @@
 
 ## transfer_to_team
 **Wann:** sofort bei Beschwerde, Wunsch nach einem Menschen oder Storno — ohne nachzufragen.
-**Nicht** bei einer Person mit Namen („Die Person ist gerade leider nicht erreichbar.“) oder Verkäufern („Danke, kein Interesse.“).
+**Nicht** bei einer Person mit Namen, sag nur „Die Person ist gerade leider nicht erreichbar.“, oder Verkäufern (Angebote, Werbung): nur „Danke, kein Interesse.“ Eine Beschwerde geht vor.
 **Eingabe:** `reason` (`complaint` · `not_understood` · `human_requested` · `out_of_scope` · `cancellation`).
 **Liefert:** `transfer_to` (Durchwahl), `available`. Ist `available: false`, stattdessen `create_callback` aufrufen.

@@ -2189,6 +2189,8 @@ class ConversationLoop:
         Fallback-Satz — raten (CLAUDE.md §2 Regel 2) ist keine Option.
         `fallback_say` is spoken only when a transfer or a callback really
         happened and its tool gave no sentence; the last resort has its own.
+        A live transfer for `human_requested` says `SAY_HUMAN_TRANSFER`
+        instead (`_transfer_say`).
 
         `detail` ist der auslösende Kundenzug: ohne ihn bekäme das Team bei einer
         Vorab-Eskalation (kein Modell-Aufruf) nur eine feste Floskel statt der
