@@ -1622,16 +1622,9 @@ class ConversationLoop:
         )
         if question is None:
             return None
-        # Party size and time as the tool read them (`_check_slot`).
-        checked = in_local_time(self._session, state.tenant_id, dict(args))
         try:
-            wish = CheckSlotRequest.model_validate(
-                {
-                    "call_id": state.call_id,
-                    "tenant_id": state.tenant_id,
-                    "reserved_for": checked.get("reserved_for"),
-                    "party_size": checked.get("party_size"),
-                }
+            wish = self._as_the_tool_read(
+                state, in_local_time(self._session, state.tenant_id, dict(args))
             )
         except ValidationError:
             return None
@@ -2285,17 +2278,13 @@ class ConversationLoop:
         """The wish as the team reads it on the card (`_table_parts`)."""
         return f"{SUMMARY_TEAM_TABLE} {self._table_parts(state, args)}."
 
-    def _table_parts(self, state: ConversationState, args: dict[str, Any]) -> str:
-        """Party size, time and name of a table wish. Party size and time are
-        read the way the tool read them (`CheckSlotRequest`), not from the raw
-        arguments: a time a model wrote as seconds since 1970 or in another
-        zone is shown as the restaurant's clock shows it. A name only when the
-        guest said it in this call: `check_slot` takes no name, so one a model
-        wrote next to its arguments has passed no guard (Codex PR #280)."""
-        # Read the way the tool read it: a time without an offset is the
-        # restaurant's local time, or the card raised on it (Codex PR #347).
-        args = in_local_time(self._session, state.tenant_id, args)
-        wish = CheckSlotRequest.model_validate(
+    def _as_the_tool_read(
+        self, state: ConversationState, args: Mapping[str, Any]
+    ) -> CheckSlotRequest:
+        """Party size and time of a table the way `check_slot` read them, from
+        arguments `in_local_time` has read: a time without an offset is the
+        restaurant's local time, or the card raised on it (Codex PR #347)."""
+        return CheckSlotRequest.model_validate(
             {
                 "call_id": state.call_id,
                 "tenant_id": state.tenant_id,
@@ -2303,6 +2292,16 @@ class ConversationLoop:
                 "party_size": args.get("party_size"),
             }
         )
+
+    def _table_parts(self, state: ConversationState, args: dict[str, Any]) -> str:
+        """Party size, time and name of a table wish. Party size and time are
+        read the way the tool read them (`CheckSlotRequest`), not from the raw
+        arguments: a time a model wrote as seconds since 1970 or in another
+        zone is shown as the restaurant's clock shows it. A name only when the
+        guest said it in this call: `check_slot` takes no name, so one a model
+        wrote next to its arguments has passed no guard (Codex PR #280)."""
+        args = in_local_time(self._session, state.tenant_id, args)
+        wish = self._as_the_tool_read(state, args)
         when = wish.reserved_for.astimezone(self._local_now(state).tzinfo)
         names = (args.get("guest_name"), state.slots.get("guest_name"))
         name = next((n for n in names if name_said(n, state.said_words)), None)
