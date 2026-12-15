@@ -1350,6 +1350,14 @@ class ConversationLoop:
                 # ladder would never climb (sweep of the #1104 review).
                 if field_name not in reported_failures:
                     self._ladder.record_success(field_name)
+            if (
+                call.name == "create_reservation"
+                and result.hint == guards.HINT_GUEST_PHONE
+            ):
+                # Refused for its number alone: the name the model drafted with stays,
+                # through the same check as a name the model writes into `slots`
+                # (said by the guest), or the core asks for it again (#1104, 0042).
+                apply_state_patch(state, {"guest_name": call.args.get("guest_name")})
             guards.note_tool(aturn, call.name, result, call.args)
             if call.name == "search_menu" and (
                 question := search_question(result, user_text)

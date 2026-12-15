@@ -4310,3 +4310,84 @@ def test_a_table_not_free_is_said_by_the_core_only_with_its_question(
         assert result.say == [
             "Um drei Uhr haben wir leider geschlossen. Zu welcher anderen Uhrzeit passt es Ihnen?"
         ]
+
+
+def test_a_name_from_a_draft_refused_for_its_number_is_not_asked_again(
+    session, tenant_id, call_id
+):
+    """`reservierung_0042` on the workbench (#1104): the name the guest said
+    went only into a draft refused for the missing number, never into
+    `slots`; after a free `check_slot` the core asked for it again. A draft
+    refused for its number alone keeps the name the guest said."""
+    state = ConversationState(call_id=call_id, tenant_id=tenant_id, greeted=True)
+    table = {**SLOT_AT_SEVEN, "guest_name": "Mueller"}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+            LLMTurn(say="Unter welcher Rufnummer mit Vorwahl erreichen wir Sie?"),
+            LLMTurn(
+                tool_call=ToolCall("check_slot", SLOT_AT_SEVEN),
+                state_patch={"phone": "+497215551234"},
+            ),
+            LLMTurn(say="Ich lege den Tisch an."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Auf den Namen Mueller.")
+    assert state.slots.get("guest_name") == "Mueller"
+    result = loop.run_turn(state, "Meine Nummer ist 0721 5551234. Dann um 19 Uhr.")
+
+    assert "Namen" not in result.say[-1]
+
+
+@pytest.mark.parametrize(
+    ("drafted_name", "kept"),
+    [
+        # Not said by the guest: refused for the name, nothing is kept.
+        ("Schmidt", None),
+        # No name at all: refused for the number, nothing to keep.
+        (None, None),
+    ],
+)
+def test_a_refused_draft_keeps_only_a_name_the_guest_said(
+    session, tenant_id, call_id, drafted_name, kept
+):
+    state = ConversationState(call_id=call_id, tenant_id=tenant_id, greeted=True)
+    table = {**SLOT_AT_SEVEN, "guest_name": drafted_name}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+            LLMTurn(
+                say="Wie ist Ihr Name, und unter welcher Nummer erreichen wir Sie?"
+            ),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Einen Tisch für vier morgen um 19 Uhr, bitte.")
+
+    assert state.slots.get("guest_name") == kept
+
+
+def test_a_name_kept_from_a_refused_draft_gives_way_to_the_guests_correction(
+    session, tenant_id, call_id
+):
+    state = ConversationState(call_id=call_id, tenant_id=tenant_id, greeted=True)
+    llm = FakeLLM(
+        [
+            LLMTurn(
+                tool_call=ToolCall(
+                    "create_reservation", {**SLOT_AT_SEVEN, "guest_name": "Mueller"}
+                )
+            ),
+            LLMTurn(say="Unter welcher Rufnummer mit Vorwahl erreichen wir Sie?"),
+            LLMTurn(say="Gern, auf Meier.", state_patch={"guest_name": "Meier"}),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Auf den Namen Mueller.")
+    loop.run_turn(state, "Nein, auf den Namen Meier bitte.")
+
+    assert state.slots["guest_name"] == "Meier"
