@@ -50,6 +50,8 @@ RUN for p in /patches/*.patch; do patch -p1 < "$p" || exit 1; done \
 # `voice` (/announcements) and tones. BUILD_NATIVE off: the image runs on
 # whatever CPU the server has, not only on the one that built it. /var/run is a
 # link to /run in Alpine, so what make installs there moves to /run.
+# third-party first and without -j: the bundled pjproject writes objects into a
+# folder another job has not made yet, which fails on a machine with many cores.
 RUN ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
         --libdir=/usr/lib --disable-xmldoc --enable-permanent-dlopen \
         --with-pjproject-bundled --with-jansson --with-externals-cache=/externals \
@@ -60,6 +62,7 @@ RUN ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
         --disable-category MENUSELECT_MOH \
         --disable-category MENUSELECT_EXTRA_SOUNDS \
         menuselect.makeopts \
+    && make third-party \
     && make -j"$(nproc)" \
     && make install DESTDIR=/out \
     && rm -rf /out/usr/include \
