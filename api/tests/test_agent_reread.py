@@ -259,9 +259,18 @@ def test_yes_after_a_draft_nobody_read_out_gets_it_read_out(session, state, flow
     something else, the guest says yes to that. Nothing is booked, the guest
     hears the draft, and the yes to it books."""
     drafts = Model(*flow.calls, say="Möchten Sie am Fenster sitzen?")
-    assert turn(session, state, GUEST, drafts) == ["Möchten Sie am Fenster sitzen?"]
+    state.greeted = True  # past the greeting: the core may speak (#1104)
+    first = turn(session, state, GUEST, drafts)
     draft_id = flow.draft_id(state)
-    readback = json.loads(drafts.inputs[-1])["data"]["readback"]
+    readback = state.readback
+    if flow.entity == "reservation":
+        # The core reads a table's draft out itself (#1104): no other sentence
+        # can take its place, and the yes books at once.
+        assert first == [readback]
+        turn(session, state, "Ja", Model(flow.confirm(draft_id), say="Danke."))
+        assert booked(session, flow) == (1, 1)
+        return
+    assert first == ["Möchten Sie am Fenster sitzen?"]
 
     said = turn(session, state, "Ja", Model(flow.confirm(draft_id), say="Sehr gern."))
 
@@ -288,8 +297,7 @@ def test_yes_in_the_turn_of_the_draft_gets_the_draft_read_out(session, state, fl
     said = turn(session, state, "Ja", model)
 
     draft_id = flow.draft_id(state)
-    readback = json.loads(model.inputs[len(flow.calls)])["data"]["readback"]
-    assert said == [readback]
+    assert said == [state.readback]
     assert status(session, flow, draft_id) == "draft"
 
     turn(session, state, "Ja", Model(flow.confirm(draft_id), say="Danke."))
@@ -1259,7 +1267,12 @@ def test_a_table_drafted_again_after_the_order_is_no_table_left(session, state, 
 
 def test_a_table_read_back_but_not_heard_is_no_table_left(session, state, order):
     """Only a table the guest heard read back can be believed booked."""
-    turn(session, state, GUEST, Model(*_table_flow().calls, say="Einen Moment."))
+    turn(session, state, GUEST, Model(*_table_flow().calls))
+    # The core reads a table's draft out itself (#1104). Not heard is a draft
+    # the core left to the model (`_said_by_the_core` quiet), which said
+    # something else: set as it would stand then.
+    note_said(state, "Einen Moment.")
+    state.table_heard = None
     assert state.stage == "readback_pending" and not state.readback_heard
 
     turn(session, state, "Zweimal die 23 zum Mitnehmen.", Model(*order.calls))

@@ -86,6 +86,8 @@ PR #127). Das gilt für Reservierung und Abholung.
 ```
 `team_callback` and the horizon are the restaurant's limits for a reservation by phone (#252, `service_config`, docs/04 §check_slot): above 8 guests, and on the same day above 5, the agent books nothing and the team calls back to confirm and talk it through; no table more than 90 days ahead. The callback after `team_callback` is created by the conversation core in the same turn, not by the model (`agent/loop.py`, docs/04 §check_slot): the model never sees that result, and neither the system prompt nor the tool reference says anything about it.
 
+**The core speaks a table tool's result itself** (#1104, one model request per tool turn): after `create_reservation` it reads the draft's `readback` out; after a `check_slot` that is not free it says the tool's `say` when that sentence ends in a question (closed, too soon, too far ahead); after a free `check_slot` it says the checked table and asks for the first missing detail, the name, then the number (§6). The model is not asked again in that turn. It still answers when a table was drafted before the check, when name and number are known (it drafts), when the tool's sentence is a statement (taken with alternatives, nothing free), for the call's first sentence, when the guest's sentence names a name, past the turn's deadline, and whenever an order, a dish, an allergy, a dish question or a failed detail (or one on the understanding ladder) is in the call (`agent/loop.py` `_said_by_the_core`).
+
 `check_slot` bietet nur Termine im selben Service an (T-1.14, docs/04 §check_slot). Außerhalb der Öffnung gibt es keine Alternative: der Satz sagt "geschlossen" und fragt nach einer anderen Uhrzeit, das ist kein Fall für `create_callback`. Morgens vor der ersten Öffnung kommen Termine aus einem späteren Service desselben Tages, ab sechs Stunden Abstand mit Tageszeit ("abends um sieben").
 
 ### Abholung
@@ -912,6 +914,10 @@ model learns of the rule from the hint of a refused call.
 Answered the way a person at the restaurant would, the restaurant's name first (Maxi, 30.11.2026); the first name comes from `AGENT_NAME` and fits the mouth's voice, empty leaves it out ("hier spricht der KI-Assistent"). The AI notice stays in the first sentence either way (docs/09 L1). The agent never pretends to be a person: Art. 50(1) AI Act applies since 02.08.2026.
 
 On the phone the code says this sentence before the first turn (`telephony/handler.py`, name from `tenants.name`), so the disclosure never depends on the model. The state then carries `greeted: true`, and the model does not greet a second time (T-1.13). The middle sentence names where the full privacy notice is (docs/09 §1 L4, T-11.5): the address comes from `service_config.privacy_notice_address`, never from the code; `example.com/datenschutz` is the repository placeholder. While the field is empty the greeting leaves that sentence out. The text phone and the evals keep the model's own first sentence.
+
+**A free table** (`agent/loop.py` `SAY_TABLE_FREE`, `ASK_FOR_THE_TABLE`, draft, #1104; §3): the table as `check_slot` checked it, then the first missing detail.
+> „Ein Tisch für vier Personen morgen um sieben Uhr abends ist frei. Auf welchen Namen darf ich reservieren?"
+> „… ist frei. Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"
 
 **Answer to „Sind Sie ein Mensch?"** (`agent/loop.py` `SAY_NOT_A_PERSON`, `SAY_TEAM_OFFER`, draft; §3)
 > „Ich bin ein KI-Assistent, kein Mensch. Möchten Sie lieber mit jemandem aus dem Team sprechen?"

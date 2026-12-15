@@ -110,7 +110,11 @@ from api.domain.menu.wishes import (
     words_behind_gegen,
 )
 from api.domain.ordering.readback import spoken_euro
-from api.domain.reservations.spoken import WEEKDAYS
+from api.domain.reservations.spoken import (
+    WEEKDAYS,
+    spoken_party_size,
+    spoken_when,
+)
 from api.models import Address, Order, Reservation, Tenant
 from api.schemas.callbacks import CallbackReason
 from api.schemas.orders import OrderAddress
@@ -158,6 +162,18 @@ SAY_NOBODY_REACHABLE = (
     "Ich kann Ihnen gerade leider nicht weiterhelfen und erreiche im Restaurant "
     "niemanden. Rufen Sie gern später nochmal an."
 )
+# What a free table asks for next, in the order of the prompt's reservation
+# flow, when the core speaks the result itself (`_said_by_the_core`, #1104).
+# Draft wording, checked with the texts of docs/05 §6.
+SAY_TABLE_FREE = "Ein Tisch für {party} {when} ist frei."
+ASK_FOR_THE_TABLE = (
+    ("guest_name", "Auf welchen Namen darf ich reservieren?"),
+    ("phone", "Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"),
+)
+# "auf den Namen Müller", "auf Müller", "ich heiße Müller": the model takes the
+# name, the core does not ask for it. A capitalised word behind "auf" may be a
+# day ("auf Samstag"): that turn goes to the model, as before.
+_NAMES_A_NAME = re.compile(r"\b(?:[Nn]amen?|hei(?:ß|ss)e)\b|\bauf (?:den )?[A-ZÄÖÜ]")
 
 # What the core took from the guest in a call. A guest turn that leaves all of
 # it as it was understood nothing, whatever the model said: a real model
@@ -1501,11 +1517,121 @@ class ConversationLoop:
                     self._spoken = True
                     if turn_started is not None:
                         turn_started += self._clock() - began
+            # Past the call limit or the turn deadline the next hop hands the
+            # call over, as before; the core speaks only in time.
+            in_time = self._clock() - self._started <= self._max_call_seconds and (
+                (still := self._left_in_turn(turn_started)) is None or still > 0
+            )
+            spoken = self._said_by_the_core(
+                state,
+                user_text,
+                call.name,
+                call.args,
+                result,
+                quiet=not in_time
+                or bool(
+                    kept
+                    or pending
+                    or staged
+                    or reported_failures
+                    or self._echo
+                    or self._ladder.active_levels()
+                ),
+                # A table drafted before this turn's tool, or one a new number
+                # took back at the turn's start (`open_table`), holds a name
+                # that may be in no slot.
+                drafted=read_back is not None or open_table is not None,
+            )
+            if spoken is not None:
+                # No second model request to relay the result (#1104). The
+                # eval recorder reads tool results from the model's input, so
+                # it is told this one (`evals/recorder.py` `told`).
+                if (tell := getattr(self._llm, "told", None)) is not None:
+                    tell(_tool_result_as_input(call.name, result, zone))
+                guards.note_said(state, spoken)
+                _keep_question(state, staged, spoken, allergy=kept)
+                return TurnResult(
+                    state=state, say=[spoken], ended=state.stage in ENDED_STAGES
+                )
             pending_input = _tool_result_as_input(
                 turn.tool_call.name, result, zone, said=echo
             )
 
         return self._outage(state, SAY_STUCK, user_text, open_table)
+
+    def _said_by_the_core(
+        self,
+        state: ConversationState,
+        user_text: str,
+        name: str,
+        args: Mapping[str, Any],
+        result: ToolResult,
+        *,
+        quiet: bool,
+        drafted: bool,
+    ) -> str | None:
+        """The table tool's result, said by the core instead of asking the
+        model again (#1104): every such hop cost a second request, 0.74 s of
+        the 2.97 s p50 turn on the workbench. Only words the tool returned or
+        the state holds: a draft's `readback`, the domain's own question for a
+        taken or closed time, or the checked table with the next field the
+        prompt's flow asks for. None leaves the result to the model, as
+        before: an order or a dish or an allergy in the call, a question about
+        which dish was meant, a failed field or one on the understanding
+        ladder, a guest's sentence that names a name, and a free table with
+        name and number known, which goes on to `create_reservation`.
+        shortcut: a side question or a dish not searched yet in the guest's
+        sentence ("und haben Sie Parkplätze?") goes unanswered this turn;
+        route such turns to the model if a call log shows it."""
+        if (
+            quiet
+            or not result.ok
+            # The call's first sentence is the model's, after the greeting
+            # (as `_early_echo`; the text phone and the evals greet no one).
+            or not state.greeted
+            or state.cart
+            or state.seen_items
+            or state.order_id is not None
+            or state.allergy_said
+            or state.allergy_talk
+            or guards.sticky(state)
+        ):
+            return None
+        if name == "create_reservation":
+            # A replayed draft the tablet cancelled comes back ok too.
+            read = result.data.get("readback")
+            waiting = result.data.get("status") == "draft"
+            return (
+                state.readback if waiting and read and read == state.readback else None
+            )
+        if name != "check_slot":
+            return None
+        if result.data.get("available") is not True:
+            said = (result.say or "").strip()
+            # A statement alone ("Am Montag haben wir geschlossen.") needs the
+            # model's question after it.
+            return said if said.endswith("?") else None
+        # A name the guest gave in this sentence that the model kept only in
+        # its arguments, or did not keep: the model drafts with it.
+        named = name_said(args.get("guest_name"), state.said_words)
+        if drafted or named or _NAMES_A_NAME.search(user_text):
+            return None
+        question = next(
+            (ask for field, ask in ASK_FOR_THE_TABLE if not state.slots.get(field)),
+            None,
+        )
+        if question is None:
+            return None
+        try:
+            wish = self._as_the_tool_read(
+                state, in_local_time(self._session, state.tenant_id, dict(args))
+            )
+        except ValidationError:
+            return None
+        now = self._local_now(state)
+        when = spoken_when(wish.reserved_for.astimezone(now.tzinfo), now)
+        party = spoken_party_size(wish.party_size)
+        return f"{SAY_TABLE_FREE.format(party=party, when=when)} {question}"
 
     def _offer_remedy(
         self, state: ConversationState, user_text: str
@@ -2152,17 +2278,13 @@ class ConversationLoop:
         """The wish as the team reads it on the card (`_table_parts`)."""
         return f"{SUMMARY_TEAM_TABLE} {self._table_parts(state, args)}."
 
-    def _table_parts(self, state: ConversationState, args: dict[str, Any]) -> str:
-        """Party size, time and name of a table wish. Party size and time are
-        read the way the tool read them (`CheckSlotRequest`), not from the raw
-        arguments: a time a model wrote as seconds since 1970 or in another
-        zone is shown as the restaurant's clock shows it. A name only when the
-        guest said it in this call: `check_slot` takes no name, so one a model
-        wrote next to its arguments has passed no guard (Codex PR #280)."""
-        # Read the way the tool read it: a time without an offset is the
-        # restaurant's local time, or the card raised on it (Codex PR #347).
-        args = in_local_time(self._session, state.tenant_id, args)
-        wish = CheckSlotRequest.model_validate(
+    def _as_the_tool_read(
+        self, state: ConversationState, args: Mapping[str, Any]
+    ) -> CheckSlotRequest:
+        """Party size and time of a table the way `check_slot` read them, from
+        arguments `in_local_time` has read: a time without an offset is the
+        restaurant's local time, or the card raised on it (Codex PR #347)."""
+        return CheckSlotRequest.model_validate(
             {
                 "call_id": state.call_id,
                 "tenant_id": state.tenant_id,
@@ -2170,6 +2292,16 @@ class ConversationLoop:
                 "party_size": args.get("party_size"),
             }
         )
+
+    def _table_parts(self, state: ConversationState, args: dict[str, Any]) -> str:
+        """Party size, time and name of a table wish. Party size and time are
+        read the way the tool read them (`CheckSlotRequest`), not from the raw
+        arguments: a time a model wrote as seconds since 1970 or in another
+        zone is shown as the restaurant's clock shows it. A name only when the
+        guest said it in this call: `check_slot` takes no name, so one a model
+        wrote next to its arguments has passed no guard (Codex PR #280)."""
+        args = in_local_time(self._session, state.tenant_id, args)
+        wish = self._as_the_tool_read(state, args)
         when = wish.reserved_for.astimezone(self._local_now(state).tzinfo)
         names = (args.get("guest_name"), state.slots.get("guest_name"))
         name = next((n for n in names if name_said(n, state.said_words)), None)

@@ -153,6 +153,19 @@ class RecordingLLM:
             rec.read_out = rec.readback is not None and read_out(turn.say, rec.readback)
         return turn
 
+    def told(self, result: str) -> None:
+        """A tool result the core answered itself, without asking the model
+        again (`agent/loop.py` `_said_by_the_core`): noted as if it were the
+        model's next input."""
+        self._observe_input(result)
+
+    def heard(self, said: str) -> None:
+        """What the guest heard at the end of a turn, the core's own sentences
+        included: the core reads a table's draft out itself (#1104), so the
+        model's answers alone no longer show whether it was read out."""
+        rec = self.recording
+        rec.read_out = rec.readback is not None and read_out(said, rec.readback)
+
     def _observe_cart(self, cart: Any) -> None:
         """A `cart` next to the answer. The core checks it before it speaks or
         dispatches (`guards.take_cart`): a changed order after a read-back is a

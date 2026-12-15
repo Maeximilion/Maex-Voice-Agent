@@ -360,6 +360,8 @@ def run_case(
 
         def on_turn(turn: Turn) -> None:
             seen_turns.take(turn)
+            # The line that ends the turn, as the core judges it (`note_said`).
+            llm.heard(turn.say[-1] if turn.say else "")
             # The team takes the delivery zone away in the middle of the call
             # (#1186): after this customer line, so the yes finds it gone.
             if turn.line == case.get("zone_off_after"):
