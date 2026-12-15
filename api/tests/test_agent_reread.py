@@ -259,6 +259,7 @@ def test_yes_after_a_draft_nobody_read_out_gets_it_read_out(session, state, flow
     something else, the guest says yes to that. Nothing is booked, the guest
     hears the draft, and the yes to it books."""
     drafts = Model(*flow.calls, say="Möchten Sie am Fenster sitzen?")
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     first = turn(session, state, GUEST, drafts)
     draft_id = flow.draft_id(state)
     readback = state.readback

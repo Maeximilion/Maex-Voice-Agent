@@ -170,8 +170,10 @@ ASK_FOR_THE_TABLE = (
     ("guest_name", "Auf welchen Namen darf ich reservieren?"),
     ("phone", "Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"),
 )
-# "auf den Namen Müller": the model takes the name, the core does not ask for it.
-_NAMES_A_NAME = re.compile(r"\bnamen?\b", re.IGNORECASE)
+# "auf den Namen Müller", "auf Müller", "ich heiße Müller": the model takes the
+# name, the core does not ask for it. A capitalised word behind "auf" may be a
+# day ("auf Samstag"): that turn goes to the model, as before.
+_NAMES_A_NAME = re.compile(r"\b(?:[Nn]amen?|hei(?:ß|ss)e)\b|\bauf (?:den )?[A-ZÄÖÜ]")
 
 # What the core took from the guest in a call. A guest turn that leaves all of
 # it as it was understood nothing, whatever the model said: a real model
@@ -1584,6 +1586,9 @@ class ConversationLoop:
         if (
             quiet
             or not result.ok
+            # The call's first sentence is the model's, after the greeting
+            # (as `_early_echo`; the text phone and the evals greet no one).
+            or not state.greeted
             or state.cart
             or state.seen_items
             or state.order_id is not None

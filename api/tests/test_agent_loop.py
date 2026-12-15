@@ -942,6 +942,7 @@ def test_a_read_back_ends_the_turn_with_no_hop_for_the_old_question(session, sta
     28.11.2026). The core now speaks the read-back itself (#1104): there is no
     hop after the draft in which the model could, and a false booking sentence
     after it has no request to come from either."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     state.last_say = "Auf welchen Namen darf ich reservieren?"
     llm = DraftsATable(then_say="Ihr Tisch ist reserviert.")
     result = ConversationLoop(
@@ -4006,6 +4007,7 @@ def test_a_checked_slot_stays_in_the_state_without_the_model(session, state):
     and two turns later asked for the time again; the table was never
     drafted. The core keeps what it checked, so the turn that brings the name
     sees day, time and party size."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     slot = {"reserved_for": "2026-09-16T19:00:00", "party_size": 4}
     llm = FakeLLM(
         [
@@ -4083,6 +4085,7 @@ FREE_AT_SEVEN = "Ein Tisch für vier Personen morgen um sieben Uhr abends ist fr
 
 
 def test_a_free_table_is_said_by_the_core_with_the_name_question(session, state):
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     llm = FakeLLM([LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN))])
     loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
 
@@ -4097,11 +4100,12 @@ def test_a_free_table_is_said_by_the_core_with_the_name_question(session, state)
 def test_a_free_table_with_a_name_asks_for_the_number(session, state):
     """The question for the number is one `note_said` knows: the bare digits
     of the answer count as the number (`asked_for_phone`)."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     state.slots["guest_name"] = "Müller"
     llm = FakeLLM([LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN))])
     loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
 
-    result = loop.run_turn(state, "Für vier morgen um 19 Uhr auf Müller.")
+    result = loop.run_turn(state, "Doch lieber morgen um 19 Uhr, für vier.")
 
     assert len(llm.calls) == 1
     assert result.say[0].startswith(FREE_AT_SEVEN)
@@ -4114,6 +4118,7 @@ def test_a_free_table_with_a_name_asks_for_the_number(session, state):
 def test_a_draft_is_read_back_by_the_core(session, state):
     """Name and number known: the model drafts on the free table, and the
     draft's own read-back ends the turn, heard, with no third request."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     state.slots.update(guest_name="Müller", phone=CALLER)
     table = {**SLOT_AT_SEVEN, "guest_name": "Müller", "phone": CALLER}
     llm = FakeLLM(
@@ -4137,6 +4142,7 @@ def test_the_model_speaks_the_result_where_the_core_stays_quiet(session, state, 
     """An order, a dish or an allergy in the call, a draft that a new time
     will replace, or a name in the guest's sentence: the result goes back to
     the model as before."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     said = "Einen Tisch für vier Personen morgen um 19 Uhr."
     if why == "order":
         state.cart = [{"menu_item_id": str(uuid.uuid4()), "quantity": 1}]
@@ -4168,6 +4174,7 @@ def test_a_free_table_past_the_turn_deadline_goes_to_the_team_as_before(
 ):
     """The core speaks only in time: a tool that runs past the turn's
     deadline leaves the next hop to hand the call over (`_too_slow`)."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
     clock = [0.0]
     llm = FakeLLM([LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN))])
     loop = ConversationLoop(
@@ -4266,3 +4273,40 @@ def test_a_hop_after_a_dropped_read_back_keeps_the_answered_question(session, st
     assert json.loads(llm.calls[2][2])["tool"] == "check_slot"
     assert state.readback is None
     assert llm.calls[2][1]["answered_say"] == "Auf welchen Namen darf ich reservieren?"
+
+
+@pytest.mark.parametrize(
+    ("day", "hour", "minute", "by_the_core"),
+    [
+        # Closed at that hour: the domain's sentence asks for another time.
+        (16, 15, 0, True),
+        # Closed that day: a statement, the model asks what next.
+        (21, 19, 0, False),
+        # Not open yet, with two times that would do: a statement too.
+        (16, 11, 0, False),
+    ],
+)
+def test_a_table_not_free_is_said_by_the_core_only_with_its_question(
+    session, state, day, hour, minute, by_the_core
+):
+    state.greeted = True
+    slot = {
+        "reserved_for": f"2026-09-{day}T{hour:02d}:{minute:02d}:00+02:00",
+        "party_size": 4,
+    }
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", slot)),
+            LLMTurn(say="Welche Uhrzeit passt Ihnen?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, "Einen Tisch für vier Personen.")
+
+    assert len(llm.calls) == (1 if by_the_core else 2)
+    assert result.say[-1].endswith("?")
+    if by_the_core:
+        assert result.say == [
+            "Um drei Uhr haben wir leider geschlossen. Zu welcher anderen Uhrzeit passt es Ihnen?"
+        ]
