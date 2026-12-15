@@ -249,10 +249,55 @@ request: temperature 0, `json_object`, no reasoning. The GPU held nothing else.
   of drafting), `reservierung_0026` and `0028` (the party size of a garbled first sentence),
   `0031`, `0037` (the model asks about allergies, then the allergy guard reads the phone
   answer as allergy talk and refuses the draft), `0042` and `0044`. The second lever, one
-  model request per tool turn, is not built.
+  model request per tool turn, is measured in the next section.
 - C first ran with the workbench service loading beside it on the GPU. That pass gave the same
   6 of 26 and is kept as `C-shared`; only the rerun with the GPU to itself counts for latency.
 - Reports, traces and scripts: `~/_reports/g1-res-20261214/` on the workbench. Rows:
+  `docs/metrics/eval_history.csv`, suite `g1-reservations`.
+
+### One model request per tool turn (15.12.2026, #1104)
+
+Question: how close does a reservation caller turn get to the G1 rule of D42 (workbench p50 1.5 s
+from the end of the caller's speech to the start of the real answer)? The budget per turn
+(#1104, 14.12.2026): end of speech to the core 0.79 s, each model request 0.30 s prefill plus
+12.6 ms per written token on A (8.2 ms on B), the core to the first audio 0.21 s. Every turn that
+runs a tool cost a second request to speak its result. Built: the core speaks a table tool's
+result itself (`agent/loop.py` `_said_by_the_core`, docs/05 §3 and §6). Measured with the same 26
+cases x3 as above, on `main` 40b7ef12 and on the branch, one pass after the other, the GPU to
+itself (0.7 GB in use before each start; a first try at 00:45 was stopped because another
+session rendered with Blender on the card). "First audio" is the 1.00 s voice path of
+docs/22 plus the model time of the turn.
+
+| Setup and code | Cases 3 of 3 | False escalations | Requests per turn | Model per turn p50 / p95 | First audio p50 / p95 |
+|---|---|---|---|---|---|
+| A, `main` 40b7ef12 | 18 of 26 | 6 of 78 | 1.66 | 2.02 / 4.40 s | 3.02 / 5.40 s |
+| A, L1 (`bc5f1a61`) | **20 of 26** | 3 of 78 | 1.46 | 1.28 / 4.19 s | **2.28 / 5.19 s** |
+| A, L1 + L3 (`c445e28b`, reverted) | 17 of 26 | 18 of 78 | 1.52 | 1.06 / 3.03 s | 2.06 / 4.04 s |
+| B, `main` 40b7ef12 | 10 of 26 | 0 of 78 | 1.62 | 1.62 / 2.38 s | 2.63 / 3.38 s |
+| B, L1 (`bc5f1a61`) | 12 of 26 | 0 of 78 | 1.47 | 1.49 / 1.86 s | 2.49 / 2.86 s |
+| B, L1 + L3 (`c445e28b`, reverted) | 13 of 26 | 0 of 78 | 1.45 | 1.15 / 2.36 s | 2.15 / 3.37 s |
+
+- **p50 1.5 s is not met.** L1 takes 0.74 s off the median on A (3.02 to 2.28 s), as the budget
+  said, and passes two cases more; hard metrics stay 0 everywhere. The median turn still runs a
+  tool, whose whole answer (75 tokens, 1.27 s on A) must be written before the tool runs.
+- **L3, null fields left out of the answer, was built and taken back.** It cut a tool request
+  from 75 to 52 tokens on A (0.3 s), but 6 of 422 answers came back with neither `say` nor `tool`
+  (`reservierung_0037`, `0043`), each an outage handover, and the changed prompt moved the model to
+  more transfers ("Dann lieber nicht" became `transfer_to_team`). B had neither problem.
+- **B still fails 14 of 26, nearly all the same way:** it asks its own closing question ("Soll ich
+  das so eintragen?") or says the table is free without drafting, so the draft comes one turn
+  late and the call ends before the yes (`eskalation_0018`, `0019`, `reservierung_0001`, `0023`,
+  `0026`, `0033`, `0036`, `0037`, `0039`, `0041`, `0042`); `0017` and `0032` never draft at all,
+  `0028` offers no alternatives. No guard was built for it (#1104 scope). B's turn is no faster
+  than A's with L1 at the median, because B calls tools in more turns.
+- **What would reach 1.5 s:** a model that writes the tool call in about 0.3 s, which the
+  workbench card does not do for A (experts in RAM, 12.6 ms per token), or a shorter wait at the
+  end of speech (L4, 0.7 to 0.5 s, open with Maxi) plus a faster model that books correctly. A
+  24 GB card or a hosted model are money decisions for Maxi. A code filler does not count (Maxi,
+  15.12.2026: "No, real answer").
+- Reports, traces, the budget script (`g1-latency-budget.py`) and the run queue
+  (`g1_queue.sh`, `g1_wait.sh`): `~/_reports/g1-res-20261214/` on the workbench, folders
+  `A-40b7ef1`, `A-bc5f1a6`, `A-c445e28`, `B-40b7ef1`, `B-bc5f1a6`, `B-c445e28`. Rows:
   `docs/metrics/eval_history.csv`, suite `g1-reservations`.
 
 ### Handover for a Claude Code session in Maxi's Ubuntu terminal
