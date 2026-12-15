@@ -113,11 +113,8 @@ class LLMError(Exception):
 # The wire contract of `ChatCompletionsLLM`, appended to the system prompt on
 # every call. German because the model reads it as part of the prompt, next to
 # `prompts/system_vN.md`. `parse_turn` is its other half: change both together.
-# Null fields are left out: every token written before a tool runs is time the
-# guest waits (#1104 lever 3); `parse_turn` reads a missing field as null. Only
-# null: an empty `cart` ([]) is a statement (the last dish removed).
 OUTPUT_FORMAT = """# Antwortformat
-Antworte nur mit genau einem JSON-Objekt; Felder mit null lässt du weg:
+Antworte immer mit genau einem JSON-Objekt, ohne Text davor oder danach:
 {"say": null, "tool": null, "args": {}, "slots": {}, "not_understood": null}
 - Genau eins von beiden: `say` (dein Satz an den Gast) oder `tool` (der Name des Tools) mit `args`. Nie beides in einer Antwort.
 - `slots`: was der Gast in diesem Zug genannt hat, nur Neues oder Geändertes. Im nächsten Zug steht es im Zustand unter `slots`; was du nicht einträgst, ist verloren.
