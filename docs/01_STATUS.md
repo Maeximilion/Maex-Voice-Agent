@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 15.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.3
+> Status: 15.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.4
 
 ---
 
@@ -174,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.4 · 15.12.2026:** the Asterisk image builds on a machine with many cores (pjproject first, without parallel jobs); found preparing the G1 rehearsal calls
 - **v3.8.3 · 15.12.2026:** #1104: the core speaks a table tool's result (one model request per tool turn); setup A 3.02 to 2.28 s p50, 1.5 s not met
 - **v3.8.2 · 14.12.2026:** #1298: a complaint remedy also books on a clear yes in other words
 - **v3.8.1 · 14.12.2026:** CodeQL: language switch redirect and cookie value pass the sanitiser forms CodeQL knows (tablet and dashboard)
