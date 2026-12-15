@@ -170,6 +170,8 @@ ASK_FOR_THE_TABLE = (
     ("guest_name", "Auf welchen Namen darf ich reservieren?"),
     ("phone", "Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"),
 )
+# "auf den Namen Müller": the model takes the name, the core does not ask for it.
+_NAMES_A_NAME = re.compile(r"\bnamen?\b", re.IGNORECASE)
 
 # What the core took from the guest in a call. A guest turn that leaves all of
 # it as it was understood nothing, whatever the model said: a real model
@@ -1513,13 +1515,30 @@ class ConversationLoop:
                     self._spoken = True
                     if turn_started is not None:
                         turn_started += self._clock() - began
+            # Past the call limit or the turn deadline the next hop hands the
+            # call over, as before; the core speaks only in time.
+            in_time = self._clock() - self._started <= self._max_call_seconds and (
+                (still := self._left_in_turn(turn_started)) is None or still > 0
+            )
             spoken = self._said_by_the_core(
                 state,
+                user_text,
                 call.name,
                 call.args,
                 result,
-                quiet=bool(kept or pending or staged or reported_failures or echo),
-                drafted=read_back is not None,
+                quiet=not in_time
+                or bool(
+                    kept
+                    or pending
+                    or staged
+                    or reported_failures
+                    or self._echo
+                    or self._ladder.active_levels()
+                ),
+                # A table drafted before this turn's tool, or one a new number
+                # took back at the turn's start (`open_table`), holds a name
+                # that may be in no slot.
+                drafted=read_back is not None or open_table is not None,
             )
             if spoken is not None:
                 # No second model request to relay the result (#1104). The
@@ -1541,6 +1560,7 @@ class ConversationLoop:
     def _said_by_the_core(
         self,
         state: ConversationState,
+        user_text: str,
         name: str,
         args: Mapping[str, Any],
         result: ToolResult,
@@ -1554,16 +1574,18 @@ class ConversationLoop:
         the state holds: a draft's `readback`, the domain's own question for a
         taken or closed time, or the checked table with the next field the
         prompt's flow asks for. None leaves the result to the model, as
-        before: an order or an allergy in the call, a question about which
-        dish was meant, a failed field, and a free table with name and number
-        known, which goes on to `create_reservation`.
-        shortcut: a side question in the guest's sentence ("und haben Sie
-        Parkplätze?") goes unanswered this turn; route such turns to the model
-        if a call log shows it."""
+        before: an order or a dish or an allergy in the call, a question about
+        which dish was meant, a failed field or one on the understanding
+        ladder, a guest's sentence that names a name, and a free table with
+        name and number known, which goes on to `create_reservation`.
+        shortcut: a side question or a dish not searched yet in the guest's
+        sentence ("und haben Sie Parkplätze?") goes unanswered this turn;
+        route such turns to the model if a call log shows it."""
         if (
             quiet
             or not result.ok
             or state.cart
+            or state.seen_items
             or state.order_id is not None
             or state.allergy_said
             or state.allergy_talk
@@ -1571,8 +1593,12 @@ class ConversationLoop:
         ):
             return None
         if name == "create_reservation":
+            # A replayed draft the tablet cancelled comes back ok too.
             read = result.data.get("readback")
-            return state.readback if read and read == state.readback else None
+            waiting = result.data.get("status") == "draft"
+            return (
+                state.readback if waiting and read and read == state.readback else None
+            )
         if name != "check_slot":
             return None
         if result.data.get("available") is not True:
@@ -1580,27 +1606,34 @@ class ConversationLoop:
             # A statement alone ("Am Montag haben wir geschlossen.") needs the
             # model's question after it.
             return said if said.endswith("?") else None
+        # A name the guest gave in this sentence that the model kept only in
+        # its arguments, or did not keep: the model drafts with it.
+        named = name_said(args.get("guest_name"), state.said_words)
+        if drafted or named or _NAMES_A_NAME.search(user_text):
+            return None
         question = next(
             (ask for field, ask in ASK_FOR_THE_TABLE if not state.slots.get(field)),
             None,
         )
-        party = state.slots.get("party_size")
-        # A table drafted before this check holds name and number, which may
-        # be in no slot: the model drafts the new time anew (prompt rule).
-        if question is None or not isinstance(party, int) or drafted:
+        if question is None:
             return None
-        # The time as the tool read it: the same conversion as `_check_slot`.
+        # Party size and time as the tool read them (`_check_slot`).
         checked = in_local_time(self._session, state.tenant_id, dict(args))
         try:
-            moment = datetime.fromisoformat(str(checked.get("reserved_for")))
-        except ValueError:
-            return None
-        if moment.tzinfo is None:
+            wish = CheckSlotRequest.model_validate(
+                {
+                    "call_id": state.call_id,
+                    "tenant_id": state.tenant_id,
+                    "reserved_for": checked.get("reserved_for"),
+                    "party_size": checked.get("party_size"),
+                }
+            )
+        except ValidationError:
             return None
         now = self._local_now(state)
-        when = spoken_when(moment.astimezone(now.tzinfo), now)
-        free = SAY_TABLE_FREE.format(party=spoken_party_size(party), when=when)
-        return f"{free} {question}"
+        when = spoken_when(wish.reserved_for.astimezone(now.tzinfo), now)
+        party = spoken_party_size(wish.party_size)
+        return f"{SAY_TABLE_FREE.format(party=party, when=when)} {question}"
 
     def _offer_remedy(
         self, state: ConversationState, user_text: str
