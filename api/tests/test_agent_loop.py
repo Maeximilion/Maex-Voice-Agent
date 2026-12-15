@@ -4317,8 +4317,8 @@ def test_a_name_from_a_draft_refused_for_its_number_is_not_asked_again(
 ):
     """`reservierung_0042` on the workbench (#1104): the name the guest said
     went only into a draft refused for the missing number, never into
-    `slots`; after a free `check_slot` the core asked for it again. A draft
-    refused for its number alone keeps the name the guest said."""
+    `slots`; after a free `check_slot` the core asked for it again. A refused
+    draft keeps the name the guest said."""
     state = ConversationState(call_id=call_id, tenant_id=tenant_id, greeted=True)
     table = {**SLOT_AT_SEVEN, "guest_name": "Mueller"}
     llm = FakeLLM(
@@ -4334,24 +4334,26 @@ def test_a_name_from_a_draft_refused_for_its_number_is_not_asked_again(
     )
     loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
 
-    loop.run_turn(state, "Auf den Namen Mueller.")
+    loop.run_turn(state, "Für vier Personen, auf den Namen Mueller.")
     assert state.slots.get("guest_name") == "Mueller"
-    result = loop.run_turn(state, "Meine Nummer ist 0721 5551234. Dann um 19 Uhr.")
+    result = loop.run_turn(state, "Morgen um 19 Uhr, meine Nummer ist 0721 5551234.")
 
-    assert "Namen" not in result.say[-1]
+    # Name and number known after the free check: the model drafts, nobody asks.
+    assert len(llm.calls) == 4
+    assert result.say == ["Ich lege den Tisch an."]
 
 
 @pytest.mark.parametrize(
-    ("drafted_name", "kept"),
+    "drafted_name",
     [
-        # Not said by the guest: refused for the name, nothing is kept.
-        ("Schmidt", None),
+        # Not said by the guest: refused for the name, and not kept either.
+        "Schmidt",
         # No name at all: refused for the number, nothing to keep.
-        (None, None),
+        None,
     ],
 )
 def test_a_refused_draft_keeps_only_a_name_the_guest_said(
-    session, tenant_id, call_id, drafted_name, kept
+    session, tenant_id, call_id, drafted_name
 ):
     state = ConversationState(call_id=call_id, tenant_id=tenant_id, greeted=True)
     table = {**SLOT_AT_SEVEN, "guest_name": drafted_name}
@@ -4367,7 +4369,7 @@ def test_a_refused_draft_keeps_only_a_name_the_guest_said(
 
     loop.run_turn(state, "Einen Tisch für vier morgen um 19 Uhr, bitte.")
 
-    assert state.slots.get("guest_name") == kept
+    assert "guest_name" not in state.slots
 
 
 def test_a_name_kept_from_a_refused_draft_gives_way_to_the_guests_correction(
@@ -4388,6 +4390,40 @@ def test_a_name_kept_from_a_refused_draft_gives_way_to_the_guests_correction(
     loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
 
     loop.run_turn(state, "Auf den Namen Mueller.")
+    assert state.slots["guest_name"] == "Mueller"
     loop.run_turn(state, "Nein, auf den Namen Meier bitte.")
+
+    assert state.slots["guest_name"] == "Meier"
+
+
+def test_the_drafts_name_follows_the_guest_but_not_over_this_answers_patch(
+    session, tenant_id, call_id
+):
+    """A draft refused for a size the guest never said (#1183) keeps its name;
+    a later draft under the corrected name replaces it, so an older name is
+    not drafted again; a name the model patched in the same answer stays."""
+    state = ConversationState(call_id=call_id, tenant_id=tenant_id, greeted=True)
+    guessed = {**SLOT_AT_SEVEN, "party_size": 2, "guest_name": "Mueller"}
+    corrected = {**guessed, "guest_name": "Meier"}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("create_reservation", guessed)),
+            LLMTurn(say="Für wie viele Personen?"),
+            LLMTurn(tool_call=ToolCall("create_reservation", corrected)),
+            LLMTurn(say="Für wie viele Personen?"),
+            LLMTurn(
+                tool_call=ToolCall("create_reservation", guessed),
+                state_patch={"guest_name": "Meier"},
+            ),
+            LLMTurn(say="Für wie viele Personen?"),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    loop.run_turn(state, "Morgen um 19 Uhr auf den Namen Mueller.")
+    assert state.slots["guest_name"] == "Mueller"
+    loop.run_turn(state, "Nein, auf den Namen Meier.")
+    assert state.slots["guest_name"] == "Meier"
+    loop.run_turn(state, "Meier, wie gesagt.")
 
     assert state.slots["guest_name"] == "Meier"
