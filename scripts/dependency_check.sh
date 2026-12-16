@@ -32,7 +32,11 @@ fi
 trusted='IN("OWNER", "MEMBER", "COLLABORATOR")'
 marker='Dependency qualification:'
 
-pr=$(gh pr view "$n" --json url,headRefOid,closingIssuesReferences 2>&1) || die "gh pr view failed: $pr"
+# GraphQL through `gh api`, not `gh pr view --json`: gh 2.45 (Ubuntu 24.04) lacks that field there.
+query='query($owner: String!, $repo: String!, $n: Int!) { repository(owner: $owner, name: $repo) {
+  pullRequest(number: $n) { url headRefOid closingIssuesReferences(first: 100) { nodes { number } } } } }'
+pr=$(gh api graphql -F owner='{owner}' -F repo='{repo}' -F n="$n" -f query="$query" \
+  --jq .data.repository.pullRequest 2>&1) || die "the PR could not be read: $pr"
 # Through $(...), not < <(...): Git Bash drops the CR that jq on Windows ends lines with.
 read -r url head <<<"$(jq -r '[.url, .headRefOid] | @tsv' <<<"$pr")"
 main=refs/dependency-check/main
@@ -94,7 +98,7 @@ while IFS=$'\t' read -r number boxes title; do
 done <<<"$linked"
 
 # A PR that would close an issue whose checklist is unfinished closes unfinished work.
-for number in $(jq -r '.closingIssuesReferences[]?.number' <<<"$pr" | tr -d '\r'); do
+for number in $(jq -r '.closingIssuesReferences.nodes[]?.number' <<<"$pr" | tr -d '\r'); do
   issue=$(gh api "repos/{owner}/{repo}/issues/$number" 2>&1) || die "issue #$number could not be read: $issue"
   boxes=$(jq -r '[(.body // "") | scan("(?m)^[ \\t]*[-*] \\[ \\]")] | length' <<<"$issue" | tr -d '\r')
   [ "$boxes" = 0 ] ||

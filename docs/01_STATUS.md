@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 15.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.4
+> Status: 16.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.5
 
 ---
 
@@ -142,6 +142,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 16.12.2026 | **`scripts/dependency_check.sh` works with the gh of Ubuntu 24.04 (2.45).** It read the PR with `gh pr view --json closingIssuesReferences`, a field gh 2.45 does not know, so the gate refused every Dependabot PR from a WSL session (found on #1307; Windows has gh 2.101). It now reads URL, head and closing issues with one GraphQL call through `gh api`; the tests' stand-in gh refuses `pr view` the way 2.45 does. |
 | 15.12.2026 | **The core speaks a table tool's result itself: one model request per tool turn (#1104, second lever of the G1 latency budget).** After `create_reservation` the core reads the draft out, after a free `check_slot` it says the checked table and asks for the name or number, and after a closed time it says the domain's question, so the model is not asked a second time (`agent/loop.py` `_said_by_the_core`; it stays out of calls with an order, a dish, an allergy, a failed detail or a name in the sentence). Workbench, 26 cases x3: setup A from 3.02 to **2.28 s p50** first audio (18 to 20 of 26, false escalations 6 to 3 of 78), B from 2.63 to 2.49 s (10 to 12 of 26). **D42's p50 1.5 s is not met**: the median turn still writes a 75-token tool call at 12.6 ms a token. A third lever, null fields left out of the answer, saved 0.3 s but gave 6 answers outside the contract on A and was taken back. B still drafts a turn late (its own closing question). Figures and what would reach 1.5 s: docs/18 "One model request per tool turn". |
 | 14.12.2026 | **A complaint remedy also books on a clear yes in other words (#1298, Maxi's answer on #1276 item 2).** `consent.accepts_offer` now takes "Einverstanden", "Klar", "Natürlich" and "sehr" before "gern(e)" (`consent._OFFER_YES`) besides the plain yes of #1248, at most with "bitte" or "danke": "Ja, klar", "Ja, natürlich", "Ja, sehr gerne" and "Klar, danke" book. A question, a digit, a sound in front, a cut-off article or any other word ("Nicht einverstanden", "Natürlich nicht", "Ja klar, aber ...", "Ja, sehr.") still sends the complaint to the team, and "passt", "stimmt", "okay" still decline. Docs 05 and 03 follow. Evals on the head equal `main` case by case (115/115, targets 1/31, numbers 249/249), but no eval case reaches an offer (docs/24 row 46, its trigger fired and left): the unit tests of `test_agent_complaint_rules.py` hold the new words. A wordless answer ("...", "♪") or one with a sign the check cannot read ("Ja, нет") goes to the team (review of #1298). Maxi's answer on item 6 (#1281): keep clearing the default addresses. |
 | 14.12.2026 | **The core keeps the checked table in the state (#1104, first lever of the G1 reservation run).** The workbench model wrote only name and phone into `slots` after a good `check_slot` and asked for the time again, so the table was never drafted. A good `check_slot` or table draft now keeps its party size, and its time when that is free; a taken time leaves `slots` as they were, so the day the guest named stays (the deep review found the first version erased it, Codex PR #104 P1 again). The fields the core keeps restart their understanding ladder, but not over a failure the model reported in the same turn. Setup A on the 26 G1 cases: 16 to 23 of 26 on `main` 5332639c; merged with `main` 336bab0a (14 of 26 alone) 18 of 26; hard metrics 0 in every run. Open: the second lever (one model request per tool turn), and `reservierung_0037`, where the allergy guard reads the answer to the model's own allergy question as allergy talk. |
@@ -174,6 +175,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.5 · 16.12.2026:** scripts/dependency_check.sh reads the PR with GraphQL, so Dependabot PRs pass the gate from WSL (gh 2.45)
 - **v3.8.4 · 15.12.2026:** the Asterisk image builds on a machine with many cores (pjproject first, without parallel jobs); found preparing the G1 rehearsal calls
 - **v3.8.3 · 15.12.2026:** #1104: the core speaks a table tool's result (one model request per tool turn); setup A 3.02 to 2.28 s p50, 1.5 s not met
 - **v3.8.2 · 14.12.2026:** #1298: a complaint remedy also books on a clear yes in other words
