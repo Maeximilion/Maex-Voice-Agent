@@ -2,7 +2,7 @@
 defaults (round 2 plan #1275 item 7, part of #1266).
 
 `compare_metadata` in test_migration_002 compares tables, columns and types,
-but not CHECK constraints and only loosely server defaults. Here both sides
+but neither CHECK constraints nor server defaults. Here both sides
 are rendered by Postgres itself: one database is migrated to head, a second
 one gets `Base.metadata.create_all`, and the two are reflected the same way.
 Postgres normalises every expression on the way in (`IN (...)` becomes
