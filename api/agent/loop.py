@@ -292,6 +292,10 @@ SUMMARY_OPEN_TABLE = "Offene Reservierung, nicht bestätigt:"
 # The card when the order's yes leaves a heard table open (G0 review #1130,
 # finding 8): the order is booked, the team books the table. Draft wording.
 SUMMARY_TABLE_LEFT = "Bestellung aufgegeben, der Tisch dazu ist noch nicht gebucht."
+# The card when the call ends with that table still open after the guest
+# dropped the order that took its place, and no card of the call named it
+# (docs/24 "A heard table left open outside `_handoff`"). Draft wording.
+SUMMARY_TABLE_UNANSWERED = "Anruf endete, der vorgelesene Tisch ist noch nicht gebucht."
 # An open order that was a delivery, with the address the guest gave in the
 # call: the team does not ask for it again when it calls back (docs/24).
 SUMMARY_DELIVERY = "Lieferung an"
@@ -1310,7 +1314,11 @@ class ConversationLoop:
                 result = refused
             else:
                 call = _marked_callback(
-                    state, _card_without_remedy(_card_without_allergy(state, call))
+                    state,
+                    self._callback_with_left_table(
+                        state,
+                        _card_without_remedy(_card_without_allergy(state, call)),
+                    ),
                 )
                 result = self._dispatch(
                     state,
@@ -1737,7 +1745,13 @@ class ConversationLoop:
         call goes `with_the_team` (an outage, a failed line): the team has it,
         and its own card waits if nobody answers. A card the call has already
         still gets the order then: the team leg's card names none, and joins
-        that card unchanged (#998 review)."""
+        that card unchanged (#998 review).
+
+        Else a table the guest heard read back and left open as a draft,
+        when an order took its place and the guest dropped that order
+        (`state.table_left_by_drop`), goes to the team on its own card, on
+        the same terms as the order. Any card of the call names it already
+        (`_card`, `_callback_with_left_table`)."""
         offer, state.remedy_offer = state.remedy_offer, None
         if offer is not None:
             self._complaint_card(state, offer, SUMMARY_REMEDY_OPEN)
@@ -1774,6 +1788,29 @@ class ConversationLoop:
                 self._session.rollback()
                 args["reason"] = "not_understood"
                 result = self._dispatch(state, "create_callback", args)
+            apply_tool_result(state, "create_callback", result)
+        elif (
+            # A table the guest heard read back and the state no longer shows,
+            # still a draft: an order took its place and was dropped. The
+            # guest may believe it booked, and nobody sees it (rule 5). The
+            # card names it (`_card`); a declined order is on no card (#977).
+            # As the order: not `with_the_team`, and not when a card of the
+            # call has it already (every card names it).
+            not with_the_team
+            and state.stage not in ("callback", "transferred")
+            and state.table_left_by_drop is not None
+            and state.table_left_by_drop == state.table_heard
+            and self._left_table(state)
+            and (phone := state.slots.get("phone") or state.caller_phone)
+        ):
+            card, _ = self._card(
+                state, "out_of_scope", None, summary=SUMMARY_TABLE_UNANSWERED
+            )
+            result = self._dispatch(
+                state,
+                "create_callback",
+                {"phone": phone, "reason": "out_of_scope", "summary": card},
+            )
             apply_tool_result(state, "create_callback", result)
 
     def heard_over(
@@ -2219,6 +2256,25 @@ class ConversationLoop:
         if reservation is None or reservation.status != "draft":
             return None
         return self._table_text(state, reservation)
+
+    def _callback_with_left_table(
+        self, state: ConversationState, call: ToolCall
+    ) -> ToolCall:
+        """A callback the model writes names a heard table left open, as the
+        core's cards do (`_card`): its card ends the call's cards, and the
+        close of the call writes none for the table after it
+        (`offer_unanswered`), or the table is lost (rule 5). In front, since
+        what follows a card cuts its end (`_marked`)."""
+        summary = call.args.get("summary")
+        if (
+            call.name != "create_callback"
+            or not isinstance(summary, str)
+            or not (left := self._left_table(state))
+            or left in summary
+        ):
+            return call
+        card = f"{SUMMARY_OPEN_TABLE} {left}. {summary}"[:_SUMMARY_MAX]
+        return ToolCall(call.name, {**call.args, "summary": card})
 
     def _table_text(
         self, state: ConversationState, reservation: Reservation | None
