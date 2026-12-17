@@ -109,19 +109,15 @@ def open_window_at(
     return None
 
 
-def later_window(
+def later_windows(
     data: HoursData, now: datetime, service: str, zone: ZoneInfo
-) -> Window | None:
-    """The service's next window that opens later on now's local day (#1278):
-    "bis 14 Uhr, ab 17 Uhr wieder". Tomorrow's is no answer to "heute"."""
+) -> list[Window]:
+    """The service's windows that open later on now's local day (#1278): "bis
+    14 Uhr, dann wieder von 17 bis 22 Uhr". All of them, so that before lunch
+    the evening is not hidden behind it; tomorrow's are no answer to "heute"."""
     local = now.astimezone(zone)
     at = bound_clock(local)
-    # shortcut: only the next window; a day with three windows names its third
-    # once the second runs. Upgrade if a tenant has more than two a day.
-    return next(
-        (w for w in windows_for_day(data, local.date(), service, zone) if w[0] > at),
-        None,
-    )
+    return [w for w in windows_for_day(data, local.date(), service, zone) if w[0] > at]
 
 
 def next_opening(

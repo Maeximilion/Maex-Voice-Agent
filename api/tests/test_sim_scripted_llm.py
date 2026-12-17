@@ -716,25 +716,73 @@ def test_bis_wann_about_an_order_is_no_close_question(llm, sentence):
     assert not any(a.split("{}")[0] in said for a in CLOSE_ANSWERS.values())
 
 
+def _status_answer(llm, question, data):
+    state = dict(START)
+    llm.next_turn("", state, question)
+    return llm.next_turn("", state, tool_result("get_service_status", data=data)).say
+
+
+EVENING = ["2026-09-15T17:00+02:00", "2026-09-15T22:00+02:00"]
+
+
 def test_a_close_question_at_lunch_names_the_evening_window(llm):
     """#1278: "bis 14 Uhr" alone hid the evening; `reopens` of the asked
     service is named with it, another service's is not."""
-    state = dict(START)
-    llm.next_turn("", state, "Bis wann haben Sie heute offen?")
-    result = tool_result(
-        "get_service_status",
-        data={
+    said = _status_answer(
+        llm,
+        "Bis wann haben Sie heute offen?",
+        {
             "is_open": True,
             "closes": {"dinein": "2026-09-15T14:00+02:00"},
             "reopens": {
-                "dinein": ["2026-09-15T17:00+02:00", "2026-09-15T22:00+02:00"],
-                "pickup": ["2026-09-15T17:30+02:00", "2026-09-15T21:30+02:00"],
+                "dinein": [EVENING],
+                "pickup": [["2026-09-15T17:30+02:00", "2026-09-15T21:30+02:00"]],
             },
         },
     )
-    turn = llm.next_turn("", state, result)
-    assert "bis 14 Uhr" in turn.say and "von 17 Uhr bis 22 Uhr" in turn.say
-    assert "21:30" not in turn.say
+    assert "bis 14 Uhr" in said and "von 17 Uhr bis 22 Uhr" in said
+    assert "21:30" not in said
+
+
+def test_before_the_first_window_every_later_window_is_named(llm):
+    """Review of #1278: at 10:00 lunch alone hid the evening."""
+    lunch = ["2026-09-15T11:30+02:00", "2026-09-15T14:00+02:00"]
+    said = _status_answer(
+        llm,
+        "Bis wann haben Sie heute offen?",
+        {"is_open": False, "closes": {}, "reopens": {"dinein": [lunch, EVENING]}},
+    )
+    assert "von 11:30 Uhr bis 14 Uhr und von 17 Uhr bis 22 Uhr" in said
+
+
+def test_a_service_on_its_break_names_its_later_window(llm):
+    """Review of #1278: pickup paused between its windows while the tables
+    are open is not "heute nicht mehr"."""
+    said = _status_answer(
+        llm,
+        "Bis wann kann ich heute abholen?",
+        {
+            "is_open": True,
+            "closes": {"dinein": "2026-09-15T22:00+02:00"},
+            "reopens": {"pickup": [EVENING]},
+        },
+    )
+    assert SAY_CLOSED_NOW not in said and "wieder von 17 Uhr bis 22 Uhr" in said
+
+
+def test_tables_on_their_break_name_their_window_not_the_pickup_close(llm):
+    """Review of #1278: with no dine-in close now, the open question fell
+    back to pickup and never named the tables' evening."""
+    said = _status_answer(
+        llm,
+        "Bis wann haben Sie heute offen?",
+        {
+            "is_open": True,
+            "closes": {"pickup": "2026-09-15T21:30+02:00"},
+            "reopens": {"dinein": [EVENING]},
+        },
+    )
+    assert "von 17 Uhr bis 22 Uhr geöffnet" in said and "21:30" not in said
 
 
 def test_a_read_back_waits_for_its_yes_before_a_close_question(llm):

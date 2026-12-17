@@ -14,8 +14,9 @@ class ServiceStatus(BaseModel):
     is_open: bool
     # Each service's close while it takes guests now, else None (#1271).
     closes: dict[str, datetime | None]
-    # Each service's next window later today, opens and closes, else None (#1278).
-    reopens: dict[str, tuple[datetime, datetime] | None]
+    # Each service's windows later today as (opens, closes); empty when none or
+    # switched off (#1278).
+    reopens: dict[str, list[tuple[datetime, datetime]]]
     pickup_enabled: bool
     delivery_enabled: bool
     reservations_enabled: bool

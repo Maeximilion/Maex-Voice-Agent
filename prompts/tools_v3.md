@@ -8,9 +8,9 @@
 > trägt `call_id` und `tenant_id`, jede Antwort `{ ok, data, say }` bzw. `{ ok: false, error, say }`.
 
 ## get_service_status
-**Wann:** vor einer Bestellung, wenn `service` im Zustand fehlt, und erneut bei Fragen nach Zeiten.
+**Wann:** vor einer Bestellung, wenn `service` im Zustand fehlt, erneut bei Zeitfragen, nicht für Tische.
 **Eingabe:** keine.
-**Liefert:** offen, Wartezeit, Modus; je Service `closes` (`null`: zu oder aus, Uhrzeit nie raten) und `reopens` [ab, bis], das spätere Fenster heute. Bis wann offen: `dinein`, bei `null` `pickup`/`delivery`; bestellen: beide; abholen/liefern: dieses; stets samt `reopens`.
+**Liefert:** offen, Wartezeit, Modus; je Service `closes` (`null`: jetzt zu oder aus, Uhrzeit nie raten) und `reopens`, spätere Fenster heute je [ab, bis]. Bis wann offen: `dinein`, ohne Zeiten dort `pickup`/`delivery`; bestellen: beide; abholen/liefern: dieses; je samt `reopens`.
 
 ## check_slot
 **Wann:** bevor eine Reservierung angelegt wird, und erneut nach jedem neuen Terminwunsch.

@@ -11,7 +11,7 @@ from api.core.time import real_time, utcnow
 from api.domain.reservations.spoken import WEEKDAYS
 from api.domain.status.hours import (
     Window,
-    later_window,
+    later_windows,
     load_hours,
     next_opening,
     open_window_at,
@@ -73,11 +73,12 @@ def get_service_status(
         s: real_time(w[1]).astimezone(UTC) if w and switched_on.get(s, True) else None
         for s, w in windows.items()
     }
-    # The next window later today (#1278): a lunch close is not the day's.
+    # The windows later today (#1278): a lunch close is not the day's. A
+    # switched-off service names none, as it names no close.
     reopens = {
-        s: _in_utc(later_window(data, now, s, zone))
+        s: _in_utc(later_windows(data, now, s, zone))
         if switched_on.get(s, True)
-        else None
+        else []
         for s in SERVICES
     }
     pickup_open = windows[PICKUP] is not None
@@ -110,11 +111,14 @@ def get_service_status(
     )
 
 
-def _in_utc(window: Window | None) -> tuple[datetime, datetime] | None:
-    if window is None:
-        return None
-    opens, closes = window
-    return real_time(opens).astimezone(UTC), real_time(closes).astimezone(UTC)
+def _in_utc(windows: list[Window]) -> list[tuple[datetime, datetime]]:
+    """Real UTC bounds. A window the spring change skips whole (02:10 to 02:50)
+    opens and closes at the jump: it never opens, so it is left out."""
+    real = (
+        (real_time(opens).astimezone(UTC), real_time(closes).astimezone(UTC))
+        for opens, closes in windows
+    )
+    return [(opens, closes) for opens, closes in real if opens < closes]
 
 
 def _say_paused(

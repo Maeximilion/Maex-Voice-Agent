@@ -362,31 +362,37 @@ def _lunch_and_evening(session, tenant_id, services=("dinein", "pickup")):
     session.commit()
 
 
+LUNCH = (berlin(MONTAG, 11, 30).astimezone(UTC), berlin(MONTAG, 14).astimezone(UTC))
+EVENING = (berlin(MONTAG, 17).astimezone(UTC), berlin(MONTAG, 22).astimezone(UTC))
+
+
 def test_a_lunch_close_names_the_evening_window(session, tenant_id):
     """#1278: at 12:00 "Bis wann haben Sie heute offen?" heard only "bis 14
-    Uhr". `reopens` names each service's next window later that day."""
+    Uhr". `reopens` names each service's windows later that day."""
     _lunch_and_evening(session, tenant_id)
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 12))
-    evening = (berlin(MONTAG, 17).astimezone(UTC), berlin(MONTAG, 22).astimezone(UTC))
     assert status.closes["dinein"] == berlin(MONTAG, 14).astimezone(UTC)
-    assert status.reopens == {"dinein": evening, "pickup": evening, "delivery": None}
+    assert status.reopens == {"dinein": [EVENING], "pickup": [EVENING], "delivery": []}
 
     # Between the windows: closed, nothing closes, the evening still comes.
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 15))
-    assert status.is_open is False and status.reopens["dinein"] == evening
+    assert status.is_open is False and status.reopens["dinein"] == [EVENING]
+
+
+def test_before_the_first_window_every_window_of_the_day_is_named(session, tenant_id):
+    """Review of #1278: with only the next window, a guest at 10:00 heard
+    "von 11:30 bis 14 Uhr" and nothing of the evening."""
+    _lunch_and_evening(session, tenant_id)
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 10))
+    assert status.reopens["dinein"] == [LUNCH, EVENING]
 
 
 def test_the_last_window_of_the_day_names_no_later_one(session, tenant_id):
     """In the evening window nothing later today is left: tomorrow's lunch is
-    no answer to "heute". Before lunch the next window is lunch itself."""
+    no answer to "heute"."""
     _lunch_and_evening(session, tenant_id)
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 18))
-    assert status.reopens == {"dinein": None, "pickup": None, "delivery": None}
-    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 9))
-    assert status.reopens["dinein"] == (
-        berlin(MONTAG, 11, 30).astimezone(UTC),
-        berlin(MONTAG, 14).astimezone(UTC),
-    )
+    assert status.reopens == {"dinein": [], "pickup": [], "delivery": []}
 
 
 def test_a_switched_off_service_names_no_later_window(session, tenant_id):
@@ -395,5 +401,23 @@ def test_a_switched_off_service_names_no_later_window(session, tenant_id):
     session.get(ServiceConfig, tenant_id).pickup_enabled = False
     session.commit()
     status = get_service_status(session, tenant_id, now=berlin(MONTAG, 12))
-    assert status.reopens["pickup"] is None
-    assert status.reopens["dinein"] is not None
+    assert status.reopens["pickup"] == []
+    assert status.reopens["dinein"] == [EVENING]
+
+
+def test_a_window_the_spring_change_skips_whole_is_not_named(session, tenant_id):
+    """02:10 to 02:50 on 29.03.2026 never happens: both ends fall on the jump
+    to 03:00, and "von 3 bis 3 Uhr" is no window."""
+    spring = date(2026, 3, 29)
+    session.add(
+        SpecialDay(
+            tenant_id=tenant_id,
+            date=spring,
+            closed=False,
+            opens_at=time(2, 10),
+            closes_at=time(2, 50),
+        )
+    )
+    session.commit()
+    status = get_service_status(session, tenant_id, now=berlin(spring, 1))
+    assert status.reopens["dinein"] == []
