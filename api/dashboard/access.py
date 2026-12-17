@@ -67,6 +67,7 @@ from api.domain.access.hashing import (
 )
 from api.domain.access.sessions import (
     FAILURES_FORGOTTEN,
+    TOUCH_EVERY,
     WAIT_EVERY,
     count_failure,
     counted_address,
@@ -79,8 +80,6 @@ SESSION_MAX = timedelta(hours=12)
 STEP_UP_FRESH = timedelta(minutes=5)
 # Without TOTP an account keeps at least this many passkeys.
 PASSKEYS_WITHOUT_TOTP = 2
-# last_seen_at moves at most once a minute, not on every request.
-TOUCH_EVERY = timedelta(minutes=1)
 # A sign-in this recent with the same code makes a refused second post a
 # double tap, not a known password (#688).
 REPEAT_WINDOW = timedelta(minutes=2)
