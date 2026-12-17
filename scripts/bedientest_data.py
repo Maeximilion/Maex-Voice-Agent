@@ -20,38 +20,32 @@ from sqlalchemy.orm import Session
 
 from api.core.time import utcnow
 from api.db import SessionLocal
-from api.domain.callbacks.create import create_callback
-from api.domain.confirm import confirm, confirm_tablet
 from api.domain.menu.importer import (
     ALIASES_FILE,
     ALLERGENS_FILE,
     MENU_FILE,
     OPTIONS_FILE,
-    apply,
-    parse,
 )
-from api.domain.ordering import draft_order
-from api.domain.reservations.manual import create_tablet_reservation
 from api.models import (
-    Call,
-    Capacity,
-    MenuItem,
-    OpeningHours,
     Order,
     ServiceConfig,
     Tenant,
 )
-from api.models.tenants import SERVICES
-from api.schemas.callbacks import CreateCallbackRequest
-from api.schemas.confirm import ConfirmRequest
-from api.schemas.orders import DraftOrderRequest
 from api.schemas.reservations import TabletReservationRequest
+from scripts.fixture_rows import (
+    add_call,
+    confirmed_pickup,
+    confirmed_table,
+    import_menu,
+    on_slot,
+    open_callback,
+    open_every_day,
+)
 from scripts.seed import seed
 
 TENANT = "Bedientest"
 WAIT_PICKUP, WAIT_DELIVERY = 25, 50  # protocol section 0, "Reset before every tester"
 APPROVAL_ABOVE_CENTS = 100_000  # no invented order waits for approval
-SLOT_MINUTES = 30
 RESERVATION_AHEAD = timedelta(minutes=90)
 
 # Dish numbers the protocol refers to. 23 is on no card (task 6), 47 is the replacement
@@ -93,24 +87,10 @@ def _tenant_id(session: Session) -> uuid.UUID:
     return tenant.id
 
 
-def _item(session: Session, tenant_id: uuid.UUID, number: str) -> uuid.UUID:
-    return session.scalars(
-        select(MenuItem.id).where(
-            MenuItem.tenant_id == tenant_id, MenuItem.number == number
-        )
-    ).one()
-
-
 def _call(session: Session, tenant_id: uuid.UUID, now: datetime) -> uuid.UUID:
-    call = Call(
-        tenant_id=tenant_id,
-        external_session_id=uuid.uuid4().hex,
-        started_at=now,
-        delete_after=now.date() + timedelta(days=30),
-    )
-    session.add(call)
+    call_id = add_call(session, tenant_id, now, external_session_id=uuid.uuid4().hex)
     session.commit()
-    return call.id
+    return call_id
 
 
 def _order(
@@ -120,55 +100,16 @@ def _order(
     phone: str,
     lines: list[dict[str, Any]],
 ) -> tuple[uuid.UUID, str]:
-    """A confirmed pickup, made by the same two domain steps a call ends with."""
-    now = utcnow()
-    call_id = _call(session, tenant_id, now)
-    draft = draft_order(
-        session,
-        DraftOrderRequest.model_validate(
-            {
-                "call_id": call_id,
-                "tenant_id": tenant_id,
-                "idempotency_key": uuid.uuid4().hex,
-                "type": "pickup",
-                "customer": {"name": who, "phone": phone},
-                "items": [
-                    {
-                        "menu_item_id": _item(session, tenant_id, line["number"]),
-                        "quantity": line.get("quantity", 1),
-                        "options": line.get("options", []),
-                        "note": line.get("note"),
-                    }
-                    for line in lines
-                ],
-            }
-        ),
-    )
-    done = confirm(
-        session,
-        ConfirmRequest(
-            call_id=call_id,
-            tenant_id=tenant_id,
-            entity="order",
-            entity_id=draft.order_id,
-            idempotency_key=uuid.uuid4().hex,
-        ),
-    )
-    return draft.order_id, done.pickup_code or ""
+    call_id = _call(session, tenant_id, utcnow())
+    keys = (uuid.uuid4().hex, uuid.uuid4().hex)
+    return confirmed_pickup(session, tenant_id, call_id, who, phone, lines, keys)
 
 
 def _callback(session: Session, tenant_id: uuid.UUID, summary: str) -> uuid.UUID:
-    task = create_callback(
-        session,
-        CreateCallbackRequest(
-            call_id=_call(session, tenant_id, utcnow()),
-            tenant_id=tenant_id,
-            phone="+4972155501999",
-            reason="complaint",
-            summary=summary,
-        ),
+    call_id = _call(session, tenant_id, utcnow())
+    return open_callback(
+        session, tenant_id, call_id, "+4972155501999", "complaint", summary
     )
-    return task.callback_id
 
 
 def fill(session: Session, now: datetime | None = None) -> dict[str, Any]:
@@ -181,32 +122,7 @@ def fill(session: Session, now: datetime | None = None) -> dict[str, Any]:
 
     # Open every day around the clock, so the run never meets a closed hour (protocol
     # "Open day"); hours and capacity still come from the database, as in operation.
-    for model in (OpeningHours, Capacity):
-        session.query(model).filter(model.tenant_id == tenant_id).delete()
-    session.add_all(
-        [
-            OpeningHours(
-                tenant_id=tenant_id,
-                weekday=d,
-                opens_at=time(0, 0),
-                closes_at=time(23, 59),
-                service=s,
-            )
-            for d in range(7)
-            for s in SERVICES
-        ]
-        + [
-            Capacity(
-                tenant_id=tenant_id,
-                weekday=d,
-                slot_start=time(0, 0),
-                slot_end=time(23, 59),
-                max_guests=200,
-                slot_minutes=SLOT_MINUTES,
-            )
-            for d in range(7)
-        ]
-    )
+    open_every_day(session, tenant_id, time(0, 0), time(23, 59), max_guests=200)
     session.execute(
         update(ServiceConfig)
         .where(ServiceConfig.tenant_id == tenant_id)
@@ -225,10 +141,7 @@ def fill(session: Session, now: datetime | None = None) -> dict[str, Any]:
     )
     session.commit()
 
-    plan = parse(MENU)
-    if not plan.ok:
-        raise SystemExit(f"menu does not parse: {plan.errors}")
-    apply(session, tenant_id, plan)
+    import_menu(session, tenant_id, MENU)
 
     a = "+4972155501"
     _, b = _order(session, tenant_id, "Testgast B", a + "02", [{"number": "11"}])
@@ -266,15 +179,12 @@ def fill(session: Session, now: datetime | None = None) -> dict[str, Any]:
 
     zone = ZoneInfo("Europe/Berlin")
     now = now or utcnow()
-    at = now + RESERVATION_AHEAD
-    at = (at + timedelta(minutes=-at.minute % SLOT_MINUTES)).replace(
-        second=0, microsecond=0
-    )
+    at = on_slot(now + RESERVATION_AHEAD)
     if at.astimezone(zone).date() != now.astimezone(zone).date():
         raise SystemExit(
             "too late in the day: the reservation would not fall on today's board"
         )
-    draft = create_tablet_reservation(
+    confirmed_table(
         session,
         TabletReservationRequest(
             tenant_id=tenant_id,
@@ -285,7 +195,6 @@ def fill(session: Session, now: datetime | None = None) -> dict[str, Any]:
         ),
         now=now,
     )
-    confirm_tablet(session, tenant_id, draft.reservation_id, now=now)
 
     return {
         "pickup_codes": {"B": b, "C": c, "D": d, "red": red},
