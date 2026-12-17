@@ -3,7 +3,7 @@
 The script tells whether a Dependabot PR carries a current GO report of its dependency
 qualification (docs/21 "Dependency qualification", #1142); the merge gate runs it. Every
 test builds a bare origin whose `main` holds a pin file, and a PR ref `refs/pull/5/head`
-that bumps it; the stand-in gh answers `pr view` and the API calls from files and keeps
+that bumps it; the stand-in gh answers the GraphQL read of the PR and the REST calls from files and keeps
 what `--post` sends. Needs bash, git and jq; under `make test` (api container) the tests
 are skipped, in CI a missing tool is a failure.
 """
@@ -22,7 +22,9 @@ from api.tests.test_scripts_backup import BASH
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "dependency_check.sh"
 FAKE_GH = r"""#!/bin/sh
 echo "$*" >> "$FAKE/asked"
-[ "$1" = pr ] && exec cat "$FAKE/pr.json"
+# gh 2.45 (Ubuntu 24.04) has no closingIssuesReferences in `pr view --json`.
+[ "$1" = pr ] && { echo 'Unknown JSON field: "closingIssuesReferences"' >&2; exit 1; }
+[ "$2" = graphql ] && exec cat "$FAKE/pr.json"
 method=GET path= body=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -117,7 +119,7 @@ def dep(tmp_path):
         body = {
             "url": f"{origin.as_posix()}/pull/5",
             "headRefOid": current["head"],
-            "closingIssuesReferences": [{"number": c} for c in closes],
+            "closingIssuesReferences": {"nodes": [{"number": c} for c in closes]},
         }
         (fake / "pr.json").write_text(json.dumps(body), encoding="utf-8")
 

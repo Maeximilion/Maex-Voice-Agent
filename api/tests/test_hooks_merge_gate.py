@@ -72,13 +72,13 @@ def gate(tmp_path):
     fake.mkdir()
     gh = tmp_path / "bin" / "gh"
     gh.parent.mkdir()
-    # `pr view` only for scripts/dependency_check.sh; the gate itself reads REST. Page
+    # GraphQL only for scripts/dependency_check.sh; the gate itself reads REST. Page
     # n > 1 of a listing comes from `<name>.<n>.json`. The timeline answers with the
     # comments, which hold no cross-reference.
     gh.write_text(
         """#!/bin/sh
 echo "$*" >> "$FAKE/asked"
-[ "$1" = pr ] && exec cat "$FAKE/view.json"
+[ "$2" = graphql ] && exec cat "$FAKE/view.json"
 for a; do case $a in repos/*) path=$a ;; esac; done
 case $path in
   */check-runs*) f=check-runs ;;
