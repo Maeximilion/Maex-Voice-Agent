@@ -36,9 +36,9 @@ def same_origin(request: Request) -> bool:
 def client_address(request: Request, trust_proxy: bool) -> str:
     """The client a sign-in counts failures for and the audit names. With
     `trust_proxy` (outside dev and test, where only Caddy reaches either app)
-    Caddy sets X-Forwarded-For itself, so its last entry is the client it saw. Kept as sent; the counters
-    and the passkey cap take an IPv6 client by its /64 themselves
-    (`counted_address`, #888 S11, review of #946)."""
+    Caddy sets X-Forwarded-For itself, so its last entry is the client it saw.
+    Kept as sent; the counters and the passkey cap take an IPv6 client by its
+    /64 themselves (`counted_address`, #888 S11, review of #946)."""
     forwarded = request.headers.get("x-forwarded-for", "")
     if forwarded and trust_proxy:
         return forwarded.rsplit(",", 1)[-1].strip()
