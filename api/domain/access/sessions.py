@@ -53,7 +53,8 @@ DEVICE_CHARS = 120
 TOKEN_BYTES = 32
 NO_TEAM_PIN = "Noch keine Team-PIN. Der Betreiber setzt sie."
 # A device cookie nobody signed in with for this long is forgotten (the most a
-# browser keeps a cookie).
+# browser keeps a cookie). Also the max age of the tablet's session and device
+# cookies and of the dashboard's device cookie.
 DEVICE_DAYS = 400
 
 

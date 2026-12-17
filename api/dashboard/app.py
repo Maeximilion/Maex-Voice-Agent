@@ -67,6 +67,7 @@ from api.core.logging import (
     log,
     request_context_middleware,
 )
+from api.core.origin import client_address as _client_address
 from api.core.origin import same_origin
 from api.core.tokens import LOCAL_ENVS
 from api.dashboard import (
@@ -83,6 +84,7 @@ from api.dashboard.config import settings
 from api.dashboard.db import engine, get_db
 from api.dashboard.models import MenuIntake
 from api.dashboard.text import say, t, text
+from api.domain.access.sessions import DEVICE_DAYS
 
 configure_logging(settings.log_level)
 logger = get_logger("api.dashboard.app")
@@ -98,7 +100,6 @@ STEP_UP = "/step-up"
 FOR_FACTORS = "for_factors"
 FACTORS = "/factors"
 WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-DEVICE_DAYS = 400
 # What the factors page says after a change, by the word in its address: never
 # text from the request.
 NOTES = {
@@ -415,14 +416,9 @@ async def _display_language(
 
 
 def client_address(request: Request) -> str:
-    """Caddy sets X-Forwarded-For itself; its last entry is the client it saw.
-    Trusted only outside dev and test, where only Caddy gets in. Kept as sent
-    for the audit and the double tap; the counters and the passkey cap take an
-    IPv6 client by its /64 themselves (`counted_address`, #888 S11)."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded and secure():
-        return forwarded.rsplit(",", 1)[-1].strip()
-    return request.client.host if request.client else ""
+    """The client the audit, the double tap and the counters read
+    (`core/origin.py`): the proxy's word counts outside dev and test only."""
+    return _client_address(request, secure())
 
 
 async def _form(request: Request) -> dict[str, str]:
