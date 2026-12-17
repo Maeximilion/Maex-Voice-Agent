@@ -219,7 +219,7 @@ Die Suite ist unvollständig, solange einer dieser Fälle fehlt. Die Spalte Tag 
 | Caller who takes the agent for a person (asks its name, "junge Frau") → the truthful sentence again (docs/09 L1, #638) | `fuer_mensch_gehalten` |
 | Starkes Rauschen → Verständnis-Leiter statt Raten | `rauschen` |
 | Bestellung während der Schließzeit | `schliesszeit` |
-| Question until when open → the close of the service asked for, eating in or pickup (#1271) | `schliesszeit_frage` |
+| Question until when open → the close of the service asked for, eating in or pickup (#1271), and its windows later that day, at lunch and before the first window, never another service's (#1278) | `schliesszeit_frage` |
 | Doppelter `confirm` → nur ein Vorgang (Idempotenz) | `doppeltes_confirm` |
 | Consent to a recording: yes, no, unclear, withdrawal in the middle of the call (docs/09 L2, T-11.3) | `aufnahme` |
 
