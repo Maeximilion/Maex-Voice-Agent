@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.7
+> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.8
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 17.12.2026 | **A test compares every CHECK constraint and server default of the migrated schema with the models (Orchestrator round 3 item 6, part of #1266 left-open item 16).** `api/tests/test_schema_matches_models.py` renders both sides in Postgres: the run's template database migrated to head, and a scratch database built with `Base.metadata.create_all`; both are reflected the same way and compared by name and normalised text. All 98 CHECK constraints and 158 server defaults match today, so no migration 051 and an empty allowlist; a planted default and a planted CHECK were both reported. `test_migration_002` keeps comparing tables, columns and types. |
 | 16.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes), with Dependabot #1307.** Finished or decided and older than 14 days: D40 (moved to `docs/HISTORY.md` "What's Next and Open Decisions (archive, finished rows, 16.12.2026)") and the three changelog lines of 30.11. and 01.12.2026 ("STATUS upkeep (archive, changelog entries 30.11. and 01.12.2026, 16.12.2026)"). Every other row is open, active or younger; the file stays above 60000 bytes because the rows are current. |
 | 16.12.2026 | **`scripts/dependency_check.sh` works with the gh of Ubuntu 24.04 (2.45).** It read the PR with `gh pr view --json closingIssuesReferences`, a field gh 2.45 does not know, so the gate refused every Dependabot PR from a WSL session (found on #1307; Windows has gh 2.101). It now reads URL, head and closing issues with one GraphQL call through `gh api`; the tests' stand-in gh refuses `pr view` the way 2.45 does. |
 | 15.12.2026 | **The core speaks a table tool's result itself: one model request per tool turn (#1104, second lever of the G1 latency budget).** After `create_reservation` the core reads the draft out, after a free `check_slot` it says the checked table and asks for the name or number, and after a closed time it says the domain's question, so the model is not asked a second time (`agent/loop.py` `_said_by_the_core`; it stays out of calls with an order, a dish, an allergy, a failed detail or a name in the sentence). Workbench, 26 cases x3: setup A from 3.02 to **2.28 s p50** first audio (18 to 20 of 26, false escalations 6 to 3 of 78), B from 2.63 to 2.49 s (10 to 12 of 26). **D42's p50 1.5 s is not met**: the median turn still writes a 75-token tool call at 12.6 ms a token. A third lever, null fields left out of the answer, saved 0.3 s but gave 6 answers outside the contract on A and was taken back. B still drafts a turn late (its own closing question). Figures and what would reach 1.5 s: docs/18 "One model request per tool turn". |
@@ -175,6 +176,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.8 · 17.12.2026:** A test compares every CHECK constraint and server default of the migrated schema with the models (#1266 item 16); all match, no migration
 - **v3.8.7 · 17.12.2026:** Bump fastapi 0.168.0, piper-tts 1.9.1, pytest-xdist 3.9.0 and ruff 0.17.7 (Dependabot #1307); STATUS upkeep: D40 and three changelog lines of 30.11. and 01.12.2026 moved to HISTORY
 - **v3.8.6 · 17.12.2026:** scripts/dependency_check.sh reads the PR with GraphQL, so Dependabot PRs pass the gate from WSL (gh 2.45)
 - **v3.8.5 · 17.12.2026:** STATUS upkeep: one decided row (D40) moved to HISTORY; no Done row older than 14 days
