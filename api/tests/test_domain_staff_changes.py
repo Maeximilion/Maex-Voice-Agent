@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from api.config import settings
 from api.core.errors import Conflict, InvalidInput
+from api.core.time import business_day
 from api.domain.callbacks import transfer_to_team
 from api.domain.calls.routing import call_routing
 from api.domain.reservations.spoken import WEEKDAYS
@@ -22,6 +23,7 @@ from api.domain.status import staff_changes as staff
 from api.domain.status.hours import load_hours, windows_for_day
 from api.domain.status.staff_changes import DayHours
 from api.events.types import DAY_HOURS_CHANGED, TEAM_PHONE_CHANGED
+from api.gui import sse
 from api.models import (
     AuditLog,
     Call,
@@ -309,12 +311,16 @@ def test_open_cards_by_date_from_today_on(session, tenant_id):
         SATURDAY,
         MONDAY,
     ]
-    token = staff.cards_change_token(session, tenant_id, TUESDAY)
+    token = staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin")
     later = staff.open_cards(session, tenant_id, SATURDAY + timedelta(days=1))
     assert [c.day for c in later] == [MONDAY]
-    assert staff.cards_change_token(session, tenant_id, TUESDAY) == token
+    assert (
+        staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin") == token
+    )
     staff.decide(session, tenant_id, later[0].id, keep=True, now=NOW)
-    assert staff.cards_change_token(session, tenant_id, TUESDAY) != token
+    assert (
+        staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin") != token
+    )
 
 
 def test_asking_for_what_holds_withdraws_a_waiting_request(session, tenant_id):
@@ -858,11 +864,50 @@ def test_a_weekly_window_past_the_cutoff_keeps_its_late_table(session, tenant_id
 def test_the_check_token_follows_the_tables_behind_a_card(session, tenant_id):
     staff.change_day_hours(session, tenant_id, SATURDAY, DayHours(closed=True), NOW)
     _table(session, tenant_id, SATURDAY, time(19), "Bauer")
-    token = staff.cards_change_token(session, tenant_id, TUESDAY)
+    token = staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin")
     row = session.scalar(select(Reservation).where(Reservation.guest_name == "Bauer"))
     row.status = "cancelled"
     session.commit()
-    assert staff.cards_change_token(session, tenant_id, TUESDAY) != token
+    assert (
+        staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin") != token
+    )
+
+
+def test_the_check_token_counts_the_tables_from_the_tenants_own_day(session, tenant_id):
+    """The tablet stream reads the tables of the tenant's business day, not
+    Berlin's (#1266): a Tokyo morning table lies before Berlin's 05:00, so a
+    Berlin bound never saw it change. A table of the evening before still
+    leaves the token alone."""
+    tokyo = "Asia/Tokyo"
+    today = business_day(tz_name=tokyo)
+    for name, day, at in (
+        ("Morning", today, time(6)),
+        ("Evening before", today - timedelta(days=1), time(22)),
+    ):
+        session.add(
+            Reservation(
+                tenant_id=tenant_id,
+                source="tablet",
+                status="confirmed",
+                guest_name=name,
+                phone=PHONE,
+                party_size=2,
+                reserved_for=datetime.combine(day, at, tzinfo=ZoneInfo(tokyo)),
+                idempotency_key=str(uuid.uuid4()),
+            )
+        )
+    session.commit()
+    token = sse._checks_token(session, tenant_id, tokyo)
+
+    def cancel(name: str) -> None:
+        row = session.scalar(select(Reservation).where(Reservation.guest_name == name))
+        row.status = "cancelled"
+        session.commit()
+
+    cancel("Evening before")
+    assert sse._checks_token(session, tenant_id, tokyo) == token
+    cancel("Morning")
+    assert sse._checks_token(session, tenant_id, tokyo) != token
 
 
 def test_a_special_window_past_the_cutoff_keeps_its_late_table(session, tenant_id):
@@ -1358,18 +1403,21 @@ def test_the_check_token_follows_the_hours_behind_a_card(session, tenant_id):
     """The guests to call on a card hang on the hours too (#819): a change of
     the weekly hours or of another date's hours refreshes the card."""
     staff.change_day_hours(session, tenant_id, SATURDAY, DayHours(closed=True), NOW)
-    token = staff.cards_change_token(session, tenant_id, TUESDAY)
+    token = staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin")
     sunday = SATURDAY.weekday() + 1
     shown = weekly.token(weekly.week(session, tenant_id)[sunday])
     lunch = weekly.Span(time(11, 30), time(14))
     assert weekly.set_weekday(
         session, tenant_id, sunday, {"pickup": [lunch]}, shown, now=NOW
     )
-    changed = staff.cards_change_token(session, tenant_id, TUESDAY)
+    changed = staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin")
     assert changed != token
     later = SATURDAY + timedelta(days=7)
     staff.set_day_hours(session, tenant_id, later, DayHours(closed=True), NOW)
-    assert staff.cards_change_token(session, tenant_id, TUESDAY) != changed
+    assert (
+        staff.cards_change_token(session, tenant_id, TUESDAY, "Europe/Berlin")
+        != changed
+    )
 
 
 def test_a_tablet_undoing_the_card_a_new_standard_kept_is_refused(session, tenant_id):

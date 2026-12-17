@@ -60,7 +60,6 @@ from sqlalchemy.orm import Session
 from api.config import LOCAL_ENVS, TOKEN_MIN_LENGTH, settings, valid_production_token
 from api.core.logging import error_text, get_logger, log
 from api.core.time import business_day, business_day_bounds_utc, to_local
-from api.domain.calls.figures import ORDERS_TAKEN
 from api.domain.status import bridge, overview
 from api.events.types import KITCHEN
 from api.jobs.retention import STEP_FAILED
@@ -74,6 +73,7 @@ from api.models import (
     Reservation,
     Tenant,
 )
+from api.models.orders import ORDER_STANDS
 
 logger = get_logger("api.jobs.monitor")
 
@@ -525,7 +525,7 @@ def _day_report(session: Session, tenant: Tenant, day: date) -> Alarm:
         .select_from(Order)
         .where(
             Order.tenant_id == tenant.id,
-            Order.status.in_(ORDERS_TAKEN),
+            Order.status.in_(ORDER_STANDS),
             Order.created_at >= start,
             Order.created_at < end,
         )

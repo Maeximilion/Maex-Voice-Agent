@@ -22,8 +22,8 @@ from api.core.time import business_day_bounds_utc
 from api.domain.ordering.board import CLOCK_MARGIN
 from api.domain.ordering.labels import ACTION_CORRECTED
 from api.models import AuditLog, Call, Order, Tenant
+from api.models.orders import ORDER_STANDS
 
-ORDERS_TAKEN = ("confirmed", "approved", "handed_over")
 HANDED_OVER = ("transferred", "callback")
 MISSED = ("abandoned", "error")
 
@@ -93,7 +93,7 @@ def span_figures(
     ).one()
     taken = (
         Order.tenant_id == tenant.id,
-        Order.status.in_(ORDERS_TAKEN),
+        Order.status.in_(ORDER_STANDS),
         Order.created_at >= start,
         Order.created_at < end,
     )

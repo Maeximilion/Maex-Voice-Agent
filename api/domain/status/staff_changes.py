@@ -701,10 +701,13 @@ def bookings_outside_hours(
     ]
 
 
-def cards_change_token(session: Session, tenant_id: uuid.UUID, today: date) -> str:
+def cards_change_token(
+    session: Session, tenant_id: uuid.UUID, today: date, tz_name: str
+) -> str:
     """A fingerprint of the open cards and the tables listed below them for
     the event stream (gui/sse.py), hashed in the database: no card rows with
-    their JSONB per tablet tick."""
+    their JSONB per tablet tick. `today` is the business day in the tenant's
+    zone `tz_name`, which also bounds the tables."""
     each = func.concat(
         cast(StaffChange.id, Text), ":", cast(StaffChange.updated_at, Text)
     )
@@ -730,7 +733,7 @@ def cards_change_token(session: Session, tenant_id: uuid.UUID, today: date) -> s
             Reservation.tenant_id == tenant_id,
             Reservation.status == "confirmed",
             Reservation.deleted_at.is_(None),
-            Reservation.reserved_for >= business_day_bounds_utc(today)[0],
+            Reservation.reserved_for >= business_day_bounds_utc(today, tz_name)[0],
         )
     ).one()
     weekly = func.concat(

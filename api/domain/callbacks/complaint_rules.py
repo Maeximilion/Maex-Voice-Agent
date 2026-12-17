@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from api.models import AuditLog, Callback, ComplaintRule, Order
+from api.models.orders import ORDER_STANDS
 
 ACTION_REMEDY_BOOKED = "complaint.remedy_booked"
 # A rule offered for an order, whatever the answer: an order gets one offer,
@@ -24,8 +25,6 @@ ACTION_REMEDY_OFFERED = "complaint.remedy_offered"
 # order (#888 S8, a default awaiting Maxi's decision). Longer is kinder to a guest
 # who calls the next evening, shorter gives a stranger less to name.
 REMEDY_ORDER_WINDOW = timedelta(hours=24)
-# What the guest's yes made of an order and nobody took back (`create._ORDER_STANDS`).
-_ORDER_STANDS = ("confirmed", "approved", "handed_over")
 _WORD = re.compile(r"\w+")
 # A sentence that rules something out or only supposes it does not say what the
 # phrase says ("nicht kalt", "wenn es kalt ist"). Read outside the phrase, so a
@@ -89,7 +88,7 @@ def remedy_order(
             Order.tenant_id == tenant_id,
             Order.phone == phone,
             Order.booked_on_own_line.is_(True),
-            Order.status.in_(_ORDER_STANDS),
+            Order.status.in_(ORDER_STANDS),
             Order.deleted_at.is_(None),
             Order.created_at >= now - REMEDY_ORDER_WINDOW,
             Order.created_at <= now,

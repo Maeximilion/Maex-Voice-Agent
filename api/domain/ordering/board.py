@@ -46,7 +46,7 @@ from sqlalchemy.orm import Session
 from api.core.errors import Conflict, NotFound
 from api.core.time import business_day, business_day_bounds_utc, utcnow
 from api.domain.customers.lookup import line_of
-from api.domain.ordering.confirm import ACTION_CONFIRMED, ALREADY_CONFIRMED
+from api.domain.ordering.confirm import ACTION_CONFIRMED
 from api.domain.ordering.correction import STALE, order_version
 from api.domain.ordering.handover import withdraw_tickets
 from api.domain.ordering.labels import (
@@ -62,6 +62,7 @@ from api.domain.ordering.ticket import (
 )
 from api.domain.status.config import ACTOR_TABLET
 from api.models import Address, AuditLog, Customer, Order, OrderItem, ServiceConfig
+from api.models.orders import ORDER_STANDS
 
 CONFIRMED = "confirmed"
 APPROVED = "approved"
@@ -159,9 +160,7 @@ def _filters(tenant_id: uuid.UUID) -> tuple[ColumnElement[bool], ...]:
 
 def _unmarked() -> ColumnElement[bool]:
     """An order the guest said yes to that nobody has marked as typed in."""
-    return and_(
-        Order.status.in_(ALREADY_CONFIRMED), Order.register_entered_at.is_(None)
-    )
+    return and_(Order.status.in_(ORDER_STANDS), Order.register_entered_at.is_(None))
 
 
 def list_new(
@@ -541,7 +540,7 @@ def cancel_order(
     if order.status == CANCELLED:
         session.commit()
         return order
-    if order.status not in ALREADY_CONFIRMED:
+    if order.status not in ORDER_STANDS:
         raise Conflict(f"Bestellung {order.id} ist {order.status}", say=STALE)
     current = version_of(session, order)
     if current != seen_version:
