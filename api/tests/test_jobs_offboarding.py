@@ -210,6 +210,16 @@ def alpha(session, tmp_path) -> uuid.UUID:
     return tenant_id
 
 
+def test_a_card_number_of_thousands_of_leading_zeros_sorts_without_a_crash():
+    """The import keeps a number's spelling and allows leading zeros; `int`
+    refuses a run of more than 4300 digits, zeros counted."""
+    zeros = "0" * 4400 + "1"
+
+    ordered = sorted(["107", "s12", zeros, "23", "7"], key=offboarding._natural)
+
+    assert ordered == [zeros, "7", "23", "107", "s12"]
+
+
 def test_the_menu_goes_back_through_the_import_as_it_came_out(
     session, alpha, tmp_path, capsys
 ):

@@ -75,7 +75,13 @@ _COLUMNS = {
 }
 # "6,90", "6,9", "6" - digits and comma only (docs/14). A dot as decimal or
 # thousands separator would be ambiguous and is rejected instead of guessed.
-_EUR = re.compile(r"^(-?)(\d+)(?:,(\d{1,2}))?$")
+# At most seven euro digits (9.999.999,99 EUR): the cents fit the Integer
+# column, and `int` never meets the thousands of digits it refuses. ASCII
+# digits only: `\d` would take a Bengali four that looks like an 8.
+_EUR = re.compile(r"^(-?)([0-9]{1,7})(?:,([0-9]{1,2}))?$")
+MAX_EUR = "9999999,99"
+# How much of an unreadable value a message repeats.
+ECHO = 20
 # Card numbers search_menu resolves unambiguously: at most three digits not
 # counting leading zeros (numberwords.MAX_VALUE = 999), optionally one letter
 # a to g after them (numberwords.CARD_SUFFIXES) and a prefix of one or two
@@ -302,10 +308,24 @@ def _bool(value: str, default: bool | None = None) -> bool | None:
     return {"ja": True, "nein": False}.get(value)
 
 
+def _echo(value: str) -> str:
+    return value if len(value) <= ECHO else f"{value[:ECHO]}…"
+
+
 def _rows(plan: Plan, name: str, text: str | None) -> list[tuple[int, dict[str, str]]]:
     """Zeilen mit ihrer Zeilennummer in der Datei (Kopfzeile = 1)."""
     if text is None:
         return []
+    try:
+        return _read_rows(plan, name, text)
+    except csv.Error as bad:
+        # A field over csv.field_size_limit() (131072 characters) is no
+        # ValueError: unnamed, it would end the import as an HTTP 500.
+        plan.errors.append(f"{name}: not readable as CSV ({bad})")
+        return []
+
+
+def _read_rows(plan: Plan, name: str, text: str) -> list[tuple[int, dict[str, str]]]:
     # Excel likes to save UTF-8 with a BOM; without lstrip the first column
     # would be called "BOM character + number" and would seem to be missing.
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=";")
@@ -396,7 +416,8 @@ def parse(files: Mapping[str, str | None]) -> Plan:
             problems.append("Kategorie fehlt")
         if price is None or price < 0:
             problems.append(
-                f"Preis „{row['price_eur']}“ nicht lesbar (nur Ziffern und Komma)"
+                f"Preis „{_echo(row['price_eur'])}“ nicht lesbar (nur Ziffern "
+                f"und Komma, at most {MAX_EUR})"
             )
         if active is None:
             problems.append(f"active „{row['active']}“ ist weder ja noch nein")
@@ -455,7 +476,10 @@ def _parse_options(plan: Plan, text: str | None, known: Mapping[str, str]) -> No
         if not row["group_name"] or not row["option_name"]:
             problems.append("Gruppe oder Option fehlt")
         if delta is None:
-            problems.append(f"Preisdifferenz „{row['price_delta_eur']}“ nicht lesbar")
+            problems.append(
+                f"Preisdifferenz „{_echo(row['price_delta_eur'])}“ nicht lesbar "
+                f"(at most {MAX_EUR})"
+            )
         if is_default is None or required is None:
             problems.append("is_default und required nur ja oder nein")
         key = (number, option_key(row["group_name"]), option_key(row["option_name"]))

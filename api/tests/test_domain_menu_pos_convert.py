@@ -171,6 +171,16 @@ def test_gesperrt_platzhalter_und_getraenke_fallen_raus():
     assert result.errors == []
 
 
+@pytest.mark.parametrize("vk1", ["10000000.00", "9" * 4301])
+def test_a_register_price_above_seven_euro_digits_is_an_error_line(vk1):
+    """parse_eur's bound (9.999.999,99 EUR, the Integer column) holds for
+    register prices too: an error line, no crash and no silent dish."""
+    result = run([artikel("30", "Ente", vk1=vk1), artikel("31", "Huhn")])
+
+    assert [i["number"] for i in result.menu] == ["31"]
+    assert any("30" in e and "VK1_PREIS" in e for e in result.errors)
+
+
 def test_vk2_abweichend_ist_fehler_kein_stiller_import():
     row = artikel("30", "Ente", vk1="15.50")
     row["VK2_PREIS"] = "14.50"

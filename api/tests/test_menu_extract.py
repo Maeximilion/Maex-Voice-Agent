@@ -152,10 +152,35 @@ def test_pages_become_the_csv_set_the_review_loads(tmp_path):
         ("9.5", "9,5"),
         (9.5, "9,5"),
         (None, None),
+        ("9999999,99", "9999999,99"),
+        ("10000000", None),
+        ("12345678.90", None),
+        ("9" * 4301, None),
     ],
 )
 def test_only_a_price_in_the_docs14_form_is_kept(raw, kept):
     assert menu_extract.price(raw) == kept
+
+
+def test_a_price_of_thousands_of_digits_as_a_json_number_is_an_unreadable_row(
+    tmp_path,
+):
+    """json.loads refuses a number of more than 4300 digits; read as text it
+    is no price, the row is marked, and the run goes on."""
+    answer = '{"rows": [{"number": "47", "name": "Curry", "price": %s}]}' % ("9" * 4301)
+    out = tmp_path / "out"
+
+    menu_extract.extract(
+        _pages(tmp_path, 1),
+        out,
+        base_url="http://model/v1",
+        model="qwen",
+        client=_model([answer], []),
+    )
+
+    row = _lines(out, "menu_items.csv")[1].split(";")
+    assert row[:4] == ["47", "Curry", "", ""]
+    assert row[-1] == "ja"
 
 
 def test_a_page_that_is_no_image_or_an_answer_that_is_no_json_stops_the_run(tmp_path):
@@ -418,6 +443,12 @@ def test_a_required_size_group_without_default_fails_the_one_default_rule(tmp_pa
         ({"price_delta": "+2.00"}, "11,50", "2,00"),
         ({"price_delta": "etwa 1"}, "11,50", "etwa 1"),
         ({}, "11,50", ""),
+        # More than seven euro digits is no price (int() refuses 4301 digits,
+        # and the cents would not fit the Integer column): kept as printed.
+        ({"price": "9" * 4301}, "11,50", "9" * 200),
+        ({"price": "14,90"}, "9" * 4301, ""),
+        ({"price": "99999999"}, "11,50", "99999999"),
+        ({"price_delta": "9" * 4301}, "11,50", "9" * 200),
     ],
 )
 def test_a_choice_price_becomes_its_surcharge_in_cents(tmp_path, option, dish, delta):

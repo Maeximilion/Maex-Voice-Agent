@@ -14,7 +14,7 @@
 | number | Text | `23` | Pflicht, eindeutig. Text, weil „23a" vorkommen kann. **Zahl bis 999 (führende Nullen erlaubt), optional ein Buchstabe a bis g dahinter und ein Präfix aus ein oder zwei Buchstaben davor**: `23`, `23a`, `25g`, `007`, `s12`, `sm1` (T-4.12, Nummern der Kasse). Buchstaben werden klein gespeichert, `23A` und `23a` sind dieselbe Nummer. The agent says a prefix in capitals and the rest as stored (`S12`, `SM1`, `35b`, `25g`; `numberwords.spoken_card`, #987). Dubletten gelten nach der Form, in der die Suche vergleicht (`canonical_card`): `7` und `07` sind eine Nummer, ebenso `S7` und `S07`; `12` und `S12` sind zwei. Alles andere (`23h`, `35AE`, `ABC1`, `12-3`) und Präfixe, die die Suche schon als Menge, Marker oder gesprochenes Wort liest (`x12`, `st1`, `nr5`, `no5`, `hm1`, `ja1`, `es1`, `so1`, `um1`, `zu1`, `da1`, `du1`, `er1`, `ob1`), lehnt der Import ab - die Suche könnte es nicht eindeutig auflösen und fände sonst still ein anderes Gericht. Welche Präfixe die Suche versteht, steht nicht im Code, sondern folgt aus den Nummern der Karte (`S` gilt, sobald ein aktives Gericht `S…` heißt). |
 | name | Text | `Frühlingsrollen (4 Stück)` | Pflicht |
 | category | Text | `Vorspeisen` | Pflicht, freie Gruppierung |
-| price_eur | Dezimal | `6,90` | Pflicht, wird zu `690` Cent. Nur Ziffern und Komma. |
+| price_eur | Dezimal | `6,90` | Pflicht, wird zu `690` Cent. Nur Ziffern und Komma. At most seven euro digits (`9999999,99`). |
 | description | Text | `mit Gemüsefüllung, dazu süßsaure Sauce` | optional |
 | active | `ja`/`nein` | `ja` | Default `ja` |
 | pos_code | Text | `35B` | optional, Spalte darf fehlen (T-4.11). Artikelnummer genau wie in der Kasse, für Eingabezettel und Kassenübergabe; doppelt ist ein Fehler. Fehlt die Spalte, bleibt der gespeicherte Wert |
@@ -25,7 +25,7 @@
 | number | `47` | muss in `menu_items.csv` existieren |
 | group_name | `Fleisch` | |
 | option_name | `Huhn` | |
-| price_delta_eur | `0,00` / `2,50` / `-1,00` | negativ erlaubt |
+| price_delta_eur | `0,00` / `2,50` / `-1,00` | negativ erlaubt; at most seven euro digits, as `price_eur` |
 | is_default | `ja`/`nein` | genau ein Default je Pflichtgruppe |
 | required | `ja`/`nein` | gilt für die ganze Gruppe, muss je Gruppe gleich sein |
 | price_reason | `Nudeln brauchen eine zweite Station in der Küche` | optional, Spalte darf fehlen. Warum die Option mehr kostet: der Agent nennt nur diesen Satz, wenn der Gast fragt, nie eine eigene Begründung. Leer heißt, der Preis steht so in der Karte (T-4.10) |
@@ -53,7 +53,7 @@ Delivery zones (T-6.9): `python -m scripts.seed_zones imports/zones.csv --dry-ru
 |---|---|---|
 | `name` | Zone 1 | the key: a second run updates the zone of that name |
 | `postal_codes` | 76530, 76532 | five digits, split by comma or space |
-| `fee` | 2,50 | euros; an empty cell is an error, free delivery is `0,00` |
+| `fee` | 2,50 | euros; an empty cell is an error, free delivery is `0,00`; at most seven euro digits (`9999999,99`) |
 | `min_order` | 20,00 | euros, same rule |
 | `eta_minutes` | 50 | whole minutes |
 
