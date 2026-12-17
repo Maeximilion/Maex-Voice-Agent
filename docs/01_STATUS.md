@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.8
+> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.9
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 17.12.2026 | **get_service_status names each service's later window of the day (#1278, Orchestrator round 3 reserve).** With lunch 11:30 to 14:00 and evening 17:00 to 22:00, a guest asking at 12:00 "Bis wann haben Sie heute offen?" heard only "bis 14 Uhr". The status now carries `reopens` next to `closes`: per service the next window that opens later on the same local day, as opens and closes, `null` when there is none or the team switched the service off (`api/domain/status/hours.py` `later_window`). `prompts/tools_v3.md` says to name it with every close answer; to stay inside `CORE_TOKEN_BUDGET` (unchanged at 2650, now about 2643) the get_service_status section dropped its reservation note, which `system_v3.md` already says ("Reservierung, ohne `get_service_status`"). The scripted model mirrors the rule; eval `auskunft_0004` asks at lunch. Claude's choice, awaiting Maxi (#1311): only the next window, named with every close answer. |
 | 17.12.2026 | **One client address helper for the tablet and the dashboard (part of #1266, left-open item 17; Orchestrator round 3 item 5).** `api/core/origin.py` `client_address(request, trust_proxy)` replaces the two copies in `api/gui/session.py` and `api/dashboard/app.py`; each app's one-line wrapper passes its own `secure()`, so a change to the proxy rule reaches both. `TOUCH_EVERY` and the 400-day cookie constant (`DEVICE_DAYS`) now exist once, in `api/domain/access/sessions.py`. Behaviour unchanged: the auth tests stayed as they were. |
 | 16.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes), with Dependabot #1307.** Finished or decided and older than 14 days: D40 (moved to `docs/HISTORY.md` "What's Next and Open Decisions (archive, finished rows, 16.12.2026)") and the three changelog lines of 30.11. and 01.12.2026 ("STATUS upkeep (archive, changelog entries 30.11. and 01.12.2026, 16.12.2026)"). Every other row is open, active or younger; the file stays above 60000 bytes because the rows are current. |
 | 16.12.2026 | **`scripts/dependency_check.sh` works with the gh of Ubuntu 24.04 (2.45).** It read the PR with `gh pr view --json closingIssuesReferences`, a field gh 2.45 does not know, so the gate refused every Dependabot PR from a WSL session (found on #1307; Windows has gh 2.101). It now reads URL, head and closing issues with one GraphQL call through `gh api`; the tests' stand-in gh refuses `pr view` the way 2.45 does. |
@@ -172,6 +173,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.9 · 17.12.2026:** get_service_status names each service's later window of the day (reopens next to closes); tools_v3 names it with every close; eval auskunft_0004 (#1278)
 - **v3.8.8 · 17.12.2026:** One client_address helper in api/core/origin.py for the tablet and the dashboard; TOUCH_EVERY and DEVICE_DAYS exist once (part of #1266 item 17)
 - **v3.8.7 · 17.12.2026:** Bump fastapi 0.168.0, piper-tts 1.9.1, pytest-xdist 3.9.0 and ruff 0.17.7 (Dependabot #1307); STATUS upkeep: D40 and three changelog lines of 30.11. and 01.12.2026 moved to HISTORY
 - **v3.8.6 · 17.12.2026:** scripts/dependency_check.sh reads the PR with GraphQL, so Dependabot PRs pass the gate from WSL (gh 2.45)

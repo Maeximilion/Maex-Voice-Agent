@@ -55,6 +55,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
       "pickup": "2026-09-15T19:30:00Z",
       "delivery": "2026-09-15T20:00:00Z"
     },
+    "reopens": { "dinein": null, "pickup": null, "delivery": null },
     "pickup_enabled": true,
     "delivery_enabled": true,
     "reservations_enabled": true,
@@ -67,7 +68,7 @@ Immer der erste Aufruf. Klärt, ob überhaupt etwas geht.
 }
 ```
 Geschlossen → `is_open: false` plus `say` mit den nächsten Öffnungszeiten.
-One close per service (#1271, Maxi 13.12.2026): `closes.dinein` answers "bis wann haben Sie offen" and a guest who wants to eat in, `closes.pickup` and `closes.delivery` how long that service takes an order. Each is the end of the service's window that runs now, `null` when it runs none or the team switched the service off. `prompts/tools_v3.md` says which field answers which question. A table asks `check_slot`.
+One close per service (#1271, Maxi 13.12.2026): `closes.dinein` answers "bis wann haben Sie offen" and a guest who wants to eat in, `closes.pickup` and `closes.delivery` how long that service takes an order. Each is the end of the service's window that runs now, `null` when it runs none or the team switched the service off. `prompts/tools_v3.md` says which field answers which question. `reopens` (#1278) gives each service's next window later on the same local day as `[opens, closes]`, `null` when there is none or the team switched the service off: at 12:00 with lunch to 14:00 and evening 17:00 to 22:00 `closes.dinein` is 14:00 and `reopens.dinein` 17:00 to 22:00, and the model names both. Only the next window counts; tomorrow's is no answer to "heute". A asks `check_slot`.
 `call_mode` is the mode that holds at the moment of the request, a window of `call_mode_windows` included (T-8.1, docs/02 §4).
 
 ---
