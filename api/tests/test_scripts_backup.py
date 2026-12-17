@@ -795,11 +795,8 @@ def test_retention_removes_old_backups_of_this_database_labelled_or_not(
     assert all(filename in done.stdout for filename in old)
 
 
-def test_retention_keeps_young_volume_copies_and_everything_at_zero_days(
-    db, backup_dir, passphrase_file
-):
-    """#1158 E3: a copy inside the period stays, and BACKUP_KEEP_DAYS=0
-    keeps every copy as it keeps every dump."""
+def test_retention_keeps_young_volume_copies(db, backup_dir, passphrase_file):
+    """#1158 E3: a copy inside the period stays, an older one goes."""
     backup_dir.mkdir()
     young = backup_dir / "volume_n8ndata_20200102T000000Z.tar.gz.gpg"
     old = backup_dir / "volume_n8ndata_20200101T000000Z.tar.gz.gpg"
@@ -810,20 +807,60 @@ def test_retention_keeps_young_volume_copies_and_everything_at_zero_days(
     recent = time.time() - 3 * 86400
     os.utime(young, (recent, recent))
 
-    for days, left in (("0", {young, old}), ("14", {young})):
-        done = _run(
-            "backup.sh",
-            db_url=db,
-            backup_dir=backup_dir,
-            passphrase_file=passphrase_file,
-            BACKUP_KEEP_DAYS=days,
-        )
-        assert done.returncode == 0, done.stderr
-        copies = set(backup_dir.glob("volume_*"))
-        assert copies == left, days
-        # The next run may start in the same second and needs the dump's name.
-        for dump in backup_dir.glob("maex_*"):
-            dump.unlink()
+    done = _run(
+        "backup.sh",
+        db_url=db,
+        backup_dir=backup_dir,
+        passphrase_file=passphrase_file,
+        BACKUP_KEEP_DAYS="14",
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert set(backup_dir.glob("volume_*")) == {young}
+
+
+# docs/24 row 49 (d): docs/03 keeps backups 30 days at most, so 0 (once "keep
+# everything") and anything above 30 are refused before a dump is taken.
+@pytest.mark.parametrize("days", ["0", "31", "000", "18446744073709551621", "14d"])
+def test_backup_refuses_a_keep_period_outside_one_to_thirty_days(
+    db, backup_dir, passphrase_file, days
+):
+    backup_dir.mkdir()
+    old = backup_dir / "volume_n8ndata_20200101T000000Z.tar.gz.gpg"
+    old.write_bytes(b"old")
+    long_ago = time.time() - 60 * 86400
+    os.utime(old, (long_ago, long_ago))
+
+    refused = _run(
+        "backup.sh",
+        db_url=db,
+        backup_dir=backup_dir,
+        passphrase_file=passphrase_file,
+        BACKUP_KEEP_DAYS=days,
+    )
+
+    assert refused.returncode == 2, refused.stderr
+    assert "BACKUP_KEEP_DAYS must be a number of days from 1 to 30" in refused.stderr
+    assert "nothing dumped" in refused.stderr
+    # Stopped before the dump, so no backup.done mark either: the alarm fires.
+    assert list(backup_dir.iterdir()) == [old]
+    assert "backup of" not in refused.stdout
+
+
+@pytest.mark.parametrize("days", ["1", "30", "030"])
+def test_backup_takes_the_edges_of_the_keep_period(
+    db, backup_dir, passphrase_file, days
+):
+    done = _run(
+        "backup.sh",
+        db_url=db,
+        backup_dir=backup_dir,
+        passphrase_file=passphrase_file,
+        BACKUP_KEEP_DAYS=days,
+    )
+
+    assert done.returncode == 0, done.stderr
+    assert len(list(backup_dir.glob("maex_*.dump.gpg"))) == 1
 
 
 def test_two_backups_in_the_same_second_never_share_a_file(
