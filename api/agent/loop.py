@@ -292,6 +292,12 @@ SUMMARY_OPEN_TABLE = "Offene Reservierung, nicht bestätigt:"
 # The card when the order's yes leaves a heard table open (G0 review #1130,
 # finding 8): the order is booked, the team books the table. Draft wording.
 SUMMARY_TABLE_LEFT = "Bestellung aufgegeben, der Tisch dazu ist noch nicht gebucht."
+# The card when the call ends with that table still open and no card of the
+# call named it, as after an order the guest dropped (docs/24 row 30). Draft
+# wording.
+SUMMARY_TABLE_UNANSWERED = (
+    "Anruf endete, der vorgelesene Tisch ist noch nicht gebucht."
+)
 # An open order that was a delivery, with the address the guest gave in the
 # call: the team does not ask for it again when it calls back (docs/24).
 SUMMARY_DELIVERY = "Lieferung an"
