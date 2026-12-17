@@ -21,34 +21,30 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from api.domain.callbacks.create import create_callback
-from api.domain.confirm import confirm, confirm_tablet
 from api.domain.menu.importer import (
     ALIASES_FILE,
     ALLERGENS_FILE,
     MENU_FILE,
     OPTIONS_FILE,
-    apply,
-    parse,
 )
-from api.domain.ordering import draft_order
-from api.domain.reservations.manual import create_tablet_reservation
 from api.models import (
-    Call,
     Callback,
-    Capacity,
     DeliveryZone,
-    MenuItem,
-    OpeningHours,
     Order,
     ServiceConfig,
     Tenant,
 )
-from api.models.tenants import SERVICES
-from api.schemas.callbacks import CreateCallbackRequest
-from api.schemas.confirm import ConfirmRequest
-from api.schemas.orders import DraftOrderRequest
+from api.schemas.callbacks import CallbackReason
 from api.schemas.reservations import TabletReservationRequest
+from scripts.fixture_rows import (
+    add_call,
+    confirmed_pickup,
+    confirmed_table,
+    import_menu,
+    on_slot,
+    open_callback,
+    open_every_day,
+)
 from scripts.seed import seed
 
 TENANT = "Beispiel-Restaurant"
@@ -56,7 +52,6 @@ TIMEZONE = "Europe/Berlin"
 ZONE = ZoneInfo(TIMEZONE)
 # Bundesnetzagentur, "Rufnummern für Medienproduktionen": +49 30 23125 000-999.
 EXAMPLE_PREFIX = "+493023125"
-SLOT_MINUTES = 30
 MAX_GUESTS = 60
 WAIT_PICKUP, WAIT_DELIVERY = 20, 45
 
@@ -159,37 +154,6 @@ def _menu() -> dict[str, str]:
     }
 
 
-def _open_every_day(session: Session, tenant_id: uuid.UUID) -> None:
-    """Open from 11:00 to 23:00 on every day, so the board never shows a closed
-    restaurant while a visitor clicks through it."""
-    for model in (OpeningHours, Capacity):
-        session.query(model).filter(model.tenant_id == tenant_id).delete()
-    session.add_all(
-        [
-            OpeningHours(
-                tenant_id=tenant_id,
-                weekday=d,
-                opens_at=time(11, 0),
-                closes_at=time(23, 0),
-                service=s,
-            )
-            for d in range(7)
-            for s in SERVICES
-        ]
-        + [
-            Capacity(
-                tenant_id=tenant_id,
-                weekday=d,
-                slot_start=time(11, 0),
-                slot_end=time(23, 0),
-                max_guests=MAX_GUESTS,
-                slot_minutes=SLOT_MINUTES,
-            )
-            for d in range(7)
-        ]
-    )
-
-
 def _call(
     session: Session,
     tenant_id: uuid.UUID,
@@ -200,30 +164,19 @@ def _call(
     intent: str = "pickup",
 ) -> uuid.UUID:
     seconds = 40 + (n * 37) % 150
-    call = Call(
-        tenant_id=tenant_id,
+    return add_call(
+        session,
+        tenant_id,
+        at,
         external_session_id=f"demo-{n}",
         caller_id=example_number(100 + n % 900),
-        started_at=at,
         ended_at=at + timedelta(seconds=seconds),
         duration_seconds=seconds,
         intent=intent,
         outcome=outcome,
         transfer_reason="complaint" if outcome == "transferred" else None,
         cost_cents=4 + n % 5,
-        delete_after=at.date() + timedelta(days=30),
     )
-    session.add(call)
-    session.flush()
-    return call.id
-
-
-def _item(session: Session, tenant_id: uuid.UUID, number: str) -> uuid.UUID:
-    return session.scalars(
-        select(MenuItem.id).where(
-            MenuItem.tenant_id == tenant_id, MenuItem.number == number
-        )
-    ).one()
 
 
 def _order(
@@ -237,71 +190,44 @@ def _order(
     """A confirmed pickup, made by the same two domain steps a call ends with."""
     call_id = _call(session, tenant_id, now - timedelta(minutes=2), n)
     session.commit()
-    draft = draft_order(
+    order_id, _ = confirmed_pickup(
         session,
-        DraftOrderRequest.model_validate(
-            {
-                "call_id": call_id,
-                "tenant_id": tenant_id,
-                "idempotency_key": f"demo-order-{n}",
-                "type": "pickup",
-                "customer": {"name": who, "phone": example_number(n)},
-                "items": [
-                    {
-                        "menu_item_id": _item(session, tenant_id, line["number"]),
-                        "quantity": line.get("quantity", 1),
-                        "options": line.get("options", []),
-                        "note": line.get("note"),
-                    }
-                    for line in lines
-                ],
-            }
-        ),
-        now=now,
-    )
-    confirm(
-        session,
-        ConfirmRequest(
-            call_id=call_id,
-            tenant_id=tenant_id,
-            entity="order",
-            entity_id=draft.order_id,
-            idempotency_key=f"demo-confirm-{n}",
-        ),
-        now=now,
+        tenant_id,
+        call_id,
+        who,
+        example_number(n),
+        lines,
+        (f"demo-order-{n}", f"demo-confirm-{n}"),
+        now,
     )
     # The database stamps the order with its own clock; the board and the
     # figures read that stamp, so it follows the demo's clock instead.
-    session.execute(
-        update(Order).where(Order.id == draft.order_id).values(created_at=now)
-    )
+    session.execute(update(Order).where(Order.id == order_id).values(created_at=now))
     session.commit()
-    return draft.order_id
+    return order_id
 
 
 def _callback(
-    session: Session, tenant_id: uuid.UUID, now: datetime, n: int, reason: str, say: str
+    session: Session,
+    tenant_id: uuid.UUID,
+    now: datetime,
+    n: int,
+    reason: CallbackReason,
+    say: str,
 ) -> uuid.UUID:
     call_id = _call(session, tenant_id, now, n, outcome="callback", intent="complaint")
     session.commit()
-    task = create_callback(
-        session,
-        CreateCallbackRequest(
-            call_id=call_id,
-            tenant_id=tenant_id,
-            phone=example_number(n),
-            reason=reason,  # type: ignore[arg-type]
-            summary=say,
-        ),
+    callback_id = open_callback(
+        session, tenant_id, call_id, example_number(n), reason, say
     )
     # Stamped by the database's clock, shown as "Annahme": the demo's instead.
     session.execute(
         update(Callback)
-        .where(Callback.id == task.callback_id)
+        .where(Callback.id == callback_id)
         .values(created_at=now - timedelta(minutes=n))
     )
     session.commit()
-    return task.callback_id
+    return callback_id
 
 
 def _week_of_calls(session: Session, seeded: Seeded, now: datetime, first: int) -> None:
@@ -360,7 +286,9 @@ def fill(session: Session, now: datetime) -> Seeded:
         seed(session, tenant_name=TENANT, timezone=TIMEZONE).tenant_id
     )
     seeded = Seeded(tenant_id)
-    _open_every_day(session, tenant_id)
+    # Open on every day, so the board never shows a closed restaurant while a
+    # visitor clicks through it.
+    open_every_day(session, tenant_id, time(11, 0), time(23, 0), MAX_GUESTS)
     session.execute(
         update(ServiceConfig)
         .where(ServiceConfig.tenant_id == tenant_id)
@@ -404,10 +332,7 @@ def fill(session: Session, now: datetime) -> Seeded:
         )
     )
 
-    plan = parse(_menu())
-    if not plan.ok:
-        raise SystemExit(f"demo menu does not parse: {plan.errors}")
-    apply(session, tenant_id, plan)
+    import_menu(session, tenant_id, _menu())
 
     orders: tuple[tuple[str, str, list[dict[str, Any]]], ...] = (
         (
@@ -471,11 +396,7 @@ def fill(session: Session, now: datetime) -> Seeded:
         ),
         start=30,
     ):
-        at = now + timedelta(hours=hours)
-        at = (at + timedelta(minutes=-at.minute % SLOT_MINUTES)).replace(
-            second=0, microsecond=0
-        )
-        draft = create_tablet_reservation(
+        confirmed_table(
             session,
             TabletReservationRequest(
                 tenant_id=tenant_id,
@@ -483,12 +404,11 @@ def fill(session: Session, now: datetime) -> Seeded:
                 guest_name=who,
                 phone=example_number(n),
                 party_size=size,
-                reserved_for=at,
+                reserved_for=on_slot(now + timedelta(hours=hours)),
                 note=note,
             ),
-            now=now,
+            now,
         )
-        confirm_tablet(session, tenant_id, draft.reservation_id, now=now)
 
     _week_of_calls(session, seeded, now, first=100)
     return seeded
