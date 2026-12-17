@@ -20,10 +20,12 @@ from sqlalchemy.orm import Session
 
 from api.config import LOCAL_ENVS, settings
 from api.core import time as clock
+from api.core.origin import client_address as _client_address
 from api.core.origin import same_origin
 from api.db import get_db
 from api.domain.access.admin import mark_admin_active
 from api.domain.access.sessions import (
+    DEVICE_DAYS,
     Access,
     Signed,
     mark_active,
@@ -36,8 +38,8 @@ UNLOCK = "/gui/entsperren"
 OWNER = "/gui/inhaber"
 WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # The server decides when a session ends (30 days without use); the cookie only
-# carries the token, so it may outlive it. 400 days is the most a browser keeps.
-COOKIE_DAYS = 400
+# carries the token, so it may outlive it: it lives `DEVICE_DAYS`, the most a
+# browser keeps.
 
 
 def secure() -> bool:
@@ -67,7 +69,7 @@ def set_access_cookies(response: Response, signed: Signed) -> None:
         response.set_cookie(
             cookie_name(kind),
             value,
-            max_age=int(timedelta(days=COOKIE_DAYS).total_seconds()),
+            max_age=int(timedelta(days=DEVICE_DAYS).total_seconds()),
             path="/",
             httponly=True,
             samesite="lax",
@@ -127,14 +129,9 @@ def csrf_ok(request: Request, sent: str | None) -> bool:
 
 
 def client_address(request: Request) -> str:
-    """The address the sign-in counts failures for. Outside dev and test only
-    Caddy reaches the view (`require_gui_proxy`), and Caddy sets
-    X-Forwarded-For itself, so its last entry is the client it saw. Kept as
-    sent; the count takes an IPv6 client by its /64 (`sign_in`, #888 S11)."""
-    forwarded = request.headers.get("x-forwarded-for", "")
-    if forwarded and secure():
-        return forwarded.rsplit(",", 1)[-1].strip()
-    return request.client.host if request.client else ""
+    """The address the sign-in counts failures for (`core/origin.py`): the
+    proxy's word counts outside dev and test only."""
+    return _client_address(request, secure())
 
 
 def require_gui_session(request: Request, db: Session = Depends(get_db)) -> Access:
