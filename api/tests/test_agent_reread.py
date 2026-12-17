@@ -1281,7 +1281,7 @@ def test_a_table_read_back_but_not_heard_is_no_table_left(session, state, order)
     assert state.table_heard is None
 
 
-# --- docs/24 row 30: a heard table left open by an order the guest dropped -------
+# --- docs/24: a heard table left open by an order the guest dropped -------------
 
 
 def _order_dropped_after_a_heard_table(session, state, order: Flow) -> uuid.UUID:
@@ -1297,7 +1297,8 @@ def _order_dropped_after_a_heard_table(session, state, order: Flow) -> uuid.UUID
 
 
 def test_a_hang_up_after_an_order_drop_cards_the_heard_table(session, state, order):
-    """docs/24 row 30: the guest heard a table read back, then dropped the
+    """docs/24 "A heard table left open outside `_handoff`": the guest heard
+    a table read back, then dropped the
     order that took its place, and hung up. The table stays a draft nobody
     sees, and the guest may believe it booked: the team gets one card that
     names the table and says why, and none for the declined order (#977)."""
@@ -1321,7 +1322,8 @@ def test_a_call_with_the_team_after_an_order_drop_leaves_the_table_to_the_team(
     session, state, order
 ):
     """As the order (`offer_unanswered`): an outage or a failed line takes the
-    call to the team, whose own card names the table if nobody answers."""
+    call to the team, which hears the guest; nobody answering leaves the
+    missed call's own card."""
     _order_dropped_after_a_heard_table(session, state, order)
     loop = ConversationLoop(session, Model(), "system", now=NOW, clock=lambda: 0)
 
@@ -1343,3 +1345,43 @@ def test_a_table_carded_after_an_order_drop_gets_no_second_card(session, state, 
     ).offer_unanswered(state)
 
     assert len(cards(session, state)) == before
+
+
+def test_a_table_left_for_a_question_writes_no_card(session, state):
+    """A table read back and left for a question ("Passt das so?" unanswered)
+    is no dropped order: the guest knows nothing is booked, and the close of
+    the call writes no card, as for the read-back itself."""
+    read_to_the_guest(session, state, _table_flow())
+    turn(
+        session,
+        state,
+        "Habt ihr auch etwas Vegetarisches?",
+        Model(ToolCall("search_menu", {"query": "vegetarisch"}), say="Ja."),
+    )
+    assert state.table_heard is not None and state.reservation_id is None
+
+    ConversationLoop(
+        session, Model(), "system", now=NOW, clock=lambda: 0
+    ).offer_unanswered(state)
+
+    assert cards(session, state) == []
+
+
+def test_a_model_callback_after_an_order_drop_names_the_table(session, state, order):
+    """The model writes a callback of its own after the drop: its card names
+    the table as the core's cards do, since the close of the call writes no
+    card after it."""
+    _order_dropped_after_a_heard_table(session, state, order)
+    callback = ToolCall(
+        "create_callback",
+        {"phone": CALLER, "reason": "out_of_scope", "summary": "Frage zu einer Feier"},
+    )
+
+    turn(session, state, "Ich habe noch eine Frage zu einer Feier.", Model(callback))
+    ConversationLoop(
+        session, Model(), "system", now=NOW, clock=lambda: 0
+    ).offer_unanswered(state)
+
+    (card,) = cards(session, state)
+    assert card.summary.startswith(TABLE_ON_CARD)
+    assert "Frage zu einer Feier" in card.summary

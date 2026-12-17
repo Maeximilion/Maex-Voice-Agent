@@ -172,7 +172,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.8.9 · 17.12.2026:** Round 3 item 2: a hang-up after an order drop cards the heard table left open (docs/24 row 30)
+- **v3.8.9 · 17.12.2026:** Round 3 item 2: a hang-up after an order drop cards the heard table left open (docs/24 "A heard table left open outside _handoff")
 - **v3.8.8 · 17.12.2026:** One client_address helper in api/core/origin.py for the tablet and the dashboard; TOUCH_EVERY and DEVICE_DAYS exist once (part of #1266 item 17)
 - **v3.8.7 · 17.12.2026:** Bump fastapi 0.168.0, piper-tts 1.9.1, pytest-xdist 3.9.0 and ruff 0.17.7 (Dependabot #1307); STATUS upkeep: D40 and three changelog lines of 30.11. and 01.12.2026 moved to HISTORY
 - **v3.8.6 · 17.12.2026:** scripts/dependency_check.sh reads the PR with GraphQL, so Dependabot PRs pass the gate from WSL (gh 2.45)

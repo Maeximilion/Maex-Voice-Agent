@@ -168,6 +168,11 @@ class ConversationState(BaseModel):
     # itself (`check_slot`, `create_reservation`) or a refused `confirm`
     # clears it.
     table_heard: uuid.UUID | None = None
+    # The heard table an order had taken the place of when the guest dropped
+    # that order (`order_dropped`): a call that ends with it still open writes
+    # a card for it (`loop.offer_unanswered`). A table read back and left for
+    # a question or a "Nein" is not one: the guest knows it is not booked.
+    table_left_by_drop: uuid.UUID | None = None
     # Memory of the core, never sent to the model (guards.py, rule 2): the
     # dishes an order may name. `known` came from a clear match of search_menu,
     # or was a candidate the guest heard by name or card number. `offered` are
@@ -676,7 +681,9 @@ def order_dropped(state: ConversationState) -> None:
     """The guest cancelled the order read back before their yes (#678):
     nothing was booked, so the draft and its lines go, and no later yes can
     confirm it. The row stays a draft, as every draft a guest walked away
-    from."""
+    from. A heard table the order took the place of stays open, and is kept
+    for the card at the call's end (`table_left_by_drop`)."""
+    state.table_left_by_drop = state.table_heard
     _drop_readback(state, "draft_order")
     state.cart = []
     state.order_note = None
