@@ -716,6 +716,27 @@ def test_bis_wann_about_an_order_is_no_close_question(llm, sentence):
     assert not any(a.split("{}")[0] in said for a in CLOSE_ANSWERS.values())
 
 
+def test_a_close_question_at_lunch_names_the_evening_window(llm):
+    """#1278: "bis 14 Uhr" alone hid the evening; `reopens` of the asked
+    service is named with it, another service's is not."""
+    state = dict(START)
+    llm.next_turn("", state, "Bis wann haben Sie heute offen?")
+    result = tool_result(
+        "get_service_status",
+        data={
+            "is_open": True,
+            "closes": {"dinein": "2026-09-15T14:00+02:00"},
+            "reopens": {
+                "dinein": ["2026-09-15T17:00+02:00", "2026-09-15T22:00+02:00"],
+                "pickup": ["2026-09-15T17:30+02:00", "2026-09-15T21:30+02:00"],
+            },
+        },
+    )
+    turn = llm.next_turn("", state, result)
+    assert "bis 14 Uhr" in turn.say and "von 17 Uhr bis 22 Uhr" in turn.say
+    assert "21:30" not in turn.say
+
+
 def test_a_read_back_waits_for_its_yes_before_a_close_question(llm):
     state = {**START, "stage": "readback_pending"}
     turn = llm.next_turn("", state, "Ja, passt. Bis wann haben Sie eigentlich offen?")

@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 from api.core.errors import NotFound
 from api.core.time import real_time, utcnow
 from api.domain.reservations.spoken import WEEKDAYS
-from api.domain.status.hours import load_hours, next_opening, open_window_at
+from api.domain.status.hours import (
+    Window,
+    later_window,
+    load_hours,
+    next_opening,
+    open_window_at,
+)
 from api.domain.status.mode import mode_at
 from api.domain.status.waits import current_wait
 from api.models import ServiceConfig, Tenant
@@ -67,6 +73,13 @@ def get_service_status(
         s: real_time(w[1]).astimezone(UTC) if w and switched_on.get(s, True) else None
         for s, w in windows.items()
     }
+    # The next window later today (#1278): a lunch close is not the day's.
+    reopens = {
+        s: _in_utc(later_window(data, now, s, zone))
+        if switched_on.get(s, True)
+        else None
+        for s in SERVICES
+    }
     pickup_open = windows[PICKUP] is not None
     delivery_open = windows[DELIVERY] is not None
 
@@ -86,6 +99,7 @@ def get_service_status(
     return ServiceStatus(
         is_open=is_open,
         closes=closes,
+        reopens=reopens,
         pickup_enabled=pickup_open and config.pickup_enabled,
         delivery_enabled=delivery_open and config.delivery_enabled,
         reservations_enabled=config.reservations_enabled,
@@ -94,6 +108,13 @@ def get_service_status(
         call_mode=mode_at(session, tenant, config, now).mode,
         say=say,
     )
+
+
+def _in_utc(window: Window | None) -> tuple[datetime, datetime] | None:
+    if window is None:
+        return None
+    opens, closes = window
+    return real_time(opens).astimezone(UTC), real_time(closes).astimezone(UTC)
 
 
 def _say_paused(

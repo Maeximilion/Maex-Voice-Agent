@@ -202,6 +202,8 @@ CLOSE_ANSWERS = {
     "pickup": "Abholen können Sie heute bis {}.",
     "delivery": "Liefern können wir heute bis {}.",
 }
+# The service's later window of the day, named with its close (#1278).
+LATER_ANSWER = "Dann wieder von {} bis {}."
 # A price question for one card number ("Was kostet die 13?", #928): the
 # number right after the question, so a street number or the next sentence is
 # none ("Was kostet die Lieferung? Ich nehme die 12").
@@ -1124,8 +1126,14 @@ def _close_answer(asked: str, data: dict[str, Any], say: str | None) -> str:
         services: tuple[str, ...] = ORDER_SERVICES
     else:
         services = (asked,)
+    reopens = data.get("reopens") or {}
     said = [
         CLOSE_ANSWERS[s].format(_spoken_clock(closes[s]))
+        + (
+            " " + LATER_ANSWER.format(*map(_spoken_clock, reopens[s]))
+            if reopens.get(s)
+            else ""
+        )
         for s in services
         if closes.get(s)
     ]

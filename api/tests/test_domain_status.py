@@ -345,3 +345,55 @@ def test_a_switched_off_service_names_no_close(session, tenant_id):
     status = get_service_status(session, tenant_id, now=berlin(DIENSTAG, 18, 30))
     ten = berlin(DIENSTAG, 22).astimezone(UTC)
     assert _closes(status) == (ten, None, ten)
+
+
+def _lunch_and_evening(session, tenant_id, services=("dinein", "pickup")):
+    session.add_all(
+        OpeningHours(
+            tenant_id=tenant_id,
+            weekday=0,
+            opens_at=opens,
+            closes_at=closes,
+            service=service,
+        )
+        for service in services
+        for opens, closes in ((time(11, 30), time(14)), (time(17), time(22)))
+    )
+    session.commit()
+
+
+def test_a_lunch_close_names_the_evening_window(session, tenant_id):
+    """#1278: at 12:00 "Bis wann haben Sie heute offen?" heard only "bis 14
+    Uhr". `reopens` names each service's next window later that day."""
+    _lunch_and_evening(session, tenant_id)
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 12))
+    evening = (berlin(MONTAG, 17).astimezone(UTC), berlin(MONTAG, 22).astimezone(UTC))
+    assert status.closes["dinein"] == berlin(MONTAG, 14).astimezone(UTC)
+    assert status.reopens == {"dinein": evening, "pickup": evening, "delivery": None}
+
+    # Between the windows: closed, nothing closes, the evening still comes.
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 15))
+    assert status.is_open is False and status.reopens["dinein"] == evening
+
+
+def test_the_last_window_of_the_day_names_no_later_one(session, tenant_id):
+    """In the evening window nothing later today is left: tomorrow's lunch is
+    no answer to "heute". Before lunch the next window is lunch itself."""
+    _lunch_and_evening(session, tenant_id)
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 18))
+    assert status.reopens == {"dinein": None, "pickup": None, "delivery": None}
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 9))
+    assert status.reopens["dinein"] == (
+        berlin(MONTAG, 11, 30).astimezone(UTC),
+        berlin(MONTAG, 14).astimezone(UTC),
+    )
+
+
+def test_a_switched_off_service_names_no_later_window(session, tenant_id):
+    """Pickup paused by the team: no evening to promise either."""
+    _lunch_and_evening(session, tenant_id)
+    session.get(ServiceConfig, tenant_id).pickup_enabled = False
+    session.commit()
+    status = get_service_status(session, tenant_id, now=berlin(MONTAG, 12))
+    assert status.reopens["pickup"] is None
+    assert status.reopens["dinein"] is not None
