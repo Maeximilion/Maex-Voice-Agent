@@ -295,9 +295,7 @@ SUMMARY_TABLE_LEFT = "Bestellung aufgegeben, der Tisch dazu ist noch nicht gebuc
 # The card when the call ends with that table still open and no card of the
 # call named it, as after an order the guest dropped (docs/24 row 30). Draft
 # wording.
-SUMMARY_TABLE_UNANSWERED = (
-    "Anruf endete, der vorgelesene Tisch ist noch nicht gebucht."
-)
+SUMMARY_TABLE_UNANSWERED = "Anruf endete, der vorgelesene Tisch ist noch nicht gebucht."
 # An open order that was a delivery, with the address the guest gave in the
 # call: the team does not ask for it again when it calls back (docs/24).
 SUMMARY_DELIVERY = "Lieferung an"
@@ -1743,7 +1741,11 @@ class ConversationLoop:
         call goes `with_the_team` (an outage, a failed line): the team has it,
         and its own card waits if nobody answers. A card the call has already
         still gets the order then: the team leg's card names none, and joins
-        that card unchanged (#998 review)."""
+        that card unchanged (#998 review).
+
+        Else a table the guest heard read back and left open as a draft (an
+        order took its place and was dropped, docs/24 row 30) goes to the
+        team on its own card, on the same terms as the order."""
         offer, state.remedy_offer = state.remedy_offer, None
         if offer is not None:
             self._complaint_card(state, offer, SUMMARY_REMEDY_OPEN)
@@ -1780,6 +1782,27 @@ class ConversationLoop:
                 self._session.rollback()
                 args["reason"] = "not_understood"
                 result = self._dispatch(state, "create_callback", args)
+            apply_tool_result(state, "create_callback", result)
+        elif (
+            # A table the guest heard read back and the state no longer shows,
+            # still a draft: an order took its place and was dropped (docs/24
+            # row 30). The guest may believe it booked, and nobody sees it
+            # (rule 5). The card names it (`_card`); a declined order is on
+            # no card (#977). As the order: not `with_the_team`, and not when
+            # a card of the call has it already.
+            not with_the_team
+            and state.stage not in ("callback", "transferred")
+            and self._left_table(state)
+            and (phone := state.slots.get("phone") or state.caller_phone)
+        ):
+            card, _ = self._card(
+                state, "out_of_scope", None, summary=SUMMARY_TABLE_UNANSWERED
+            )
+            result = self._dispatch(
+                state,
+                "create_callback",
+                {"phone": phone, "reason": "out_of_scope", "summary": card},
+            )
             apply_tool_result(state, "create_callback", result)
 
     def heard_over(

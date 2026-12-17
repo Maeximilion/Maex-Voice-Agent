@@ -1330,9 +1330,7 @@ def test_a_call_with_the_team_after_an_order_drop_leaves_the_table_to_the_team(
     assert cards(session, state) == []
 
 
-def test_a_table_carded_after_an_order_drop_gets_no_second_card(
-    session, state, order
-):
+def test_a_table_carded_after_an_order_drop_gets_no_second_card(session, state, order):
     """The guest asks for a person after the drop: the handover's card names
     the table (`_card`), and the close of the call adds none."""
     _order_dropped_after_a_heard_table(session, state, order)
