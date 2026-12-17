@@ -9,8 +9,9 @@
 #   --no-encrypt   plain dump, only for a database without customer data
 #
 # Configuration from the environment or .env: DATABASE_URL, BACKUP_PASSPHRASE_FILE,
-# BACKUP_DIR (default backups/), BACKUP_KEEP_DAYS (default 14, 0 keeps everything;
-# the volume copies of scripts/volume_backup.sh in BACKUP_DIR go with the dumps),
+# BACKUP_DIR (default backups/), BACKUP_KEEP_DAYS (1 to 30, default 14: docs/03 keeps
+# backups 30 days at most; the volume copies of scripts/volume_backup.sh in BACKUP_DIR
+# go with the dumps),
 # BACKUP_DOCKER_NETWORK, BACKUP_PG_CLIENT (auto, local, docker).
 #
 # Exit codes: 0 dump written and read back, 1 dump failed and nothing was kept,
@@ -44,7 +45,12 @@ env_default BACKUP_DIR
 env_default BACKUP_KEEP_DAYS
 backup_dir="${BACKUP_DIR:-$REPO_ROOT/backups}"
 keep_days="${BACKUP_KEEP_DAYS:-14}"
-[[ "$keep_days" =~ ^[0-9]+$ ]] || die 2 "BACKUP_KEEP_DAYS must be a number of days"
+# Checked before the dump: a value outside the period would keep customer data
+# longer than docs/03 allows, and the missing backup.done row raises the alarm.
+# At most nine digits, so the arithmetic cannot wrap a huge value into the range.
+[[ "$keep_days" =~ ^[0-9]{1,9}$ ]] && ((10#$keep_days >= 1 && 10#$keep_days <= 30)) ||
+    die 2 "BACKUP_KEEP_DAYS must be a number of days from 1 to 30 (docs/03: backups 30 days at most), not '$keep_days'; nothing dumped"
+keep_days=$((10#$keep_days))
 suffix=dump
 if [ "$encrypt" = 1 ]; then
     require_passphrase
@@ -104,15 +110,13 @@ fi
 # stamp (shop_20260101T000000Z next to shop) has its own stamp, with upper-case
 # T and Z, behind the part that matches here, so an upper-case letter after the
 # stamp means the dump is not ours (Codex PR #386).
-if [ "$keep_days" -gt 0 ]; then
-    find "$backup_dir" -maxdepth 1 -type f \
-        -name "maex_${PGDATABASE}_????????T??????Z*.dump*" \
-        ! -name "maex_${PGDATABASE}_????????T??????Z?*[[:upper:]]*" -mtime "+$keep_days" \
-        -print -delete | sed "s/^/removed, older than $keep_days days: /"
-    # The copies of scripts/volume_backup.sh follow the same period (#1158 E3,
-    # Maxi 2026-12-11: "Same as DB dumps"): n8n's holds guest events. They
-    # have no database in their name, so every copy in the folder counts.
-    find "$backup_dir" -maxdepth 1 -type f \
-        -name "volume_*_????????T??????Z.tar.gz.gpg" -mtime "+$keep_days" \
-        -print -delete | sed "s/^/removed, older than $keep_days days: /"
-fi
+find "$backup_dir" -maxdepth 1 -type f \
+    -name "maex_${PGDATABASE}_????????T??????Z*.dump*" \
+    ! -name "maex_${PGDATABASE}_????????T??????Z?*[[:upper:]]*" -mtime "+$keep_days" \
+    -print -delete | sed "s/^/removed, older than $keep_days days: /"
+# The copies of scripts/volume_backup.sh follow the same period (#1158 E3,
+# Maxi 2026-12-11: "Same as DB dumps"): n8n's holds guest events. They
+# have no database in their name, so every copy in the folder counts.
+find "$backup_dir" -maxdepth 1 -type f \
+    -name "volume_*_????????T??????Z.tar.gz.gpg" -mtime "+$keep_days" \
+    -print -delete | sed "s/^/removed, older than $keep_days days: /"
