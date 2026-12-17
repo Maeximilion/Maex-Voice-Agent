@@ -150,6 +150,31 @@ def test_negativer_gerichtspreis():
     assert "nicht lesbar" in fehler(**{MENU_FILE: MENU.replace("6,90", "-6,90")})
 
 
+# int() refuses more than 4300 digits, and above 9.999.999,99 EUR the cents
+# no longer fit the Integer column: such a price is an error line, no crash.
+HUGE = "9" * 4301
+
+
+@pytest.mark.parametrize("text", [HUGE, f"-{HUGE}", "10000000", "12345678,90"])
+def test_a_price_with_more_than_seven_euro_digits_is_unreadable(text):
+    assert parse_eur(text) is None
+
+
+def test_the_largest_price_still_fits():
+    assert parse_eur("9999999,99") == 999_999_999
+
+
+def test_a_huge_dish_price_is_an_error_line():
+    text = fehler(**{MENU_FILE: MENU.replace("6,90", HUGE)})
+    assert "menu_items.csv Zeile 2: Preis" in text and "nicht lesbar" in text
+
+
+def test_a_huge_surcharge_is_an_error_line():
+    text = fehler(**{OPTIONS_FILE: OPTIONS.replace("2,50", HUGE)})
+    assert "item_options.csv Zeile 3: Preisdifferenz" in text
+    assert "nicht lesbar" in text
+
+
 def test_pflichtfelder():
     text = fehler(**{MENU_FILE: MENU + "99;;;1,00;;\n"})
     assert "Name fehlt" in text and "Kategorie fehlt" in text

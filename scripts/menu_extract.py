@@ -53,8 +53,10 @@ from api.domain.menu.csv_form import csv_text
 PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "menu_intake_v2.md"
 KINDS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 # The form the importer reads (docs/14 "6,90"); "9.50" is the same price
-# written with a dot, nothing else is turned into one.
-_EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
+# written with a dot, nothing else is turned into one. Seven euro digits at
+# most, the bound of the importer's parse_eur, so `_cents` never meets the
+# thousands of digits `int` refuses.
+_EUR = re.compile(r"^\d{1,7}(?:,\d{1,2})?$")
 _DOT = re.compile(r"^(\d+)\.(\d{1,2})$")
 TIMEOUT = 300.0
 MAX_TEXT = 200

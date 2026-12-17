@@ -152,6 +152,10 @@ def test_pages_become_the_csv_set_the_review_loads(tmp_path):
         ("9.5", "9,5"),
         (9.5, "9,5"),
         (None, None),
+        ("9999999,99", "9999999,99"),
+        ("10000000", None),
+        ("12345678.90", None),
+        ("9" * 4301, None),
     ],
 )
 def test_only_a_price_in_the_docs14_form_is_kept(raw, kept):
@@ -418,6 +422,12 @@ def test_a_required_size_group_without_default_fails_the_one_default_rule(tmp_pa
         ({"price_delta": "+2.00"}, "11,50", "2,00"),
         ({"price_delta": "etwa 1"}, "11,50", "etwa 1"),
         ({}, "11,50", ""),
+        # More than seven euro digits is no price (int() refuses 4301 digits,
+        # and the cents would not fit the Integer column): kept as printed.
+        ({"price": "9" * 4301}, "11,50", "9" * 200),
+        ({"price": "14,90"}, "9" * 4301, ""),
+        ({"price": "99999999"}, "11,50", "99999999"),
+        ({"price_delta": "9" * 4301}, "11,50", "9" * 200),
     ],
 )
 def test_a_choice_price_becomes_its_surcharge_in_cents(tmp_path, option, dish, delta):

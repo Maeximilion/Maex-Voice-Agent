@@ -413,8 +413,9 @@ _LINE = re.compile(r"^(menu_items|item_options|item_aliases)\.csv (?:Zeile|line)
 # "item_options.csv: 47/Größe: ...": the importer's message on a whole group.
 _GROUP = re.compile(r"^item_options\.csv: ([^/:]+)/([^:]+): ")
 # The form the importer's `parse_eur` reads ("6,90", "6,9", "6"); the stack's
-# check is the authority, this only marks a row before it is asked.
-_EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
+# check is the authority, this only marks a row before it is asked. Seven
+# euro digits at most, as there.
+_EUR = re.compile(r"^\d{1,7}(?:,\d{1,2})?$")
 _SCRIPTS = ("LATIN", "CYRILLIC", "GREEK")
 
 

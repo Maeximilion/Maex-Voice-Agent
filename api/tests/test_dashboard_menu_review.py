@@ -119,6 +119,30 @@ def test_the_importers_findings_land_on_the_row_they_name():
     ]
 
 
+@pytest.mark.parametrize("huge", ["9" * 4301, "10000000", "12345678,90"])
+def test_a_price_with_more_than_seven_euro_digits_is_flagged(huge):
+    """The bound of the importer's parse_eur: above 9.999.999,99 EUR the
+    cents no longer fit the Integer column."""
+    draft = review.Draft(
+        [review.Item(number="12", name="Pho", category="Suppen", price=huge)],
+        [review.Option("12", "Groesse", "gross", f"-{huge}")],
+    )
+
+    found = review.check(draft, errors=[], warnings=[])
+
+    assert found.errors == 2
+    assert found.items[0] and found.options[0]
+
+
+def test_the_largest_price_is_not_flagged():
+    draft = review.Draft(
+        [review.Item(number="12", name="Pho", category="Suppen", price="9999999,99")],
+        [review.Option("12", "Groesse", "gross", "-9999999,99", default=True)],
+    )
+
+    assert review.check(draft, errors=[], warnings=[]).errors == 0
+
+
 def test_an_option_is_spread_over_a_category_or_numbers_once():
     draft = review.loaded({importer.MENU_FILE: EXTRACTED}, pages=2)
 

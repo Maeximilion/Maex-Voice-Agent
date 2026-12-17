@@ -75,7 +75,9 @@ _COLUMNS = {
 }
 # "6,90", "6,9", "6" - digits and comma only (docs/14). A dot as decimal or
 # thousands separator would be ambiguous and is rejected instead of guessed.
-_EUR = re.compile(r"^(-?)(\d+)(?:,(\d{1,2}))?$")
+# At most seven euro digits (9.999.999,99 EUR): the cents fit the Integer
+# column, and `int` never meets the thousands of digits it refuses.
+_EUR = re.compile(r"^(-?)(\d{1,7})(?:,(\d{1,2}))?$")
 # Card numbers search_menu resolves unambiguously: at most three digits not
 # counting leading zeros (numberwords.MAX_VALUE = 999), optionally one letter
 # a to g after them (numberwords.CARD_SUFFIXES) and a prefix of one or two

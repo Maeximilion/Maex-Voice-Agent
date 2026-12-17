@@ -141,6 +141,23 @@ def test_a_bad_file_returns_the_importers_errors_and_writes_nothing(
     assert imported(session, tenant) == []
 
 
+@pytest.mark.parametrize(
+    ("name", "old"), [(MENU_FILE, "15,50"), (OPTIONS_FILE, "2,50")]
+)
+def test_a_price_of_thousands_of_digits_is_an_error_line_not_a_500(
+    http, session, tenant, name, old
+):
+    huge = SET | {name: SET[name].replace(old, "9" * 4301)}
+
+    answer = http.post(PATH, json=body(files=huge), headers=ASK)
+
+    assert answer.status_code == 200, answer.text[:300]
+    data = answer.json()["data"]
+    assert data["report"] is None
+    assert any("nicht lesbar" in e for e in data["errors"]), data["errors"]
+    assert imported(session, tenant) == []
+
+
 def test_dropping_most_of_the_menu_is_refused(http, session, tenant):
     http.post(PATH, json=body(), headers=ASK)
     # Only the inactive soup: both active dishes would go.
