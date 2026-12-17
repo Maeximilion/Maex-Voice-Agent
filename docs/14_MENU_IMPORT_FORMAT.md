@@ -53,7 +53,7 @@ Delivery zones (T-6.9): `python -m scripts.seed_zones imports/zones.csv --dry-ru
 |---|---|---|
 | `name` | Zone 1 | the key: a second run updates the zone of that name |
 | `postal_codes` | 76530, 76532 | five digits, split by comma or space |
-| `fee` | 2,50 | euros; an empty cell is an error, free delivery is `0,00` |
+| `fee` | 2,50 | euros; an empty cell is an error, free delivery is `0,00`; at most seven euro digits (`9999999,99`) |
 | `min_order` | 20,00 | euros, same rule |
 | `eta_minutes` | 50 | whole minutes |
 

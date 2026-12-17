@@ -190,6 +190,33 @@ def test_an_amount_above_the_bound_of_the_form_is_refused(session, tenant_id):
         session.commit()
 
 
+@pytest.mark.parametrize("typed", ["10000000", "12345678,90", "999999999999"])
+def test_more_euro_digits_than_a_price_has_are_above_the_bound(
+    session, tenant_id, typed
+):
+    """parse_eur reads at most seven euro digits; a longer amount in the form's
+    own shape is still told as too high, not as no amount."""
+    with pytest.raises(InvalidInput) as error:
+        owner_zones.save_zone(session, tenant_id, None, _typed(fee=typed), "")
+    assert "höchstens" in _say(error)
+
+
+def test_a_stored_amount_of_eight_euro_digits_goes_back_unchanged(session, tenant_id):
+    """The seven-digit bound of parse_eur must not block a zone that SQL wrote
+    with a larger amount: sent back as stored, it is kept."""
+    zone = _new(session, tenant_id)
+    session.execute(
+        update(DeliveryZone)
+        .where(DeliveryZone.id == zone.id)
+        .values(fee_cents=1_000_000_000, min_order_cents=2_147_483_647)
+    )
+    session.commit()
+    stored = {"fee": "10000000,00", "min_order": "21474836,47"}
+
+    assert _change(session, tenant_id, zone, **stored, postal_codes="76530")
+    assert check_delivery(session, tenant_id, "76530").fee_cents == 1_000_000_000
+
+
 @pytest.mark.parametrize(
     "typed", ["", "-5", "181", "9999", "12345", "4,5", "vierzig", "1e2", "٤٠"]
 )
@@ -397,8 +424,9 @@ def test_values_the_import_wrote_beyond_the_bounds_stay_until_they_are_changed(
     session, tenant_id
 ):
     """The bounds catch a typing error. A zone stored beyond them (the import
-    takes any amount and up to 9999 minutes) still takes a change of its
-    other fields, and a new value for the field itself meets the bound."""
+    takes any amount up to 9999999,99 and up to 9999 minutes) still takes a
+    change of its other fields, and a new value for the field itself meets the
+    bound."""
     zone = _new(session, tenant_id)
     session.execute(
         update(DeliveryZone)

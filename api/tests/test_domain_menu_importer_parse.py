@@ -175,6 +175,33 @@ def test_a_huge_surcharge_is_an_error_line():
     assert "nicht lesbar" in text
 
 
+def test_the_error_line_names_the_bound_and_echoes_only_the_start():
+    text = fehler(**{MENU_FILE: MENU.replace("6,90", HUGE)})
+    assert "9999999,99" in text
+    assert len(text) < 1000
+
+
+@pytest.mark.parametrize("text", ["\u09ea,90", "\uff16,90", "\u0663"])
+def test_digits_of_another_script_are_no_price(text):
+    """`int` reads them, but the review shows a glyph that may look like
+    another digit (Bengali four looks like 8)."""
+    assert parse_eur(text) is None
+
+
+@pytest.mark.parametrize("name", [MENU_FILE, OPTIONS_FILE])
+def test_a_field_longer_than_the_csv_reader_takes_is_an_error_line(name):
+    """csv refuses a field over 131072 characters with csv.Error, which no
+    ValueError handler catches."""
+    old = "6,90" if name == MENU_FILE else "2,50"
+    text = fehler(**{name: files()[name].replace(old, "9" * 131_073)})
+    assert f"{name}:" in text
+
+
+def test_an_alias_with_thousands_of_digits_does_not_crash_the_import():
+    plan = parse(files(**{ALIASES_FILE: ALIASES + f"23;Rollen {HUGE}h\n"}))
+    assert isinstance(plan.errors, list)
+
+
 def test_pflichtfelder():
     text = fehler(**{MENU_FILE: MENU + "99;;;1,00;;\n"})
     assert "Name fehlt" in text and "Kategorie fehlt" in text

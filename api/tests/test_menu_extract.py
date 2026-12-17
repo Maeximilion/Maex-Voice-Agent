@@ -162,6 +162,27 @@ def test_only_a_price_in_the_docs14_form_is_kept(raw, kept):
     assert menu_extract.price(raw) == kept
 
 
+def test_a_price_of_thousands_of_digits_as_a_json_number_is_an_unreadable_row(
+    tmp_path,
+):
+    """json.loads refuses a number of more than 4300 digits; read as text it
+    is no price, the row is marked, and the run goes on."""
+    answer = '{"rows": [{"number": "47", "name": "Curry", "price": %s}]}' % ("9" * 4301)
+    out = tmp_path / "out"
+
+    menu_extract.extract(
+        _pages(tmp_path, 1),
+        out,
+        base_url="http://model/v1",
+        model="qwen",
+        client=_model([answer], []),
+    )
+
+    row = _lines(out, "menu_items.csv")[1].split(";")
+    assert row[:4] == ["47", "Curry", "", ""]
+    assert row[-1] == "ja"
+
+
 def test_a_page_that_is_no_image_or_an_answer_that_is_no_json_stops_the_run(tmp_path):
     pdf = tmp_path / "menu.pdf"
     pdf.write_bytes(b"%PDF-1.7")

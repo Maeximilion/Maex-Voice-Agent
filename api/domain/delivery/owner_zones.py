@@ -64,6 +64,9 @@ MAX_MIN_ORDER_CENTS = 500_00
 # How much of a typed postal code a message repeats.
 ECHO = 12
 MINUTES = re.compile(r"[0-9]{1,4}")
+# The shape of an amount, whatever its length: parse_eur reads seven euro
+# digits at most, so a longer one in this shape is too high, not no amount.
+EUROS = re.compile(r"[0-9]+(?:,[0-9]{1,2})?")
 # Dropped from a typed number: zero-width space, non-joiner and joiner, word
 # joiner, byte order mark, soft hyphen. By code point, so that this file
 # holds no character nobody sees.
@@ -413,18 +416,24 @@ def _amount(text: str, field: tuple[str, str, int], kept: int | None) -> int:
     only, and no dot: "2.50" read as 250 euros would be a fee no guest pays."""
     asked, named, most = field
     text = _plain(text)
+    # Sent back as the form shows it: kept, also beyond parse_eur's bound.
+    if kept is not None and text == format_eur(kept):
+        return kept
     # The length first: `int` refuses a number of thousands of digits.
     plain = len(text) <= ECHO and text.isascii()
     cents = parse_eur(text) if plain else None
+    too_high = InvalidInput(
+        f"amount above the bound: {text[:ECHO]!r}",
+        say=AMOUNT_TOO_HIGH.format(field=named, most=format_eur(most)),
+    )
+    if cents is None and plain and EUROS.fullmatch(text):
+        raise too_high
     if cents is None or cents < 0:
         raise InvalidInput(
             f"no amount: {text[:ECHO]!r}", say=NO_AMOUNT.format(field=asked)
         )
     if cents > most and cents != kept:
-        raise InvalidInput(
-            f"amount above the bound: {cents}",
-            say=AMOUNT_TOO_HIGH.format(field=named, most=format_eur(most)),
-        )
+        raise too_high
     return cents
 
 
