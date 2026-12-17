@@ -1,7 +1,9 @@
-"""Whether a browser request comes from a page of the site it is sent to.
+"""Whether a browser request comes from a page of the site it is sent to, and
+which client sent it.
 
 Shared by the operations view (`gui/session.py`) and the operator dashboard
-(`dashboard/web.py`); it reads no settings.
+(`dashboard/app.py`); it reads no settings: each app says whether it trusts the
+proxy.
 """
 
 from urllib.parse import urlsplit
@@ -29,3 +31,15 @@ def same_origin(request: Request) -> bool:
     if origin is not None:
         return urlsplit(origin).netloc == request.headers.get("host", "")
     return site in (None, "same-origin", "none")
+
+
+def client_address(request: Request, trust_proxy: bool) -> str:
+    """The client a sign-in counts failures for and the audit names. With
+    `trust_proxy` (outside dev and test, where only Caddy reaches either app)
+    Caddy sets X-Forwarded-For itself, so its last entry is the client it saw. Kept as sent; the counters
+    and the passkey cap take an IPv6 client by its /64 themselves
+    (`counted_address`, #888 S11, review of #946)."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded and trust_proxy:
+        return forwarded.rsplit(",", 1)[-1].strip()
+    return request.client.host if request.client else ""
