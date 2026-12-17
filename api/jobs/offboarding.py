@@ -90,8 +90,13 @@ Rows = list[list[str]]
 
 
 def _natural(number: str) -> tuple[Any, ...]:
-    """23 before 107, s12 after 99: the card's order, not the alphabet's."""
-    return tuple(int(p) if p.isdigit() else p for p in re.split(r"(\d+)", number))
+    """23 before 107, s12 after 99: the card's order, not the alphabet's. A run
+    of digits compares by its length, then its digits, never through `int`,
+    which refuses a run of thousands (the import allows leading zeros)."""
+    return tuple(
+        (len(p.lstrip("0")), p.lstrip("0")) if p.isdigit() else p
+        for p in re.split(r"(\d+)", number)
+    )
 
 
 def _yes(value: bool) -> str:

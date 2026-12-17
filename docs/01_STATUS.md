@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.13
+> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.14
 
 ---
 
@@ -173,7 +173,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.8.13 · 17.12.2026:** get_service_status names each service's later windows of the day (reopens next to closes); tools_v3 names them with every close; evals auskunft_0004 and 0005 (#1278)
+- **v3.8.14 · 18.12.2026:** get_service_status names each service's later windows of the day (reopens next to closes); tools_v3 names them with every close; evals auskunft_0004 and 0005 (#1278)
+- **v3.8.13 · 18.12.2026:** A menu price or surcharge of more than seven ASCII euro digits, a CSV field over 131072 characters or a digit run of thousands in an alias is an error line in the import, the review and the extraction, no HTTP 500 (#1310 item 3)
 - **v3.8.12 · 17.12.2026:** Round 3 item 2: a hang-up after an order drop cards the heard table left open; a model callback names it too (docs/24 "A heard table left open outside _handoff")
 - **v3.8.11 · 17.12.2026:** One set of helpers for the two fixture seeders in scripts/fixture_rows.py; seeded rows unchanged (part of #1266)
 - **v3.8.10 · 17.12.2026:** A test compares every CHECK constraint and server default of the migrated schema with the models (#1266 item 16); all match, no migration

@@ -1594,3 +1594,20 @@ def test_hundred_and_alone_is_no_number():
 )
 def test_find_together_reads_the_closed_set(text, together):
     assert find_together(text) == together
+
+
+# int() refuses a run of more than 4300 digits: an alias of the menu import or
+# a dish name the search normalises must not take the import or a call down.
+HUGE = "9" * 4400
+
+
+@pytest.mark.parametrize(
+    "text", [f"Ente {HUGE}h", f"Ente {'0' * 4400}5h", f"Nummer {HUGE}"]
+)
+def test_a_run_of_thousands_of_digits_is_no_number_and_no_crash(text):
+    from api.domain.menu.normalize import normalize_query
+
+    assert isinstance(normalize_query(text), str)
+    assert find_numbers(text) == [] or all(n <= MAX_VALUE for n in find_numbers(text))
+    ref = find_item_number_ref(text)
+    assert ref is None or ref.valid is False

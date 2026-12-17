@@ -53,9 +53,11 @@ from api.domain.menu.csv_form import csv_text
 PROMPT = Path(__file__).resolve().parents[1] / "prompts" / "menu_intake_v2.md"
 KINDS = {b"\x89PNG\r\n\x1a\n": "image/png", b"\xff\xd8\xff": "image/jpeg"}
 # The form the importer reads (docs/14 "6,90"); "9.50" is the same price
-# written with a dot, nothing else is turned into one.
-_EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
-_DOT = re.compile(r"^(\d+)\.(\d{1,2})$")
+# written with a dot, nothing else is turned into one. Seven euro digits at
+# most, the bound of the importer's parse_eur, so `_cents` never meets the
+# thousands of digits `int` refuses. ASCII digits only, as there.
+_EUR = re.compile(r"^[0-9]{1,7}(?:,[0-9]{1,2})?$")
+_DOT = re.compile(r"^([0-9]+)\.([0-9]{1,2})$")
 TIMEOUT = 300.0
 MAX_TEXT = 200
 # A value of the prompt's example ("<dish name as printed>"), copied.
@@ -129,12 +131,19 @@ def _delta(option: dict[str, Any], base: str | None) -> str:
     return price(raw) or _text(raw)
 
 
+def _whole(digits: str) -> int | str:
+    """A JSON number as an int; one longer than any price stays its text,
+    which `price` refuses and `_text` keeps (`int` refuses thousands of
+    digits, and json.loads would refuse the whole page)."""
+    return int(digits) if len(digits) <= 18 else digits
+
+
 def _answer(content: str) -> dict[str, Any]:
     body = content.strip()
     if body.startswith("```"):
         body = body.strip("`").removeprefix("json").strip()
     try:
-        found = json.loads(body)
+        found = json.loads(body, parse_int=_whole)
     except ValueError as bad:
         raise Refused("the model did not answer with JSON") from bad
     if not isinstance(found, dict) or not isinstance(found.get("rows"), list):

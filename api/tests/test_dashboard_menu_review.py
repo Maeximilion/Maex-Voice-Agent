@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, inspect, select
 from api.dashboard import app as web
 from api.dashboard import customers, review
 from api.dashboard.models import MenuIntake
+from api.dashboard.text import text as words
 from api.domain.menu import importer
 from api.tests import test_dashboard_customers as base
 from api.tests.test_dashboard_customer_detail import STALE, _stack, _world
@@ -117,6 +118,61 @@ def test_the_importers_findings_land_on_the_row_they_name():
         "Warning: item_options.csv Zeile 2: odd",
         "Warning: this group has no default option.",
     ]
+
+
+@pytest.mark.parametrize("huge", ["9" * 4301, "10000000", "12345678,90"])
+def test_a_price_with_more_than_seven_euro_digits_is_flagged(huge):
+    """The bound of the importer's parse_eur: above 9.999.999,99 EUR the
+    cents no longer fit the Integer column."""
+    draft = review.Draft(
+        [review.Item(number="12", name="Pho", category="Suppen", price=huge)],
+        [review.Option("12", "Groesse", "gross", f"-{huge}", True, True)],
+    )
+
+    found = review.check(draft, errors=[], warnings=[])
+
+    assert found.errors == 2
+    assert found.items[0] == [words("review.price_form", price=huge)]
+    assert found.options[0] == [words("review.delta_form", delta=f"-{huge}")]
+
+
+def test_a_price_in_digits_of_another_script_is_flagged():
+    draft = review.Draft(
+        [review.Item(number="12", name="Pho", category="Suppen", price="\u09ea,90")],
+        [],
+    )
+
+    assert review.check(draft, errors=[], warnings=[]).errors == 1
+
+
+def test_a_stack_line_number_of_thousands_of_digits_is_no_crash():
+    """The stack's answer is outside input (docs/23): `int` refuses a run of
+    more than 4300 digits."""
+    draft = review.Draft(
+        [review.Item(number="12", name="Pho", category="Suppen", price="9,50")], []
+    )
+
+    found = review.check(
+        draft, errors=["menu_items.csv Zeile " + "9" * 4400 + ": x"], warnings=[]
+    )
+
+    assert found.errors == 1
+
+
+def test_a_field_longer_than_the_csv_reader_takes_is_refused_as_a_value_error():
+    huge = "number;name;category;price_eur\n12;Pho;Suppen;" + "9" * 131_073 + "\n"
+
+    with pytest.raises(ValueError, match="131072"):
+        review.loaded({importer.MENU_FILE: huge}, pages=1)
+
+
+def test_the_largest_price_is_not_flagged():
+    draft = review.Draft(
+        [review.Item(number="12", name="Pho", category="Suppen", price="9999999,99")],
+        [review.Option("12", "Groesse", "gross", "-9999999,99", default=True)],
+    )
+
+    assert review.check(draft, errors=[], warnings=[]).errors == 0
 
 
 def test_an_option_is_spread_over_a_category_or_numbers_once():

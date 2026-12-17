@@ -225,10 +225,15 @@ def _rows(text: str | None) -> list[dict[str, str]]:
     if not text or not text.strip():
         return []
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=";")
-    return [
-        {k: (v or "").strip() for k, v in row.items() if k is not None}
-        for row in reader
-    ]
+    try:
+        return [
+            {k: (v or "").strip() for k, v in row.items() if k is not None}
+            for row in reader
+        ]
+    except csv.Error as bad:
+        # A field over csv.field_size_limit() is no ValueError, which is
+        # what the caller turns into a refusal.
+        raise ValueError(words("review.not_csv", reason=str(bad))) from bad
 
 
 def _yes(value: str) -> bool:
@@ -408,13 +413,18 @@ def unconfirmed(draft: Draft) -> int:
     )
 
 
-# "menu_items.csv Zeile 5" or "... line 5" in the importer's messages.
-_LINE = re.compile(r"^(menu_items|item_options|item_aliases)\.csv (?:Zeile|line) (\d+)")
+# "menu_items.csv Zeile 5" or "... line 5" in the importer's messages. Six
+# digits hold every line of a file the stack takes; the stack's answer is
+# outside input, and `int` refuses a run of thousands of digits.
+_LINE = re.compile(
+    r"^(menu_items|item_options|item_aliases)\.csv (?:Zeile|line) ([0-9]{1,6})"
+)
 # "item_options.csv: 47/Größe: ...": the importer's message on a whole group.
 _GROUP = re.compile(r"^item_options\.csv: ([^/:]+)/([^:]+): ")
 # The form the importer's `parse_eur` reads ("6,90", "6,9", "6"); the stack's
-# check is the authority, this only marks a row before it is asked.
-_EUR = re.compile(r"^\d+(?:,\d{1,2})?$")
+# check is the authority, this only marks a row before it is asked. Seven
+# ASCII euro digits at most, as there.
+_EUR = re.compile(r"^[0-9]{1,7}(?:,[0-9]{1,2})?$")
 _SCRIPTS = ("LATIN", "CYRILLIC", "GREEK")
 
 
