@@ -1332,19 +1332,26 @@ def test_a_call_with_the_team_after_an_order_drop_leaves_the_table_to_the_team(
     assert cards(session, state) == []
 
 
-def test_a_table_carded_after_an_order_drop_gets_no_second_card(session, state, order):
+@pytest.mark.parametrize("reachable", [True, False])
+def test_a_table_carded_after_an_order_drop_gets_no_second_card(
+    session, state, order, monkeypatch, reachable
+):
     """The guest asks for a person after the drop: the handover's card names
-    the table (`_card`), and the close of the call adds none."""
+    the table (`_card`), on the team leg or written as a callback, and the
+    close of the call adds none."""
+    monkeypatch.setattr(transfer, "_team_reachable", lambda *a: reachable)
+    # As the caller ID fills it at the call's start (`state.initial_state`).
+    state.slots["phone"] = CALLER
     _order_dropped_after_a_heard_table(session, state, order)
     turn(session, state, "Ich möchte mit einem Mitarbeiter sprechen.", Model())
+    assert state.stage == ("transferred" if reachable else "callback")
     assert TABLE_ON_CARD in _handover_card(session, state)
-    before = len(cards(session, state))
 
     ConversationLoop(
         session, Model(), "system", now=NOW, clock=lambda: 0
     ).offer_unanswered(state)
 
-    assert len(cards(session, state)) == before
+    assert len(cards(session, state)) == (0 if reachable else 1)
 
 
 def test_a_table_left_for_a_question_writes_no_card(session, state):
