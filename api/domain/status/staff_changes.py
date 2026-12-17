@@ -727,9 +727,15 @@ def cards_change_token(
     # The guest lists on the cards and below them hang on the confirmed tables
     # (#710), also with no card open (#764), and on the hours as they stand:
     # the weekly ones and every date's (#819). The hours by their content: a
-    # save replaces its rows within one transaction.
+    # save replaces its rows within one transaction. The lists start at now
+    # (#862), so the tables still to come count apart: a table whose time
+    # passes leaves them with no row changed.
     tables = session.execute(
-        select(func.count(), func.max(Reservation.updated_at)).where(
+        select(
+            func.count(),
+            func.count().filter(Reservation.reserved_for >= clock.utcnow()),
+            func.max(Reservation.updated_at),
+        ).where(
             Reservation.tenant_id == tenant_id,
             Reservation.status == "confirmed",
             Reservation.deleted_at.is_(None),

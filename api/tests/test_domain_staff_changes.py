@@ -873,12 +873,37 @@ def test_the_check_token_follows_the_tables_behind_a_card(session, tenant_id):
     )
 
 
-def test_the_check_token_counts_the_tables_from_the_tenants_own_day(session, tenant_id):
+def test_the_check_token_moves_when_a_listed_tables_time_passes(
+    session, tenant_id, monkeypatch
+):
+    """The guest lists start at now (#862): a table leaves them when its time
+    passes, with no row changed, so the token moves with it and the tablet
+    drops the guest. Between two ticks with nothing passed it stays."""
+    _table(session, tenant_id, SATURDAY, time(19), "Bauer")
+    before = datetime.combine(SATURDAY, time(18), tzinfo=BERLIN).astimezone(UTC)
+    monkeypatch.setattr("api.core.time.utcnow", lambda: before)
+    token = staff.cards_change_token(session, tenant_id, SATURDAY, "Europe/Berlin")
+    assert (
+        staff.cards_change_token(session, tenant_id, SATURDAY, "Europe/Berlin") == token
+    )
+    after = datetime.combine(SATURDAY, time(19, 1), tzinfo=BERLIN).astimezone(UTC)
+    monkeypatch.setattr("api.core.time.utcnow", lambda: after)
+    assert (
+        staff.cards_change_token(session, tenant_id, SATURDAY, "Europe/Berlin") != token
+    )
+
+
+def test_the_check_token_counts_the_tables_from_the_tenants_own_day(
+    session, tenant_id, monkeypatch
+):
     """The tablet stream reads the tables of the tenant's business day, not
     Berlin's (#1266): a Tokyo morning table lies before Berlin's 05:00, so a
     Berlin bound never saw it change. A table of the evening before still
-    leaves the token alone."""
+    leaves the token alone. The clock stands at noon in Tokyo, so the day
+    cannot turn between two tokens."""
     tokyo = "Asia/Tokyo"
+    noon = datetime.combine(TUESDAY, time(12), tzinfo=ZoneInfo(tokyo)).astimezone(UTC)
+    monkeypatch.setattr("api.core.time.utcnow", lambda: noon)
     today = business_day(tz_name=tokyo)
     for name, day, at in (
         ("Morning", today, time(6)),

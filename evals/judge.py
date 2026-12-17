@@ -42,13 +42,12 @@ from api.models import (
     Tenant,
 )
 from api.models.calls import CONSENT_ANSWERS
-from api.models.orders import ORDER_TYPES
+from api.models.orders import ORDER_STANDS, ORDER_TYPES
 from api.models.tenants import SERVICES
 from evals.recorder import DRAFT_TOOLS
 from sim.replay import customer_lines
 from sim.session import Turn
 
-CONFIRMED = ("confirmed", "approved", "handed_over")
 # Top-level keys of a case: what runner.py and sim/replay.py read, plus the
 # documented metadata `name`, `tags` and `source` (docs/08 §2). Any other key is
 # a typo whose check would silently not run (repo audit 13.12.2026).
@@ -626,8 +625,8 @@ def observe(session: Session, call_id: uuid.UUID, confirms: int) -> Observed:
     callbacks = session.scalar(
         select(func.count(Callback.id)).where(Callback.call_id == call_id)
     )
-    done_orders = [o for o in orders if o.status in CONFIRMED]
-    done_res = [r for r in reservations if r.status in CONFIRMED]
+    done_orders = [o for o in orders if o.status in ORDER_STANDS]
+    done_res = [r for r in reservations if r.status == "confirmed"]
     booked = len(done_orders) + len(done_res)
 
     items: list[dict[str, Any]] = []
