@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.7
+> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.8
 
 ---
 
@@ -175,6 +175,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.8 · 17.12.2026:** backup.sh refuses BACKUP_KEEP_DAYS outside 1 to 30 before the dump (plan #1310 item 4, docs/24 row 49 (d)); row 49 restored
 - **v3.8.7 · 17.12.2026:** Bump fastapi 0.168.0, piper-tts 1.9.1, pytest-xdist 3.9.0 and ruff 0.17.7 (Dependabot #1307); STATUS upkeep: D40 and three changelog lines of 30.11. and 01.12.2026 moved to HISTORY
 - **v3.8.6 · 17.12.2026:** scripts/dependency_check.sh reads the PR with GraphQL, so Dependabot PRs pass the gate from WSL (gh 2.45)
 - **v3.8.5 · 17.12.2026:** STATUS upkeep: one decided row (D40) moved to HISTORY; no Done row older than 14 days

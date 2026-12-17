@@ -48,8 +48,9 @@ keep_days="${BACKUP_KEEP_DAYS:-14}"
 # Checked before the dump: a value outside the period would keep customer data
 # longer than docs/03 allows, and the missing backup.done row raises the alarm.
 # At most nine digits, so the arithmetic cannot wrap a huge value into the range.
-[[ "$keep_days" =~ ^[0-9]{1,9}$ ]] && ((10#$keep_days >= 1 && 10#$keep_days <= 30)) ||
+if ! [[ "$keep_days" =~ ^[0-9]{1,9}$ ]] || ((10#$keep_days < 1 || 10#$keep_days > 30)); then
     die 2 "BACKUP_KEEP_DAYS must be a number of days from 1 to 30 (docs/03: backups 30 days at most), not '$keep_days'; nothing dumped"
+fi
 keep_days=$((10#$keep_days))
 suffix=dump
 if [ "$encrypt" = 1 ]; then
