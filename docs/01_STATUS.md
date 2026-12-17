@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.6
+> Status: 17.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.7
 
 ---
 
@@ -83,7 +83,7 @@ Details and full list: `docs/07_WORKPACKAGES.md`. Mirrored on GitHub as issues: 
 
 ## Open Decisions
 
-Decided D1 to D30: `docs/HISTORY.md` section "What's Next and Open Decisions (archive, finished rows, 30.11.2026)"; D35 to D39: section "What's Next and Open Decisions (archive, finished rows, 11.12.2026)"; D40: section "... (archive, finished rows, 17.12.2026)".
+Decided D1 to D30: `docs/HISTORY.md` section "What's Next and Open Decisions (archive, finished rows, 30.11.2026)"; D35 to D39: section "What's Next and Open Decisions (archive, finished rows, 11.12.2026)"; D40: section "What's Next and Open Decisions (archive, finished rows, 16.12.2026)".
 
 | # | Question | Who | When needed |
 |---|---|---|---|
@@ -141,7 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
-| 17.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** One row was decided and older than 14 days: D40 (G0 and two AI calls at once, decided 30.11.2026) moved unchanged to `docs/HISTORY.md` section "What's Next and Open Decisions (archive, finished rows, 17.12.2026)". No Done row was older than 14 days, so nothing else moved. |
+| 16.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes), with Dependabot #1307.** Finished or decided and older than 14 days: D40 (moved to `docs/HISTORY.md` "What's Next and Open Decisions (archive, finished rows, 16.12.2026)") and the three changelog lines of 30.11. and 01.12.2026 ("STATUS upkeep (archive, changelog entries 30.11. and 01.12.2026, 16.12.2026)"). Every other row is open, active or younger; the file stays above 60000 bytes because the rows are current. |
 | 16.12.2026 | **`scripts/dependency_check.sh` works with the gh of Ubuntu 24.04 (2.45).** It read the PR with `gh pr view --json closingIssuesReferences`, a field gh 2.45 does not know, so the gate refused every Dependabot PR from a WSL session (found on #1307; Windows has gh 2.101). It now reads URL, head and closing issues with one GraphQL call through `gh api`; the tests' stand-in gh refuses `pr view` the way 2.45 does. |
 | 15.12.2026 | **The core speaks a table tool's result itself: one model request per tool turn (#1104, second lever of the G1 latency budget).** After `create_reservation` the core reads the draft out, after a free `check_slot` it says the checked table and asks for the name or number, and after a closed time it says the domain's question, so the model is not asked a second time (`agent/loop.py` `_said_by_the_core`; it stays out of calls with an order, a dish, an allergy, a failed detail or a name in the sentence). Workbench, 26 cases x3: setup A from 3.02 to **2.28 s p50** first audio (18 to 20 of 26, false escalations 6 to 3 of 78), B from 2.63 to 2.49 s (10 to 12 of 26). **D42's p50 1.5 s is not met**: the median turn still writes a 75-token tool call at 12.6 ms a token. A third lever, null fields left out of the answer, saved 0.3 s but gave 6 answers outside the contract on A and was taken back. B still drafts a turn late (its own closing question). Figures and what would reach 1.5 s: docs/18 "One model request per tool turn". |
 | 14.12.2026 | **A complaint remedy also books on a clear yes in other words (#1298, Maxi's answer on #1276 item 2).** `consent.accepts_offer` now takes "Einverstanden", "Klar", "Natürlich" and "sehr" before "gern(e)" (`consent._OFFER_YES`) besides the plain yes of #1248, at most with "bitte" or "danke": "Ja, klar", "Ja, natürlich", "Ja, sehr gerne" and "Klar, danke" book. A question, a digit, a sound in front, a cut-off article or any other word ("Nicht einverstanden", "Natürlich nicht", "Ja klar, aber ...", "Ja, sehr.") still sends the complaint to the team, and "passt", "stimmt", "okay" still decline. Docs 05 and 03 follow. Evals on the head equal `main` case by case (115/115, targets 1/31, numbers 249/249), but no eval case reaches an offer (docs/24 row 46, its trigger fired and left): the unit tests of `test_agent_complaint_rules.py` hold the new words. A wordless answer ("...", "♪") or one with a sign the check cannot read ("Ja, нет") goes to the team (review of #1298). Maxi's answer on item 6 (#1281): keep clearing the default addresses. |
@@ -175,6 +175,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.7 · 17.12.2026:** Bump fastapi 0.168.0, piper-tts 1.9.1, pytest-xdist 3.9.0 and ruff 0.17.7 (Dependabot #1307); STATUS upkeep: D40 and three changelog lines of 30.11. and 01.12.2026 moved to HISTORY
 - **v3.8.6 · 17.12.2026:** scripts/dependency_check.sh reads the PR with GraphQL, so Dependabot PRs pass the gate from WSL (gh 2.45)
 - **v3.8.5 · 17.12.2026:** STATUS upkeep: one decided row (D40) moved to HISTORY; no Done row older than 14 days
 - **v3.8.4 · 15.12.2026:** the Asterisk image builds on a machine with many cores (pjproject first, without parallel jobs); found preparing the G1 rehearsal calls
@@ -307,8 +308,5 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 - **v3.1.3 · 04.12.2026:** G0 code review #1130 block 3: a register deduction named with "Ohne" is chosen and priced, "extra" before a required choice is declined, a prefixed number before "Nummer" asks back
 - **v3.1.2 · 03.12.2026:** G0 code review #1130 block 2: a hedge is no yes, a table an order took the place of goes to the team, the table named before a new number drops it and on the last handover, a cut phone number is none
 - **v3.1.1 · 02.12.2026:** G0 code review #1130 block 1: everyday allergen and illness words, a lone Gegen, health notes in more forms, an allergy in front of a card number
-- **v3.1.0 · 01.12.2026:** Allergies are kitchen notes only (Maxi, 01.12.2026): ALLERGEN_ANSWERS off by default, no allergen answers or team callbacks for traces, certainty or additives; the old path stays behind the switch, its eight eval cases in evals/allergen_answers; model sentences that state allergens are dropped sentence by sentence, ingredient questions and allergen removals arm the draft's safety net, get_item_details reveals no allergen over HTTP either
-- **v3.0.0 · 30.11.2026:** Gate G0 passed (D40): stage 1 begins, next gate G1; README version 0.1.0, CHANGELOG section 0.1.0
-- **v2.71.1 · 01.12.2026:** make test passes on a fresh clone: whole checkout mounted and ENV=test as in CI, git tests skip without git, the call log test ignores TEAM_PHONE of the stack
 
 Older lines: `docs/HISTORY.md` sections "Changelog (archive)" and "STATUS upkeep (archive, changelog entries 18.11. to 23.11.2026, 26.11.2026)" and "STATUS upkeep (archive, changelog entries 24.11. and 25.11.2026, 30.11.2026)" and "STATUS upkeep (archive, changelog entries 26.11. to 30.11.2026, 07.12.2026)".
