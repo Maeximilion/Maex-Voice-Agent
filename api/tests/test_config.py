@@ -235,6 +235,19 @@ def test_the_ring_threshold_of_a_caller_who_left_is_five_seconds():
             _settings(voice_left_min_ring_seconds=wrong)
 
 
+def test_the_turn_end_defaults_to_the_ears_own_and_stays_in_bounds():
+    """L4 of #1104 (Maxi, 18.12.2026): the ear's silence before a turn ends is
+    a setting, by default the measured 0.7 s of the adapter. The floor keeps
+    it longer than the pad the engine hears after the speech."""
+    from api.telephony.adapters.stt_whisper import TURN_END_SECONDS
+
+    assert _settings().voice_turn_end_seconds == TURN_END_SECONDS
+    assert _settings(voice_turn_end_seconds=0.5).voice_turn_end_seconds == 0.5
+    for wrong in (0.3, 1.6, "", float("inf"), float("nan")):
+        with pytest.raises(ValidationError):
+            _settings(voice_turn_end_seconds=wrong)
+
+
 def test_the_shared_settings_are_built_once():
     """Built on first use, not on import (#983 point 1), then one object."""
     import api.config

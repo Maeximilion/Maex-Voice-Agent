@@ -24,7 +24,7 @@ counted twice and the stages add up to the total:
 
     turn_end  end of speech until the ear hands the utterance to the engine
               (once the silence covers the ear's 0.3 s pad, #1104; the turn
-              itself still ends after 0.7 s of silence, stt_whisper.py, so
+              itself still ends after `VOICE_TURN_END_SECONDS` of silence, so
               that wait now falls into stt or handoff)
     stt_wait  until the engine takes it (one engine per process, in line)
     stt       the transcription

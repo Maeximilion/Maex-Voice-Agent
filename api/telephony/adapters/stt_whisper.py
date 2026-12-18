@@ -37,7 +37,8 @@ WINDOW = 512
 _WINDOW_BYTES = WINDOW * 2
 _WINDOW_SECONDS = WINDOW / SAMPLE_RATE
 # Silence that ends an utterance. 500 ms cut one spoken order in ten in two,
-# 700 ms one in thirty-five (docs/20 §11, run of 13.10.2026).
+# 700 ms one in thirty-five (docs/20 §11, run of 13.10.2026). The default of
+# `VOICE_TURN_END_SECONDS`, which shortens it for a latency run (L4, #1104).
 TURN_END_SECONDS = 0.7
 # Speech shorter than this is a click or a breath, reported as no speech: the
 # engine is not asked, it would make words of it.
@@ -106,7 +107,14 @@ class SegmentingEar:
         transcribe: Transcribe,
         probability: Probability,
         measure: Callable[[Measure], None] | None = None,
+        *,
+        turn_end: float = TURN_END_SECONDS,
     ):
+        # The engine hears the pad of silence after the speech: a turn end
+        # within it would hand over the utterance with its last word cut.
+        if _windows(turn_end) <= _windows(PAD_SECONDS):
+            raise ValueError(f"turn end {turn_end} s does not cover the pad")
+        self._turn_end = _windows(turn_end)
         self._transcribe = transcribe
         self._measure = measure
         self._probability = probability
@@ -210,7 +218,7 @@ class SegmentingEar:
             self._mark_speech(at)
         else:
             self._quiet += 1
-        if self._quiet >= _windows(TURN_END_SECONDS):
+        if self._quiet >= self._turn_end:
             self._finish()
         elif self._quiet == _windows(PAD_SECONDS):
             self._ask_early()

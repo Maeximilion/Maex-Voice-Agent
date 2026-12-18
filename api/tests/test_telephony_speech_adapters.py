@@ -437,3 +437,32 @@ def test_a_voice_that_fails_raises_to_the_session():
 
     with pytest.raises(RuntimeError):
         list(PiperMouth(Broken()).speak("Guten Tag."))
+
+
+def test_a_shorter_turn_end_answers_a_pause_the_default_waits_out():
+    """L4 of #1104 (Maxi, 18.12.2026): the turn end is a setting. A pause of
+    0.5 s keeps one utterance with the default 0.7 s and ends it with 0.5 s."""
+    pause = windows(0.5)
+    audio = speech(10) + silence(pause) + speech(10) + silence(30)
+    assert len(finals(hear(SegmentingEar(Engine(), probability), audio))) == 1
+    shorter = hear(SegmentingEar(Engine(), probability, turn_end=0.5), audio)
+    assert [h.ended_at for h in finals(shorter)] == [at(10), at(10 + pause + 10)]
+
+
+def test_the_shortest_turn_end_still_asks_the_engine_early_once():
+    """0.4 s, the floor of `VOICE_TURN_END_SECONDS`, is longer than the pad:
+    the engine is asked once, early, and the final carries that text."""
+    engine = Engine("die 23")
+    heard = hear(
+        SegmentingEar(engine, probability, turn_end=0.4), speech(10) + silence(30)
+    )
+    assert len(engine.given) == 1
+    assert [h.text for h in finals(heard)] == ["die 23"]
+
+
+@pytest.mark.parametrize("turn_end", [0.0, 0.2, PAD_SECONDS])
+def test_a_turn_end_within_the_pad_is_refused(turn_end):
+    """The engine hears the pad of silence after the speech; a turn end that
+    does not cover it would hand over the utterance with its last word cut."""
+    with pytest.raises(ValueError, match="turn end"):
+        SegmentingEar(Engine(), probability, turn_end=turn_end)
