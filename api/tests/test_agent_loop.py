@@ -4169,6 +4169,83 @@ def test_the_model_speaks_the_result_where_the_core_stays_quiet(session, state, 
     assert result.say[-1] == "Um 19 Uhr ist frei."
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        # #1322 C2: a complaint the keywords miss, after the table wish.
+        "Einen Tisch für vier morgen um 19 Uhr. Und letztes Mal war das Essen "
+        "kalt und versalzen.",
+        # A side question the shortcut used to leave unanswered.
+        "Einen Tisch für vier morgen um 19 Uhr? Und haben Sie Parkplätze?",
+        # Before the wish too: the core cannot tell which sentence is the wish.
+        "Das Essen war letztes Mal kalt. Einen Tisch für vier morgen um 19 Uhr.",
+    ],
+)
+def test_a_turn_of_more_than_one_sentence_goes_back_to_the_model(session, state, said):
+    """#1322 C2: the core speaks a table result only for a turn of one
+    sentence. A second sentence may hold what the keywords miss (a complaint,
+    a question), and no later request sees this turn's words again, so the
+    model gets the result with the guest's sentence, as before #1104."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN)),
+            LLMTurn(say="Das tut mir leid, ich verbinde Sie mit dem Team."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, said)
+
+    assert len(llm.calls) == 2
+    assert llm.calls[1][1]["guest_said"] == said
+    assert result.say[-1] == "Das tut mir leid, ich verbinde Sie mit dem Team."
+
+
+def test_a_draft_after_two_sentences_is_read_back_by_the_model(session, state):
+    """The same for the read-back: a draft made on a turn of two sentences
+    goes back to the model, which sees the second one with the draft."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
+    state.slots.update(guest_name="Müller", phone=CALLER)
+    table = {**SLOT_AT_SEVEN, "guest_name": "Müller", "phone": CALLER}
+    llm = FakeLLM(
+        [
+            LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN)),
+            LLMTurn(tool_call=ToolCall("create_reservation", table)),
+            LLMTurn(say="Das tut mir leid, ich verbinde Sie mit dem Team."),
+        ]
+    )
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(
+        state, f"{READBACK_TURN}. Letztes Mal hat aber keiner abgenommen."
+    )
+
+    assert len(llm.calls) == 3
+    assert result.say[-1] == "Das tut mir leid, ich verbinde Sie mit dem Team."
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Einen Tisch für vier Personen morgen um 19 Uhr.",
+        "Einen Tisch für vier Personen morgen um 19.30 Uhr!",
+        "Einen Tisch für vier Personen morgen um 19 Uhr",
+    ],
+)
+def test_one_sentence_with_its_own_stop_is_still_said_by_the_core(session, state, said):
+    """The end of the one sentence, or a time written with a dot, is no
+    second sentence: the core keeps its one request (#1104)."""
+    state.greeted = True  # past the greeting: the core may speak (#1104)
+    llm = FakeLLM([LLMTurn(tool_call=ToolCall("check_slot", SLOT_AT_SEVEN))])
+    loop = ConversationLoop(session, llm, "system", now=NOW, clock=clock_from([0]))
+
+    result = loop.run_turn(state, said)
+
+    assert len(llm.calls) == 1
+    assert result.say[0].startswith(FREE_AT_SEVEN)
+
+
 def test_a_free_table_past_the_turn_deadline_goes_to_the_team_as_before(
     session, state, monkeypatch
 ):

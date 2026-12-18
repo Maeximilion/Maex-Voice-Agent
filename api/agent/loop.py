@@ -174,6 +174,11 @@ ASK_FOR_THE_TABLE = (
 # name, the core does not ask for it. A capitalised word behind "auf" may be a
 # day ("auf Samstag"): that turn goes to the model, as before.
 _NAMES_A_NAME = re.compile(r"\b(?:[Nn]amen?|hei(?:ß|ss)e)\b|\bauf (?:den )?[A-ZÄÖÜ]")
+# A turn of more than one sentence: the end of one with words after it. The
+# core cannot tell which one is the table wish, and the other may hold what
+# the keywords miss, a complaint or a question (#1322 C2). A time written with
+# a dot ("19.30") has no space after it.
+_MORE_THAN_ONE_SENTENCE = re.compile(r"[.!?…]\s+\S")
 
 # What the core took from the guest in a call. A guest turn that leaves all of
 # it as it was understood nothing, whatever the model said: a real model
@@ -1587,12 +1592,16 @@ class ConversationLoop:
         before: an order or a dish or an allergy in the call, a question about
         which dish was meant, a failed field or one on the understanding
         ladder, a guest's sentence that names a name, and a free table with
-        name and number known, which goes on to `create_reservation`.
-        shortcut: a side question or a dish not searched yet in the guest's
-        sentence ("und haben Sie Parkplätze?") goes unanswered this turn;
+        name and number known, which goes on to `create_reservation`, and a
+        turn of more than one sentence: no later request sees this turn's
+        words, so a complaint the keywords miss or a question next to the
+        table wish would be lost (#1322 C2).
+        shortcut: a side question or a complaint joined to the wish in one
+        sentence ("..., und haben Sie Parkplätze?") goes unanswered this turn;
         route such turns to the model if a call log shows it."""
         if (
             quiet
+            or _MORE_THAN_ONE_SENTENCE.search(user_text.strip())
             or not result.ok
             # The call's first sentence is the model's, after the greeting
             # (as `_early_echo`; the text phone and the evals greet no one).
