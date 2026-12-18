@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 18.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.17
+> Status: 18.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.18
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 18.12.2026 | **Scoped security audit for T-9.2 on `7d81159c` (docs/09 §5): no P1, 1 P2, 7 P3 in #1322, baseline moved.** The 244 exposed files changed since `ad34f2c6`, six area reviewers on Opus 5.5 at `xhigh`, a skeptic for the P2, every finding checked in the code. The P2 (C2): when the model calls `check_slot` first on a sentence that also holds a complaint the keywords miss, the core speaks the table result and no request sees the complaint again (#1104). No finding blocks T-9.2 or G1; T-9.2's component read of the real server (#840) stays for its go-live step. |
 | 18.12.2026 | **The ear's turn end is a setting, `VOICE_TURN_END_SECONDS` (L4 of #1104, Maxi 18.12.2026).** The silence after the caller's last word before the ear ends the turn was the constant 0.7 s in `api/telephony/adapters/stt_whisper.py`; it is now read from the setting (0.4 to 1.5 s, default 0.7 s, so no call behaves differently). `SegmentingEar` refuses a turn end that does not cover the 0.3 s pad the engine hears. Purpose: a latency run can try 0.5 s, which the orders run of 13.10.2026 says cuts one spoken order in ten (docs/20 §11). Open: the run itself (Maxi starts it) and the decision whether the default moves. |
 | 18.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** Finished or decided and older than 14 days: only the changelog lines of 02.12. and 03.12.2026, moved to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 02.12. and 03.12.2026, 18.12.2026)"; the footer also names the section of 16.12.2026. The rest is open, so the file stays above 60000 bytes; What's Next items 16 and 18 are doubtful and stay. |
 | 18.12.2026 | **Lean cleanups: one order-stands constant, the tenant's zone for the tablet check token, db_role.sh restart advice (part of #1266; Orchestrator round 3 item 7).** `api/models/orders.py` `ORDER_STANDS` (what the guest's yes made of an order and nobody took back) replaces the copies in `callbacks/create.py`, `callbacks/complaint_rules.py`, `calls/figures.py` (`ORDERS_TAKEN`, also read by `jobs/monitor.py`) and `ordering/confirm.py` (`ALREADY_CONFIRMED`, also read by `ordering/board.py`), and the eval judge's copy (`evals/judge.py`, which now compares reservations with `confirmed` alone), with no behaviour change. `staff_changes.cards_change_token` takes the tenant's zone from `gui/sse.py`: it bounded the tables below the cards by the business day of the process zone (`TENANT_TIMEZONE`, Berlin by default), so a tenant whose own zone lies east of it missed changes to today's tables before that zone's 05:00 (latent where both zones match, as in every stack `scripts/new_stack.py` writes; red test with an `Asia/Tokyo` tenant first). The token also counts the tables still to come apart, so a table whose time passes leaves the guest lists of the tablet at once instead of at the next unrelated change (deep review, pre-existing since #862). `scripts/db_role.sh` and `docs/13_DEPLOYMENT.md` name `voice` among the services to recreate after a `DATABASE_URL` change, since it reads the database too, and say recreate (`docker compose up -d`): a `restart` keeps the old password (deep review); `docs/09_OPERATIONS_LEGAL.md` §2 has the runbook entry for a leaked database password that `docs/23` asks for. |
@@ -174,6 +175,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.18 · 18.12.2026:** scoped security audit for T-9.2 on 7d81159c: no P1, 1 P2, 7 P3 in #1322, baseline moved
 - **v3.8.17 · 18.12.2026:** #1104 L4: the ear's turn end is the setting VOICE_TURN_END_SECONDS, default 0.7 s unchanged
 - **v3.8.16 · 18.12.2026:** STATUS upkeep: changelog lines of 02.12. and 03.12.2026 moved to HISTORY; nothing else finished and older than 14 days
 - **v3.8.15 · 18.12.2026:** One ORDER_STANDS constant in api/models/orders.py; the tablet check token bounds tables by the tenant's zone; db_role.sh names voice in its restart advice (part of #1266, round 3 item 7)
