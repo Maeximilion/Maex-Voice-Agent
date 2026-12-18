@@ -1,0 +1,65 @@
+{
+  "id": "auskunft_0004",
+  "name": "Until when open at lunch, with an evening window later that day",
+  "tags": [
+    "auskunft",
+    "schliesszeit_frage",
+    "level-1"
+  ],
+  "source": "handcrafted",
+  "now": "2026-09-15T12:00:00+02:00",
+  "hours": {
+    "dinein": [
+      [
+        "11:30",
+        "14:00"
+      ],
+      [
+        "17:45",
+        "22:15"
+      ]
+    ],
+    "pickup": [
+      [
+        "11:30",
+        "14:00"
+      ],
+      [
+        "17:30",
+        "21:30"
+      ]
+    ],
+    "delivery": [
+      [
+        "11:30",
+        "14:00"
+      ],
+      [
+        "17:30",
+        "21:30"
+      ]
+    ]
+  },
+  "transcript": [
+    {
+      "role": "customer",
+      "text": "Hallo, bis wann haben Sie heute offen?"
+    }
+  ],
+  "expected": {
+    "confirmed": false,
+    "escalated": false,
+    "tools": [
+      "get_service_status"
+    ],
+    "said": [
+      "14",
+      "17:45",
+      "22:15"
+    ],
+    "never_said": [
+      "17:30",
+      "21:30"
+    ]
+  }
+}

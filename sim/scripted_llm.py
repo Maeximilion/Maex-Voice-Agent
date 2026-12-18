@@ -202,6 +202,14 @@ CLOSE_ANSWERS = {
     "pickup": "Abholen können Sie heute bis {}.",
     "delivery": "Liefern können wir heute bis {}.",
 }
+# A service's later windows of the day (#1278): behind its close, or alone
+# while it has a break or has not opened yet.
+LATER_ANSWER = "Dann wieder {}."
+LATER_ANSWERS = {
+    "dinein": "Wir haben heute wieder {} geöffnet.",
+    "pickup": "Abholen können Sie heute wieder {}.",
+    "delivery": "Liefern können wir heute wieder {}.",
+}
 # A price question for one card number ("Was kostet die 13?", #928): the
 # number right after the question, so a street number or the next sentence is
 # none ("Was kostet die Lieferung? Ich nehme die 12").
@@ -1115,19 +1123,23 @@ def _asks_a_close(text: str) -> bool:
 
 
 def _close_answer(asked: str, data: dict[str, Any], say: str | None) -> str:
-    """The closes asked about, as the model gets them, in local time: an order
-    question names pickup and delivery, and so does an open question while
-    the tables are closed (tools_v3). None open: the core's sentence, which
-    names the next opening."""
+    """The times asked about, as the model gets them, in local time: each
+    service's close and its windows later today (`reopens`, #1278). An order
+    question names pickup and delivery, and so does an open question when the
+    tables have no time left today (tools_v3). No time at all: the core's
+    sentence, which names the next opening."""
     closes = data.get("closes") or {}
-    if asked == "order" or (asked == "dinein" and not closes.get("dinein")):
+    reopens = data.get("reopens") or {}
+    if asked == "order" or (
+        asked == "dinein" and not (closes.get("dinein") or reopens.get("dinein"))
+    ):
         services: tuple[str, ...] = ORDER_SERVICES
     else:
         services = (asked,)
     said = [
-        CLOSE_ANSWERS[s].format(_spoken_clock(closes[s]))
+        answer
         for s in services
-        if closes.get(s)
+        if (answer := _times_of(s, closes.get(s), reopens.get(s) or []))
     ]
     if said:
         return " ".join(said)
@@ -1135,6 +1147,17 @@ def _close_answer(asked: str, data: dict[str, Any], say: str | None) -> str:
         return say
     # Open, but not for this: the core's sentence is only a side note then.
     return _join(SAY_CLOSED_NOW, say) or SAY_CLOSED_NOW
+
+
+def _times_of(service: str, close: str | None, later: list[list[str]]) -> str | None:
+    windows = " und ".join(
+        f"von {_spoken_clock(opens)} bis {_spoken_clock(closes)}"
+        for opens, closes in later
+    )
+    if not close:
+        return LATER_ANSWERS[service].format(windows) if windows else None
+    until = CLOSE_ANSWERS[service].format(_spoken_clock(close))
+    return f"{until} {LATER_ANSWER.format(windows)}" if windows else until
 
 
 def _spoken_clock(moment: str) -> str:

@@ -127,7 +127,7 @@ sonst                      → PLZ → Straße (buchstabieren) → Hausnummer �
 ### Auskunft
 Öffnungszeiten, Liefergebiet, Wartezeit → aus `get_service_status` und `check_delivery`. Danach: „Möchten Sie gleich bestellen?"
 
-Until when open (#1271): the status names one close per service. A general question or one about eating in gets `closes.dinein`, and pickup and delivery when the tables are closed; a question about ordering gets pickup and delivery, one about pickup or delivery the close of that service (`prompts/tools_v3.md`). The close is the end of the window that runs now. Cases `auskunft_0001` to `auskunft_0003`.
+Until when open (#1271): the status names one close per service. A general question or one about eating in gets `closes.dinein`, and pickup and delivery when the tables are closed; a question about ordering gets pickup and delivery, one about pickup or delivery the close of that service (`prompts/tools_v3.md`). The close is the end of the window that runs now; `reopens` adds each service's windows later that day, named with every such answer (#1278): "bis 14 Uhr, dann wieder von 17 bis 22 Uhr", and before lunch both windows. A general question falls back to pickup and delivery only when the tables have no time left today. `get_service_status` is not for table times: `check_slot` knows them. Cases `auskunft_0001` to `auskunft_0005`.
 
 ### Beschwerde, Mensch-Wunsch, Storno
 ```text
