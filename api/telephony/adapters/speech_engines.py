@@ -78,8 +78,9 @@ def _whisper(watchdog: Watchdog) -> Callable[[], Ear]:
     with watchdog.watch("detector", ENGINE_LOAD_SECONDS):
         silero()(bytes(2 * WINDOW))
     measure = log_measure if settings.voice_ear_measure else None
+    turn_end = settings.voice_turn_end_seconds
     return lambda: SegmentingEar(
-        transcribe, watchdog.watched("detector", silero()), measure
+        transcribe, watchdog.watched("detector", silero()), measure, turn_end=turn_end
     )
 
 
