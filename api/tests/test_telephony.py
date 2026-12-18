@@ -1752,8 +1752,12 @@ def test_key_terms_that_would_be_the_whole_menu_are_not_handed_over():
 def test_the_menu_size_counts_the_active_dishes(session, tenant):
     apply(session, tenant.id, menu_plan(), now=NOW)
     size = active_count(session, tenant.id)
+    # An active dish: the eval card has an inactive one, and an unordered
+    # first() picked it now and then, so nothing changed (CI of #1318).
     dish = session.scalars(
-        select(MenuItem).where(MenuItem.tenant_id == tenant.id)
+        select(MenuItem).where(
+            MenuItem.tenant_id == tenant.id, MenuItem.active.is_(True)
+        )
     ).first()
     dish.active = False
     session.commit()

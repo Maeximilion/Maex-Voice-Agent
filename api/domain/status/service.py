@@ -9,7 +9,13 @@ from sqlalchemy.orm import Session
 from api.core.errors import NotFound
 from api.core.time import real_time, utcnow
 from api.domain.reservations.spoken import WEEKDAYS
-from api.domain.status.hours import load_hours, next_opening, open_window_at
+from api.domain.status.hours import (
+    Window,
+    later_windows,
+    load_hours,
+    next_opening,
+    open_window_at,
+)
 from api.domain.status.mode import mode_at
 from api.domain.status.waits import current_wait
 from api.models import ServiceConfig, Tenant
@@ -67,6 +73,14 @@ def get_service_status(
         s: real_time(w[1]).astimezone(UTC) if w and switched_on.get(s, True) else None
         for s, w in windows.items()
     }
+    # The windows later today (#1278): a lunch close is not the day's. A
+    # switched-off service names none, as it names no close.
+    reopens = {
+        s: _in_utc(later_windows(data, now, s, zone))
+        if switched_on.get(s, True)
+        else []
+        for s in SERVICES
+    }
     pickup_open = windows[PICKUP] is not None
     delivery_open = windows[DELIVERY] is not None
 
@@ -86,6 +100,7 @@ def get_service_status(
     return ServiceStatus(
         is_open=is_open,
         closes=closes,
+        reopens=reopens,
         pickup_enabled=pickup_open and config.pickup_enabled,
         delivery_enabled=delivery_open and config.delivery_enabled,
         reservations_enabled=config.reservations_enabled,
@@ -94,6 +109,16 @@ def get_service_status(
         call_mode=mode_at(session, tenant, config, now).mode,
         say=say,
     )
+
+
+def _in_utc(windows: list[Window]) -> list[tuple[datetime, datetime]]:
+    """Real UTC bounds. A window the spring change skips whole (02:10 to 02:50)
+    opens and closes at the jump: it never opens, so it is left out."""
+    real = (
+        (real_time(opens).astimezone(UTC), real_time(closes).astimezone(UTC))
+        for opens, closes in windows
+    )
+    return [(opens, closes) for opens, closes in real if opens < closes]
 
 
 def _say_paused(
