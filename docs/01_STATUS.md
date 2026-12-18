@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 18.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.18
+> Status: 18.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.19
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 18.12.2026 | **A complaint next to a table wish reaches the model again (#1322 C2, P2 of the security audit of 18.12.2026).** `_said_by_the_core` (#1104) stays quiet when the guest's turn holds more than one sentence, as `escalation.SENTENCE` splits it, so the model gets the table result with the guest's words and can hand a complaint the keywords miss to the team; a turn of one sentence keeps its single request. Evals on the head equal `main` (cases 117/117, targets 1/31 with the scripted model, numbers 249/249). Left open in docs/24: a complaint joined by a comma, the latency of dates and greetings counted as two sentences (both for the real ear's run), and the same loss on `_table_to_team` and `_callback_answered`. |
 | 18.12.2026 | **Scoped security audit for T-9.2 on `7d81159c` (docs/09 §5): no P1, 1 P2, 7 P3 in #1322, baseline moved.** The 244 exposed files changed since `ad34f2c6`, six area reviewers on Opus 5.5 at `xhigh`, a skeptic for the P2, every finding checked in the code. The P2 (C2): when the model calls `check_slot` first on a sentence that also holds a complaint the keywords miss, the core speaks the table result and no request sees the complaint again (#1104). No finding blocks T-9.2 or G1; T-9.2's component read of the real server (#840) stays for its go-live step. |
 | 18.12.2026 | **The ear's turn end is a setting, `VOICE_TURN_END_SECONDS` (L4 of #1104, Maxi 18.12.2026).** The silence after the caller's last word before the ear ends the turn was the constant 0.7 s in `api/telephony/adapters/stt_whisper.py`; it is now read from the setting (0.4 to 1.5 s, default 0.7 s, so no call behaves differently). `SegmentingEar` refuses a turn end that does not cover the 0.3 s pad the engine hears. Purpose: a latency run can try 0.5 s, which the orders run of 13.10.2026 says cuts one spoken order in ten (docs/20 §11). Open: the run itself (Maxi starts it) and the decision whether the default moves. |
 | 18.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** Finished or decided and older than 14 days: only the changelog lines of 02.12. and 03.12.2026, moved to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 02.12. and 03.12.2026, 18.12.2026)"; the footer also names the section of 16.12.2026. The rest is open, so the file stays above 60000 bytes; What's Next items 16 and 18 are doubtful and stay. |
@@ -175,6 +176,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.19 · 18.12.2026:** #1322 C2: a complaint next to a table wish reaches the model again
 - **v3.8.18 · 18.12.2026:** scoped security audit for T-9.2 on 7d81159c: no P1, 1 P2, 7 P3 in #1322, baseline moved
 - **v3.8.17 · 18.12.2026:** #1104 L4: the ear's turn end is the setting VOICE_TURN_END_SECONDS, default 0.7 s unchanged
 - **v3.8.16 · 18.12.2026:** STATUS upkeep: changelog lines of 02.12. and 03.12.2026 moved to HISTORY; nothing else finished and older than 14 days

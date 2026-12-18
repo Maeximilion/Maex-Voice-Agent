@@ -1587,12 +1587,20 @@ class ConversationLoop:
         before: an order or a dish or an allergy in the call, a question about
         which dish was meant, a failed field or one on the understanding
         ladder, a guest's sentence that names a name, and a free table with
-        name and number known, which goes on to `create_reservation`.
-        shortcut: a side question or a dish not searched yet in the guest's
-        sentence ("und haben Sie Parkplätze?") goes unanswered this turn;
-        route such turns to the model if a call log shows it."""
+        name and number known, which goes on to `create_reservation`, and a
+        turn of more than one sentence: no later request sees this turn's
+        words, so a complaint the keywords miss or a question next to the
+        table wish would be lost (#1322 C2).
+        shortcut: a side question, a complaint or a dish not searched yet,
+        joined to the wish in one sentence ("..., und haben Sie Parkplätze?"),
+        goes unanswered; a date like "am 24. Dezember" counts as two
+        sentences and costs the turn its single request. Both wait for the
+        real ear's transcripts (docs/24, #1322)."""
         if (
             quiet
+            # A sentence end as the keyword check splits a turn: the core
+            # cannot tell which sentence is the table wish.
+            or escalation.SENTENCE.search(user_text.strip())
             or not result.ok
             # The call's first sentence is the model's, after the greeting
             # (as `_early_echo`; the text phone and the evals greet no one).
