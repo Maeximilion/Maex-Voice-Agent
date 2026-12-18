@@ -10,8 +10,9 @@
 # with the owner (scripts/migrate.sh, backup.sh, restore.sh).
 #
 # Safe to run again, and the way to change the password: set the new one in
-# DATABASE_URL, run this, recreate api, dispatcher and voice (docker compose up -d;
-# restart keeps the old environment). No data is touched.
+# DATABASE_URL, run this, recreate api, dispatcher and, where the phone line
+# runs, voice (docker compose up -d; restart keeps the old environment). No data
+# is touched.
 #
 # Configuration from the environment or .env: DATABASE_URL, OWNER_DATABASE_URL,
 # BACKUP_DOCKER_NETWORK, BACKUP_PG_CLIENT (as for backup.sh, docs/13 §4).
@@ -129,4 +130,4 @@ IFS='|' read -r above same_role member new_schema creates locked beyond_rows own
 [ "$beyond_rows" = 0 ] ||
     die 1 "$APP_ROLE holds a right above reading and writing rows on $beyond_rows table(s) or sequence(s): truncate, references or trigger on a table, update on a sequence (granted to PUBLIC?)"
 echo "done: $APP_ROLE logs in, is no superuser, reads and writes $count tables and cannot change the schema"
-echo "if DATABASE_URL changed: recreate api, dispatcher and voice (and the dashboard in the operator stack) with docker compose up -d; restart keeps the old environment"
+echo "if DATABASE_URL changed: recreate api, dispatcher, voice where the phone line runs (--profile voice) and the dashboard in the operator stack with docker compose up -d; restart keeps the old environment"

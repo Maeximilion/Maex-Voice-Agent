@@ -33,6 +33,7 @@ from api.models import (
     ServiceConfig,
     SpecialDay,
     StaffChange,
+    Tenant,
 )
 from api.schemas.transfer import TransferToTeamRequest
 from scripts.seed import seed
@@ -897,11 +898,14 @@ def test_the_check_token_counts_the_tables_from_the_tenants_own_day(
     session, tenant_id, monkeypatch
 ):
     """The tablet stream reads the tables of the tenant's business day, not
-    Berlin's (#1266): a Tokyo morning table lies before Berlin's 05:00, so a
-    Berlin bound never saw it change. A table of the evening before still
-    leaves the token alone. The clock stands at noon in Tokyo, so the day
-    cannot turn between two tokens."""
-    tokyo = "Asia/Tokyo"
+    the process zone's (#1266, `TENANT_TIMEZONE`, Berlin here): a Tokyo
+    morning table lies before Berlin's 05:00, so a Berlin bound never saw it
+    change. A table of the evening before still leaves the token alone. The
+    clock stands at noon in Tokyo, so the day cannot turn between two tokens."""
+    tenant = session.get(Tenant, tenant_id)
+    tenant.timezone = "Asia/Tokyo"
+    session.commit()
+    tokyo = tenant.timezone
     noon = datetime.combine(TUESDAY, time(12), tzinfo=ZoneInfo(tokyo)).astimezone(UTC)
     monkeypatch.setattr("api.core.time.utcnow", lambda: noon)
     today = business_day(tz_name=tokyo)
