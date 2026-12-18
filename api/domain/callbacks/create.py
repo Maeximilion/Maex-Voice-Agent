@@ -21,6 +21,7 @@ from api.domain.customers.phone import normalize_phone
 from api.events import enqueue
 from api.events.types import CALLBACK_CREATED
 from api.models import AuditLog, Call, Callback, Order, Reservation, Tenant
+from api.models.orders import ORDER_STANDS
 from api.schemas.callbacks import (
     CallbackReason,
     CallbackStatus,
@@ -42,8 +43,6 @@ _ORDER_BOOKED = {
     "pickup": "Bestellung zur Abholung, Name {name}",
     "delivery": "Bestellung zur Lieferung, Name {name}",
 }
-# What the guest's yes made of an order (`confirm`) and nobody took back.
-_ORDER_STANDS = ("confirmed", "approved", "handed_over")
 # `CreateCallbackRequest.summary`: the card's own text gives way to the
 # bookings, which are never cut.
 SUMMARY_MAX = 1000
@@ -199,7 +198,7 @@ def booked(session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID) -> str | 
         select(Order).where(
             Order.tenant_id == tenant_id,
             Order.call_id == call_id,
-            Order.status.in_(_ORDER_STANDS),
+            Order.status.in_(ORDER_STANDS),
             Order.deleted_at.is_(None),
         ),
         execution_options=fresh,

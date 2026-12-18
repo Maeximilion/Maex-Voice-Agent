@@ -63,6 +63,7 @@ from api.models import (
     ServiceConfig,
     Tenant,
 )
+from api.models.orders import ORDER_STANDS
 from api.schemas.confirm import Confirmation, ConfirmRequest
 
 ACTOR_AGENT = "agent"
@@ -91,7 +92,6 @@ ASK_OTHER_OPTION = "Was möchten Sie stattdessen zu {name}?"
 OPTION_GONE_AT_YES = f"{SAY_OPTION_GONE} {SAY_NOT_PLACED} {ASK_OTHER_OPTION}"
 OPTION_MISSING_AT_YES = f"{SAY_NOT_PLACED} {SAY_OPTION_MISSING}"
 OPTION_TWICE_AT_YES = f"{SAY_NOT_PLACED} {SAY_OPTION_TWICE}"
-ALREADY_CONFIRMED = ("confirmed", "approved", "handed_over")
 
 
 def confirm_order(
@@ -117,7 +117,7 @@ def confirm_order(
     if order.status == "cancelled":
         raise Conflict("Bestellung ist storniert", say=SAY_CANCELLED)
 
-    if order.status in ALREADY_CONFIRMED:
+    if order.status in ORDER_STANDS:
         # Nichts zu schreiben; commit gibt nur die Sperre frei.
         session.commit()
         return _answer(order)

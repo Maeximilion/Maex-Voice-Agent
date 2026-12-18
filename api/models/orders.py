@@ -32,6 +32,8 @@ from api.models.tenants import _in
 
 ORDER_TYPES = ("pickup", "delivery")
 ORDER_STATUSES = ("draft", "confirmed", "approved", "handed_over", "cancelled")
+# What the guest's yes made of an order (`confirm`) and nobody took back.
+ORDER_STANDS = ("confirmed", "approved", "handed_over")
 HANDOVER_STATES = ("pending", "sent", "failed")
 
 

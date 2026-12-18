@@ -78,7 +78,9 @@ def _holidays_token(session: Session, tenant_id: uuid.UUID, tz_name: str) -> str
 
 
 def _checks_token(session: Session, tenant_id: uuid.UUID, tz_name: str) -> str:
-    return cards_change_token(session, tenant_id, business_day(tz_name=tz_name))
+    return cards_change_token(
+        session, tenant_id, business_day(tz_name=tz_name), tz_name
+    )
 
 
 def _prices_token(session: Session, tenant_id: uuid.UUID) -> str:

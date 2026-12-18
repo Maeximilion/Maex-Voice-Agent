@@ -150,6 +150,15 @@ When the register PC is lost or was used by someone else, the token was seen or 
 3. On the register PC, in Command Prompt (`cmd`), not PowerShell: `setx MAEX_KITCHEN_TOKEN "<new value>"`.
 4. Sign out of Windows and in again: the task starts the bridge with the new value. Check its log (`printbridge/README.md`, step 6) and print a test order.
 
+### Database password leaked (#1266)
+
+Whoever holds `DATABASE_URL` and reaches the database reads and writes every row of the restaurant: orders, reservations, calls with their guest data. The role cannot change the schema or own anything (docs/13 §3), and the owner's password in `OWNER_DATABASE_URL` is another one. Replace the password at once; calls go on meanwhile.
+
+1. On the server: `openssl rand -hex 24`, the output becomes the password in `DATABASE_URL` in `.env`.
+2. `bash scripts/db_role.sh`: it sets the new password on the role and checks the role. From now on the old password is refused, also for a new connection of the running services, so do step 3 right after it.
+3. Recreate the services that read it: `docker compose -f docker-compose.yml -f deploy/docker-compose.prod.yml up -d api dispatcher`, and where the phone line runs the same with `--profile voice up -d voice` (`restart` keeps the old environment); in the operator stack its dashboard the same way.
+4. Check that `/health` answers and that a test call reaches the agent.
+
 ### Ops token leaked (#571)
 
 Whoever holds a stack's `OPS_TOKEN` and reaches its `ops` network reaches the whole ops API of that restaurant (`api/ops/router.py`, #571 parts 5 to 7, #811): counts, times and menu status; the call list and every call with its tool calls (guest data); both PINs, a new PIN, and a new setup link (a takeover of the restaurant's login); sign-out of all devices; the call mode (the emergency stop) and the team number. The reason and the operator's account are headers the dashboard sends; the token holder writes them too (`require_ops_reason` believes the actor), so the audit rows name whatever was sent. Replace the token: on the server `openssl rand -hex 32` becomes `OPS_TOKEN` in the stack's `.env` (distinct from every other token, or the API does not start), then `docker compose up -d api` in the stack's folder. The dashboard gets the new value with its registry (#571). Then look for what the old token did, since it may have been used before anyone noticed: in the restaurant's `audit_log` every `ops.*` row (`ops.calls_read`, `ops.call_read`, `ops.<step>` and `ops.<step>.outcome`); a PIN shown or set, a setup link issued or devices signed out that nobody asked for count as a takeover, so set both PINs anew (`python -m api.jobs.gui_access pin --set <digits>` and `pin --admin --set <digits>`) and have the owner sign in through a new setup link; check the call mode and the team number in the operations view and in the settings. Suspected dashboard compromise: every stack's token, one by one.
