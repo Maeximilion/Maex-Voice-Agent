@@ -172,7 +172,7 @@ is its `outcome`: only `hangup` lets the dialplan end the call, after `transfer`
 Not in the session, by design: the end of an utterance. That is the ear's (`Heard(final=True)`),
 from an engine's own endpoint or from the silence detector of its adapter; the orders run of
 13.10.2026 says that silence must not be shorter than 700 ms (§11), and the adapter of T-10.5 waits
-for 704 ms (§6), unless `VOICE_TURN_END_SECONDS` (§7, #1104 L4) shortens it for a latency run. The silence timeout and the sample rate are arguments of the session; the timeout
+for 704 ms (§6), unless `VOICE_TURN_END_SECONDS` (§7, #1104 L4) shortens it for a latency run (19.12.2026: no gain, docs/22). The silence timeout and the sample rate are arguments of the session; the timeout
 is `VOICE_SILENCE_SECONDS` (§7).
 
 **Built with T-1.11 (14.10.2026): the line on Asterisk's media channel** (`MediaLine` in
@@ -1037,6 +1037,7 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
 | 28.11.2026 | #550, T-10.14, voice to voice by stage | `python -m evals.latency` in the image of `voice` on the workbench, commit `ee21403d`: the service's ear (Whisper large-v3-turbo on the RTX 4080) and mouth (Piper), `CallHandler` with `qwen3.6-35b-a3b` on llama.cpp (`--parallel 1`, the same card), six eval cases spoken by `kerstin-low` through the modelled line on real time, 1, 2 and 3 simultaneous calls, six rounds each | From the end of the caller's speech to the first audible frame, p50 / p95: **5.22 / 7.80 s** at one call, 7.08 / 10.85 s at two, 7.60 / 11.44 s at three; target p50 1.5 / p95 2.5 s (Maxi, 27.11.2026) missed at every level. The model takes 72 to 81 % of a turn; without it the path takes 1.41 to 1.50 s p50 (turn end 0.77 s, ear 0.34 to 0.53 s, mouth 0.08 to 0.10 s, line 0.06 to 0.08 s). At two and three calls the one slot of the model server queues the calls: 10 of 30 calls went to the team, 9 at the turn deadline. Python and the database outside the tools 4 ms, tools 9 to 11 ms p50. Stages, cold runs and limits: docs/22 "Result of 28.11.2026" |
 | 07.12.2026 | #1104, the ear during the turn end (#1161) | The same `evals.latency` call as on 28.11.2026 on commit `855516ed` | Without the model **1.00 / 1.21 s** at one call (1.48 / 1.65 s on 28.11.2026), 1.00 to 1.05 s p50 at two and three; end of speech to the core's turn 0.78 to 0.80 s p50. Total 4.35 / 6.43 s at one call, 5.61 / 9.07 s at two, 6.81 / 11.29 s at three, the model 77 to 83 % of a turn. No engine request in vain (147 of 147 early requests used; the synthetic caller does not pause 0.3 to 0.7 s). docs/22 "Result of 07.12.2026" |
 | 12.12.2026 | #1182, a caller who hangs up while the AI's leg rings | The branch's `extensions.conf` and `render.sh` on `maex-voice-agent/asterisk:22.12.0` (the product's entry, `-vvv`), a stand-in `voice` on the same network that answers `/media/ready` and `/team`, takes the media WebSocket (answers its pings) and never sends `ANSWER`; calls by `channel originate Local/s@ai`, the caller's side hung up after 6 s, 2 s and 13 s | 6 s and 2 s: `Dial(...,10,grS(3600))` rang, its status `CANCEL`, `h` took the new branch and reported `missed?left=1&waited=6.203&ai=1` and `waited=2.304&ai=1`. 13 s: the AI leg rang out (`NOANSWER`), the team leg rang, `h` took the old path and reported `left=1&waited=2.958` without `ai`. Whether the caller hears the ringing of `r` through the pilot's router was not checked (no SIP leg) |
+| 19.12.2026 | #1104 L4, turn end 0.7 s against 0.5 s | `evals.latency` at one call on commit `3feccf73` with 16 G1 cases, twice per setting, and an ear-only run of every caller line at 0.7, 0.6 and 0.5 s (four Piper voices for the G1 lines) | Whole turn 3.57 / 5.56 s at 0.7 s, 3.79 / 6.02 s at 0.5 s; end of speech to the core 0.89 and 0.86 s p50: the ear's 0.53 s, not the turn end, is what the turn waits for, so **no gain, the default stays 0.7 s**. No spoken line cut at any setting; a phone number in groups is cut from shorter pauses at 0.5 s. 25 of 50 closing yeses unheard at both settings (§12). docs/22 "Result of 19.12.2026" |
 
 ---
 
@@ -1057,6 +1058,15 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
   and the detector stays as it was. Open: a recording of real line audio through the router
   (T-10.1 step 2 setup) to confirm the level and kind of noise; until then the threshold
   and the 256 ms stay as measured in T-10.3.
+  **Open again since 19.12.2026 (#1104 L4 run): the longer the line was quiet, the less the
+  detector hears, with the line's noise too.** In the latency run 25 of 50 closing "Ja, passt so."
+  found no speech. Measured on the CPU with the line noise of the model, four Piper voices, two
+  noise offsets, at least 8 windows of speech counted as heard, after 4, 12, 20 and 30 s of quiet:
+  "Ja." and "Nein." 12, 5, 2 and 0 of 16; three short sentences 24, 24, 16 and 12 of 24. A guest is
+  quiet that long while the agent reads back and the model thinks. A trial that restarts the
+  detector after 2 s of quiet on the last second of the line (not on an empty state, which was the
+  option reverted above) hears 14, 14, 14 and 12 of 16 and all 24 of 24; 60 s of line noise alone
+  stay no speech. Not built; voiced noises (buzz, #678) are not tried with it.
 - **The floor of 256 ms and one-word answers (#678, Maxi 13.11.2026: measure, then set).** The
   floor stays at 8 windows until the numbers of test calls with own voices are in (no customer
   audio). `VOICE_EAR_MEASURE=true` makes the service log one line per utterance, `ear measure:
