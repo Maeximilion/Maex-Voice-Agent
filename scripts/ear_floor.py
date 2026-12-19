@@ -6,7 +6,7 @@ and numpy, with the repository mounted:
 
     docker run --rm --gpus all -v "$PWD":/app -v RUN_DIR:/run-dir:ro \\
       --entrypoint python maex-voice-agent-voice -m scripts.ear_floor \\
-      --run-dir /run-dir [--whisper] [--device cpu]
+      --run-dir /run-dir [--whisper] [--device cpu] [--quiet SECONDS]
 
 RUN_DIR is the speech kit's run folder (`deploy/speech/run`, with `models/`).
 Short answers are spoken by every Piper voice there and sent through the
@@ -74,14 +74,14 @@ def clicks_and_breaths() -> dict[str, Any]:
 
 
 def count(
-    pcm: bytes, rate: int, seed: int, probability: Any, transcribe: Any
+    pcm: bytes, rate: int, seed: int, probability: Any, transcribe: Any, quiet: float
 ) -> tuple[int, str | None]:
     """Windows of speech the ear counts in `pcm` on the line, and what the
     engine heard (None: no engine, or the detector never began an utterance)."""
     from api.telephony.adapters.stt_whisper import Measure, SegmentingEar
     from api.telephony.speech_bench import on_the_line
 
-    line = (on_the_line(pcm, rate, BEFORE, AFTER, seed) * 32767).astype("int16")
+    line = (on_the_line(pcm, rate, quiet, AFTER, seed) * 32767).astype("int16")
     seen: list[Measure] = []
     ear = SegmentingEar(transcribe, probability, seen.append)
     ear.open(lambda heard: None)
@@ -97,7 +97,7 @@ def count(
 
 
 def measure(
-    run: Path, whisper: bool, device: str
+    run: Path, whisper: bool, device: str, quiet: float = BEFORE
 ) -> list[tuple[str, str, int, str | None]]:
     """(group, case, windows, heard) for every answer x voice x seed and every
     noise x seed."""
@@ -120,7 +120,7 @@ def measure(
             pcm = b"".join(c.audio_int16_bytes for c in voice.synthesize(answer))
             rate = voice.config.sample_rate
             for seed in SEEDS:
-                n, heard = count(pcm, rate, seed, silero(), transcribe)
+                n, heard = count(pcm, rate, seed, silero(), transcribe, quiet)
                 rows.append(("answer", f"{answer} {onnx.stem[6:]}", n, heard))
     # A short piece of a spoken word, as a dropout or a cut line leaves it.
     voice = PiperVoice.load(str(sorted((run / "models" / "piper").glob("*.onnx"))[0]))
@@ -129,11 +129,13 @@ def measure(
     cut = {f"cut word {ms} ms": word[: 2 * rate * ms // 1000] for ms in (60, 120, 180)}
     for name, pcm in cut.items():
         for seed in SEEDS:
-            n, heard = count(pcm, rate, seed, silero(), transcribe)
+            n, heard = count(pcm, rate, seed, silero(), transcribe, quiet)
             rows.append(("noise", name, n, heard))
     for name, samples in clicks_and_breaths().items():
         for seed in SEEDS:
-            n, heard = count(samples.tobytes(), SAMPLE_RATE, seed, silero(), transcribe)
+            n, heard = count(
+                samples.tobytes(), SAMPLE_RATE, seed, silero(), transcribe, quiet
+            )
             rows.append(("noise", name, n, heard))
     return rows
 
@@ -232,6 +234,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--whisper", action="store_true", help="also ask Whisper")
     parser.add_argument("--device", choices=["cuda", "cpu"], default="cuda")
     parser.add_argument(
+        "--quiet",
+        type=float,
+        default=BEFORE,
+        help="seconds of line noise before each sound",
+    )
+    parser.add_argument(
         "--from-log", type=Path, help="log of a test call with short answers"
     )
     parser.add_argument(
@@ -250,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not args.run_dir:
         parser.error("--run-dir or --from-log")
-    print(table(measure(args.run_dir, args.whisper, args.device), floor))
+    print(table(measure(args.run_dir, args.whisper, args.device, args.quiet), floor))
     return 0
 
 

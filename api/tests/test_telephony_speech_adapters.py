@@ -13,16 +13,20 @@ from typing import Any
 
 import pytest
 
+from api.config import Settings
 from api.telephony.adapters.stt_whisper import (
     MIN_SPEECH_SECONDS,
     PAD_SECONDS,
     PARTIAL_SECONDS,
+    RESTART_ON_SECONDS,
+    RESTART_SECONDS,
     SAMPLE_RATE,
     TURN_END_SECONDS,
     WINDOW,
     Measure,
     SegmentingEar,
     log_measure,
+    rested,
 )
 from api.telephony.adapters.tts_piper import PiperMouth
 from api.telephony.speech import Heard
@@ -398,6 +402,68 @@ def test_what_is_being_said_when_the_line_closes_is_dropped():
 
 def test_silence_reports_nothing():
     assert hear(SegmentingEar(Engine(), probability), silence(100)) == []
+
+
+# --- the detector after a long quiet (docs/20 §12) -------------------------------------
+
+
+class Detectors:
+    """Makes detectors and keeps the windows each one heard."""
+
+    def __init__(self) -> None:
+        self.heard: list[list[bytes]] = []
+
+    def __call__(self):
+        mine: list[bytes] = []
+        self.heard.append(mine)
+
+        def judge(window: bytes) -> float:
+            mine.append(window)
+            return probability(window)
+
+        return judge
+
+
+def judged(detector, audio: bytes) -> list[float]:
+    size = 2 * WINDOW
+    return [detector(audio[i : i + size]) for i in range(0, len(audio), size)]
+
+
+def test_a_long_quiet_restarts_the_detector_on_the_last_second_of_the_line():
+    made = Detectors()
+    after, on = windows(RESTART_SECONDS), windows(RESTART_ON_SECONDS)
+    # Each quiet window its own sound, so that the order is checked too.
+    quiet = [b"\x00" + bytes([n]) * (2 * WINDOW - 1) for n in range(after)]
+    detector = rested(made)
+    assert judged(detector, b"".join(quiet) + speech(3)) == [0.0] * after + [0.9] * 3
+
+    first, second = made.heard
+    assert first == quiet
+    assert second == quiet[-on:] + [speech(1)] * 3
+
+
+def test_every_long_quiet_restarts_it_again():
+    made = Detectors()
+    judged(rested(made), silence(3 * windows(RESTART_SECONDS)))
+    assert len(made.heard) == 4
+
+
+@pytest.mark.parametrize("sound", [speech, between])
+def test_a_sound_before_the_quiet_is_long_enough_restarts_nothing(sound):
+    made = Detectors()
+    almost = silence(windows(RESTART_SECONDS) - 1)
+    judged(rested(made), almost + sound(1) + almost)
+    assert len(made.heard) == 1
+
+
+def test_the_detector_never_restarts_inside_an_utterance():
+    """The longest turn end the settings allow is over before the restart."""
+    longest = next(
+        limit.le
+        for limit in Settings.model_fields["voice_turn_end_seconds"].metadata
+        if hasattr(limit, "le")
+    )
+    assert windows(longest) < windows(RESTART_SECONDS)
 
 
 # --- the mouth -------------------------------------------------------------------------

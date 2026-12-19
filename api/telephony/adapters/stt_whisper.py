@@ -54,6 +54,11 @@ PAD_SECONDS = 0.3
 # with which the turn end was measured.
 SPEECH = 0.5
 SILENCE = 0.35
+# After this much quiet the detector starts again on the last second of the
+# line (`rested`). Longer than any turn end (`VOICE_TURN_END_SECONDS`), so never
+# inside an utterance.
+RESTART_SECONDS = 2.0
+RESTART_ON_SECONDS = 1.0
 
 
 class Measure(NamedTuple):
@@ -324,8 +329,41 @@ class Whisper:
         return terms_that_fit(tokens, terms, self._model.max_length // 2)
 
 
+def rested(fresh: Callable[[], Probability]) -> Probability:
+    """A detector that hears as well after a long quiet as after a short one.
+
+    The longer its state has seen a quiet line, the less of a short answer the
+    detector takes for speech: after 12 to 30 s of line noise, the length of a
+    read-back, 9 of 100 spoken answers of one word instead of 78 after 1 to 3 s
+    (docs/20 §12). So after `RESTART_SECONDS` of quiet a fresh one takes over,
+    which first hears the last second of the line: on an empty state it hears
+    less, not more (T-10.7)."""
+    detector = fresh()
+    last: deque[bytes] = deque(maxlen=_windows(RESTART_ON_SECONDS))
+    quiet = 0
+
+    def probability(window: bytes) -> float:
+        nonlocal detector, quiet
+        judged = detector(window)
+        last.append(window)
+        quiet = quiet + 1 if judged < SILENCE else 0
+        if quiet >= _windows(RESTART_SECONDS):
+            detector, quiet = fresh(), 0
+            for heard in last:
+                detector(heard)
+        return judged
+
+    return probability
+
+
 def silero() -> Probability:
-    """The silence detector that ships with faster-whisper, for one call.
+    """The silence detector that ships with faster-whisper, for one call,
+    started again after a long quiet (`rested`)."""
+    return rested(_silero)
+
+
+def _silero() -> Probability:
+    """The detector on an empty state.
 
     It carries its state from window to window: judged one window at a time
     without it, the probabilities differ from those of the whole recording by
