@@ -82,7 +82,7 @@ The ORCH-STATUS line decides; the head does not compute `ahead` itself while the
 - **A pinned Turbo or Ultra ends by itself** at its back border (-2, -10): the mod clears the pin and wakes the head with "<mode> over"; the head tells the extra lanes "fast mode over" and sends one push notice. A pinned Slow or Super slow stays until Maxi sets Auto.
 - **5-hour window:** only while `get_usage` lists it (`5h=` in the line), its wall below still holds.
 - **Heavy step** fits while today's cap leaves 1.0 week points, plus the other lanes' burn over 45 minutes, plus 0.5; otherwise it waits for the next day.
-- **Weekly stop for rounds: 97.** The schedule ends at 95; two points absorb work in flight, three stay for Maxi. The usage gate (`docs/19` section 4) blocks prompts at today's cap plus 2, at most 97; its override sentence still lets Maxi through.
+- **Weekly stop for rounds: 97.** The schedule ends at 95; two points absorb work in flight, three stay for Maxi. No hook enforces it since 2026-12-19 (the usage gate is out, `docs/19` section 4): the head stops the round itself.
 
 **`max`: the 5-hour window. Set aside while the plan is Ultra** (it comes back by itself with the plan name):
 

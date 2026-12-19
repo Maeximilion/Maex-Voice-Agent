@@ -291,8 +291,9 @@ docs/22 plus the model time of the turn.
   `0028` offers no alternatives. No guard was built for it (#1104 scope). B's turn is no faster
   than A's with L1 at the median, because B calls tools in more turns.
 - **What would reach 1.5 s:** a model that writes the tool call in about 0.3 s, which the
-  workbench card does not do for A (experts in RAM, 12.6 ms per token), or a shorter wait at the
-  end of speech (L4, 0.7 to 0.5 s, open with Maxi) plus a faster model that books correctly. A
+  workbench card does not do for A (experts in RAM, 12.6 ms per token). A shorter wait at the end
+  of speech (L4) saves nothing with this ear (measured 19.12.2026, docs/22); the same run found
+  about 1 s per turn in the model's slow start after a pause. A
   24 GB card or a hosted model are money decisions for Maxi. A code filler does not count (Maxi,
   15.12.2026: "No, real answer").
 - Reports, traces, the budget script (`g1-latency-budget.py`) and the run queue
