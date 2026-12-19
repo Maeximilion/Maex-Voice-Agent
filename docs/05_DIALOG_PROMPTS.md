@@ -868,6 +868,30 @@ zweiundvierzig"). Digits alone keep their reading when a number word stands else
 the sentence, and a number word counts as digits there: "0171 2345678 und wir sind vier"
 is asked again like "0171 2345678, 4 Personen".
 
+*A number said in pieces (19.12.2026, #1104 L4).* The ear ends a turn at a pause of about
+half a second, so "0721 ... 5551234" reaches the core as two turns. A turn that ends in
+digits that begin like a phone number and are too few for one is a first piece
+(`guest_details.number_begun`), when the guest says what they are or the last sentence of
+the agent asked for the number. The core asks for the rest itself, "Wie geht die
+Telefonnummer weiter?", and joins the next turn only behind that question of its own and
+only when it says nothing but digits ("555", "und dann 555 1234, bitte";
+`state._number_heard`). So "für 4", "19 Uhr" or the answer to any other question is never
+part of a number: any other sentence of the agent ends the number, and it is said anew.
+Turns of digits alone, and a "Nein" to the second question below, cost no model request; in
+a turn that says more ("Auf Müller, meine Nummer ist 0721") the model answers, and its
+question about the number is replaced by the core's. A number said anew, with the zero or
+the plus in front, replaces the pieces; digits with a zero in front that are too few to tell
+a rest from a new number are neither, and the guest is asked for the whole number.
+
+Nothing is kept before the number is whole. Digit counts do not say for sure where a number
+ends, so where more may follow the core asks "Ist das schon die ganze Telefonnummer?" and
+keeps it only on a yes: a joined number with fewer than ten digits behind +49 (a mobile one
+eleven), one whose last piece came in two groups ("5551234, 4"), and, also when said in one
+go, one with seven or eight digits behind +49, since "07221 555" is as likely the first half
+of a number. The question does not read the number back; whether the agent does is Maxi's
+open decision (docs/24). Until the number is whole, a guest who calls from a known line
+keeps that one. The question for the callback number (L17) works the same way.
+
 *Whose decision the number is.* The number the guest gave goes into `slots` by the core's
 own hand, in E.164, before the model is asked: a guest who names another number than the
 one they call from is reached under that one (§3), whether or not the model writes it
@@ -883,7 +907,7 @@ replaced.
 area code or with a country code and no plus ("plus vier neun ..."), a number named
 without a word for it before the agent has asked, a number followed by other digits in the
 same turn or named next to a second one, one written with a dash or a slash between blanks
-("0721 / 5551234") or named in two turns, an extension of one or two digits behind a
+("0721 / 5551234"), an extension of one or two digits behind a
 hyphen ("0721 5551234-0"), a number in words that runs into a word that does not close it
 ("... drei drei zu erreichen") or has a word inside it ("null sieben zwei eins und dann
 ..." without "Vorwahl", "dreimal fünf"), letter names when spelling ("Doppel-L",

@@ -39,8 +39,8 @@ ponytail: words are not understanding. Not heard: a number without its area
 code or with a country code and no plus ("plus vier neun ..."), a number named
 without a word for it before the agent has asked, a number that stands next to
 other digits that may belong to it, one with a dash or a slash between blanks
-("0721 / 5551234") or named in two turns, an extension of one or two digits
-behind a hyphen ("0721 5551234-0"), a number in words that runs into a word
+("0721 / 5551234"), an extension of one or two digits behind a hyphen ("0721
+5551234-0"), a number in words that runs into a word
 that does not close it ("... drei drei zu erreichen") or has a word inside it
 ("null sieben zwei eins und dann ..." without "Vorwahl", "dreimal fünf"),
 letter names when spelling ("Doppel-L", "Ypsilon"), a name written with
