@@ -193,7 +193,8 @@ def windows_of_speech(pcm: bytes, rate: int, quiet: float, seed: int = 0) -> int
     line = on_the_line(pcm, rate, quiet, 1.5, seed)
     ear.open(lambda heard: None)
     ear.feed((np.clip(line, -1, 1) * 32767).astype(np.int16).tobytes(), 0.0)
-    ear._frames.put(None)
+    ear._frames.put(None)  # let the worker take everything fed, then stop
+    assert ear.worker is not None
     ear.worker.join(60)
     return max((m.windows for m in seen), default=0)
 
