@@ -231,8 +231,8 @@ def test_a_minute_of_line_noise_is_no_speech():
 @pytest.mark.parametrize("quiet", [12.0, 12.7, 13.4, 30.0])
 def test_clicks_and_breaths_after_a_long_quiet_are_no_speech(quiet):
     """A noise the engine makes a "Ja" of would be a yes (hard rule 3, #678).
-    The voiced buzz of 200 ms and more is left out: it reaches the floor after
-    two seconds of quiet too (docs/20 §12)."""
+    The voiced buzz of 200 ms and more is left out: it can reach the floor,
+    after a short quiet as well as after a long one (docs/20 §12)."""
     noises = {
         name: windows_of_speech(samples.tobytes(), SAMPLE_RATE, quiet, seed)
         for name, samples in clicks_and_breaths().items()

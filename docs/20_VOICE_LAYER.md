@@ -549,7 +549,8 @@ terms through `Ear.expect`.** Started on the local pair of T-10.3 before that ta
 - **Ear: Whisper large-v3-turbo on the graphics card**, the ear for orders by the run of
   13.10.2026 (§11), behind `SegmentingEar`. Whisper only transcribes, so the adapter adds what the
   session needs (`speech.Heard`): the silence detector that ships with faster-whisper judges the
-  caller's audio in windows of 32 ms on a thread of the ear; while there is speech it reports a
+  caller's audio in windows of 32 ms on a thread of the ear, started again after 2 s of quiet on
+  the last second of the line (§12); while there is speech it reports a
   partial with an empty text every 0.5 s, and after 704 ms of silence (22 windows) it hands the
   utterance, with 288 ms of audio before and after it, to Whisper and reports the final. Less than
   256 ms of speech is reported as no speech and never transcribed, so a click is no word and no
@@ -1058,15 +1059,33 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
   and the detector stays as it was. Open: a recording of real line audio through the router
   (T-10.1 step 2 setup) to confirm the level and kind of noise; until then the threshold
   and the 256 ms stay as measured in T-10.3.
-  **Open again since 19.12.2026 (#1104 L4 run): the longer the line was quiet, the less the
-  detector hears, with the line's noise too.** In the latency run 25 of 50 closing "Ja, passt so."
-  found no speech. Measured on the CPU with the line noise of the model, four Piper voices, two
-  noise offsets, at least 8 windows of speech counted as heard, after 4, 12, 20 and 30 s of quiet:
-  "Ja." and "Nein." 12, 5, 2 and 0 of 16; three short sentences 24, 24, 16 and 12 of 24. A guest is
-  quiet that long while the agent reads back and the model thinks. A trial that restarts the
-  detector after 2 s of quiet on the last second of the line (not on an empty state, which was the
-  option reverted above) hears 14, 14, 14 and 12 of 16 and all 24 of 24; 60 s of line noise alone
-  stay no speech. Not built; voiced noises (buzz, #678) are not tried with it.
+  **Found again and fixed on 19.12.2026 (#1104 L4 run): the longer the line was quiet, the less
+  the detector heard, with the line's noise too.** In the latency run 25 of 50 closing "Ja, passt
+  so." found no speech: a guest is quiet for 12 to 30 s while the agent reads back and the model
+  thinks. Since then the detector starts again after 2 s of quiet and first hears the last second
+  of the line (`stt_whisper.rested`; not on an empty state, the option reverted above). Measured
+  in the image of `voice` with the line noise of the model, four Piper voices, three noise seeds,
+  quiet of 12 to 30 s in 17 lengths, at least 8 windows of speech counted as heard:
+
+  | | Before, 1 to 3 s of quiet | Before, 12 to 30 s | Now, 12 to 30 s |
+  |---|---|---|---|
+  | One-word answers (Ja, Nein, Zwei, Genau, Okay, Stimmt) | 78 % | 9 % | 75 % |
+  | Short sentences ("Ja, passt so.") | 100 % | 82 %, at 30 s 28 % | 100 % |
+  | Noises of `ear_floor.py` and cut words counted as speech | 2.3 % | 0 % | 2.1 % |
+
+  So after a long quiet the ear now hears as it always did after a short one, its faults
+  included: (1) Of the noises only the voiced buzz reaches the floor, the one of 300 ms nearly
+  always, those of 200 and 500 ms seldom; clicks, breaths and cut words do not, and a minute of
+  line noise alone is no speech. Whisper made "Vielen Dank." of every buzz that counted as
+  speech, never a yes, and a thanks alone confirms nothing (#953). (2) A one-word no can be heard as a
+  yes: of 120 spoken "Nein." 7 to 13 arrived as "Okay." or "Ja.", all in the voice
+  `kerstin-low`, and of 120 "Nee." 3 to 8; after 2 s of quiet it was 6 and 5 before the change
+  too, after 30 s none, because hardly any was heard at all. "Nein, das stimmt nicht." never
+  became a yes (0 of 360) and is heard every time, where it was lost in 63 of 120 after 30 s.
+  Neither the windows of speech nor Whisper's confidence separate such a no from a real "Okay.".
+  Cost: 0.17 ms for a window of 32 ms on average (0.13 before), 4 ms for the one that restarts.
+  A restart after 3, 4 or 5 s and a longer history heard fewer answers, after 1 s about as many with
+  more noises. Synthetic voices and line noise only; `ear_floor.py --quiet 30` repeats the noise cases.
 - **The floor of 256 ms and one-word answers (#678, Maxi 13.11.2026: measure, then set).** The
   floor stays at 8 windows until the numbers of test calls with own voices are in (no customer
   audio). `VOICE_EAR_MEASURE=true` makes the service log one line per utterance, `ear measure:
