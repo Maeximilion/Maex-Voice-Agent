@@ -213,6 +213,23 @@ def test_what_begins_like_no_number_is_no_first_piece(sentence):
     assert call(sentence).phone_begun is None
 
 
+@pytest.mark.parametrize("answer", ["01234", "09721555"])
+def test_a_postal_code_behind_a_word_about_the_number_is_no_first_piece(answer):
+    state = call(answer, ask="Ihre Telefonnummer habe ich. Wie ist Ihre Postleitzahl?")
+
+    assert state.phone_begun is None
+
+
+def test_a_question_next_to_another_sentence_takes_the_yes():
+    state = call("030 555")
+    note_guest_details(state, "1234")
+    guards.note_said(state, f"Vielen Dank. {SAY_NUMBER_WHOLE}")
+
+    note_guest_details(state, "Ja.")
+
+    assert state.slots["phone"] == "+49305551234"
+
+
 def test_digits_nobody_asked_for_are_no_first_piece():
     assert call("Müller, 0721", ask="Auf welchen Namen?").phone_begun is None
 

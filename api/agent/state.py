@@ -16,9 +16,11 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from api.agent.consent import KeptAnswer, consent_answer, is_yes
 from api.agent.dispatch import ToolResult
+from api.agent.escalation import SENTENCE
 from api.agent.guest_details import (
     SAY_NUMBER_GOES_ON,
     SAY_NUMBER_WHOLE,
+    asks_for_a_phone_number,
     clean_name,
     counts_said,
     e164,
@@ -569,12 +571,16 @@ def _number_heard(state: ConversationState, guest_text: str) -> str:
     nothing else, and only when it says nothing but digits. A turn that begins
     with a zero or a plus is the number said anew, never a rest; one too short
     to tell is neither, and the guest is asked for the whole number. A number
-    that may go on is not kept until the guest says that it is whole."""
+    that may go on is not kept until the guest says that it is whole.
+
+    A first piece needs a question for the number at the very end of what was
+    said, or a word for it in the turn: "01234" behind "Ihre Telefonnummer habe
+    ich. Wie ist die Postleitzahl?" is a postal code."""
     begun, asked = state.phone_begun, state.number_question
     state.phone_begun = state.number_question = None
     if not (begun or state.asked_for_phone or names_a_phone_number(guest_text)):
         return ""
-    if begun and asked == state.last_say == SAY_NUMBER_WHOLE:
+    if asked == SAY_NUMBER_WHOLE and (state.last_say or "").endswith(asked):
         if is_yes(guest_text):
             return e164(begun)
         if consent_answer(guest_text) == "no":
@@ -593,6 +599,12 @@ def _number_heard(state: ConversationState, guest_text: str) -> str:
         said = number_begun(guest_text)
         number, goes_on = whole_number(said, joined=False)
         if not said or number != whole:
+            return whole
+        question = SENTENCE.split(state.last_said or "")[-1]
+        if not (
+            names_a_phone_number(guest_text)
+            or asks_for_a_phone_number(question, asked_before=True)
+        ):
             return whole
         if begun and piece and goes_on and not said.startswith(begun):
             return ""
