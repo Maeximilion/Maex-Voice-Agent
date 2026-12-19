@@ -50,6 +50,7 @@ class Core:
         self.on_silent: list[tuple] = []
         self.on_failure: list[tuple] = []
         self.crash_on: str | None = None
+        self.unintelligible: list[bool] = []
 
     def _do(self, session_id: str, actions: list[tuple]) -> None:
         for method, *arguments in actions:
@@ -81,6 +82,9 @@ class Core:
 
     def on_unheard(self, session_id: str, unheard: str, *, by_key=False) -> None:
         self.calls.append(("unheard_by_key" if by_key else "unheard", unheard))
+
+    def on_unintelligible(self, session_id: str, *, over: bool) -> None:
+        self.unintelligible.append(over)
 
     def on_call_ended(
         self, session_id: str, speech=None, *, caller_hung_up=False, line_failed=False
@@ -599,6 +603,25 @@ def test_a_transcript_without_speech_energy_is_dropped(call):
     call.played()
     call.said("Ja", after=1.0, speech=False)
     assert call.core.turns() == []
+
+
+@pytest.mark.parametrize("speech", [True, False])
+def test_a_sound_without_words_is_reported_with_what_was_heard_before_it(call, speech):
+    """No turn, but the core must not join digits over it (#1104 L4): a group
+    of a phone number may be as short as a click."""
+    call.core.replies["0721"] = [("say", "Wie geht es weiter?", True)]
+    call.start(GREETING)
+    call.played()
+    call.said("0721", after=1.0)
+    call.said("", after=0.5, speech=speech)  # into the question
+    assert call.core.unintelligible == [True]
+
+    call.core.unintelligible.clear()
+    call.said("0721", after=1.0)
+    call.played()
+    call.said("", after=1.0, speech=speech)  # behind it
+    assert call.core.unintelligible == [False]
+    assert call.core.turns() == ["0721", "0721"]
 
 
 def test_a_read_back_behind_an_interruptible_sentence_protects_both(call):

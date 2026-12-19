@@ -121,6 +121,14 @@ class CallEvents(Protocol):
         back (#1121)."""
         ...
 
+    def on_unintelligible(self, session_id: str, *, over: bool) -> None:
+        """The caller made a sound the ear has no words for: speech it made
+        nothing of, or one too short to be speech. No turn, and most often a
+        click; but "acht" is as short, and the next digits of a phone number
+        must not be joined over it (#1104 L4). `over`: they had not heard what
+        was said to its end, as for `on_unheard`."""
+        ...
+
     def on_voice_failure(self, session_id: str, *, bad_line: bool = False) -> None:
         """The voice layer itself failed on this call: the ear or the mouth
         raised, or the ear makes nothing of the caller's speech. A hosted

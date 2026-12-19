@@ -540,34 +540,62 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
 
 
 # Words next to digits a guest dictates that say nothing else ("und dann 555",
-# "mit 5551234, bitte").
-_DICTATING = _YES | _FILLER | _NO | {"und", "dann", "danach", "mit", "also"}
-# To "Ist das die ganze Telefonnummer?": digits are missing ("Da fehlt noch was",
-# "Noch 56").
-_MISSING = re.compile(r"\b(?:nicht|fehl\w*|weiter)\b|\bnoch \d")
+# "weiter mit 5551234, bitte"), and those that do so only next to more digits than
+# a dish has ("die 5551234", not "die 23").
+_DICTATING = (
+    _YES
+    | _FILLER
+    | _NO
+    | {"und", "dann", "danach", "mit", "also", "weiter", "geht", "gehts", "zwar"}
+)
+_NAMING = frozenset({"die", "nummer", "rufnummer", "telefonnummer", "lautet"})
+# What closes a number without a yes ("Das war's", "Mehr nicht"), next to words that
+# only speak of it.
+_CLOSES = _YES | {"alles", "ganze", "war", "wars", "fertig", "klar", "sicher"}
+_CLOSES |= {"natürlich", "natuerlich", "komplett", "vollständig", "vollstaendig"}
+_OF_THE_NUMBER = _DICTATING | _NAMING | _CLOSES | {"s", "schon", "sie"}
+# Behind a yes they take it back or put it off: "Ja, da fehlt noch was", "Stimmt
+# nicht", "Ja, Moment".
+_TAKES_BACK = re.compile(
+    r"\b(?:nicht|noch|weiter|fehl\w*|moment|augenblick|sekunde)\b|\?"
+)
 
 
-def dictating(words: list[str]) -> Literal["yes", "no", ""] | None:
-    """What the words around dictated digits say, None when one of them is
-    about something else ("für 4", "19 Uhr", "die 23")."""
-    if any(word not in _DICTATING and not hesitation(fold(word)) for word in words):
+def dictating(words: list[str], digits: int) -> Literal["yes", "no", ""] | None:
+    """What the words around that many dictated digits say, None when one of them
+    is about something else ("für 4", "19 Uhr", "die 23")."""
+    plain = _DICTATING | _NAMING if digits > 3 else _DICTATING
+    if any(word not in plain and not hesitation(fold(word)) for word in words):
         return None
     if _NO & set(words):
         return "no"
     return "yes" if _YES & set(words) else ""
 
 
+def speaks_of_the_number_only(text: str) -> bool:
+    """Nothing but words about the phone number ("Ja, das ist die ganze Nummer")."""
+    return all(
+        word in _OF_THE_NUMBER or hesitation(fold(word))
+        for word in _WORD.findall(_lowered(text))
+    )
+
+
 def number_is_whole(text: str) -> bool | None:
-    """The answer to "Ist das die ganze Telefonnummer?": a yes in any words ("Ja,
-    das war's"), a no or a word for what is missing. None for anything else: the
+    """The answer to "Ist das die ganze Telefonnummer?": a yes ("Ja, das war's",
+    "Das ist alles"), a no or that digits are missing. None for anything else: the
     question stands."""
-    lowered = _lowered(text)
+    lowered = _lowered(text).replace("mehr nicht", "alles")
     words = _WORD.findall(lowered)
     while words and (words[0] in _KEPT_SOUNDS or hesitation(fold(words[0]))):
         words.pop(0)
-    if words and words[0] in _YES:
-        return True
-    return False if _NO & set(words) or _MISSING.search(lowered) else None
+    if not words:
+        return None
+    closes = words[0] in _YES or (
+        _CLOSES & set(words) and speaks_of_the_number_only(lowered)
+    )
+    if closes and not _NO & set(words):
+        return None if _TAKES_BACK.search(lowered) else True
+    return False if words[0] in _NO or "fehl" in lowered else None
 
 
 # What the yes to a dish may carry and the yes to an offer may not: behind

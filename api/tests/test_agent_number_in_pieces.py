@@ -20,12 +20,13 @@ from api.agent.guest_details import (
 from api.agent.llm import FakeLLM, LLMTurn
 from api.agent.loop import (
     CALLBACK_NUMBER_ASKS,
+    SAY_HUMAN_ANSWER,
     SAY_NOT_A_PERSON,
     UNHEARD_TURNS,
     ConversationLoop,
     TurnResult,
 )
-from api.agent.state import initial_state, note_guest_details
+from api.agent.state import initial_state, note_guest_details, note_hole
 
 CALLER = "+4972215559999"
 ASK = "Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"
@@ -83,6 +84,11 @@ def say(state, sentence):
         (["0049 721", "5551234"], "+497215551234"),
         # A pair with a zero in front is a pair, not a number begun anew.
         (["0151", "23", "05", "67", "89"], "+4915123056789"),
+        (["0721", "Weiter mit 5551234."], "+497215551234"),
+        (["0721", "Die Nummer ist 5551234"], "+497215551234"),
+        (["0721", "555, 1, 2, 3, 4."], "+497215551234"),
+        # The last two digits of a three-digit area code begin the number.
+        (["030", "30123456"], "+493030123456"),
         # The French number is whole at its nine digits, also with the trunk zero
         # behind the country code.
         (["0033 6 12 34", "56 78"], "+33612345678"),
@@ -141,6 +147,9 @@ def test_a_number_that_is_not_whole_is_not_kept(pieces, question):
         ["07221", "55512"],
         ["0176 123", "4567"],  # a mobile number has ten or eleven digits
         ["0043 664", "1234567"],
+        # Ten digits, and a guest who dictates in short groups: many have eleven.
+        ["07221", "12", "34", "56"],
+        ["07221", "555 123"],
     ],
 )
 def test_a_joined_number_that_may_go_on_waits_for_a_yes(pieces):
@@ -173,6 +182,11 @@ def test_a_group_the_ear_did_not_hear_leaves_no_hole(heard):
         "Ja, ist es.",
         "Äh, ja.",
         "Ja. Auf den Namen Müller.",
+        "Das stimmt.",
+        "Das ist die ganze Nummer.",
+        "Das war's.",
+        "Das ist alles, danke.",
+        "Mehr nicht.",
         # The last digits again, or the whole number: no more digits.
         "Ja, 1234.",
         "030 5551234",
@@ -202,18 +216,41 @@ def test_a_no_waits_for_the_rest(answers, number):
 
 @pytest.mark.parametrize(
     "answer",
-    ["Moment.", "Wie bitte?", "von von von", "Für vier Personen", "Äh.", "Ja, noch 56"],
+    [
+        "Moment.",
+        "Wie bitte?",
+        "von von von",
+        "Für vier Personen",
+        "Äh.",
+        "Und dann",
+        # A yes that takes itself back.
+        "Ja, noch 56",
+        "Ja, Moment.",
+        "Ja, ich bin noch da.",
+        "Ja, da kommt noch was.",
+        "Stimmt nicht.",
+        # No word of the number.
+        "Auf den Namen Müller, aber bitte nicht am Fenster.",
+    ],
 )
-def test_no_answer_is_asked_once_more_and_joins_nothing(answer):
-    """It may have been a group the ear did not hear: only a yes keeps the number,
-    and further digits leave a hole."""
+def test_without_an_answer_the_whole_number_is_asked_for(answer):
+    """It may have been a group the ear did not hear, and the yes to the same
+    question once more would close a number with a hole."""
+    state = call("030 555", "1234", answer)
+
+    assert "phone" not in state.slots
+    assert state.number_question == SAY_NUMBER_AGAIN
+
+
+def test_behind_an_early_yes_only_a_yes_counts():
     for then, phone, question in (
         ("Ja.", "+49305551234", None),
         ("56", None, SAY_NUMBER_AGAIN),
         ("Nein.", None, SAY_NUMBER_AGAIN),
     ):
-        state = call("030 555", "1234", answer)
-        assert "phone" not in state.slots
+        state = call("030 555", "1234")
+        guards.note_unheard(state, SAY_NUMBER_WHOLE)
+        say(state, "Ja.")
         assert state.number_question == SAY_NUMBER_DONE
 
         say(state, then)
@@ -269,6 +306,12 @@ def test_a_piece_said_before_the_question_was_heard_is_joined():
         ["0721", "5551 äh 5552"],
         ["0721", "zwei hundert dreißig"],
         ["0721", "5551234, 4"],
+        ["0721", "555. 555."],
+        ["0721 555 12", "3", "3"],
+        ["0721 555 12", "3", "Nein, 4"],
+        # The last group put right, or another one.
+        ["0721 5551", "Nein, 5552"],
+        ["030", "8759", "8758"],
         # The rest, or another number.
         ["0721 5", "0123"],
         ["0721", "0722"],
@@ -288,6 +331,51 @@ def test_where_the_digits_are_in_doubt_the_whole_number_is_asked_for(pieces):
     assert state.number_question == SAY_NUMBER_AGAIN and state.phone_begun is None
     say(state, "0171 2345678")
     assert state.slots["phone"] == "+491712345678"
+
+
+@pytest.mark.parametrize("over", [True, False])
+def test_digits_behind_a_sound_the_ear_had_no_word_for_are_not_joined(over):
+    """ "acht" is as short as a click: the workbench ear reported it as one in 3 of
+    12 dictations (20.12.2026)."""
+    for pieces in (["0721", "55"], ["030 555", "1234"]):
+        state = call(*pieces)
+        note_hole(state, over=over)
+
+        say(state, "56")
+
+        assert "phone" not in state.slots
+        assert state.number_question == SAY_NUMBER_AGAIN
+
+
+def test_a_yes_closes_no_number_with_a_sound_before_its_question():
+    """The last group was said while the core put the question: the guest takes it
+    for heard and says yes."""
+    state = call("030 555", "1234")
+    note_hole(state, over=True)
+
+    say(state, "Ja.")
+
+    assert "phone" not in state.slots
+    assert state.number_question == SAY_NUMBER_AGAIN
+
+
+def test_behind_a_sound_that_answers_a_yes_and_the_whole_number_count():
+    """ "Ja", too short for the ear, and once more."""
+    state = call("030 555", "1234")
+    note_hole(state, over=False)
+    say(state, "Ja.")
+    assert state.slots["phone"] == "+49305551234"
+
+    state = call("0721")
+    note_hole(state, over=True)
+    say(state, "0721 5551234")
+    assert state.slots["phone"] == "+497215551234"
+
+
+def test_a_sound_outside_a_number_is_nothing():
+    state = call()
+    note_hole(state, over=True)
+    assert state.phone_begun is None and state.number_question is None
 
 
 # --- A number said in one go ---
@@ -391,6 +479,8 @@ def test_digits_next_to_something_else_are_not_joined(answer):
         "0721, 5551234",
         "0171 2345678-19",
         "Die 07",
+        "Die Nummer 23 und ein Wasser 0,75.",
+        "Eine Cola 0,33",
         "5551234",
         "Um 19 Uhr",
     ],
@@ -429,6 +519,8 @@ def test_a_postal_code_of_a_delivery_is_no_first_piece():
         ["0171", "0171", "2345678"],
         ["0171", "0171 234", "5678"],
         ["0171 234", "0171", "2345678"],
+        ["+49 171", "0171 234", "5678"],
+        ["+49 721 555", "0171 2345678"],
     ],
 )
 def test_a_number_said_anew_is_not_appended(pieces):
@@ -464,10 +556,40 @@ def test_the_model_reads_the_cut_turn_as_one_sentence(session):
 
     assert says == [[SAY_NUMBER_GOES_ON], [SAY_NUMBER_NEXT], ["Danke."]]
     (asked,) = llm.calls
-    assert asked[2] == "Für vier, meine Nummer ist 0721. 555 1234."
+    assert asked[2] == "Für vier, meine Nummer ist 0721 555 1234"
     assert asked[1]["last_say"] == "Für wie viele Personen darf ich reservieren?"
     assert asked[1]["slots"]["phone"] == "+497215551234"
     assert state.held_turn is None and 4 in state.said_counts
+
+
+def test_the_answers_about_the_number_do_not_reach_the_model(session):
+    """Next to the older `last_say` a "Ja." would confirm what that one asked."""
+    read_back = "Ein Tisch für vier. Passt das so?"
+    state, llm, loop = in_loop(session, "Danke.", caller=CALLER, ask=read_back)
+
+    for turn in ("Meine Nummer ist 07221 555.", "Nein.", "1234"):
+        loop.run_turn(state, turn)
+    assert llm.calls[0][2] == "Meine Nummer ist 07221 555 1234"
+    assert llm.calls[0][1]["last_say"] == read_back
+
+    state, llm, loop = in_loop(session, "Danke.", caller=CALLER, ask=read_back)
+    for turn in ("Meine Nummer ist 07221 5551.", "Ja, das ist die ganze Nummer."):
+        loop.run_turn(state, turn)
+    assert llm.calls[0][2] == "Meine Nummer ist 07221 5551."
+
+
+def test_what_the_core_answers_itself_it_reads_in_the_last_turn_alone(session):
+    """ "Sind Sie ein Mensch?" asks nothing else, whatever was held before it, and
+    the held turn still reaches the model behind it."""
+    state, llm, loop = in_loop(session, "Um wie viel Uhr?")
+    loop.run_turn(state, "Für vier, meine Nummer ist 0721.")
+
+    assert loop.run_turn(state, "Sind Sie ein Mensch?").say == [SAY_HUMAN_ANSWER]
+    assert llm.calls == []
+    loop.run_turn(state, "Nein, schon gut.")
+
+    said = "Für vier, meine Nummer ist 0721. Nein, schon gut."
+    assert llm.calls[0][2] == said
 
 
 def test_a_known_caller_is_asked_for_the_rest_too(session):
@@ -523,6 +645,19 @@ def test_the_wish_for_a_person_goes_first_and_the_number_with_it(session, caller
         assert [slots["phone"] for *_, slots in taken] == ["+4972215551"]
 
 
+def test_a_short_number_survives_a_turn_that_goes_to_the_team(session):
+    """Also when the guest goes on before the question about it was heard: the
+    number is dropped only where the core asks for it anew."""
+    state, _, loop = in_loop(session, caller=CALLER)
+    taken = outages(loop)
+    loop.run_turn(state, "Meine Nummer ist 07221 5551.")
+    guards.note_unheard(state, SAY_NUMBER_WHOLE)
+
+    loop.run_turn(state, "Ich möchte bitte mit einem Menschen sprechen.")
+
+    assert [slots["phone"] for *_, slots in taken] == ["+4972215551"]
+
+
 def test_an_allergy_is_not_kept_waiting(session):
     state, llm, loop = in_loop(session, "Das gebe ich der Küche weiter.")
 
@@ -550,34 +685,51 @@ def test_a_guest_who_takes_the_agent_for_a_person_hears_the_truth_first(session)
 
 
 @pytest.mark.parametrize(
-    "turns",
+    ("turns", "most"),
     [
-        ["0721"],  # a line that repeats one piece
-        ["0171", "23", "055"],  # a rhythm the core cannot join
-        ["07221 555", "Nein."],
-        ["030 555", "1234", "von von von"],
+        (["0721"], UNHEARD_TURNS + 1),  # a line that repeats one piece
+        (["0171", "23", "055"], UNHEARD_TURNS),  # a rhythm the core cannot join
+        (["030 555", "1234", "von von von"], UNHEARD_TURNS + 1),
+        (["0721", "Weißt du das?"], UNHEARD_TURNS),
+        # Each round gives a number and takes it back.
+        (["07221 555", "Nein."], UNHEARD_TURNS + 1),
     ],
 )
-def test_a_guest_who_gets_no_further_reaches_the_team(session, turns):
-    """As without the core's questions: after the turns of the ladder's budget."""
+def test_a_guest_who_gets_no_further_reaches_the_team(session, turns, most):
+    """As without the core's questions: the turns of the ladder's budget."""
     state, _, loop = in_loop(session, *["Wie ist Ihre Telefonnummer?"] * 9)
     taken = outages(loop)
 
-    for at in range(UNHEARD_TURNS + len(turns)):
+    for at in range(most):
         if loop.run_turn(state, turns[at % len(turns)]).ended:
             break
 
     assert len(taken) == 1
 
 
-def test_a_slow_dictation_digit_by_digit_is_not_handed_over(session):
+def test_a_slow_dictation_is_not_held_against_the_guest(session):
+    """More pieces than the budget has turns, and an answer that is none: the
+    number is asked for anew."""
     state, _, loop = in_loop(session, "Danke.")
     taken = outages(loop)
 
-    for piece in ["0721", *"5551234"]:
+    for piece in ["0721", *"5551234", "Moment.", "0721 5551234"]:
         loop.run_turn(state, piece)
 
     assert taken == [] and state.slots["phone"] == "+497215551234"
+
+
+def test_a_short_number_behind_side_questions_is_progress(session):
+    """A number not heard before starts the count anew, as on any other detail."""
+    state, _, loop = in_loop(session, *["Ja."] * UNHEARD_TURNS)
+    taken = outages(loop)
+    for _ in range(UNHEARD_TURNS - 1):
+        loop.run_turn(state, "Haben Sie Parkplätze?")
+
+    loop.run_turn(state, "Meine Nummer ist 07221 5551.")
+    loop.run_turn(state, "Ja.")
+
+    assert taken == []
 
 
 def test_a_call_past_its_limit_ends_with_the_team_on_a_piece_too(session):
@@ -618,6 +770,17 @@ def test_a_whole_number_makes_the_callback_at_once(session):
     loop.run_turn(state, "07221 5551")
 
     assert [slots["phone"] for *_, slots in cards] == ["+4972215551"]
+
+
+def test_a_no_costs_no_try_of_the_callback_question(session):
+    state, loop, cards = callback_call(session)
+    state.callback_asks = CALLBACK_NUMBER_ASKS
+
+    for turn in ("030 555.", "1234.", "Nein."):
+        assert not loop.run_turn(state, turn).ended
+    loop.run_turn(state, "56")
+
+    assert [slots["phone"] for *_, slots in cards] == ["+4930555123456"]
 
 
 def test_the_question_for_the_callback_number_ends(session):

@@ -34,6 +34,7 @@ from api.agent.consent import (
     consent_answer,
     is_yes,
     kept_answer,
+    number_is_whole,
     only_stops_recording,
     read_back_parts,
     recording_answer,
@@ -46,7 +47,7 @@ from api.agent.dispatch import (
     in_local_time,
     log_refused,
 )
-from api.agent.guest_details import name_said
+from api.agent.guest_details import SAY_NUMBER_AGAIN, dictated, name_said
 from api.agent.ladder import (
     FAILURES_BEFORE_LEVEL_UP,
     LEVEL_UPS_BEFORE_END,
@@ -63,12 +64,14 @@ from api.agent.state import (
     apply_tool_result,
     cart_lines,
     draft_replaced,
+    goes_on,
     hold_turn,
     last_words,
     note_guest_details,
     note_intent,
     order_dropped,
     party_size_said,
+    release_turn,
     search_question,
     whole_turn,
 )
@@ -201,6 +204,8 @@ _HEARD = {
 # Turns in a row without any of it before the call goes to the team: the
 # ladder's budget for one piece of information (docs/05 §2).
 UNHEARD_TURNS = FAILURES_BEFORE_LEVEL_UP * LEVEL_UPS_BEFORE_END
+# The most of them one phone number said in pieces costs (`_turns_lost`).
+_ONE_NUMBER = UNHEARD_TURNS // 2
 
 ENDED_STAGES = frozenset({"transferred", "ended"})
 # Name under which a refused order of the model (`LLMTurn.cart`) goes back to
@@ -298,6 +303,9 @@ SUMMARY_TABLE_LEFT = "Bestellung aufgegeben, der Tisch dazu ist noch nicht gebuc
 # dropped the order that took its place, and no card of the call named it
 # (docs/24 "A heard table left open outside `_handoff`"). Draft wording.
 SUMMARY_TABLE_UNANSWERED = "Anruf endete, der vorgelesene Tisch ist noch nicht gebucht."
+# The card when the call ends on the core's question about the rest of the
+# guest's phone number (`state.held_turn`). Draft wording.
+SUMMARY_NUMBER_OPEN = "Anruf endete, während der Kunde seine Telefonnummer nannte."
 # An open order that was a delivery, with the address the guest gave in the
 # call: the team does not ask for it again when it calls back (docs/24).
 SUMMARY_DELIVERY = "Lieferung an"
@@ -431,6 +439,10 @@ class ConversationLoop:
         self._started = clock()
         self._ladder = UnderstandingLadder()
         self._unheard = 0
+        # Turns that brought digits of a phone number not whole yet, and the
+        # whole ones heard (`_turns_lost`).
+        self._pieces = 0
+        self._numbers: set[str] = set()
         # Timezone of the call's tenant, read once (`_local_now`).
         self._zone: str | None = None
 
@@ -593,30 +605,48 @@ class ConversationLoop:
         # back: a handover in this very turn still names it (Codex PR #369,
         # G0 review #1130 finding 9).
         open_table = self._open_table(state)
-        begun = state.phone_begun
+        begun, asked = state.phone_begun, state.number_question is not None
+        phone = state.slots.get("phone")
         if given := note_guest_details(state, user_text):
             # The core wrote the number itself, so a model has nothing to
             # report as understood (Codex PR #244, P2).
             self._ladder.record_success("phone")
+        new = given and state.slots["phone"] not in self._numbers
+        if new:
+            self._numbers.add(state.slots["phone"])
         else:
-            # A number taken back is nothing understood.
+            # A number taken back, or given once more, is nothing understood.
             heard["slots"] = dict(state.slots)
+        # With the turns held before it. What the core answers itself it reads in
+        # this turn alone, as ever.
+        sentence = whole_turn(
+            state, user_text, joined=goes_on(state, begun, user_text), asked=asked
+        )
         if (question := state.number_question) is not None:
             # The turn ended inside a phone number: the ear cuts a turn at a pause
             # of half a second (#1104 L4). The core asks for the rest, and the
             # model reads the turns as the one sentence they were (`whole_turn`).
-            grew = given or len(state.phone_begun or "") > len(begun or "")
+            lost, pieces = _turns_lost(self._pieces, begun, state.phone_begun)
             if not (pending or asked_before) and self._may_wait(
-                state, user_text, rest, grew=grew
+                state, user_text, rest, lost
             ):
-                self._unheard += 1
-                hold_turn(state, user_text)
+                self._unheard = 0 if new else self._unheard + lost
+                self._pieces = pieces
+                note_intent(state, user_text)
+                hold_turn(state, sentence)
                 guards.note_said(state, question)
                 return TurnResult(state=state, say=[question])
             state.phone_begun = state.number_question = None
-        if state.held_turn is not None:
-            user_text = whole_turn(state, user_text)
-            rest = escalation.without_human_question(user_text)
+            if phone and not given and state.slots.get("phone") != phone:
+                # The turn takes the usual way: the number the guest did give
+                # stays, as if nobody had asked about it, for the model unless the
+                # guest said that it is not whole, for the team's card in any case.
+                unsaid = number_is_whole(user_text) is False
+                if not unsaid or escalation.check(user_text) is not None:
+                    state.said_numbers.add(phone)
+                    state.slots["phone"] = phone
+        self._unheard += min(self._pieces, _ONE_NUMBER)
+        self._pieces = 0
         kept = _note_allergy_said(state, user_text)
         if kept:
             # The draft read out before may not carry what the guest just
@@ -625,9 +655,6 @@ class ConversationLoop:
             draft_replaced(
                 state, "create_reservation" if state.reservation_id else "draft_order"
             )
-        # The search's question asked last turn: its answer for the model
-        # (#1244). An allergy took it away above.
-        answering = _answer_kept_question(state, user_text)
         # A sentence that only asks for a person or the agent's name (#649).
         only_asks = rest is not None and not escalation.asks_more(rest)
         # Read past that question: "Spreche ich mit einem Menschen?" holds the
@@ -689,7 +716,7 @@ class ConversationLoop:
                 SAY_ESCALATION,
                 reason=reason,
                 # A "Ja" tells the team nothing the reason does not say.
-                detail=None if answered_offer else user_text,
+                detail=None if answered_offer else sentence,
                 # As for the model's `transfer_to_team` (#690).
                 ask_number=True,
                 table=open_table,
@@ -700,12 +727,12 @@ class ConversationLoop:
         # claim (`guards.allergen_claim`).
         talk = (
             state.allergy_talk
-            or escalation.speaks_of_allergies(user_text)
-            or names_an_allergen(user_text)
-            or names_coeliac(user_text)
+            or escalation.speaks_of_allergies(sentence)
+            or names_an_allergen(sentence)
+            or names_coeliac(sentence)
         )
         if escalated is None:
-            escalated = self._beyond_the_database(state, user_text, open_table)
+            escalated = self._beyond_the_database(state, sentence, open_table)
         if escalated is not None:
             return escalated
         state.allergy_talk = talk
@@ -716,9 +743,13 @@ class ConversationLoop:
                 return self._outage(state, SAY_TIMEOUT, user_text, open_table)
             guards.note_said(state, SAY_HUMAN_ANSWER)
             return TurnResult(state=state, say=[SAY_HUMAN_ANSWER])
+        release_turn(state)
+        # The search's question asked last turn: its answer for the model
+        # (#1244). An allergy took it away above.
+        answering = _answer_kept_question(state, sentence)
         result = self._converse(
             state,
-            user_text,
+            sentence,
             turn_started,
             open_table,
             wish,
@@ -741,7 +772,7 @@ class ConversationLoop:
                     state,
                     SAY_NOT_UNDERSTOOD,
                     reason="not_understood",
-                    detail=user_text,
+                    detail=sentence,
                     summary=_HANDOFF_SUMMARIES["not_understood"],
                     ask_number=True,
                 )
@@ -752,20 +783,25 @@ class ConversationLoop:
         return result
 
     def _may_wait(
-        self, state: ConversationState, user_text: str, rest: str | None, *, grew: bool
+        self, state: ConversationState, user_text: str, rest: str | None, lost: int
     ) -> bool:
         """May the core answer a turn that ended inside a phone number with its own
         question, and leave the rest of the turn for later? Not when something in it
         comes first: the greeting with the AI's disclosure, a question whether this
-        is a person, the wish for the team, an allergy. Nor for a guest who gets no
-        further (`UNHEARD_TURNS`), or past the call's limit: that turn takes the
-        usual way, which ends with the team."""
+        is a person, the wish for the team, an allergy. Nor when the `lost` turns
+        reach the team's budget (`UNHEARD_TURNS`), or past the call's limit: that
+        turn takes the usual way, which ends with the team."""
+        health = (
+            escalation.arms_the_net(user_text)
+            or _follows_an_allergy(state, user_text)
+            or _asked_about_an_allergy(state)
+        )
         return (
             state.greeted
             and rest is None
+            and not health
             and escalation.check(user_text) is None
-            and not escalation.arms_the_net(user_text)
-            and (grew or self._unheard + 1 < UNHEARD_TURNS)
+            and (not lost or self._unheard + lost < UNHEARD_TURNS)
             and self._clock() - self._started <= self._max_call_seconds
         )
 
@@ -1860,6 +1896,26 @@ class ConversationLoop:
                 {"phone": phone, "reason": "out_of_scope", "summary": card},
             )
             apply_tool_result(state, "create_callback", result)
+        elif (
+            # The guest hung up on a question about their phone number: what they
+            # had asked for reached neither a draft nor the team (#1104 L4).
+            not with_the_team
+            and state.stage not in ("callback", "transferred")
+            and state.held_turn is not None
+            and (phone := state.slots.get("phone") or state.caller_phone)
+        ):
+            card, _ = self._card(
+                state,
+                "not_understood",
+                state.held_turn.said,
+                summary=SUMMARY_NUMBER_OPEN,
+            )
+            result = self._dispatch(
+                state,
+                "create_callback",
+                {"phone": phone, "reason": "not_understood", "summary": card},
+            )
+            apply_tool_result(state, "create_callback", result)
 
     def heard_over(
         self, state: ConversationState, text: str, *, ending: bool = False
@@ -1882,6 +1938,11 @@ class ConversationLoop:
         the ones written when it closes too (`offer_unanswered`). A bare
         denial takes nothing back here: the guest did not hear the question to
         its end."""
+        digits = (dictated(text) or ("",))[0]
+        if digits and state.number_question is not None and not ending:
+            # The next digits of a number, said into a notice in front of the
+            # core's question for them (#1104 L4).
+            return True
         asked = _asked_about_an_allergy(state)
         armed = escalation.arms_the_net(text) or _follows_an_allergy(state, text)
         if not armed and (not asked or escalation.bare_denial(text, asked=True)):
@@ -2346,7 +2407,7 @@ class ConversationLoop:
         call ends before the model and before any `confirm`."""
         # The digits are a number to call, whatever came between.
         state.asked_for_phone = True
-        begun = state.phone_begun
+        begun, asked = state.phone_begun, state.number_question
         note_guest_details(state, user_text)
         # An allergy named with the number is kept for the net and marks the
         # card that waited (#940); the call ends here, no draft to take back.
@@ -2362,15 +2423,19 @@ class ConversationLoop:
         # brings digits. A whole one makes the card at once, also where the core
         # would ask whether more follow: the guest may hang up.
         question = state.number_question
-        grew = len(state.phone_begun or "") > len(begun or "")
+        lost, _ = _turns_lost(0, begun, state.phone_begun)
+        # Nor does a "Nein" to the question whether it is whole.
+        free = question is not None and (
+            not lost or question not in (asked, SAY_NUMBER_AGAIN)
+        )
         if not state.slots.get("phone") and (
-            grew
+            free
             or (
                 state.callback_asks < CALLBACK_NUMBER_ASKS
                 and (question is not None or consent_answer(user_text) != "no")
             )
         ):
-            if not grew:
+            if not free:
                 state.callback_asks += 1
             say = question or SAY_CALLBACK_NUMBER
             guards.note_said(state, say)
@@ -2810,6 +2875,22 @@ def _keep_question(
         and question.alone_in(say)
         else None
     )
+
+
+def _turns_lost(pieces: int, begun: str | None, now: str | None) -> tuple[int, int]:
+    """How many turns came to nothing with this one, and how many the phone
+    number still being said has (`pieces` before it). Its turns are held against the
+    guest only once its digits are dropped or begun anew, and then no more than
+    half the team's budget (`UNHEARD_TURNS`): a long number said in vain once is
+    asked for again. A turn that brings no digits counts at once."""
+    before, after = (begun or "").replace(" ", ""), (now or "").replace(" ", "")
+    if not after:
+        return min(pieces + 1, _ONE_NUMBER), 0
+    if after == before:
+        return 1, pieces
+    if after.startswith(before):
+        return 0, pieces + 1
+    return min(pieces, _ONE_NUMBER), 1
 
 
 def _note_allergy_said(state: ConversationState, text: str) -> bool:

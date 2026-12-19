@@ -869,28 +869,53 @@ the sentence, and a number word counts as digits there: "0171 2345678 und wir si
 is asked again like "0171 2345678, 4 Personen".
 
 *A number said in pieces (19.12.2026, #1104 L4).* The ear ends a turn at a pause of about
-half a second, so "0721 ... 5551234" reaches the core as two turns. A turn that ends in
-digits that begin like a phone number and are too few for one is a first piece
-(`guest_details.number_begun`), when the guest says what they are or the last sentence of
-the agent asked for the number. The core asks for the rest itself, "Wie geht die
-Telefonnummer weiter?", and joins the next turn only behind that question of its own and
-only when it says nothing but digits ("555", "und dann 555 1234, bitte";
-`state._number_heard`). So "für 4", "19 Uhr" or the answer to any other question is never
-part of a number: any other sentence of the agent ends the number, and it is said anew.
-Turns of digits alone, and a "Nein" to the second question below, cost no model request; in
-a turn that says more ("Auf Müller, meine Nummer ist 0721") the model answers, and its
-question about the number is replaced by the core's. A number said anew, with the zero or
-the plus in front, replaces the pieces; digits with a zero in front that are too few to tell
-a rest from a new number are neither, and the guest is asked for the whole number.
+half a second, so "0721 ... 5551234" reaches the core as two turns. The core puts them
+together and reads them as the one sentence the guest said:
 
-Nothing is kept before the number is whole. Digit counts do not say for sure where a number
-ends, so where more may follow the core asks "Ist das schon die ganze Telefonnummer?" and
-keeps it only on a yes: a joined number with fewer than ten digits behind +49 (a mobile one
-eleven), one whose last piece came in two groups ("5551234, 4"), and, also when said in one
-go, one with seven or eight digits behind +49, since "07221 555" is as likely the first half
-of a number. The question does not read the number back; whether the agent does is Maxi's
-open decision (docs/24). Until the number is whole, a guest who calls from a known line
-keeps that one. The question for the callback number (L17) works the same way.
+- A turn that ends in digits that begin like a phone number and are too few for one is a
+  first piece (`guest_details.first_digits`), when the guest says what they are or the agent
+  asked for the number. The core asks for the rest itself, before the model is asked, and
+  keeps the turn (`loop._may_wait`, `state.hold_turn`). Once the number is there, or the guest
+  says something else, the model is asked once, with those turns as one sentence ("Für vier,
+  meine Nummer ist 0721 5551234") and the `last_say` the first of them answered. The core's
+  questions about the number and the plain answers to them never reach the model: next to the
+  older sentence a "Ja." would confirm that one. The wish for a person, an allergy, the
+  greeting and a call past its limit come first and take the usual way.
+- Digits are joined only behind the core's own question about the number, which any other
+  sentence ends (`guards.note_said`), and only in a turn that says nothing but digits ("555",
+  "1, 2, 3, 4", "und dann 555 1234, bitte"). "Für 4", "19 Uhr" and the answer to any other
+  question are never part of a number.
+- A group the ear did not get leaves no hole: neither one it made words of ("von von von",
+  heard on the workbench for "fünf fünf fünf") nor one it took for a click ("acht", 3 of 12
+  dictations on 20.12.2026; `CallEvents.on_unintelligible`, `state.note_hole`). The digits
+  behind it are not joined.
+- Nothing is guessed. Digits that may be the last group said again ("0721 55", "55 12 34") or
+  put right ("5551", "5552"), a piece with a zero in front (the rest, or another number; a pair
+  like "05" is a rest, and so is the trunk zero right behind a country code), a word between
+  the digits ("drei und zwanzig"), more digits than a number has, and an answer that is none:
+  the core asks for the whole number anew. A number said anew replaces the pieces.
+- No digit count says for sure where a number ends. Where more digits may follow, the core
+  asks "Ist das die ganze Telefonnummer?" (`guest_details.may_go_on`): for a joined number with
+  fewer than ten digits behind +49, with ten when the last group had fewer than four (a guest
+  who dictates in pairs goes on), for a mobile one with fewer than eleven, and for any joined
+  number of another country but France. It is kept only on a yes heard behind that question
+  ("Ja, das war's", "Das ist alles"), or when the guest says it once more; a "Nein" asks for
+  the rest. Without an answer the line puts the question again (docs/20 §4).
+- A number said in one go is kept at once, as before: a call that ends in that turn has it on
+  the team's card. One of seven or eight digits behind +49, of ten with 015, or of fewer than
+  eleven in another country is asked about all the same, since "07221 555" is as likely the first
+  half of a longer one: a "Nein" takes it back, more digits replace it, and without an answer it
+  stands. The question for the callback number (L17) does not ask about a number said in one go,
+  the guest may hang up.
+- A guest who hangs up on one of these questions is on a card with the words said so far, where
+  a number is known (`loop.offer_unanswered`, rule 5). One who gets no further reaches the team
+  after the six turns of any other question (§2); pieces that bring digits are not held against
+  them, and one number said in vain costs at most three.
+
+The questions do not read the number back; whether the agent does is Maxi's open decision
+(docs/24). Until then a yes can confirm a number with a hole nobody noticed: the ear loses a
+group inside one turn ("0721-1234" for 0721 555 1234) or does not report it at all ("acht" in
+2 of the 12 dictations), and the guest is not told what was heard.
 
 *Whose decision the number is.* The number the guest gave goes into `slots` by the core's
 own hand, in E.164, before the model is asked: a guest who names another number than the
@@ -942,6 +967,13 @@ On the phone the code says this sentence before the first turn (`telephony/handl
 **A free table** (`agent/loop.py` `SAY_TABLE_FREE`, `ASK_FOR_THE_TABLE`, draft, #1104; §3): the table as `check_slot` checked it, then the first missing detail.
 > „Ein Tisch für vier Personen morgen um sieben Uhr abends ist frei. Auf welchen Namen darf ich reservieren?"
 > „… ist frei. Unter welcher Telefonnummer mit Vorwahl erreichen wir Sie?"
+
+**A phone number in pieces** (`agent/guest_details.py` `SAY_NUMBER_*`, drafts, #1104 L4; §5 "A number said in pieces"): behind a first piece, behind each further one, where the number may be whole, once more behind a "Ja" said before that was heard, and where the core is not sure of the digits.
+> „Wie geht die Telefonnummer weiter?"
+> „Und weiter?"
+> „Ist das die ganze Telefonnummer?"
+> „War das die ganze Telefonnummer?"
+> „Das habe ich nicht sicher verstanden. Wie lautet die ganze Telefonnummer mit Vorwahl?"
 
 **Answer to „Sind Sie ein Mensch?"** (`agent/loop.py` `SAY_NOT_A_PERSON`, `SAY_TEAM_OFFER`, draft; §3)
 > „Ich bin ein KI-Assistent, kein Mensch. Möchten Sie lieber mit jemandem aus dem Team sprechen?"

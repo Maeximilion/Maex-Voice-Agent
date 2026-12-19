@@ -416,6 +416,7 @@ class CallSession:
             # sign of the caller either. The silence counts on as it stood:
             # bursts closer than its length kept the call on the AI leg past
             # its limit with no turn at all (#675, rule 5).
+            self._no_words_at(heard.ended_at)
             if self._silence_due is None:
                 self._wait_for_the_caller(at, held)
             return
@@ -428,6 +429,7 @@ class CallSession:
                 # far as anyone on it can tell, and the core says so (#1131).
                 self._voice_failed(bad_line=True)
             else:
+                self._no_words_at(heard.ended_at)
                 self._wait_for_the_caller(at)
             return
         self._unheard = 0
@@ -662,6 +664,12 @@ class CallSession:
         if self._playing_since is not None:
             return self._not_heard(everything=at < self._playing_since)
         return " ".join(text for text, until in self._last_answer if at <= until)
+
+    def _no_words_at(self, at: float) -> None:
+        """A sound without words that ended at `at`. No turn, but the core must
+        not read on over it (`CallEvents.on_unintelligible`)."""
+        over = bool(self._not_heard_at(at))
+        self._events.on_unintelligible(self.session_id, over=over)
 
     def _tell(self, unheard: str, *, by_key: bool = False) -> None:
         """The core learns what the caller had not heard to its end when they

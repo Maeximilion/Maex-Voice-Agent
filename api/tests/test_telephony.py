@@ -30,13 +30,20 @@ from sqlalchemy.orm import Session
 
 from api.agent.dispatch import ToolResult
 from api.agent.escalation import check
-from api.agent.guest_details import SAY_NUMBER_GOES_ON, SAY_NUMBER_NEXT
+from api.agent.guest_details import (
+    SAY_NUMBER_AGAIN,
+    SAY_NUMBER_GOES_ON,
+    SAY_NUMBER_NEXT,
+    SAY_NUMBER_WHOLE,
+)
 from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
     SAY_CALLBACK_NUMBER,
+    SAY_NOT_A_PERSON,
     SAY_TABLE_BOOKED,
     SUMMARY_ALLERGENS,
+    SUMMARY_NUMBER_OPEN,
     SUMMARY_READBACK_UNANSWERED,
     ConversationLoop,
 )
@@ -804,6 +811,9 @@ def test_fake_stops_feeding_turns_once_the_line_is_gone():
         def on_unheard(self, session_id, unheard, *, by_key=False):
             pass
 
+        def on_unintelligible(self, session_id, *, over):
+            pass
+
         def on_voice_failure(self, session_id, *, bad_line=False):
             pass
 
@@ -1165,8 +1175,8 @@ def test_the_rest_of_a_number_may_be_said_while_a_read_back_waits(session, tenan
 
 
 def test_a_silence_keeps_the_number_said_so_far(session, tenant):
-    """A guest who looks the number up: "Sind Sie noch da?" asks for no other
-    digits, so the number goes on behind it."""
+    """A guest who looks the number up. Its question is put again alone: a "Ja" to
+    "Sind Sie noch da?" in front of it would answer that one."""
     port = FakeTelephony()
     case = {
         "transcript": [
@@ -1183,9 +1193,82 @@ def test_a_silence_keeps_the_number_said_so_far(session, tenant):
     }
     sid = port.play(case, handler_for(session, tenant, port))
 
-    assert f"{STILL_THERE[0]} {SAY_NUMBER_GOES_ON}" in port.interruptible(sid)
+    assert port.says(sid).count(SAY_NUMBER_GOES_ON) == 2
     (booked,) = session.scalars(select(Reservation))
     assert booked.status == "confirmed" and booked.phone == "+497215551234"
+
+
+def test_without_an_answer_a_short_number_stands(session, tenant):
+    """The ear misses a short "Ja" (docs/24): asked whether the number is whole, the
+    guest says nothing more, and the turn the number came in gets its answer."""
+    port = FakeTelephony()
+    case = {
+        "transcript": [
+            {
+                "role": "customer",
+                "text": "Ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr.",
+            },
+            {
+                "role": "customer",
+                "text": "Auf den Namen Mueller, meine Nummer ist 07221 5551.",
+            },
+            SILENCE,
+            YES,
+        ]
+    }
+    sid = port.play(case, handler_for(session, tenant, port))
+
+    assert SAY_NUMBER_WHOLE in port.says(sid)
+    (booked,) = session.scalars(select(Reservation))
+    assert booked.status == "confirmed" and booked.phone == "+4972215551"
+
+
+def test_a_guest_who_hangs_up_on_the_number_question_is_on_a_card(session, tenant):
+    """What the turn asked for had reached neither a draft nor the team (rule 5)."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id=None)
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "Einen Tisch fuer vier, meine Nummer ist 07221 5551.")
+    assert port.says("s-1")[-1] == SAY_NUMBER_WHOLE
+
+    handler.on_call_ended("s-1", caller_hung_up=True)
+
+    (card,) = session.scalars(select(Callback))
+    assert card.phone == "+4972215551"
+    assert card.summary.startswith(SUMMARY_NUMBER_OPEN)
+    assert "Einen Tisch fuer vier" in card.summary
+
+
+def test_digits_said_into_a_notice_in_front_of_the_number_question_count(
+    session, tenant
+):
+    """The truthful sentence is played to its end (L1), the question behind it is
+    open, and digits said into the first are no hole in the number."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id=None)
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "Junge Frau, meine Nummer ist 0721.")
+
+    assert port.says("s-1")[-2:] == [SAY_NOT_A_PERSON, SAY_NUMBER_GOES_ON]
+    assert SAY_NOT_A_PERSON not in port.interruptible("s-1")
+    assert SAY_NUMBER_GOES_ON in port.interruptible("s-1")
+    handler.on_talked_over("s-1", "555")
+    assert port.says("s-1")[-1] == SAY_NUMBER_NEXT
+
+
+def test_a_group_the_ear_had_no_words_for_is_a_hole(session, tenant):
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id=None)
+    handler.on_call_started("s-1")
+    handler.on_user_turn("s-1", "Meine Nummer ist 0721.")
+
+    handler.on_unintelligible("s-1", over=True)
+    handler.on_user_turn("s-1", "1234.")
+
+    assert port.says("s-1")[-1] == SAY_NUMBER_AGAIN
 
 
 def _a_rule(session, tenant) -> str:

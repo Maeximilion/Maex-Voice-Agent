@@ -118,6 +118,8 @@ class Core:
     def on_unheard(self, session_id: str, unheard: str, *, by_key=False) -> None:
         self.seen.append(("unheard", unheard))
 
+    def on_unintelligible(self, session_id: str, *, over: bool) -> None: ...
+
     def on_call_ended(self, session_id: str, speech=None, **_) -> None:
         self.seen.append(("ended",))
 
