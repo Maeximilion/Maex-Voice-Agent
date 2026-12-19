@@ -107,6 +107,35 @@ harness counted the ear's early engine requests; every figure is on #1104.
   another call's request. The ear's engine time was 3.0, 5.5 and 7.2 % of each level's wall time;
   the card as a whole (model and ear) averaged 19 % utilisation, 15.9 of 16 GB at most.
 
+### Result of 19.12.2026 (#1104 L4): a shorter turn end saves nothing
+
+`evals.latency` at one call on commit `3feccf73`, the same machine, card, model and engines, the
+card free of renders. A throwaway wrapper swapped the six scenarios for 16 G1 cases (the calm
+`reservierung_*` cases, `eskalation_0010`, `eskalation_0018`) and kept the events; order 0.7, 0.5,
+0.5, 0.7 s, 16 calls each. Files: `~/_reports/l4-1104-20261219/` on the workbench.
+
+| `VOICE_TURN_END_SECONDS` | Turns with an answer | Whole turn | Without the model | End of speech to the core | Model per request |
+|---|---|---|---|---|---|
+| 0.7 | 117 of 128 | 3.57 / 5.56 s | 1.10 / 1.34 s | 0.89 / 1.04 s | 2.28 / 2.98 s |
+| 0.5 | 117 of 127 | 3.79 / 6.02 s | 1.08 / 1.37 s | 0.86 / 1.03 s | 2.31 / 3.16 s |
+
+- **The wait is no longer what a turn waits for.** Since #1161 the ear asks its engine 0.36 s after
+  the speech and needs 0.53 s, so the text is there after 0.89 s, later than either turn end. Only
+  4 of 117 turns at 0.7 s had their text before the turn end. The 0.2 s the budget on #1104 gave L4
+  do not exist with this ear; the difference in the whole turn is the model's. The default stays
+  0.7 s.
+- **What it would cost.** 176 spoken reservation lines (44 lines, four Piper voices) and 144 other
+  lines: none cut at 0.7, 0.6 or 0.5 s. A phone number said in three groups is cut from a set pause
+  of 0.4 to 0.5 s at 0.7 s, and of 0.2 to 0.3 s at 0.5 s (the voice's own silence comes on top).
+- **D42 is missed on the phone path by more than the text runs said:** 3.57 s against 2.28 s p50 of
+  15.12.2026 (docs/18), which had no ear on the card and no pauses between requests.
+- **After a pause the model starts about 1 s late.** llama-server's own timing of requests with
+  100 to 260 new tokens: prefill 1.4 s p50 when the request comes 2 s or more after the last one
+  (n = 258), 0.36 s right behind it (n = 105). The first request of every caller turn pays it. The
+  cause is not found yet (docs/24).
+- **About half of the closing "Ja, passt so." went unheard, at both settings** (25 of 50 in the six
+  runs): docs/20 §12, "A short answer after the silence of a read-back".
+
 Rerun it on the workbench (the speech kit's model files, the model on port 8080):
 
     docker compose --profile voice run --rm --no-deps --user "$(id -u):$(id -g)" \

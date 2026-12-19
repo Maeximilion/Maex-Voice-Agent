@@ -5549,3 +5549,11 @@ Closed by the docs/24 sweep of 12.12.2026, sub-point (c) of the row "Leftovers o
 
 - **v3.1.2 · 03.12.2026:** G0 code review #1130 block 2: a hedge is no yes, a table an order took the place of goes to the team, the table named before a new number drops it and on the last handover, a cut phone number is none
 - **v3.1.1 · 02.12.2026:** G0 code review #1130 block 1: everyday allergen and illness words, a lone Gegen, health notes in more forms, an allergy in front of a card number
+
+## Open Points from Reviews (archive, measured 19.12.2026)
+
+Closed by the #1104 L4 run (docs/22 "Result of 19.12.2026"): 4 of 115 table turns were heard as more than one sentence, all the same line ("Nein, schon gut. Ich hätte gern einen Tisch ..."), at 3.48 to 3.80 s against a p50 of 3.57 and 3.79 s, so they do not move it. The caller lines hold no ordinal date.
+
+| Point | Why still open | When due |
+|---|---|---|
+| The multi-sentence check of `_said_by_the_core` counts a one-wish turn as two when the ear writes an ordinal date ("am 24. Dezember", "24.12."), an abbreviation, hesitation dots, a leading "Ja." or greeting, or ends a segment with a stop (`api/agent/loop.py`, `escalation.SENTENCE`): such a turn loses #1104's single model request (about 0.74 s) | Local `/code-review max` of the #1322 C2 fix (18.12.2026): the safe direction, and only 2 of 140 reservation caller turns in the evals match, but the real ear's punctuation is not measured | The #1104 L4 latency run on the workbench: count table turns that match; if they move the p50, spare a stop after a digit before a month name and a leading greeting, with a test for each |
