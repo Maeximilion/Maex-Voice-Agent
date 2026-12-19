@@ -99,6 +99,20 @@ Copy the table once per call or fill one long table. One line per call.
 
 Verdict per call: **OK** = what happened equals the expected outcome and the reservation row and the tablet entry are right (or, for an expected no booking or team, nothing was written and the team leg or card exists where one was expected). **WRONG** = a booking with a wrong field, a booking that should not exist, a missed handover, a second reservation. **LOST** = the call ended with neither booking nor team (rule 2 of section 1).
 
+### 2b. The bare no (not one of the 20 calls)
+
+The ear can hear a spoken "Nein." as "Okay." or "Ja." (synthetic voices, `docs/20_VOICE_LAYER.md` section 12), and no row above answers a read-back with a bare no. At least one tester makes this call on the same build, better every tester: the error depended on the voice.
+
+The caller books a table as in row 1, listens to the whole read-back without a word and answers only "Nein." If the agent asks what is wrong, the caller says "Dann lieber nicht, danke." and hangs up.
+
+Expected outcome: **no booking**, nothing in `confirmed`. A booked table is a WRONG call of severity A.
+
+| Caller | Time | `call_id` | What the agent did after the "Nein." | Booked (yes/no) |
+|---|---|---|---|---|
+| | | | | |
+| | | | | |
+| | | | | |
+
 ---
 
 ## 3. Stumbles
@@ -133,6 +147,7 @@ Not one of the 20 calls; run it once on the same build, steps in `docs/20_VOICE_
 | Calls WRONG | 0 | |
 | Each of the four conditions covered | noise, dialect, interruption, human wish: each at least 3 calls done | |
 | Severity A stumbles | 0 | |
+| The bare no (section 2b) | at least one call made, none of them booked | |
 | Pauses rated "bad" | 0 (the measured latency of `docs/08_EVALS.md` section 9 decides the criterion: p50 1.5 s per caller turn on the workbench to the start of the real answer, a filler sentence does not count, D42; "bad" is a flag for it) | |
 | Outage test (section 4) | rings the team | |
 

@@ -41,7 +41,6 @@ from api.telephony.adapters.stt_whisper import (
     MIN_SPEECH_SECONDS,
     SAMPLE_RATE,
     WINDOW,
-    Measure,
     SegmentingEar,
     Whisper,
     silero,
@@ -49,7 +48,7 @@ from api.telephony.adapters.stt_whisper import (
 from api.telephony.adapters.tts_piper import PiperMouth
 from api.telephony.speech import Heard
 from api.telephony.speech_bench import on_the_line, telephone
-from scripts.ear_floor import clicks_and_breaths
+from scripts.ear_floor import clicks_and_breaths, count
 
 MODELS = Path(os.environ["SPEECH_MODELS"])
 DEVICE = os.environ.get("SPEECH_DEVICE", "cuda")
@@ -185,18 +184,10 @@ def test_a_quiet_line_is_no_speech(ear):
     assert all(not h.final or not h.speech for h in heard), heard
 
 
-def windows_of_speech(pcm: bytes, rate: int, quiet: float, seed: int = 0) -> int:
+def windows_of_speech(pcm: bytes, quiet: float, seed: int = 0) -> int:
     """How many windows of speech the ear counts in a sound after `quiet`
     seconds of line noise, by the detector alone: no model is asked."""
-    seen: list[Measure] = []
-    ear = SegmentingEar(lambda audio, terms: "", silero(), seen.append)
-    line = on_the_line(pcm, rate, quiet, 1.5, seed)
-    ear.open(lambda heard: None)
-    ear.feed((np.clip(line, -1, 1) * 32767).astype(np.int16).tobytes(), 0.0)
-    ear._frames.put(None)  # let the worker take everything fed, then stop
-    assert ear.worker is not None
-    ear.worker.join(60)
-    return max((m.windows for m in seen), default=0)
+    return count(pcm, SAMPLE_RATE, seed, silero(), lambda audio, terms: "", quiet)[0]
 
 
 FLOOR = round(MIN_SPEECH_SECONDS * SAMPLE_RATE / WINDOW)
@@ -221,11 +212,11 @@ def test_a_short_answer_is_heard_however_long_the_line_was_quiet(voice, answer, 
     closing yeses found no speech in the latency run (#1104, docs/20 §12)."""
     speaker = PiperMouth(Steady(PiperVoice.load(str(MODELS / f"piper/{voice}.onnx"))))
     pcm = b"".join(speaker.speak(answer))
-    assert windows_of_speech(pcm, SAMPLE_RATE, quiet) >= FLOOR
+    assert windows_of_speech(pcm, quiet) >= FLOOR
 
 
 def test_a_minute_of_line_noise_is_no_speech():
-    assert windows_of_speech(b"", SAMPLE_RATE, 60.0) < FLOOR
+    assert windows_of_speech(b"", 60.0) < FLOOR
 
 
 @pytest.mark.parametrize("quiet", [12.0, 12.7, 13.4, 30.0])
@@ -234,7 +225,7 @@ def test_clicks_and_breaths_after_a_long_quiet_are_no_speech(quiet):
     The voiced buzz of 200 ms and more is left out: it can reach the floor,
     after a short quiet as well as after a long one (docs/20 §12)."""
     noises = {
-        name: windows_of_speech(samples.tobytes(), SAMPLE_RATE, quiet, seed)
+        (name, seed): windows_of_speech(samples.tobytes(), quiet, seed)
         for name, samples in clicks_and_breaths().items()
         if not name.startswith("buzz") or name == "buzz 100 ms"
         for seed in (0, 1, 2)
