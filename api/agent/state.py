@@ -14,22 +14,29 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from api.agent.consent import KeptAnswer, consent_answer, is_yes
+from api.agent.consent import KeptAnswer, number_is_whole
 from api.agent.dispatch import ToolResult
 from api.agent.escalation import SENTENCE
 from api.agent.guest_details import (
+    SAY_NUMBER_AGAIN,
+    SAY_NUMBER_DONE,
     SAY_NUMBER_GOES_ON,
+    SAY_NUMBER_NEXT,
     SAY_NUMBER_WHOLE,
     asks_for_a_phone_number,
     clean_name,
     counts_said,
+    dictated,
     e164,
+    ends_in_digits,
+    first_digits,
+    may_go_on,
     name_said,
     names_a_phone_number,
-    number_begun,
     number_known,
-    number_piece,
     numbers_said,
+    said_again,
+    said_anew,
     too_long,
     whole_number,
     words_said,
@@ -145,6 +152,18 @@ class KeptQuestion(BaseModel):
         return False
 
 
+class HeldTurn(BaseModel):
+    """What the guest said in the turns the core answered with its question for
+    the rest of a phone number, and what they had heard before: read with the
+    next turn as the one sentence it was before the ear cut it
+    (`whole_turn`)."""
+
+    said: str
+    last_say: str | None
+    last_said: str | None
+    unheard_say: str | None
+
+
 def _heard_words(text: str) -> list[str]:
     return _HEARD_WORD.findall(unicodedata.normalize("NFKC", text).lower())
 
@@ -231,11 +250,13 @@ class ConversationState(BaseModel):
     # (`guards.note_said`): the answer needs no word for what its digits are.
     asked_for_phone: bool = False
     # The digits of a phone number whose end the guest has not said, or may not
-    # have (`note_guest_details`), and the core's question about the rest. Both
-    # last only while that question is the last thing said (`guards.note_said`).
-    # Never sent: to the model the number is missing.
+    # have, in the groups they were said in (`note_guest_details`), and the core's
+    # question about them. Both last only while that question is the last thing
+    # said (`guards.note_said`). Never sent.
     phone_begun: str | None = None
     number_question: str | None = None
+    # The turns the core answered with that question. Never sent as they are.
+    held_turn: HeldTurn | None = None
     # The guest has heard a first sentence: the model must not greet a second
     # time. Set by the phone line (telephony/handler.py), which says the AI
     # disclosure before the first turn, and with the first sentence of a call
@@ -544,12 +565,13 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
     same, since a tool books under the number in `slots`
     (`guards._phone_counts`; Codex PR #244, P2).
 
-    A number the ear cut into several turns is put together (`_number_heard`).
+    A number the ear cut into several turns is put together (`_number_heard`):
+    `number_question` is then what the core has to ask about it.
 
     True when the sentence gave such a number."""
     for word, count in words_said(guest_text).items():
         state.said_words[word] = max(state.said_words.get(word, 0), count)
-    if state.phone_begun is None or not number_piece(guest_text):
+    if state.phone_begun is None or not (dictated(guest_text) or ("",))[0]:
         # The "4" that ends a phone number is no number of guests.
         state.said_counts.update(counts_said(guest_text))
     number = _number_heard(state, guest_text)
@@ -561,58 +583,177 @@ def note_guest_details(state: ConversationState, guest_text: str) -> bool:
     return True
 
 
+_WHOLE = frozenset({SAY_NUMBER_WHOLE, SAY_NUMBER_DONE})
+
+
 def _number_heard(state: ConversationState, guest_text: str) -> str:
-    """The phone number of the turn, with the pieces of the turns right before
-    it, or empty. The ear ends a turn at a pause of half a second, so a number
-    said in groups comes as "0721" and "5551234" (#1104 L4).
+    """The phone number the turn gives, alone or with the pieces of the turns
+    right before it, or empty. The ear ends a turn at a pause of half a second, so
+    a number said in groups comes as "0721" and "5551234" (#1104 L4).
 
-    A turn joins only behind the core's own question for the rest
-    (`number_question`, dropped with any other sentence), so its digits answer
-    nothing else, and only when it says nothing but digits. A turn that begins
-    with a zero or a plus is the number said anew, never a rest; one too short
-    to tell is neither, and the guest is asked for the whole number. A number
-    that may go on is not kept until the guest says that it is whole.
+    Digits are joined only behind the core's own question about the number, so
+    they answer nothing else, and only in a turn that says nothing but digits.
+    What the ear makes of a group it did not hear ("von von von") is not skipped:
+    it ends the number, or the next group would be joined over a hole. Only behind
+    the question whether the number is whole, and when that was heard, may a turn
+    be something else; then the question is put again, and no digit is joined any
+    more.
 
-    A first piece needs a question for the number at the very end of what was
-    said, or a word for it in the turn: "01234" behind "Ihre Telefonnummer habe
-    ich. Wie ist die Postleitzahl?" is a postal code."""
+    Where more digits may follow, the core asks whether the number is whole, and only
+    a yes heard behind that question keeps a joined one. A number said in one go
+    is kept at once, as any other: the card of a call that ends here needs it."""
     begun, asked = state.phone_begun, state.number_question
     state.phone_begun = state.number_question = None
-    if not (begun or state.asked_for_phone or names_a_phone_number(guest_text)):
+    if begun is None or asked is None:
+        return _number_named(state, guest_text)
+    # The digits are a number already, and the core asked whether it is whole.
+    number = whole_number(begun) if asked in _WHOLE else ""
+    heard = (state.last_say or "").endswith(asked)
+    piece = dictated(guest_text)
+    if piece is not None and piece[0]:
+        return _number_joined(state, guest_text, begun, number, *piece, heard, asked)
+    named = _number_named(state, guest_text, begun=True)
+    if named or state.phone_begun:
+        # "Nein, meine Nummer ist 0171 2345678": said anew.
+        return _said_anew(state, number, named)
+    if number:
+        whole = number_is_whole(guest_text)
+        if whole and ends_in_digits(guest_text):
+            whole = None  # "Ja, da kommt noch 56"
+        if whole and heard:
+            return number
+        if whole or (whole is None and heard):
+            # An early yes, or something else than an answer: asked once more.
+            return _ask_about_the_number(state, SAY_NUMBER_DONE, begun)
+        _number_taken_back(state, number)
+        if heard and asked == SAY_NUMBER_WHOLE:
+            return _ask_about_the_number(state, SAY_NUMBER_GOES_ON, begun)
+    elif piece is None:
         return ""
-    if asked == SAY_NUMBER_WHOLE and (state.last_say or "").endswith(asked):
-        if is_yes(guest_text):
-            return e164(begun)
-        if consent_answer(guest_text) == "no":
-            state.phone_begun, state.number_question = begun, SAY_NUMBER_GOES_ON
-            return ""
-    piece = number_piece(guest_text) if begun else []
-    if begun and piece and not piece[0].startswith(("0", "+")):
-        said = begun + "".join(piece)
-        number, goes_on = whole_number(said, joined=True)
-        if too_long(said):
-            return ""
-        # Two groups: the second may be something else ("5551234, 4").
-        goes_on = goes_on or len(piece) > 1
-    else:
-        whole = next(iter(numbers_said(guest_text)), "")
-        said = number_begun(guest_text)
-        number, goes_on = whole_number(said, joined=False)
-        if not said or number != whole:
-            return whole
-        question = SENTENCE.split(state.last_said or "")[-1]
-        if not (
-            names_a_phone_number(guest_text)
-            or asks_for_a_phone_number(question, asked_before=True)
-        ):
-            return whole
-        if begun and piece and goes_on and not said.startswith(begun):
-            return ""
-    if not goes_on:
-        return number
-    state.phone_begun = said
-    state.number_question = SAY_NUMBER_WHOLE if number else SAY_NUMBER_GOES_ON
+    return _ask_about_the_number(state, SAY_NUMBER_AGAIN)
+
+
+def _number_named(
+    state: ConversationState, guest_text: str, *, begun: bool = False
+) -> str:
+    """The number of a turn read alone, and the question about it when it is
+    only a first piece or may go on. `begun`: the core has just asked about the
+    number."""
+    named = names_a_phone_number(guest_text)
+    if not (named or begun or state.asked_for_phone):
+        return ""
+    whole = next(iter(numbers_said(guest_text)), "")
+    if whole:
+        if may_go_on(whole, joined=False) and ends_in_digits(guest_text):
+            said = whole.replace("+49", "0", 1)
+            _ask_about_the_number(state, SAY_NUMBER_WHOLE, said)
+        return whole
+    question = SENTENCE.split(state.last_said or "")[-1]
+    if (
+        # "01234" behind "Ihre Telefonnummer habe ich. Wie ist die Postleitzahl?".
+        state.intent != "delivery"
+        or named
+        or begun
+        or asks_for_a_phone_number(question, asked_before=True)
+    ) and (first := first_digits(guest_text)):
+        ask = SAY_NUMBER_WHOLE if whole_number(first) else SAY_NUMBER_GOES_ON
+        _ask_about_the_number(state, ask, first)
     return ""
+
+
+def _number_joined(
+    state: ConversationState,
+    guest_text: str,
+    begun: str,
+    number: str,
+    piece: str,
+    said: str,
+    heard: bool,
+    asked: str,
+) -> str:
+    """The begun digits with the piece behind them; `number` is what they are
+    already, where the core asked whether it is whole, `said` what stands around the
+    piece (`dictated`). Nothing is guessed: digits that may be the last group said
+    again, a number begun anew or a correction end the number, and the guest is
+    asked for the whole one."""
+    before, more = begun.replace(" ", ""), piece.replace(" ", "")
+    if said_anew(begun, piece):
+        named = _number_named(state, guest_text, begun=True)
+        sure = named and (named == number or state.number_question is None)
+        corrected = said == "no" and not number  # "Nein, 0722."
+        repeated = more.startswith(before) or before.startswith(more)
+        if sure or corrected or repeated:
+            return _said_anew(state, number, named)
+    elif number and said == "yes":
+        if len(more) > 2 and before.endswith(more):
+            return number  # "Ja, 1234." One or two may be more of them.
+    elif not (
+        said == "doubt"
+        or asked == SAY_NUMBER_DONE
+        or (said == "no" and not (number and heard))
+        or said_again(begun, piece)
+        or too_long(f"{begun} {piece}")
+    ):
+        _number_taken_back(state, number)
+        joined = whole_number(f"{begun} {piece}")
+        if joined and not may_go_on(joined, joined=True):
+            return joined
+        ask = SAY_NUMBER_WHOLE if joined else SAY_NUMBER_NEXT
+        return _ask_about_the_number(state, ask, f"{begun} {piece}")
+    _number_taken_back(state, number)
+    return _ask_about_the_number(state, SAY_NUMBER_AGAIN)
+
+
+def _said_anew(state: ConversationState, number: str, named: str) -> str:
+    """`named` in place of the `number` in question. The same one said again is
+    whole."""
+    if named and named == number:
+        state.phone_begun = state.number_question = None
+    else:
+        _number_taken_back(state, number)
+    return named
+
+
+def _ask_about_the_number(
+    state: ConversationState, question: str, begun: str | None = None
+) -> str:
+    state.phone_begun, state.number_question = begun, question
+    return ""
+
+
+def _number_taken_back(state: ConversationState, number: str) -> None:
+    """The number kept while the core asked whether it is whole is not: neither
+    the tools nor a model may take it."""
+    state.said_numbers.discard(number)
+    if number and state.slots.get("phone") == number:
+        del state.slots["phone"]
+        if state.caller_phone:
+            state.slots["phone"] = state.caller_phone
+
+
+def hold_turn(state: ConversationState, guest_text: str) -> None:
+    """Keeps a turn the core answers with `number_question`. Call it before that
+    question is said."""
+    if state.held_turn is not None:
+        state.held_turn.said += f" {guest_text}"
+        return
+    state.held_turn = HeldTurn(
+        said=guest_text,
+        last_say=state.last_say,
+        last_said=state.last_said,
+        unheard_say=state.unheard_say,
+    )
+
+
+def whole_turn(state: ConversationState, guest_text: str) -> str:
+    """The turn with those held before it, as the one sentence the guest said, in
+    answer to what they had heard then."""
+    held, state.held_turn = state.held_turn, None
+    if held is None:
+        return guest_text
+    state.last_say, state.last_said = held.last_say, held.last_said
+    state.unheard_say = held.unheard_say
+    return f"{held.said} {guest_text}"
 
 
 def note_intent(state: ConversationState, guest_text: str) -> None:

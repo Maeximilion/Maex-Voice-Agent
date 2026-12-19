@@ -673,12 +673,13 @@ class CallHandler:
         # number, and their next number follows the echo at once; protected,
         # it would go as talked over.
         named = (live.state.known_item_ids ^ known) - {result.echoed}
+        # But for the core's question about the rest of a phone number, at any
+        # stage: the guest is still dictating, and the next digits said into a
+        # protected sentence would be lost (#1104 L4).
+        dictating = live.state.number_question is not None
         counted_as_heard = (
             (before == "asked" and live.state.recording == "on")
-            # Not the core's question for the rest of a number: the guest is
-            # still dictating, and a protected sentence would drop the next
-            # piece (#1104 L4).
-            or (live.state.asked_for_phone and not live.state.number_question)
+            or (live.state.asked_for_phone and not dictating)
             or bool(named)
             or live.state.last_say == SAY_HUMAN_ANSWER
             or live.state.remedy_offer is not None
@@ -686,7 +687,7 @@ class CallHandler:
         interruptible = (
             not ending
             and not counted_as_heard
-            and live.state.stage not in _NOT_INTERRUPTIBLE
+            and (dictating or live.state.stage not in _NOT_INTERRUPTIBLE)
         )
         menu_size = self._menu_size(live)
         said = " ".join(result.say)
@@ -731,6 +732,9 @@ class CallHandler:
             return
         question = STILL_THERE[live.silences]
         live.silences += 1
+        if live.state.number_question is not None:
+            # The number said so far stands: its question is asked again.
+            question = f"{question} {live.state.number_question}"
         # The last thing the guest heard is this question now, not the
         # read-back: a "Ja" to it confirms nothing (rule 3), the core reads the
         # draft out again first.

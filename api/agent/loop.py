@@ -46,11 +46,7 @@ from api.agent.dispatch import (
     in_local_time,
     log_refused,
 )
-from api.agent.guest_details import (
-    name_said,
-    number_piece,
-    speaks_of_the_number,
-)
+from api.agent.guest_details import name_said
 from api.agent.ladder import (
     FAILURES_BEFORE_LEVEL_UP,
     LEVEL_UPS_BEFORE_END,
@@ -67,12 +63,14 @@ from api.agent.state import (
     apply_tool_result,
     cart_lines,
     draft_replaced,
+    hold_turn,
     last_words,
     note_guest_details,
     note_intent,
     order_dropped,
     party_size_said,
     search_question,
+    whole_turn,
 )
 from api.config import settings
 from api.core.envelope import SAY_ON_FAILURE
@@ -595,21 +593,30 @@ class ConversationLoop:
         # back: a handover in this very turn still names it (Codex PR #369,
         # G0 review #1130 finding 9).
         open_table = self._open_table(state)
-        if note_guest_details(state, user_text):
+        begun = state.phone_begun
+        if given := note_guest_details(state, user_text):
             # The core wrote the number itself, so a model has nothing to
             # report as understood (Codex PR #244, P2).
             self._ladder.record_success("phone")
-        if state.number_question is not None and (
-            number_piece(user_text) or consent_answer(user_text) == "no"
-        ):
-            # A piece of a phone number and nothing else: the guest is still
-            # dictating, and no model is needed to ask for the rest (#1104 L4).
-            if self._clock() - self._started > self._max_call_seconds:
-                return self._outage(state, SAY_TIMEOUT, user_text, open_table)
-            self._unheard = 0
-            guards.note_said(state, state.number_question)
-            return TurnResult(state=state, say=[state.number_question])
-        begun, number_question = state.phone_begun, state.number_question
+        else:
+            # A number taken back is nothing understood.
+            heard["slots"] = dict(state.slots)
+        if (question := state.number_question) is not None:
+            # The turn ended inside a phone number: the ear cuts a turn at a pause
+            # of half a second (#1104 L4). The core asks for the rest, and the
+            # model reads the turns as the one sentence they were (`whole_turn`).
+            grew = given or len(state.phone_begun or "") > len(begun or "")
+            if not (pending or asked_before) and self._may_wait(
+                state, user_text, rest, grew=grew
+            ):
+                self._unheard += 1
+                hold_turn(state, user_text)
+                guards.note_said(state, question)
+                return TurnResult(state=state, say=[question])
+            state.phone_begun = state.number_question = None
+        if state.held_turn is not None:
+            user_text = whole_turn(state, user_text)
+            rest = escalation.without_human_question(user_text)
         kept = _note_allergy_said(state, user_text)
         if kept:
             # The draft read out before may not carry what the guest just
@@ -738,21 +745,29 @@ class ConversationLoop:
                     summary=_HANDOFF_SUMMARIES["not_understood"],
                     ask_number=True,
                 )
-        if begun and number_question and not result.ended and result.say:
-            # The turn ended inside a phone number, next to something for the
-            # model ("Auf Müller, meine Nummer ist 0721"). What it asks about
-            # the number is asked by the core, so that the next digits are the
-            # rest; another question of it stands, and the number is said anew.
-            *front, last = escalation.SENTENCE.split(result.say[-1])
-            if speaks_of_the_number(last, begun):
-                result.say[-1] = " ".join([*front, number_question])
-                state.phone_begun, state.number_question = begun, number_question
-                guards.note_said(state, result.say[-1])
         # A request next to the question ("Sind Sie ein Roboter? Ich möchte
         # einen Tisch ..."): the model answers it after the truthful sentence
         # (`_guest_sentence`); the guest has said what they want, so no offer of
         # the team (ultrareview of PR #372).
         return result
+
+    def _may_wait(
+        self, state: ConversationState, user_text: str, rest: str | None, *, grew: bool
+    ) -> bool:
+        """May the core answer a turn that ended inside a phone number with its own
+        question, and leave the rest of the turn for later? Not when something in it
+        comes first: the greeting with the AI's disclosure, a question whether this
+        is a person, the wish for the team, an allergy. Nor for a guest who gets no
+        further (`UNHEARD_TURNS`), or past the call's limit: that turn takes the
+        usual way, which ends with the team."""
+        return (
+            state.greeted
+            and rest is None
+            and escalation.check(user_text) is None
+            and not escalation.arms_the_net(user_text)
+            and (grew or self._unheard + 1 < UNHEARD_TURNS)
+            and self._clock() - self._started <= self._max_call_seconds
+        )
 
     def _converse(
         self,
@@ -2331,6 +2346,7 @@ class ConversationLoop:
         call ends before the model and before any `confirm`."""
         # The digits are a number to call, whatever came between.
         state.asked_for_phone = True
+        begun = state.phone_begun
         note_guest_details(state, user_text)
         # An allergy named with the number is kept for the net and marks the
         # card that waited (#940); the call ends here, no draft to take back.
@@ -2342,18 +2358,23 @@ class ConversationLoop:
             # A complaint or the wish for a person in the answer: the team
             # calls back for that, not for the question's reason (#652).
             state.callback_reason = wish
-        if (question := state.number_question) is not None:
-            # A piece of the number, or one that may go on (#1104 L4).
-            guards.note_said(state, question)
-            result = TurnResult(state=state, say=[question])
-        elif (
-            not state.slots.get("phone")
-            and state.callback_asks < CALLBACK_NUMBER_ASKS
-            and consent_answer(user_text) != "no"
+        # A piece of the number (#1104 L4) is asked on, and costs no try while it
+        # brings digits. A whole one makes the card at once, also where the core
+        # would ask whether more follow: the guest may hang up.
+        question = state.number_question
+        grew = len(state.phone_begun or "") > len(begun or "")
+        if not state.slots.get("phone") and (
+            grew
+            or (
+                state.callback_asks < CALLBACK_NUMBER_ASKS
+                and (question is not None or consent_answer(user_text) != "no")
+            )
         ):
-            state.callback_asks += 1
-            guards.note_said(state, SAY_CALLBACK_NUMBER)
-            result = TurnResult(state=state, say=[SAY_CALLBACK_NUMBER])
+            if not grew:
+                state.callback_asks += 1
+            say = question or SAY_CALLBACK_NUMBER
+            guards.note_said(state, say)
+            result = TurnResult(state=state, say=[say])
         else:
             summary, state.callback_waits = state.callback_waits, None
             # The card that waited names what stands open, and the guest

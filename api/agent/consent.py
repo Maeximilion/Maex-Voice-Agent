@@ -236,12 +236,12 @@ def _neutral_start(words: list[str]) -> bool:
     """What may stand in front of a read-back: nothing, polite words, and after
     them at most one whole lead-in phrase."""
     at = 0
-    while at < len(words) and only_assent([words[at]]):
+    while at < len(words) and _polite([words[at]]):
         at += 1
     return at == len(words) or tuple(words[at:]) in _LEAD_INS
 
 
-def only_assent(words: list[str]) -> bool:
+def _polite(words: list[str]) -> bool:
     """Nothing but assent and filler words: they add nothing to what is said."""
     return all(word in _YES or word in _FILLER for word in words)
 
@@ -537,6 +537,37 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     if not digits and all(w in _KEPT_NO or w in _KEPT_FILLER for w in rest):
         return "no"
     return "correction"
+
+
+# Words next to digits a guest dictates that say nothing else ("und dann 555",
+# "mit 5551234, bitte").
+_DICTATING = _YES | _FILLER | _NO | {"und", "dann", "danach", "mit", "also"}
+# To "Ist das die ganze Telefonnummer?": digits are missing ("Da fehlt noch was",
+# "Noch 56").
+_MISSING = re.compile(r"\b(?:nicht|fehl\w*|weiter)\b|\bnoch \d")
+
+
+def dictating(words: list[str]) -> Literal["yes", "no", ""] | None:
+    """What the words around dictated digits say, None when one of them is
+    about something else ("für 4", "19 Uhr", "die 23")."""
+    if any(word not in _DICTATING and not hesitation(fold(word)) for word in words):
+        return None
+    if _NO & set(words):
+        return "no"
+    return "yes" if _YES & set(words) else ""
+
+
+def number_is_whole(text: str) -> bool | None:
+    """The answer to "Ist das die ganze Telefonnummer?": a yes in any words ("Ja,
+    das war's"), a no or a word for what is missing. None for anything else: the
+    question stands."""
+    lowered = _lowered(text)
+    words = _WORD.findall(lowered)
+    while words and (words[0] in _KEPT_SOUNDS or hesitation(fold(words[0]))):
+        words.pop(0)
+    if words and words[0] in _YES:
+        return True
+    return False if _NO & set(words) or _MISSING.search(lowered) else None
 
 
 # What the yes to a dish may carry and the yes to an offer may not: behind

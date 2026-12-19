@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from api.agent.dispatch import ToolResult
 from api.agent.escalation import check
-from api.agent.guest_details import SAY_NUMBER_GOES_ON
+from api.agent.guest_details import SAY_NUMBER_GOES_ON, SAY_NUMBER_NEXT
 from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
@@ -1145,8 +1145,47 @@ def test_the_question_for_the_rest_of_a_number_lets_the_guest_go_on(session, ten
     }
     sid = port.play(case, handler_for(session, tenant, port))
 
-    assert port.says(sid)[-2:] == [SAY_NUMBER_GOES_ON] * 2
-    assert port.interruptible(sid)[-2:] == [SAY_NUMBER_GOES_ON] * 2
+    asked = [SAY_NUMBER_GOES_ON, SAY_NUMBER_NEXT]
+    assert port.says(sid)[-2:] == asked
+    assert port.interruptible(sid)[-2:] == asked
+
+
+def test_the_rest_of_a_number_may_be_said_while_a_read_back_waits(session, tenant):
+    """The read-back is played to the end (rule 3), the question that takes its
+    place is none: the digits said into it were lost, and the next ones joined
+    over the hole."""
+    port = FakeTelephony()
+    case = _reservation_until_the_read_back(
+        {"role": "customer", "text": "Ja, aber meine Nummer ist 0171."}
+    )
+    sid = port.play(case, handler_for(session, tenant, port))
+
+    assert port.says(sid)[-1] == SAY_NUMBER_GOES_ON
+    assert SAY_NUMBER_GOES_ON in port.interruptible(sid)
+
+
+def test_a_silence_keeps_the_number_said_so_far(session, tenant):
+    """A guest who looks the number up: "Sind Sie noch da?" asks for no other
+    digits, so the number goes on behind it."""
+    port = FakeTelephony()
+    case = {
+        "transcript": [
+            {
+                "role": "customer",
+                "text": "Ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr.",
+            },
+            {"role": "customer", "text": "Auf den Namen Mueller."},
+            {"role": "customer", "text": "Meine Nummer ist 0721."},
+            SILENCE,
+            {"role": "customer", "text": "Ja, 5551234."},
+            YES,
+        ]
+    }
+    sid = port.play(case, handler_for(session, tenant, port))
+
+    assert f"{STILL_THERE[0]} {SAY_NUMBER_GOES_ON}" in port.interruptible(sid)
+    (booked,) = session.scalars(select(Reservation))
+    assert booked.status == "confirmed" and booked.phone == "+497215551234"
 
 
 def _a_rule(session, tenant) -> str:
