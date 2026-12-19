@@ -675,7 +675,10 @@ class CallHandler:
         named = (live.state.known_item_ids ^ known) - {result.echoed}
         counted_as_heard = (
             (before == "asked" and live.state.recording == "on")
-            or live.state.asked_for_phone
+            # Not the core's question for the rest of a number: the guest is
+            # still dictating, and a protected sentence would drop the next
+            # piece (#1104 L4).
+            or (live.state.asked_for_phone and not live.state.number_question)
             or bool(named)
             or live.state.last_say == SAY_HUMAN_ANSWER
             or live.state.remedy_offer is not None

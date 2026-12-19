@@ -46,7 +46,11 @@ from api.agent.dispatch import (
     in_local_time,
     log_refused,
 )
-from api.agent.guest_details import name_said
+from api.agent.guest_details import (
+    name_said,
+    number_piece,
+    speaks_of_the_number,
+)
 from api.agent.ladder import (
     FAILURES_BEFORE_LEVEL_UP,
     LEVEL_UPS_BEFORE_END,
@@ -595,6 +599,17 @@ class ConversationLoop:
             # The core wrote the number itself, so a model has nothing to
             # report as understood (Codex PR #244, P2).
             self._ladder.record_success("phone")
+        if state.number_question is not None and (
+            number_piece(user_text) or consent_answer(user_text) == "no"
+        ):
+            # A piece of a phone number and nothing else: the guest is still
+            # dictating, and no model is needed to ask for the rest (#1104 L4).
+            if self._clock() - self._started > self._max_call_seconds:
+                return self._outage(state, SAY_TIMEOUT, user_text, open_table)
+            self._unheard = 0
+            guards.note_said(state, state.number_question)
+            return TurnResult(state=state, say=[state.number_question])
+        begun, number_question = state.phone_begun, state.number_question
         kept = _note_allergy_said(state, user_text)
         if kept:
             # The draft read out before may not carry what the guest just
@@ -723,6 +738,16 @@ class ConversationLoop:
                     summary=_HANDOFF_SUMMARIES["not_understood"],
                     ask_number=True,
                 )
+        if begun and number_question and not result.ended and result.say:
+            # The turn ended inside a phone number, next to something for the
+            # model ("Auf Müller, meine Nummer ist 0721"). What it asks about
+            # the number is asked by the core, so that the next digits are the
+            # rest; another question of it stands, and the number is said anew.
+            *front, last = escalation.SENTENCE.split(result.say[-1])
+            if speaks_of_the_number(last, begun):
+                result.say[-1] = " ".join([*front, number_question])
+                state.phone_begun, state.number_question = begun, number_question
+                guards.note_said(state, result.say[-1])
         # A request next to the question ("Sind Sie ein Roboter? Ich möchte
         # einen Tisch ..."): the model answers it after the truthful sentence
         # (`_guest_sentence`); the guest has said what they want, so no offer of
@@ -2317,7 +2342,11 @@ class ConversationLoop:
             # A complaint or the wish for a person in the answer: the team
             # calls back for that, not for the question's reason (#652).
             state.callback_reason = wish
-        if (
+        if (question := state.number_question) is not None:
+            # A piece of the number, or one that may go on (#1104 L4).
+            guards.note_said(state, question)
+            result = TurnResult(state=state, say=[question])
+        elif (
             not state.slots.get("phone")
             and state.callback_asks < CALLBACK_NUMBER_ASKS
             and consent_answer(user_text) != "no"

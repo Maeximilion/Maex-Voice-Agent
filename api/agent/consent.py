@@ -236,12 +236,12 @@ def _neutral_start(words: list[str]) -> bool:
     """What may stand in front of a read-back: nothing, polite words, and after
     them at most one whole lead-in phrase."""
     at = 0
-    while at < len(words) and _polite([words[at]]):
+    while at < len(words) and only_assent([words[at]]):
         at += 1
     return at == len(words) or tuple(words[at:]) in _LEAD_INS
 
 
-def _polite(words: list[str]) -> bool:
+def only_assent(words: list[str]) -> bool:
     """Nothing but assent and filler words: they add nothing to what is said."""
     return all(word in _YES or word in _FILLER for word in words)
 

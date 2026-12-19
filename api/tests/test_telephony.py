@@ -30,6 +30,7 @@ from sqlalchemy.orm import Session
 
 from api.agent.dispatch import ToolResult
 from api.agent.escalation import check
+from api.agent.guest_details import SAY_NUMBER_GOES_ON
 from api.agent.llm import FakeLLM, LLMError, LLMTurn, ToolCall, Usage
 from api.agent.loop import (
     SAY_BOOKED_GOODBYE,
@@ -1125,6 +1126,27 @@ def test_a_sentence_the_core_counts_as_heard_is_not_talked_over(session, tenant)
     assert QUESTIONS["phone"] in says[-1]  # the number is withheld
     assert says[-1] not in open_to_talk
     assert QUESTIONS["guest_name"] in " ".join(open_to_talk)
+
+
+def test_the_question_for_the_rest_of_a_number_lets_the_guest_go_on(session, tenant):
+    """The ear cut the number at a pause (#1104 L4): the guest is still saying
+    it, and a protected sentence would drop the next digits."""
+    port = FakeTelephony()
+    case = {
+        "transcript": [
+            {
+                "role": "customer",
+                "text": "Ich haette gern einen Tisch fuer vier Personen morgen um 19 Uhr.",
+            },
+            {"role": "customer", "text": "Auf den Namen Mueller."},
+            {"role": "customer", "text": "Meine Nummer ist 0721."},
+            {"role": "customer", "text": "555"},
+        ]
+    }
+    sid = port.play(case, handler_for(session, tenant, port))
+
+    assert port.says(sid)[-2:] == [SAY_NUMBER_GOES_ON] * 2
+    assert port.interruptible(sid)[-2:] == [SAY_NUMBER_GOES_ON] * 2
 
 
 def _a_rule(session, tenant) -> str:
