@@ -1789,7 +1789,7 @@ def test_every_answer_of_a_call_gets_a_detector_of_its_own(
 ):
     from api.telephony.adapters import stt_whisper
 
-    made = []
+    made: list[int] = []
 
     def silero():
         made.append(len(made))
@@ -1798,6 +1798,7 @@ def test_every_answer_of_a_call_gets_a_detector_of_its_own(
     monkeypatch.setattr(stt_whisper, "silero", silero)
     watchdog, _ = watchdog_at([100.0])
     ear = speech_engines._whisper(watchdog)()
+    assert isinstance(ear, stt_whisper.SegmentingEar)
     assert len(made) == 2  # the one of the warm-up and the call's first
     ear._refresh()
     assert len(made) == 3

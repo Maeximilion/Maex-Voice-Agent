@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 19.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.21
+> Status: 20.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.22
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 20.12.2026 | **A short answer behind a long read-back is heard again (#1104 L4 finding).** The speech detector grew dull on a quiet line: behind 12 to 30 s it took 12 % of one-word answers and 82 % of "Ja, passt so." for speech. The session now tells the ear when the agent's sentence is over (`Ear.listen`), and a fresh detector judges the answer: 73 % and 100 %, as after a short quiet (79 % and 100 %). The trial version, a restart after every 2 s of quiet, fell in the local max review: it heard a faint echo of the agent during the read-back, and a "Ja." said inside it became the answer in 108 of 162 simulated calls instead of 18. Open, rows in docs/24: a bare "Nein." heard as "Okay." (9 of 120, one synthetic voice; Maxi 19.12.2026: checked with real voices, G1 sheet section 2b) and an echo on the pilot's line. Synthetic voices only |
 | 19.12.2026 | **The L4 latency run of #1104: a shorter turn end saves nothing, the default stays 0.7 s.** `evals.latency` on `3feccf73` with 16 G1 cases, twice per setting: 3.57 / 5.56 s at 0.7 s, 3.79 / 6.02 s at 0.5 s, because the ear's own 0.53 s is what the turn waits for (docs/22 "Result of 19.12.2026"). D42 stays missed. Found on the way, each a row in docs/24: the model starts about 1 s late after every pause, about half of the closing yeses go unheard after a long read-back, and a phone number said in pieces is never booked. Owed checks of #1119: a seller hears "Danke, kein Interesse." (6 of 6), a person asked for by name is not put through (3 of 3), "Ist die Chefin da?" still goes to the team (3 of 3) |
 | 18.12.2026 | **A complaint next to a table wish reaches the model again (#1322 C2, P2 of the security audit of 18.12.2026).** `_said_by_the_core` (#1104) stays quiet when the guest's turn holds more than one sentence, as `escalation.SENTENCE` splits it, so the model gets the table result with the guest's words and can hand a complaint the keywords miss to the team; a turn of one sentence keeps its single request. Evals on the head equal `main` (cases 117/117, targets 1/31 with the scripted model, numbers 249/249). Left open in docs/24: a complaint joined by a comma, the latency of dates and greetings counted as two sentences (both for the real ear's run), and the same loss on `_table_to_team` and `_callback_answered`. |
 | 18.12.2026 | **Scoped security audit for T-9.2 on `7d81159c` (docs/09 §5): no P1, 1 P2, 7 P3 in #1322, baseline moved.** The 244 exposed files changed since `ad34f2c6`, six area reviewers on Opus 5.5 at `xhigh`, a skeptic for the P2, every finding checked in the code. The P2 (C2): when the model calls `check_slot` first on a sentence that also holds a complaint the keywords miss, the core speaks the table result and no request sees the complaint again (#1104). No finding blocks T-9.2 or G1; T-9.2's component read of the real server (#840) stays for its go-live step. |
@@ -177,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.22 · 20.12.2026:** #1104: a short answer behind a long read-back is heard again, a fresh speech detector for every answer of the caller (Ear.listen)
 - **v3.8.21 · 19.12.2026:** Usage gate hook taken out for good (Maxi): sessions work on past the weekly cap, only Orchestrator rounds stop by it
 - **v3.8.20 · 19.12.2026:** #1104 L4 measured: a shorter turn end saves nothing, default stays 0.7 s; three findings from the run in docs/24
 - **v3.8.19 · 18.12.2026:** #1322 C2: a complaint next to a table wish reaches the model again
