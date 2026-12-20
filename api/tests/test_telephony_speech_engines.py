@@ -88,7 +88,7 @@ def whisper():
 def ear(whisper):
     """A fresh ear per test, as `speech_engines._whisper` builds one per call,
     without the watchdog's wrappers."""
-    return SegmentingEar(whisper.transcribe, silero())
+    return SegmentingEar(whisper.transcribe, silero)
 
 
 def spoken(mouth, text: str) -> tuple[bytes, float]:
@@ -185,17 +185,16 @@ def test_a_quiet_line_is_no_speech(ear):
 
 
 def windows_of_speech(pcm: bytes, quiet: float, seed: int = 0) -> int:
-    """How many windows of speech the ear counts in a sound after `quiet`
-    seconds of line noise, by the detector alone: no model is asked."""
-    return count(pcm, SAMPLE_RATE, seed, silero(), lambda audio, terms: "", quiet)[0]
+    """How many windows of speech the ear counts in a sound that answers a
+    sentence of the agent after `quiet` seconds of line noise, by the detector
+    alone: no model is asked."""
+    return count(pcm, SAMPLE_RATE, seed, silero, lambda audio, terms: "", quiet)[0]
 
 
 FLOOR = round(MIN_SPEECH_SECONDS * SAMPLE_RATE / WINDOW)
 
 
-# The restart comes about every two seconds: the quiet lengths meet it early,
-# in the middle and late.
-@pytest.mark.parametrize("quiet", [12.0, 12.7, 13.4, 20.0, 30.0])
+@pytest.mark.parametrize("quiet", [12.0, 12.7, 20.0, 30.0])
 @pytest.mark.parametrize(
     "voice,answer",
     [
@@ -219,7 +218,7 @@ def test_a_minute_of_line_noise_is_no_speech():
     assert windows_of_speech(b"", 60.0) < FLOOR
 
 
-@pytest.mark.parametrize("quiet", [12.0, 12.7, 13.4, 30.0])
+@pytest.mark.parametrize("quiet", [12.0, 20.0, 30.0])
 def test_clicks_and_breaths_after_a_long_quiet_are_no_speech(quiet):
     """A noise the engine makes a "Ja" of would be a yes (hard rule 3, #678).
     The voiced buzz of 200 ms and more is left out: it can reach the floor,

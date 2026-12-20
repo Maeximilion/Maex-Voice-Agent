@@ -157,7 +157,7 @@ Not one of the 20 calls; run it once on the same build, steps in `docs/20_VOICE_
 - **PASS WITH CHANGES:** all measures met, B stumbles Maxi wants fixed first.
 - **FAIL:** a measure missed. Fix the cause with a red test first (CLAUDE.md section 9), then run the sheet again from call 1 on the new build; a pass of the old build does not carry over.
 
-The thresholds are the gate's own (`docs/00_PCF.md`); the section 3 severity scale and the rule that a repeated row needs another voice are assumptions of this template that Maxi changes before the first run if he wants them different.
+The thresholds are the gate's own (`docs/00_PCF.md`); the bare no (section 2b, Maxi 19.12.2026), the section 3 severity scale and the rule that a repeated row needs another voice are additions of this template that Maxi changes before the first run if he wants them different.
 
 ---
 

@@ -20,6 +20,8 @@ class FakeEar:
     def __init__(self) -> None:
         self.frames: list[tuple[bytes, float]] = []
         self.expected: list[str] = []
+        # How often the session said that the caller may answer now.
+        self.listened = 0
         self.closed = False
         # Set to make the engine fail on the next frame.
         self.broken = False
@@ -35,6 +37,9 @@ class FakeEar:
 
     def expect(self, terms: list[str]) -> None:
         self.expected = terms
+
+    def listen(self) -> None:
+        self.listened += 1
 
     def close(self) -> None:
         self.closed = True

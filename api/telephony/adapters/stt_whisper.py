@@ -54,11 +54,9 @@ PAD_SECONDS = 0.3
 # with which the turn end was measured.
 SPEECH = 0.5
 SILENCE = 0.35
-# After this much quiet the detector starts again on the last second of the
-# line (`rested`). Longer than any turn end (`VOICE_TURN_END_SECONDS`), so never
-# inside an utterance.
-RESTART_SECONDS = 2.0
-RESTART_ON_SECONDS = 1.0
+# What a fresh detector hears of the line before it judges the caller's answer
+# (`SegmentingEar.listen`).
+FRESH_ON_SECONDS = 1.0
 
 
 class Measure(NamedTuple):
@@ -89,8 +87,10 @@ def log_measure(measure: Measure) -> None:
 
 # The engine: the audio of one utterance and the key terms, to its text.
 Transcribe = Callable[[bytes, list[str]], str]
-# The detector of one call: the speech probability of the next window.
+# A detector: the speech probability of the next window of one line.
 Probability = Callable[[bytes], float]
+# In the queue of the ear between the frames: the caller may answer from here.
+_LISTEN = "listen"
 
 
 def _windows(seconds: float) -> int:
@@ -105,12 +105,15 @@ class SegmentingEar:
     raised by the next `feed`, which the session takes as a failure of the
     ear. An engine that hangs is the session's to notice: it waits for the
     final no longer than `session.UTTERANCE_SECONDS` after the last partial.
+
+    `fresh` makes a detector: one when the call begins and another for every
+    answer of the caller (`listen`).
     """
 
     def __init__(
         self,
         transcribe: Transcribe,
-        probability: Probability,
+        fresh: Callable[[], Probability],
         measure: Callable[[Measure], None] | None = None,
         *,
         turn_end: float = TURN_END_SECONDS,
@@ -122,8 +125,9 @@ class SegmentingEar:
         self._turn_end = _windows(turn_end)
         self._transcribe = transcribe
         self._measure = measure
-        self._probability = probability
-        self._frames: queue.SimpleQueue[tuple[bytes, float] | None] = (
+        self._fresh = fresh
+        self._probability = fresh()
+        self._frames: queue.SimpleQueue[tuple[bytes, float] | str | None] = (
             queue.SimpleQueue()
         )
         self._terms: list[str] = []
@@ -138,6 +142,8 @@ class SegmentingEar:
         # The last windows before speech began, as the start of the next
         # utterance.
         self._before: deque[bytes] = deque(maxlen=_windows(PAD_SECONDS))
+        # The end of the line so far, for a fresh detector.
+        self._last: deque[bytes] = deque(maxlen=_windows(FRESH_ON_SECONDS))
         # The windows of the utterance that is being said, None outside one;
         # how many of them are speech; where its speech ends in them; when its
         # last speech ended; windows of silence since; the length at the last
@@ -168,6 +174,11 @@ class SegmentingEar:
         # One assignment: the worker reads either the old list or the new one.
         self._terms = list(terms)
 
+    def listen(self) -> None:
+        # Behind the audio fed before it: the detector changes where the
+        # agent's sentence ended on the line.
+        self._frames.put(_LISTEN)
+
     def close(self) -> None:
         # What is still being said when the line is gone is nobody's turn, and
         # what is still queued is not worked through (Codex PR #292).
@@ -179,11 +190,33 @@ class SegmentingEar:
     def _work(self) -> None:
         while (item := self._frames.get()) is not None and not self._closed:
             try:
-                self._take(*item)
+                if isinstance(item, str):
+                    self._refresh()
+                else:
+                    self._take(*item)
             except Exception as exc:
                 logger.exception("the ear failed")
                 self._error = exc
                 return
+
+    def _refresh(self) -> None:
+        """A fresh detector for the caller's answer.
+
+        The longer a detector has heard a quiet line, the less of a short
+        answer it takes for speech: behind a read-back about one in ten
+        answers of one word instead of eight (docs/20 §12). The fresh one
+        hears the last second of the line first; on an empty state it misses
+        more of an answer that comes at once.
+
+        Only here, never by the length of the quiet: a detector made fresh
+        while the agent speaks hears the agent's faint echo on the caller's
+        line, and the echo carried a "Ja" said inside the read-back past its
+        end (hard rule 3). One that is hearing speech is awake and stays."""
+        if self._audio is not None:
+            return
+        self._probability = self._fresh()
+        for window in self._last:
+            self._probability(window)
 
     def _take(self, frame: bytes, at: float) -> None:
         # `at` is when the end of the frame arrived. Each window is stamped
@@ -207,6 +240,7 @@ class SegmentingEar:
         """One window, `at` being when its audio began. Durations are
         counted in audio, not in arrival times: frames can come in bursts."""
         probability = self._probability(window)
+        self._last.append(window)
         if self._audio is None:
             if probability < SPEECH:
                 self._before.append(window)
@@ -329,41 +363,8 @@ class Whisper:
         return terms_that_fit(tokens, terms, self._model.max_length // 2)
 
 
-def rested(fresh: Callable[[], Probability]) -> Probability:
-    """A detector that hears as well after a long quiet as after a short one.
-
-    The longer its state has seen a quiet line, the less of a short answer the
-    detector takes for speech: after 12 to 30 s of line noise, the length of a
-    read-back, 9 of 100 spoken answers of one word instead of 78 after 1 to 3 s
-    (docs/20 §12). So after `RESTART_SECONDS` of quiet a fresh one takes over,
-    which first hears the last second of the line: on an empty state it hears
-    less, not more (T-10.7)."""
-    detector = fresh()
-    last: deque[bytes] = deque(maxlen=_windows(RESTART_ON_SECONDS))
-    quiet = 0
-
-    def probability(window: bytes) -> float:
-        nonlocal detector, quiet
-        judged = detector(window)
-        last.append(window)
-        quiet = quiet + 1 if judged < SILENCE else 0
-        if quiet >= _windows(RESTART_SECONDS):
-            detector, quiet = fresh(), 0
-            for heard in last:
-                detector(heard)
-        return judged
-
-    return probability
-
-
 def silero() -> Probability:
-    """The silence detector that ships with faster-whisper, for one call,
-    started again after a long quiet (`rested`)."""
-    return rested(_silero)
-
-
-def _silero() -> Probability:
-    """The detector on an empty state.
+    """The silence detector that ships with faster-whisper, on an empty state.
 
     It carries its state from window to window: judged one window at a time
     without it, the probabilities differ from those of the whole recording by
