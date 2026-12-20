@@ -64,7 +64,8 @@ def telephone(pcm: bytes, rate: int) -> np.ndarray:
 # The noise a line carries while nobody speaks, before its band: a standard
 # deviation of 60 of 32768, about -55 dBFS. Digital silence, which no line
 # carries, made the detector miss an answer after a few seconds of it, and
-# full-band hiss as well; noise in the band of the line did not (docs/20 §12).
+# full-band hiss as well; noise in the band of the line does it after 12 s and
+# more (docs/20 §12).
 LINE_NOISE = 60.0
 
 

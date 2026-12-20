@@ -498,6 +498,7 @@ class CallSession:
         if self._ending is not None:
             self._perform_ending()
         else:
+            self._ear.listen()
             self._wait_for_the_caller(at)
 
     def _on_say(self, at: float, payload: tuple[str, bool]) -> None:

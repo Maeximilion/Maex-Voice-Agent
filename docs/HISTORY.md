@@ -5563,3 +5563,11 @@ Closed by the #1104 L4 run (docs/22 "Result of 19.12.2026"): 4 of 115 table turn
 | Point | Why still open | When due |
 |---|---|---|
 | The multi-sentence check of `_said_by_the_core` counts a one-wish turn as two when the ear writes an ordinal date ("am 24. Dezember", "24.12."), an abbreviation, hesitation dots, a leading "Ja." or greeting, or ends a segment with a stop (`api/agent/loop.py`, `escalation.SENTENCE`): such a turn loses #1104's single model request (about 0.74 s) | Local `/code-review max` of the #1322 C2 fix (18.12.2026): the safe direction, and only 2 of 140 reservation caller turns in the evals match, but the real ear's punctuation is not measured | The #1104 L4 latency run on the workbench: count table turns that match; if they move the p50, spare a stop after a digit before a month name and a leading greeting, with a test for each |
+
+## Open Points from Reviews (archive, the dull detector fixed 20.12.2026)
+
+Fixed: the session tells the ear when the agent's sentence is over (`Ear.listen`), and a fresh detector judges the answer (docs/20 §12).
+
+| Point | Why still open | When due |
+|---|---|---|
+| The detector hears a short answer less the longer the line was quiet: 25 of 50 closing yeses unheard in the latency run (`api/telephony/adapters/stt_whisper.py` `silero`) | #1104 L4 run of 19.12.2026, numbers and a trial that helps in docs/20 §12. Not built there: a change to what counts as speech touches hard rule 3 and needs the noise cases of #678 first. Synthetic voices and line noise only | Before the 20 role-play calls of G1 |

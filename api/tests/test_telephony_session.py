@@ -234,6 +234,26 @@ def test_audio_goes_to_the_ear_with_its_arrival_time(call):
     assert call.ear.frames == [(b"\x01\x02", 100.0), (b"\x03\x04", 100.02)]
 
 
+def test_the_ear_learns_when_the_caller_may_answer(call):
+    """When the last sentence queued was heard to its end, never while the
+    agent speaks: there the ear takes a fresh detector (docs/20 §12)."""
+    call.core.replies["Das wars"] = [("say", READBACK)]
+    call.core.replies["Tschüss"] = [("say", "Auf Wiedersehen."), ("hangup",)]
+    call.start(GREETING, ("say", "Was kann ich für Sie tun?"))
+    call.s.played(call.line.mark - 1)
+    call.s.drain()
+    assert call.ear.listened == 0
+    call.played(after=1.0)
+    assert call.ear.listened == 1
+    call.said("Das wars", after=1.0)
+    assert call.ear.listened == 1
+    call.played(after=5.0)
+    assert call.ear.listened == 2
+    call.said("Tschüss", after=1.0)
+    call.played(after=1.0)
+    assert call.ear.listened == 2  # nobody is asked anything any more
+
+
 def test_the_end_reports_what_the_ear_and_the_mouth_cost(call):
     """T-10.6: seconds of audio fed to the ear (16 bit at the line's rate) and
     the characters given to the mouth go to the core with the end of the call."""

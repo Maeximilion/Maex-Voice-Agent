@@ -373,6 +373,9 @@ class _Finals:
     def expect(self, terms: list[str]) -> None:
         self.ear.expect(terms)
 
+    def listen(self) -> None:
+        self.ear.listen()
+
     def close(self) -> None:
         self.ear.close()
 

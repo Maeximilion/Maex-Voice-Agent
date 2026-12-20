@@ -86,6 +86,12 @@ class Ear(Protocol):
         ignores them. Never raises."""
         ...
 
+    def listen(self) -> None:
+        """The agent's last sentence was heard to its end: what the caller says
+        now answers it. An adapter whose speech detector grows dull on a quiet
+        line takes a fresh one here, any other ignores it. Never raises."""
+        ...
+
     def close(self) -> None:
         """The call is over. Never raises."""
         ...

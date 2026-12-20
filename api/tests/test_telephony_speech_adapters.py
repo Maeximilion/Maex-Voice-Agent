@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from api.telephony.adapters.stt_whisper import (
+    FRESH_ON_SECONDS,
     MIN_SPEECH_SECONDS,
     PAD_SECONDS,
     PARTIAL_SECONDS,
@@ -101,7 +102,7 @@ def finals(heard):
 
 def test_speech_is_reported_while_it_lasts_and_ends_in_one_final():
     engine = Engine()
-    ear = SegmentingEar(engine, probability)
+    ear = SegmentingEar(engine, lambda: probability)
     heard = hear(ear, silence(10) + speech(31) + silence(30))
 
     partials = [h for h in heard if not h.final]
@@ -122,7 +123,7 @@ def test_a_pause_shorter_than_the_turn_end_keeps_one_utterance():
     engine = Engine()
     pause = windows(TURN_END_SECONDS) - 1
     heard = hear(
-        SegmentingEar(engine, probability),
+        SegmentingEar(engine, lambda: probability),
         speech(10) + silence(pause) + speech(10) + silence(30),
     )
     assert len(finals(heard)) == 1
@@ -158,7 +159,7 @@ def test_the_engine_is_asked_once_the_silence_covers_the_pad():
     complete then: the engine starts there, not after the whole turn end."""
     engine = Engine()
     pad = windows(PAD_SECONDS)
-    heard = hear(SegmentingEar(engine, probability), speech(10) + silence(pad))
+    heard = hear(SegmentingEar(engine, lambda: probability), speech(10) + silence(pad))
     assert finals(heard) == []
     assert [len(audio) for audio, _ in engine.given] == [2 * WINDOW * (10 + pad)]
     assert windows(PAD_SECONDS) < windows(TURN_END_SECONDS)
@@ -166,7 +167,7 @@ def test_the_engine_is_asked_once_the_silence_covers_the_pad():
 
 def test_the_turn_end_hands_over_what_the_engine_heard_early():
     engine = Engine("die 23")
-    heard = hear(SegmentingEar(engine, probability), speech(10) + silence(30))
+    heard = hear(SegmentingEar(engine, lambda: probability), speech(10) + silence(30))
     assert len(engine.given) == 1
     assert [(h.text, h.ended_at) for h in finals(heard)] == [("die 23", at(10))]
 
@@ -177,7 +178,7 @@ def test_speech_after_the_early_request_drops_its_text():
     engine = Texts("die 23", "die 23 und die 41")
     pad = windows(PAD_SECONDS)
     heard = hear(
-        SegmentingEar(engine, probability),
+        SegmentingEar(engine, lambda: probability),
         speech(10) + silence(pad) + speech(10) + silence(30),
     )
     assert [h.text for h in finals(heard)] == ["die 23 und die 41"]
@@ -188,7 +189,7 @@ def test_new_key_terms_after_the_early_request_ask_again():
     """The terms changed while the silence ran: the early text was heard
     without them."""
     engine = Texts("die Pho", "Pho Bo")
-    ear = SegmentingEar(engine, probability)
+    ear = SegmentingEar(engine, lambda: probability)
     heard: list[Heard] = []
     ear.open(heard.append)
     ear.expect(["Pho Ga"])
@@ -204,7 +205,7 @@ def test_new_key_terms_after_the_early_request_ask_again():
 
 
 def test_an_engine_that_fails_early_fails_the_next_feed():
-    ear = SegmentingEar(Engine(fails=True), probability)
+    ear = SegmentingEar(Engine(fails=True), lambda: probability)
     hear(ear, speech(10) + silence(windows(PAD_SECONDS)))
     with pytest.raises(RuntimeError, match="speech-to-text failed"):
         ear.feed(silence(1), 2.0)
@@ -214,7 +215,7 @@ def test_a_pause_of_the_turn_end_ends_the_utterance():
     engine = Engine()
     pause = windows(TURN_END_SECONDS)
     heard = hear(
-        SegmentingEar(engine, probability),
+        SegmentingEar(engine, lambda: probability),
         speech(10) + silence(pause) + speech(10) + silence(30),
     )
     assert [h.ended_at for h in finals(heard)] == [at(10), at(10 + pause + 10)]
@@ -228,7 +229,9 @@ def test_a_click_is_no_speech_and_the_engine_is_not_asked():
     least of all a yes (docs/20 §4)."""
     engine = Engine()
     short = windows(MIN_SPEECH_SECONDS) - 1
-    heard = hear(SegmentingEar(engine, probability), speech(short) + silence(30))
+    heard = hear(
+        SegmentingEar(engine, lambda: probability), speech(short) + silence(30)
+    )
     assert finals(heard) == [heard[-1]]
     assert (heard[-1].text, heard[-1].speech) == ("", False)
     assert engine.given == []
@@ -240,7 +243,7 @@ def test_measuring_asks_the_engine_below_the_floor_and_the_caller_still_hears_no
     engine, measured = Engine("Ja."), list[Measure]()
     short = windows(MIN_SPEECH_SECONDS) - 1
     heard = hear(
-        SegmentingEar(engine, probability, measured.append),
+        SegmentingEar(engine, lambda: probability, measured.append),
         speech(short) + silence(30),
     )
     assert measured == [Measure(short, windows(MIN_SPEECH_SECONDS), "Ja.")]
@@ -251,7 +254,7 @@ def test_measuring_asks_the_engine_below_the_floor_and_the_caller_still_hears_no
 def test_measuring_a_final_over_the_floor_changes_nothing_for_the_caller():
     measured = list[Measure]()
     heard = hear(
-        SegmentingEar(Engine("Ja."), probability, measured.append),
+        SegmentingEar(Engine("Ja."), lambda: probability, measured.append),
         speech(windows(MIN_SPEECH_SECONDS)) + silence(30),
     )
     assert [m.below for m in measured] == [False]
@@ -270,7 +273,7 @@ def test_clicks_with_a_pause_between_are_no_speech():
     (Codex PR #292, P1, hard rule 3)."""
     engine = Engine()
     heard = hear(
-        SegmentingEar(engine, probability),
+        SegmentingEar(engine, lambda: probability),
         speech(1) + silence(windows(MIN_SPEECH_SECONDS) + 2) + speech(1) + silence(30),
     )
     assert [(h.text, h.speech) for h in finals(heard)] == [("", False)]
@@ -281,21 +284,26 @@ def test_a_probability_in_between_continues_what_was_before():
     engine = Engine()
     # In between after speech: still speech.
     heard = hear(
-        SegmentingEar(engine, probability), speech(10) + between(20) + silence(30)
+        SegmentingEar(engine, lambda: probability),
+        speech(10) + between(20) + silence(30),
     )
     assert finals(heard)[0].ended_at == at(30)
     # In between after silence began: still silence, the turn ends.
     heard = hear(
-        SegmentingEar(engine, probability), speech(10) + silence(2) + between(30)
+        SegmentingEar(engine, lambda: probability),
+        speech(10) + silence(2) + between(30),
     )
     assert finals(heard)[0].ended_at == at(10)
     # In between alone starts nothing.
-    assert hear(SegmentingEar(engine, probability), between(30) + silence(30)) == []
+    assert (
+        hear(SegmentingEar(engine, lambda: probability), between(30) + silence(30))
+        == []
+    )
 
 
 def test_a_long_utterance_reports_speech_at_least_twice_a_second():
     heard = hear(
-        SegmentingEar(Engine(), probability), speech(windows(3.0)) + silence(30)
+        SegmentingEar(Engine(), lambda: probability), speech(windows(3.0)) + silence(30)
     )
     times = [h.ended_at for h in heard if not h.final]
     gaps = [later - earlier for earlier, later in pairwise(times)]
@@ -306,7 +314,7 @@ def test_a_long_utterance_reports_speech_at_least_twice_a_second():
 def test_the_key_terms_go_to_the_engine_with_the_utterance():
     engine = Engine()
     hear(
-        SegmentingEar(engine, probability),
+        SegmentingEar(engine, lambda: probability),
         speech(10) + silence(30),
         terms=["Pho Bo", "Pho Ga"],
     )
@@ -316,7 +324,7 @@ def test_the_key_terms_go_to_the_engine_with_the_utterance():
 def test_frames_of_any_size_are_judged_in_windows():
     engine = Engine()
     heard = hear(
-        SegmentingEar(engine, probability),
+        SegmentingEar(engine, lambda: probability),
         silence(10) + speech(31) + silence(30),
         frame=FRAME,
     )
@@ -330,7 +338,7 @@ def test_each_window_is_stamped_with_its_own_audio():
     frame, it would count as said after a read-back that ended in between
     (Codex PR #292, P1, hard rule 3)."""
     heard = hear(
-        SegmentingEar(Engine(), probability),
+        SegmentingEar(Engine(), lambda: probability),
         speech(10) + silence(30),
         frame=2 * WINDOW * 40,
     )
@@ -343,7 +351,7 @@ def test_a_window_keeps_the_time_of_audio_that_waited_for_the_next_frame():
     window. If that frame comes late, after a read-back ended, the window must
     keep the time of the audio that waited (Codex PR #292, P1, hard rule 3)."""
     heard: list[Heard] = []
-    ear = SegmentingEar(Engine(), probability)
+    ear = SegmentingEar(Engine(), lambda: probability)
     ear.open(heard.append)
     half = WINDOW  # bytes: half a window
     ear.feed(speech(9) + b"\x01" * half, 1.0)
@@ -366,7 +374,7 @@ def test_a_closed_ear_drops_what_is_still_queued():
             return super().__call__(audio, terms)
 
     engine = Slow()
-    ear = SegmentingEar(engine, probability)
+    ear = SegmentingEar(engine, lambda: probability)
     ear.open(lambda heard: None)
     first = speech(10) + silence(30)
     ear.feed(first, len(first) / 2 / SAMPLE_RATE)
@@ -383,7 +391,7 @@ def test_a_closed_ear_drops_what_is_still_queued():
 def test_an_engine_that_fails_fails_the_next_feed():
     """The session takes that as a failure of the ear and sends the call to
     the team (CLAUDE.md §2 rule 5)."""
-    ear = SegmentingEar(Engine(fails=True), probability)
+    ear = SegmentingEar(Engine(fails=True), lambda: probability)
     hear(ear, speech(10) + silence(30))
     with pytest.raises(RuntimeError, match="speech-to-text failed"):
         ear.feed(silence(1), 2.0)
@@ -391,13 +399,81 @@ def test_an_engine_that_fails_fails_the_next_feed():
 
 def test_what_is_being_said_when_the_line_closes_is_dropped():
     engine = Engine()
-    heard = hear(SegmentingEar(engine, probability), speech(20))
+    heard = hear(SegmentingEar(engine, lambda: probability), speech(20))
     assert heard and finals(heard) == []
     assert engine.given == []
 
 
 def test_silence_reports_nothing():
-    assert hear(SegmentingEar(Engine(), probability), silence(100)) == []
+    assert hear(SegmentingEar(Engine(), lambda: probability), silence(100)) == []
+
+
+# --- a fresh detector for the caller's answer (docs/20 §12) ------------------------------
+
+
+class Detectors:
+    """Makes detectors and keeps the windows each one heard."""
+
+    def __init__(self) -> None:
+        self.heard: list[list[bytes]] = []
+
+    def __call__(self):
+        mine: list[bytes] = []
+        self.heard.append(mine)
+
+        def judge(window: bytes) -> float:
+            mine.append(window)
+            return probability(window)
+
+        return judge
+
+
+def answered(ear, before: bytes, after: bytes) -> list[Heard]:
+    """What the ear reports when the agent's sentence ends between the two."""
+    heard: list[Heard] = []
+    ear.open(heard.append)
+    ear.feed(before, 0.0)
+    ear.listen()
+    ear.feed(after, 0.0)
+    end_of_audio(ear)
+    return heard
+
+
+def test_an_answer_is_judged_by_a_fresh_detector_that_heard_the_last_second():
+    made, on = Detectors(), windows(FRESH_ON_SECONDS)
+    # Each window its own sound, so that the order is checked too.
+    line = [b"\x00" + bytes([n]) * (2 * WINDOW - 1) for n in range(on + 20)]
+    heard = answered(
+        SegmentingEar(Engine("Ja."), made), b"".join(line), speech(10) + silence(30)
+    )
+    first, second = made.heard
+    assert first == line
+    assert second == line[-on:] + [speech(1)] * 10 + [silence(1)] * 30
+    assert [h.text for h in finals(heard)] == ["Ja."]
+
+
+def test_the_detector_stays_however_long_the_agent_speaks():
+    """A fresh one would hear the agent's echo on the caller's line, and the
+    echo carried a "Ja" said inside the read-back past its end (hard rule 3)."""
+    made = Detectors()
+    hear(SegmentingEar(Engine(), made), silence(windows(60.0)))
+    assert len(made.heard) == 1
+
+
+def test_speech_over_the_end_of_the_sentence_keeps_its_detector():
+    made, engine = Detectors(), Engine()
+    heard = answered(SegmentingEar(engine, made), speech(10), speech(10) + silence(30))
+    assert len(made.heard) == 1
+    assert len(finals(heard)) == 1
+    assert len(engine.given[0][0]) == 2 * WINDOW * (20 + windows(PAD_SECONDS))
+
+
+def test_a_fresh_detector_that_fails_is_a_failure_of_the_ear():
+    detectors = iter([probability])
+    ear = SegmentingEar(Engine(), lambda: next(detectors))
+    answered(ear, silence(10), b"")
+    with pytest.raises(RuntimeError, match="speech-to-text failed"):
+        ear.feed(silence(1), 0.0)
 
 
 # --- the mouth -------------------------------------------------------------------------
@@ -444,8 +520,8 @@ def test_a_shorter_turn_end_answers_a_pause_the_default_waits_out():
     0.5 s keeps one utterance with the default 0.7 s and ends it with 0.5 s."""
     pause = windows(0.5)
     audio = speech(10) + silence(pause) + speech(10) + silence(30)
-    assert len(finals(hear(SegmentingEar(Engine(), probability), audio))) == 1
-    shorter = hear(SegmentingEar(Engine(), probability, turn_end=0.5), audio)
+    assert len(finals(hear(SegmentingEar(Engine(), lambda: probability), audio))) == 1
+    shorter = hear(SegmentingEar(Engine(), lambda: probability, turn_end=0.5), audio)
     assert [h.ended_at for h in finals(shorter)] == [at(10), at(10 + pause + 10)]
 
 
@@ -454,7 +530,8 @@ def test_the_shortest_turn_end_still_asks_the_engine_early_once():
     the engine is asked once, early, and the final carries that text."""
     engine = Engine("die 23")
     heard = hear(
-        SegmentingEar(engine, probability, turn_end=0.4), speech(10) + silence(30)
+        SegmentingEar(engine, lambda: probability, turn_end=0.4),
+        speech(10) + silence(30),
     )
     assert len(engine.given) == 1
     assert [h.text for h in finals(heard)] == ["die 23"]
@@ -465,4 +542,4 @@ def test_a_turn_end_within_the_pad_is_refused(turn_end):
     """The engine hears the pad of silence after the speech; a turn end that
     does not cover it would hand over the utterance with its last word cut."""
     with pytest.raises(ValueError, match="turn end"):
-        SegmentingEar(Engine(), probability, turn_end=turn_end)
+        SegmentingEar(Engine(), lambda: probability, turn_end=turn_end)
