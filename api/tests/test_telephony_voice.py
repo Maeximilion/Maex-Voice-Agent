@@ -1784,6 +1784,26 @@ def test_a_slow_run_of_the_ear_is_a_hang_only_past_its_devices_limit(
     assert end.codes == [voice_watchdog.EXIT_ENGINE_HUNG]
 
 
+def test_every_answer_of_a_call_gets_a_detector_of_its_own(
+    stand_in_engines, monkeypatch
+):
+    from api.telephony.adapters import stt_whisper
+
+    made: list[int] = []
+
+    def silero():
+        made.append(len(made))
+        return lambda window: 0.0
+
+    monkeypatch.setattr(stt_whisper, "silero", silero)
+    watchdog, _ = watchdog_at([100.0])
+    ear = speech_engines._whisper(watchdog)()
+    assert isinstance(ear, stt_whisper.SegmentingEar)
+    assert len(made) == 2  # the one of the warm-up and the call's first
+    ear._refresh()
+    assert len(made) == 3
+
+
 def test_a_limit_of_zero_is_no_default():
     clock = [100.0]
     watchdog, end = watchdog_at(clock)

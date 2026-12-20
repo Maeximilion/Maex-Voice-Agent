@@ -153,6 +153,7 @@ is its `outcome`: only `hangup` lets the dialplan end the call, after `transfer`
 | Keys and the read-back | Keys pressed into a sentence that may not be interrupted are dropped, like an utterance. |
 | An allergy said into such a sentence | Words said into a sentence that may not be interrupted make no turn, but an allergy among them (`escalation.arms_the_net`), what goes on with one named before ("Und gegen Kiwi auch.", #1120 (a)), or an answer to the core's question about one, reaches the core (`ConversationLoop.heard_over`, #1003). While a draft waits for its yes the words are taken as a turn after all: the draft is set aside, as for an allergy said after the read-back, the model drafts it again with the note and reads it out again, so the yes covers the note (rule 3, L13); a yes said into that new read-back is dropped like any other. While a remedy offer waits for its answer they are taken as that answer, which hands the complaint to the team: a rule is offered only in a call that never spoke of health. Into any other such sentence (the AI disclosure, a dish offered, a question for the number) and into the last sentence of a call the guest hears nothing new, and the sentence is kept for the safety net of every later draft and the kitchen marker of the call's cards, the ones written when the call closes too. A bare denial said into the question takes nothing back. |
 | Keys without end | An entry is handed over at 20 digits whatever the gaps, so a key every two seconds cannot keep a call from ever reaching a turn. |
+| The caller may answer now | When the line reports the last sentence queued as played, and the call is not ending, the session tells the ear (`Ear.listen`). An ear whose speech detector grows dull on a quiet line takes a fresh one there and only there: made fresh while the agent speaks, it heard the agent's echo on the caller's line, and the echo carried a "Ja" said inside the read-back past its end (§12). |
 | Silence | The session reports it once per silence (`on_silence`); the handler asks "Sind Sie noch da?", then "Ich höre Sie leider nicht. Sind Sie noch dran?", then says the farewell and hangs up. **A yes to one of these questions confirms nothing** (hard rule 3): the question is now the last thing the guest heard, so the core reads the draft out again first. A guest who stays silent books nothing. **A line that brings no audio of the caller at all** (no frame, or only digital zero, by the time a silence passed) ends the same way and is not handed to the team (Maxi, 11.11.2026, #651): the caller may simply be muted, and a fault on the caller's side must not cost the team a ring. The session reports it with the end of the call (`SpeechUsage.no_caller_audio`), the handler writes `calls.line_note = no_caller_audio`, and the monitor raises an alarm once the last `ALARM_NO_AUDIO_CALLS` calls all carry it (§5). Room noise without a word is an ordinary silent guest and gets no note. **Line noise and a lone `#` do not move the silence** (#675): what the ear reports without speech energy, and a hash that hands nothing over, leave the deadline where it stood, so bursts closer than `VOICE_SILENCE_SECONDS` cannot keep a call on the AI leg past `max_call_seconds` without a turn. Every other way a call stays open is a turn or a silence, and the core checks the limit on each turn and ends the call at the third silence. |
 | Speech without a transcript | Once is a cough; twice in a row is a failure of the ear and goes to the team. |
 | The line does not report the end of playback | After the length of the audio plus 5 s it is a failure of the call and goes to the team. Whether the caller heard the sentence is not known then, so a read-back never counts as heard (Codex PR #286). A transfer that waited for the report happens all the same. A hangup that waited does not: the session ends as failed, so the dialplan rings the team instead of taking a farewell nobody may have heard for a finished call. |
@@ -563,7 +564,9 @@ terms through `Ear.expect`.** Started on the local pair of T-10.3 before that ta
   for the final (§4). The detector keeps its state from window to window: judged window by window
   without it, its probabilities differ from those of the whole recording by up to 0.9, with it by
   0.0 (checked 14.10.2026), so the adapter carries it, which reaches into the package that
-  `deploy/speech/` pins.
+  `deploy/speech/` pins. One detector hears from one answer of the caller to the next: when the agent's
+  sentence is over (`Ear.listen`), a fresh one takes over, which hears the last second of the line
+  first (§12, 20.12.2026).
 - **Mouth: Piper `thorsten-medium`**, converted from the voice's 22,050 Hz to the line's 16 kHz
   piece by piece. Which voice stays Maxi's to hear (D4).
 - **Key terms per turn, never the menu.** After each turn the handler hands the engine the names
@@ -1038,6 +1041,7 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
 | 07.12.2026 | #1104, the ear during the turn end (#1161) | The same `evals.latency` call as on 28.11.2026 on commit `855516ed` | Without the model **1.00 / 1.21 s** at one call (1.48 / 1.65 s on 28.11.2026), 1.00 to 1.05 s p50 at two and three; end of speech to the core's turn 0.78 to 0.80 s p50. Total 4.35 / 6.43 s at one call, 5.61 / 9.07 s at two, 6.81 / 11.29 s at three, the model 77 to 83 % of a turn. No engine request in vain (147 of 147 early requests used; the synthetic caller does not pause 0.3 to 0.7 s). docs/22 "Result of 07.12.2026" |
 | 12.12.2026 | #1182, a caller who hangs up while the AI's leg rings | The branch's `extensions.conf` and `render.sh` on `maex-voice-agent/asterisk:22.12.0` (the product's entry, `-vvv`), a stand-in `voice` on the same network that answers `/media/ready` and `/team`, takes the media WebSocket (answers its pings) and never sends `ANSWER`; calls by `channel originate Local/s@ai`, the caller's side hung up after 6 s, 2 s and 13 s | 6 s and 2 s: `Dial(...,10,grS(3600))` rang, its status `CANCEL`, `h` took the new branch and reported `missed?left=1&waited=6.203&ai=1` and `waited=2.304&ai=1`. 13 s: the AI leg rang out (`NOANSWER`), the team leg rang, `h` took the old path and reported `left=1&waited=2.958` without `ai`. Whether the caller hears the ringing of `r` through the pilot's router was not checked (no SIP leg) |
 | 19.12.2026 | #1104 L4, turn end 0.7 s against 0.5 s | `evals.latency` at one call on commit `3feccf73` with 16 G1 cases, twice per setting, and an ear-only run of every caller line at 0.7, 0.6 and 0.5 s (four Piper voices for the G1 lines) | Whole turn 3.57 / 5.56 s at 0.7 s, 3.79 / 6.02 s at 0.5 s; end of speech to the core 0.89 and 0.86 s p50: the ear's 0.53 s, not the turn end, is what the turn waits for, so **no gain, the default stays 0.7 s**. No spoken line cut at any setting; a phone number in groups is cut from shorter pauses at 0.5 s. 25 of 50 closing yeses unheard at both settings (§12). docs/22 "Result of 19.12.2026" |
+| 20.12.2026 | #1104, a fresh detector for the caller's answer | In the image of `voice` on the processor, Whisper on the graphics card: one-word answers, short sentences, the noises of `ear_floor.py` and cut words behind 1 to 30 s of line noise (four Piper voices, three seeds); the read-back as an echo in a simulated call with the real session, ear and detector; 120 spoken "Nein.", "Nee.", "Nein, das stimmt nicht." and "Ja." per quiet length | **Go**: one-word answers behind 12 to 30 s of quiet 12 to 73 %, "Ja, passt so." 82 to 100 %, noises as after a short quiet. A restart by the length of the quiet: no go, it hears the agent's echo (§12). Open: real voices, the echo of the pilot's line |
 
 ---
 
@@ -1058,15 +1062,42 @@ Each spike adds its rows here: date, what was run, the result, go or no-go.
   and the detector stays as it was. Open: a recording of real line audio through the router
   (T-10.1 step 2 setup) to confirm the level and kind of noise; until then the threshold
   and the 256 ms stay as measured in T-10.3.
-  **Open again since 19.12.2026 (#1104 L4 run): the longer the line was quiet, the less the
-  detector hears, with the line's noise too.** In the latency run 25 of 50 closing "Ja, passt so."
-  found no speech. Measured on the CPU with the line noise of the model, four Piper voices, two
-  noise offsets, at least 8 windows of speech counted as heard, after 4, 12, 20 and 30 s of quiet:
-  "Ja." and "Nein." 12, 5, 2 and 0 of 16; three short sentences 24, 24, 16 and 12 of 24. A guest is
-  quiet that long while the agent reads back and the model thinks. A trial that restarts the
-  detector after 2 s of quiet on the last second of the line (not on an empty state, which was the
-  option reverted above) hears 14, 14, 14 and 12 of 16 and all 24 of 24; 60 s of line noise alone
-  stay no speech. Not built; voiced noises (buzz, #678) are not tried with it.
+  **Found again on 19.12.2026 (#1104 L4 run) and fixed on 20.12.2026: the longer the line was
+  quiet, the less the detector heard, with the line's noise too.** In the latency run 25 of 50
+  closing "Ja, passt so." found no speech: a guest is quiet for 12 to 30 s while the agent reads
+  back. Now the session tells the ear when the agent's sentence is over (`Ear.listen`), and a
+  fresh detector judges the answer; it hears the last second of the line first, not an empty
+  state, which was the option reverted above. Measured in the image of `voice` with the line noise
+  of the model, four Piper voices, three noise seeds, the answer 0.5, 1.5 and 3 s behind the end
+  of the sentence, 17 lengths of quiet, at least 8 windows of speech counted as heard:
+
+  | | Before, 1 to 3 s of quiet | Before, 12 to 30 s | Now, 12 to 30 s |
+  |---|---|---|---|
+  | One-word answers (Ja, Nein, Zwei, Genau, Okay, Stimmt) | 79 % | 12 % | 73 % |
+  | Short sentences ("Ja, passt so.") | 100 % | 82 %, at 30 s 28 % | 100 % |
+  | Noises of `ear_floor.py` and cut words counted as speech | 2.3 % | 0 % | 2.1 % |
+
+  - **Why not a restart after every 2 s of quiet, the trial of 19.12.2026:** it hears the same
+    answers, but also the agent's faint echo on the caller's line while the agent speaks. In a
+    simulated call (real session, ear and detector, the read-back 200 to 400 ms late on the
+    caller's line) a "Ja." said inside the read-back and nothing behind it reached the core as the
+    answer in 108, 66 and 35 of 162 calls at an echo of -32, -34 and -36 dB. Whisper wrote "Ja." for
+    some of them, which books. With `Ear.listen` it is 18, 5 and 1 of 162, the same as before
+    the fix, and 0 of 162 without an echo.
+  - **On a line with an echo of -34 to -42 dB** the yes behind the read-back arrives a little less often:
+    86 to 96 of 108 calls instead of 95 to 103, because the last words of the echo can be a turn of their
+    own. Without an echo 108 of 108 instead of 95. How loud the echo is on the pilot's line is not known.
+  - **Its faults are those it always had after a short quiet.** Of the noises only the voiced buzz
+    reaches the floor, the one of 300 ms nearly always, those of 200 and 500 ms seldom; a cut word
+    did once in 3,672, clicks and breaths never, and a minute of line noise alone is no speech.
+    Whisper makes "Vielen Dank." of the buzz, with the key terms of an order the names of those
+    dishes; neither confirms anything (#953). A one-word no can be heard as a yes: 9
+    of 120 spoken "Nein." arrived as "Okay." or "Ja." and 5 of 120 "Nee."; after 2 s of
+    quiet it was 9 and 3 before the fix too. "Nein, das stimmt nicht." never became a yes.
+    Neither the windows of speech nor Whisper's confidence separate such a no from a real "Okay.".
+
+  A guest who thinks for 7 s before a one-word answer is heard less often again (28 of 48, before 3).
+  Synthetic voices and line noise only; `ear_floor.py --quiet 30` repeats the noise cases.
 - **The floor of 256 ms and one-word answers (#678, Maxi 13.11.2026: measure, then set).** The
   floor stays at 8 windows until the numbers of test calls with own voices are in (no customer
   audio). `VOICE_EAR_MEASURE=true` makes the service log one line per utterance, `ear measure:

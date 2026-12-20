@@ -73,14 +73,18 @@ def _whisper(watchdog: Watchdog) -> Callable[[], Ear]:
         "ear", whisper.transcribe, None if gpu else ENGINE_LOAD_SECONDS
     )
     # The detector too, on one of its own: its model is loaded here, not in
-    # the first call, and watched like the engines' loads. Each call gets a
-    # fresh one, it keeps state from window to window (Codex on PR #310).
+    # the first call, and watched like the engines' loads. Each call, and each
+    # answer in it (`SegmentingEar.listen`), gets a fresh one: it keeps state
+    # from window to window (Codex on PR #310).
     with watchdog.watch("detector", ENGINE_LOAD_SECONDS):
         silero()(bytes(2 * WINDOW))
     measure = log_measure if settings.voice_ear_measure else None
     turn_end = settings.voice_turn_end_seconds
     return lambda: SegmentingEar(
-        transcribe, watchdog.watched("detector", silero()), measure, turn_end=turn_end
+        transcribe,
+        lambda: watchdog.watched("detector", silero()),
+        measure,
+        turn_end=turn_end,
     )
 
 
