@@ -39,8 +39,8 @@ ponytail: words are not understanding. Not heard: a number without its area
 code or with a country code and no plus ("plus vier neun ..."), a number named
 without a word for it before the agent has asked, a number that stands next to
 other digits that may belong to it, one with a dash or a slash between blanks
-("0721 / 5551234") or named in two turns, an extension of one or two digits
-behind a hyphen ("0721 5551234-0"), a number in words that runs into a word
+("0721 / 5551234"), an extension of one or two digits behind a hyphen ("0721
+5551234-0"), a number in words that runs into a word
 that does not close it ("... drei drei zu erreichen") or has a word inside it
 ("null sieben zwei eins und dann ..." without "Vorwahl", "dreimal fünf"),
 letter names when spelling ("Doppel-L", "Ypsilon"), a name written with
@@ -71,7 +71,9 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping
+from itertools import pairwise
 
+from api.agent.consent import dictating
 from api.core.errors import InvalidInput
 from api.domain.customers.phone import (
     FIXED_LENGTH,
@@ -88,6 +90,19 @@ from api.domain.menu.numberwords import (
     parse_cardinal,
 )
 
+# What the core asks when a turn ended inside a phone number, behind each further
+# piece (short, the guest is dictating), where the number may be whole, once more
+# behind a yes said before that was heard, and where it is not sure of the digits
+# (`state.note_guest_details`, #1104 L4). Draft wording, checked with the texts of
+# docs/05 §6.
+SAY_NUMBER_GOES_ON = "Wie geht die Telefonnummer weiter?"
+SAY_NUMBER_NEXT = "Und weiter?"
+SAY_NUMBER_WHOLE = "Ist das die ganze Telefonnummer?"
+SAY_NUMBER_DONE = "War das die ganze Telefonnummer?"
+SAY_NUMBER_AGAIN = (
+    "Das habe ich nicht sicher verstanden. "
+    "Wie lautet die ganze Telefonnummer mit Vorwahl?"
+)
 # Letters only: digits and punctuation belong to no name.
 _WORD = re.compile(r"[^\W\d_]+")
 # Digits with everything that can stand between digits. A word ends the run.
@@ -123,6 +138,27 @@ _SHORTEST_NUMBER = 8
 # With this many digits a number is complete for a pause: what follows the pause
 # is something else.
 _COMPLETE_NUMBER = 11
+# Digits behind +49: no number has more, and one with fewer than the second may
+# as likely be the first half of a longer one (`may_go_on`).
+_LONGEST_GERMAN = 11
+_SHORT_GERMAN = 9
+# The same for a number of another country, its code counted (E.164).
+_LONGEST_ABROAD = 15
+_SHORT_ABROAD = 11
+# A last group of this many digits closes a number, a shorter one is followed by
+# more as often as not.
+_LAST_GROUP = 4
+# Germany's country code, however its digits are grouped, before the area code: a
+# trunk zero alone behind it waits for that.
+_GERMANY = re.compile(r"(?:\+ ?|0 ?0 ?)4 ?9 ?(?:0 ?)?(?=[1-9])")
+# "hundert" as a word of its own: "zwei hundert dreißig" is not 2, 100 and 30.
+_HUNDREDS = frozenset({"100", "1000"})
+# What ends a turn behind the last digit, when the number may go on: nothing, a
+# hesitation, or the words that lead to the rest ("0721 und dann", "0721 ist die
+# Vorwahl").
+_LEADS_ON = frozenset(
+    {"und", "dann", "danach", "die", "ist", "nummer", "rufnummer", "vorwahl"}
+)
 # What may stand between two letters a guest spells.
 _BETWEEN_LETTERS = " \t,-."
 # Other digits of a turn with this many digits may be the head of the number.
@@ -341,18 +377,182 @@ def numbers_said(sentence: str) -> set[str]:
     digits is asked again and says it alone. An hour without its colon is read
     with one: "um 0900 Uhr, meine Nummer ist ..." (Codex PR #244, P2). A number
     said in words is read as these digits (`_in_digits`)."""
-    groups = [
-        piece.strip(_AROUND_A_NUMBER)
-        for run in _DIGIT_RUN.findall(_COMPACT_TIME.sub(r"\1:\2", _in_digits(sentence)))
-        for piece in _NUMBER_END.split(_without_trunk_zero(run))
-        if _has_digit(piece)
-    ]
+    groups = _groups(_in_digits(sentence))
     if not groups or any(_may_be_a_head(group) for group in groups[:-1]):
         return set()
     if _ends_with_other_digits(groups[-1]):
         return set()
     number = e164(groups[-1])
     return {number} if number and not _cut_short(number) else set()
+
+
+def _groups(text: str) -> list[str]:
+    """The digits of a text, cut where one number may end."""
+    return [
+        piece.strip(_AROUND_A_NUMBER)
+        for run in _DIGIT_RUN.findall(_COMPACT_TIME.sub(r"\1:\2", text))
+        for piece in _NUMBER_END.split(_without_trunk_zero(run))
+        if _has_digit(piece)
+    ]
+
+
+def _behind_the_digits(text: str) -> int | None:
+    """Where the last digit of the text ends, if the number may go on there:
+    "0721", "0721 äh", "0721 und dann". Not "0721 5551 bitte"."""
+    last = max((digit.end() for digit in re.finditer(r"\d", text)), default=None)
+    if last is None:
+        return None
+    behind = _WORD.findall(text[last:])
+    leads_on = all(word in _LEADS_ON or hesitation(word) for word in behind)
+    return last if leads_on else None
+
+
+def ends_in_digits(sentence: str) -> bool:
+    """Does nothing stand behind the last digit that closes the number?"""
+    return _behind_the_digits(_digits_written(sentence)) is not None
+
+
+def last_digits(sentence: str) -> str:
+    """The last digits of a turn, in the groups they were said in."""
+    runs = _DIGIT_RUN.findall(_digits_written(sentence))
+    return national(_grouped(runs[-1])) if runs else ""
+
+
+def first_digits(sentence: str) -> str:
+    """The first piece of a phone number, in the groups it was said in: the
+    digits a turn ends with, when they begin like one and no other digits of
+    the turn may belong to them. Also a whole number `numbers_said` does not take, when
+    it was said digit by digit ("0, 7, 2, 1, ..."). Empty for any other turn."""
+    text = _digits_written(sentence)
+    runs = list(_DIGIT_RUN.finditer(text[: _behind_the_digits(text) or 0]))
+    if not runs or _in_doubt(sentence, text[runs[-1].start() :]):
+        return ""
+    run, before = runs[-1][0], text[: runs[-1].start()]
+    said, sizes = national(_grouped(run)), [_digits(group) for group in _groups(run)]
+    if (
+        any(map(_may_be_a_head, _groups(before)))
+        or not said.startswith(("0", "+"))
+        or (_digits(said) < _AREA_CODE_DIGITS and not said.startswith("+"))
+        or _DATE_LIKE.match(run)
+        or _is_date(said)
+        or _ends_with_other_digits(run.strip(_AROUND_A_NUMBER))
+        or too_long(said)
+        # A comma ends a number unless every digit has one: "0721, 5551234" is
+        # two, "0,75" a drink.
+        or (
+            len(sizes) > 1 < max(sizes)
+            and (sizes[0] < _AREA_CODE_DIGITS or whole_number(said))
+        )
+    ):
+        return ""
+    return said
+
+
+def dictated(sentence: str) -> tuple[str, str] | None:
+    """A turn that says nothing but digits of a number: the digits in their
+    groups, and what the words around them say (`consent.dictating`): "yes",
+    "no" or nothing, or "doubt" when the digits cannot be put in a row. The digits are
+    empty for a turn of such words alone. None for a turn that says anything else
+    ("für 4", "19:30"), also the nonsense the ear makes of a group."""
+    text = _digits_written(sentence)
+    said = dictating(_WORD.findall(text), _digits(text))
+    # The voice goes up behind a group ("555?").
+    if said is None or _WORD.sub("", text).strip(f"0123456789+?!{_AROUND_A_NUMBER}"):
+        return None
+    return _grouped(text), "doubt" if _in_doubt(sentence, text) else said
+
+
+def _in_doubt(sentence: str, digits: str) -> bool:
+    """Digits that may not belong in a row: a word between them ("drei und
+    zwanzig", "5551 äh 5552"), one digit alone behind a longer group ("5551234,
+    4"), a group said twice ("555. 555."), or a "hundert" that belongs to the word
+    before it."""
+    groups = [_only_digits(group) for group in _groups(digits)]
+    words = _WORD.findall(fold(_nfc(sentence)))
+    return (
+        re.search(r"\d\W*[^\W\d_]\D*\d", digits) is not None
+        or (len(groups) > 1 and len(groups[-1]) == 1 < len(groups[-2]))
+        or any(one == other and len(one) > 1 for one, other in pairwise(groups))
+        or any(_said_digits(word) in _HUNDREDS for word in words)
+    )
+
+
+def said_again(begun: str, piece: str, *, corrected: bool) -> bool:
+    """May the piece be the digits that were said last, said again? Then only the
+    guest knows: "0721 55", then "55 12 34"; a last group of one digit is one the
+    ear cut ("0721 5", then "5551234"); and a group with one other digit may put
+    the last one right ("0721 5551", then "5552"), with a "Nein" also a pair."""
+    digits, more = _only_digits(begun), _only_digits(piece)
+    if len(digits) <= _AREA_CODE_DIGITS:
+        return False  # "030", then "30 12 34 56"
+    if any(digits.endswith(more[:size]) for size in range(2, len(more) + 1)):
+        return True
+    *groups, last = begun.split()
+    if not groups:
+        return False
+    if len(last) == 1:
+        alone = len(groups[-1]) > 1 and (len(more) > 1 or len(groups) > 1)
+        return (alone and more.startswith(last)) or (corrected and len(more) == 1)
+    others = sum(one != other for one, other in zip(last, more, strict=False))
+    shortest = 2 if corrected else _AREA_CODE_DIGITS
+    return len(last) == len(more) >= shortest and others == 1
+
+
+def said_anew(begun: str, piece: str) -> bool:
+    """Is the piece the number from its start, not the rest of it? It begins
+    with the zero of an area code or the plus. One or two digits are a pair of the
+    number ("05"), and right behind a country code the zero is the trunk digit
+    ("0033", then "06 12 34 56 78")."""
+    said, digits = _only_digits(begun), _only_digits(piece)
+    only_the_code = said.startswith(("00", "+")) and len(said.lstrip("0+")) <= 3
+    start = ("00", "+") if only_the_code else ("0", "+")
+    return digits.startswith(start) and len(digits) >= _AREA_CODE_DIGITS
+
+
+def national(said: str) -> str:
+    """The digits said with Germany's country code as they are said without."""
+    found = _GERMANY.match(said)
+    return f"0{said[found.end() :]}" if found else said
+
+
+def whole_number(said: str) -> str:
+    """The E.164 number of the digits a guest said, empty while digits are
+    missing."""
+    number = e164(_only_digits(said))
+    return "" if not number or _cut_short(number) else number
+
+
+def may_go_on(number: str, last: int = 0) -> bool:
+    """May more digits follow the E.164 number? `last`: how many the last group of
+    a joined number has, 0 for a number said in one go. No digit count says for sure
+    where a number ends, so the count decides only where hardly a number is
+    longer: eleven digits behind +49, ten when they end with a long group, and never
+    abroad but for a country of one length. A number said in one go counts
+    as before unless it is so short that it is as likely the "07221 555" of a number
+    that goes on.
+    shortcut: a number said in one go and cut behind nine digits ("030 5551234"
+    of "... 56"), or ten of a mobile one, passes for whole; reading the number
+    back would close it (docs/24)."""
+    digits = len(number) - 3
+    if not number.startswith("+49"):
+        fixed = any(number[1 : 1 + size] in FIXED_LENGTH for size in (1, 2, 3))
+        return not fixed and (bool(last) or len(number) - 1 < _SHORT_ABROAD)
+    if digits >= _LONGEST_GERMAN:
+        return False
+    if _GERMAN_MOBILE.match(number):
+        # All numbers with 015 have eleven digits (libphonenumber 9.0.43).
+        return bool(last) or number.startswith("+4915")
+    if last:
+        return digits < _LONGEST_GERMAN - 1 or last < _LAST_GROUP
+    return digits < _SHORT_GERMAN
+
+
+def too_long(said: str) -> bool:
+    """Has what was said (`national`) more digits than a phone number?"""
+    digits = _only_digits(said)
+    if digits.startswith(("00", "+")):
+        return len(digits.lstrip("+").removeprefix("00")) > _LONGEST_ABROAD
+    return len(digits) > _LONGEST_GERMAN + 1
 
 
 def counts_said(sentence: str) -> set[int]:
@@ -419,11 +619,20 @@ def _in_digits(sentence: str) -> str:
     The pauses of a number said in words are `_read_together`. Naming the area
     code says that the number goes on behind it, so what is said between the
     two is a pause and the digits count as said in words."""
-    text = _DOUBLE.sub(_doubled, fold(_nfc(sentence)))
-    text = _WORD.sub(_marked_digits, text).replace(f"{_SAID}-", f"{_SAID} ")
+    text = _marked(sentence)
     if "vorwahl" in text:
         text = _AFTER_AREA_CODE.sub(", ", text).replace(",", f"{_SAID},")
     return _SPOKEN_RUN.sub(_read_together, text)
+
+
+def _digits_written(sentence: str) -> str:
+    """As `_in_digits`, with every pause left as it stands."""
+    return _marked(sentence).replace(_SAID, "")
+
+
+def _marked(sentence: str) -> str:
+    text = _DOUBLE.sub(_doubled, fold(_nfc(sentence)))
+    return _WORD.sub(_marked_digits, text).replace(f"{_SAID}-", f"{_SAID} ")
 
 
 def _said_digits(word: str) -> str:
@@ -505,6 +714,24 @@ def _is_complete(group: str) -> bool:
 
 def _digits(text: str) -> int:
     return sum(char.isdigit() for char in text)
+
+
+def _only_digits(group: str) -> str:
+    return re.sub(r"[^0-9+]", "", group)
+
+
+def _grouped(text: str) -> str:
+    """The digits of a text with one blank between the groups they stand in.
+    "5.551.234" is one, as the ear writes 5551234."""
+    groups = re.findall(r"\+?[0-9]+(?:\.[0-9]+)*", text)
+    return " ".join(group.replace(".", "") for group in groups)
+
+
+def last_group(said: str) -> int:
+    """How many digits the last group of `_grouped` digits has. Digits said one by
+    one are one group ("1 2 3 4")."""
+    *_, last = re.findall(r"[0-9]{2,}|[0-9](?: [0-9](?![0-9]))*", said)
+    return _digits(last)
 
 
 def _without_trunk_zero(run: str) -> str:

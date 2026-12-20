@@ -290,6 +290,11 @@ def note_said(state: ConversationState, say: str) -> None:
     state.asked_for_phone = asks_for_a_phone_number(
         say, asked_before=state.asked_for_phone
     )
+    if state.number_question and say.endswith(state.number_question):
+        state.asked_for_phone = True
+    else:
+        # Digits behind any other sentence are no rest of a phone number.
+        state.phone_begun = state.number_question = None
     heard = say.lower()
     named = {
         item_id
@@ -328,9 +333,10 @@ def note_unheard(
 
     Nothing else `note_said` decides is undone: a sentence that asks for the
     guest's number or names a dish is never interrupted
-    (`telephony/handler.py` `_turn`), and an allergen offer the guest talked
-    over leaves its question open, so a dish named next gets the core's table
-    or the team: the safe side."""
+    (`telephony/handler.py` `_turn`), but for the core's question about the rest
+    of one, whose next digits are joined heard or not (`state._number_heard`),
+    and an allergen offer the guest talked over leaves its question open, so a
+    dish named next gets the core's table or the team: the safe side."""
     if not unheard:
         return
     said = state.last_said or ""

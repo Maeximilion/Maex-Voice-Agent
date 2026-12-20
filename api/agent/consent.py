@@ -539,6 +539,64 @@ def kept_answer(text: str, choices: int) -> KeptAnswer | None:
     return "correction"
 
 
+# Words next to digits a guest dictates that say nothing else ("und dann 555",
+# "weiter mit 5551234, bitte"), and those that do so only next to more digits than
+# a dish has ("die 5551234", not "die 23").
+_DICTATING = (
+    _YES
+    | _FILLER
+    | _NO
+    | {"und", "dann", "danach", "mit", "also", "weiter", "geht", "gehts", "zwar"}
+)
+_NAMING = frozenset({"die", "nummer", "rufnummer", "telefonnummer", "lautet"})
+# What closes a number without a yes ("Das war's", "Mehr nicht"), next to words that
+# only speak of it.
+_CLOSES = _YES | {"alles", "ganze", "war", "wars", "fertig", "klar", "sicher"}
+_CLOSES |= {"natürlich", "natuerlich", "komplett", "vollständig", "vollstaendig"}
+# The words of a yes that closes the number: with any other one it is none ("Ja, da
+# fehlt noch was", "Ja, das ist die falsche Nummer").
+_WHOLE_ANSWER = _YES | _FILLER | _NAMING | _CLOSES | {"s", "schon", "sie"}
+_OF_THE_NUMBER = _WHOLE_ANSWER | _DICTATING
+
+
+def dictating(words: list[str], digits: int) -> Literal["yes", "no", ""] | None:
+    """What the words around that many dictated digits say, None when one of them
+    is about something else ("für 4", "19 Uhr", "die 23")."""
+    plain = _DICTATING | _NAMING if digits > 3 else _DICTATING
+    if any(word not in plain and not hesitation(fold(word)) for word in words):
+        return None
+    if _NO & set(words):
+        return "no"
+    return "yes" if _YES & set(words) else ""
+
+
+def speaks_of_the_number_only(text: str) -> bool:
+    """Nothing but words about the phone number ("Ja, das ist die ganze Nummer")."""
+    return all(
+        word in _OF_THE_NUMBER or hesitation(fold(word))
+        for word in _WORD.findall(_lowered(text))
+    )
+
+
+def number_is_whole(text: str) -> bool | None:
+    """The answer to "Ist das die ganze Telefonnummer?": a yes or a word that closes
+    the number, next to nothing but words of `_WHOLE_ANSWER` ("Ja, das war's", "Das
+    ist alles"), or a turn that begins with a no. None for anything else, a question
+    asked back too: then nothing is settled."""
+    lowered = _lowered(text).replace("mehr nicht", "alles")
+    words = _WORD.findall(lowered)
+    while words and (words[0] in _KEPT_SOUNDS or hesitation(fold(words[0]))):
+        words.pop(0)
+    if not words:
+        return None
+    if words[0] in _NO:
+        return False
+    # "Ja, ist es" answers, "Ist das die ganze Nummer" asks back.
+    asking = "?" in lowered or (words[0] not in _YES and asks(" ".join(words)))
+    plain = all(word in _WHOLE_ANSWER or hesitation(fold(word)) for word in words)
+    return True if plain and not asking and _CLOSES & set(words) else None
+
+
 # What the yes to a dish may carry and the yes to an offer may not: behind
 # "Möchten Sie das?" "Ja, die" was cut off before the rest of its sentence.
 _ARTICLES = frozenset({"das", "die", "den", "der"})

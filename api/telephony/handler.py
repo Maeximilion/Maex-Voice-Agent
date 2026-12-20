@@ -57,7 +57,7 @@ from api.agent.llm import LLMClient, Usage, cost_cents
 from api.agent.loop import SAY_HUMAN_ANSWER, SAY_NOT_A_PERSON, ConversationLoop
 from api.agent.outcome import CLOSING_STAGES, call_outcome, call_usage, log_usage
 from api.agent.prompt import build_system_prompt
-from api.agent.state import ConversationState, initial_state
+from api.agent.state import ConversationState, initial_state, note_hole, number_stands
 from api.config import settings
 from api.core.logging import bind_call_id, get_logger, log
 from api.core.time import utcnow
@@ -403,6 +403,11 @@ class CallHandler:
                 live, lambda: note_unheard(live.state, unheard, by_key=by_key)
             )
 
+    def on_unintelligible(self, session_id: str, *, over: bool) -> None:
+        live = self._lookup(session_id)
+        if live is not None:
+            note_hole(live.state, over=over)
+
     def on_voice_failure(self, session_id: str, *, bad_line: bool = False) -> None:
         """Ear or mouth failed: the outage sentence, as far as it can still be
         spoken, and the team (rule 5). Also on a call the core was ending: a
@@ -689,7 +694,13 @@ class CallHandler:
         said = " ".join(result.say)
         self._port.expect(live.session_id, key_terms(live.state, said, menu_size))
         for line in result.say[result.spoken :]:
-            self._port.say(live.session_id, line, interruptible=interruptible)
+            # The core's question about the rest of a phone number may be talked
+            # over at any stage, not what stands in front of it: the guest is
+            # still dictating, and the next digits must not be lost (#1104 L4).
+            dictating = line == live.state.number_question and not ending
+            self._port.say(
+                live.session_id, line, interruptible=interruptible or dictating
+            )
         if live.state.stage == "transferred":
             self._transfer(live, live.state.transfer_to or self._team_phone(live))
         elif ending:
@@ -726,7 +737,15 @@ class CallHandler:
         if live.silences >= len(STILL_THERE):
             self._hangup(live, last_said="")
             return
-        question = STILL_THERE[live.silences]
+        if live.loop is not None and number_stands(live.state):
+            # Asked whether the number is whole, the guest says nothing: it stands
+            # as said, and the turn it came in gets its answer (#1104 L4).
+            live.state.phone_begun = live.state.number_question = None
+            self._turn(live, "")
+            return
+        # The number said so far stands too, and its question is put alone: a "Ja"
+        # to "Sind Sie noch da?" would answer it.
+        question = live.state.number_question or STILL_THERE[live.silences]
         live.silences += 1
         # The last thing the guest heard is this question now, not the
         # read-back: a "Ja" to it confirms nothing (rule 3), the core reads the
