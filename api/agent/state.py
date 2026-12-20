@@ -959,6 +959,8 @@ def order_dropped(state: ConversationState) -> None:
     state.cart = []
     state.order_note = None
     state.kept_question = None
+    # What the guest said before the cancel is answered with it.
+    state.held_turn = None
 
 
 def order_corrected(state: ConversationState) -> None:

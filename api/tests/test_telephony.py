@@ -1240,6 +1240,25 @@ def test_a_guest_who_hangs_up_on_the_number_question_is_on_a_card(session, tenan
     assert "Einen Tisch fuer vier" in card.summary
 
 
+def test_an_order_cancelled_behind_a_number_question_leaves_no_card(session, tenant):
+    """Codex PR #1328, P2: the cancel answers the held turn too."""
+    port = FakeTelephony()
+    handler = handler_for(session, tenant, port)
+    port.open("s-1", caller_id="0721 5551234")
+    handler.on_call_started("s-1")
+    live = handler._live["s-1"]
+    live.state.stage, live.state.order_id = "readback_pending", uuid.uuid4()
+    live.state.readback = "Einmal Nummer 13 Pho Bo. Passt das so?"
+    handler.on_user_turn("s-1", "Meine Nummer ist 0721.")
+    assert port.says("s-1")[-1] == SAY_NUMBER_GOES_ON
+
+    handler.on_user_turn("s-1", "Bitte stornieren")
+    assert live.state.order_id is None
+    handler.on_call_ended("s-1", caller_hung_up=True)
+
+    assert session.scalars(select(Callback)).all() == []
+
+
 def test_digits_said_into_a_notice_in_front_of_the_number_question_count(
     session, tenant
 ):

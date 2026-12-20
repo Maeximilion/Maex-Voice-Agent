@@ -91,6 +91,9 @@ def say(state, sentence):
         (["030", "30123456"], "+493030123456"),
         # The French number is whole at its nine digits, also with the trunk zero
         # behind the country code.
+        # The trunk zero in a turn of its own (Codex PR #1328, P1).
+        (["+49", "0", "721", "5551234"], "+497215551234"),
+        (["0049", "0", "721", "5551234"], "+497215551234"),
         (["0033 6 12 34", "56 78"], "+33612345678"),
         (["0033", "06 12 34 56 78"], "+33612345678"),
         (["+33", "06 12 34 56 78"], "+33612345678"),
@@ -181,7 +184,6 @@ def test_a_group_the_ear_did_not_hear_leaves_no_hole(heard):
         "Ja, das war's.",
         "Ja, ist es.",
         "Äh, ja.",
-        "Ja. Auf den Namen Müller.",
         "Das stimmt.",
         "Das ist die ganze Nummer.",
         "Das war's.",
@@ -229,7 +231,11 @@ def test_a_no_waits_for_the_rest(answers, number):
         "Ja, ich bin noch da.",
         "Ja, da kommt noch was.",
         "Stimmt nicht.",
-        # No word of the number.
+        # Codex PR #1328, P1: asked back without its mark, and a yes to a no.
+        "Ist das die ganze Nummer",
+        "Ja, das ist die falsche Nummer",
+        # Words beside the answer may take it back: only a plain one counts.
+        "Ja. Auf den Namen Müller.",
         "Auf den Namen Müller, aber bitte nicht am Fenster.",
     ],
 )

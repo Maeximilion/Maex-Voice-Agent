@@ -148,8 +148,9 @@ _SHORT_ABROAD = 11
 # A last group of this many digits closes a number, a shorter one is followed by
 # more as often as not.
 _LAST_GROUP = 4
-# Germany's country code, however its digits are grouped, before more digits.
-_GERMANY = re.compile(r"(?:\+ ?|0 ?0 ?)4 ?9 ?(?:0 ?)?(?=[0-9])")
+# Germany's country code, however its digits are grouped, before the area code: a
+# trunk zero alone behind it waits for that.
+_GERMANY = re.compile(r"(?:\+ ?|0 ?0 ?)4 ?9 ?(?:0 ?)?(?=[1-9])")
 # "hundert" as a word of its own: "zwei hundert dreißig" is not 2, 100 and 30.
 _HUNDREDS = frozenset({"100", "1000"})
 # What ends a turn behind the last digit, when the number may go on: nothing, a
