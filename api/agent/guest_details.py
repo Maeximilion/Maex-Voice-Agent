@@ -155,8 +155,8 @@ _HUNDREDS = frozenset({"100", "1000"})
 # What ends a turn behind the last digit, when the number may go on: nothing, a
 # hesitation, or the words that lead to the rest ("0721 und dann", "0721 ist die
 # Vorwahl").
-_LEADS_ON = re.compile(
-    r"[\W_]*(?:(?:und|dann|danach|die|ist|nummer|rufnummer|vorwahl)[\W_]+)*$"
+_LEADS_ON = frozenset(
+    {"und", "dann", "danach", "die", "ist", "nummer", "rufnummer", "vorwahl"}
 )
 # What may stand between two letters a guest spells.
 _BETWEEN_LETTERS = " \t,-."
@@ -401,8 +401,9 @@ def _behind_the_digits(text: str) -> int | None:
     last = max((digit.end() for digit in re.finditer(r"\d", text)), default=None)
     if last is None:
         return None
-    rest = _WORD.sub(lambda word: "" if hesitation(word[0]) else word[0], text[last:])
-    return last if _LEADS_ON.match(f"{rest} ") else None
+    behind = _WORD.findall(text[last:])
+    leads_on = all(word in _LEADS_ON or hesitation(word) for word in behind)
+    return last if leads_on else None
 
 
 def ends_in_digits(sentence: str) -> bool:
