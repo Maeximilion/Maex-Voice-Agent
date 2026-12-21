@@ -5571,3 +5571,14 @@ Fixed: the session tells the ear when the agent's sentence is over (`Ear.listen`
 | Point | Why still open | When due |
 |---|---|---|
 | The detector hears a short answer less the longer the line was quiet: 25 of 50 closing yeses unheard in the latency run (`api/telephony/adapters/stt_whisper.py` `silero`) | #1104 L4 run of 19.12.2026, numbers and a trial that helps in docs/20 §12. Not built there: a change to what counts as speech touches hard rule 3 and needs the noise cases of #678 first. Synthetic voices and line noise only | Before the 20 role-play calls of G1 |
+
+## STATUS upkeep (archive, changelog entries 04.12. to 06.12.2026, 21.12.2026)
+
+- **v3.1.10 · 06.12.2026:** setup-node 7.2.0 and action-semantic-pull-request 6.1.4 pins (#1147)
+- **v3.1.9 · 06.12.2026:** httpx 0.29, pydantic-settings 2.16.4, uvicorn 0.55 and nvidia-cudnn 9.29 pins (#1149)
+- **v3.1.8 · 06.12.2026:** packaging 26.4 in the print bridge build requirements (#1138)
+- **v3.1.7 · 06.12.2026:** filelock 4.3.0 in the voice requirements (#1146), closes the 29 filelock Dependabot alerts
+- **v3.1.6 · 06.12.2026:** G0 code review #1130 block 6: every stack backs up with a passphrase of its own, a restore refuses another stack's dump, stack commands ignore the caller's COMPOSE variables
+- **v3.1.5 · 05.12.2026:** G0 code review #1130 block 5: the call's connection is released between turns, /health sees the database, a mistyped VOICE_URL alarms, a broken line's close is no hangup
+- **v3.1.4 · 05.12.2026:** G0 code review #1130 block 4: a call from another line waits for the guest's claim, an address only a draft brought verifies nobody, recording stops in ordinary words
+- **v3.1.3 · 04.12.2026:** G0 code review #1130 block 3: a register deduction named with "Ohne" is chosen and priced, "extra" before a required choice is declined, a prefixed number before "Nummer" asks back

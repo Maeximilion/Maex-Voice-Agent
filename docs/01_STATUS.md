@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 20.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.23
+> Status: 21.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.24
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 21.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** Finished or decided and older than 14 days: only the eight changelog lines of 04.12. to 06.12.2026 (v3.1.3 to v3.1.10), moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 04.12. to 06.12.2026, 21.12.2026)". D41 and D42 are decided but only seven days old; every other row is open or active, and What's Next items 6, 7, 16 and 18 are doubtful and stay. The file stays above 60000 bytes because its rows are current. |
 | 20.12.2026 | **A phone number said in pieces is joined and the table is booked (#1104 L4, rows 9 and 10 of the G1 protocol).** The ear ends a turn at a pause, so "0721." and "5551234." never became a number. The core now asks for the rest itself before the model is asked ("Wie geht die Telefonnummer weiter?"), joins digits only behind that question, asks for the whole number anew where they are in doubt, and hands the model the turns as the one sentence they were (`state._number_heard`, `loop._guest_turn`, docs/05 §5). A group the ear took for a click is reported to the core (`on_unintelligible`) and ends the number. Two rounds of the local deep review (9 reviewers, 67 findings, the confirmed ones fixed with tests). Evals 121/121 with four new cases. Open in docs/24: only reading the number back shows a hole the ear does not report; Maxi decides, before the 20 role-play calls. |
 | 20.12.2026 | **A short answer behind a long read-back is heard again (#1104 L4 finding).** The speech detector grew dull on a quiet line: behind 12 to 30 s it took 12 % of one-word answers and 82 % of "Ja, passt so." for speech. The session now tells the ear when the agent's sentence is over (`Ear.listen`), and a fresh detector judges the answer: 73 % and 100 %, as after a short quiet (79 % and 100 %). The trial version, a restart after every 2 s of quiet, fell in the local max review: it heard a faint echo of the agent during the read-back, and a "Ja." said inside it became the answer in 108 of 162 simulated calls instead of 18. Open, rows in docs/24: a bare "Nein." heard as "Okay." (9 of 120, one synthetic voice; Maxi 19.12.2026: checked with real voices, G1 sheet section 2b) and an echo on the pilot's line. Synthetic voices only |
 | 19.12.2026 | **The L4 latency run of #1104: a shorter turn end saves nothing, the default stays 0.7 s.** `evals.latency` on `3feccf73` with 16 G1 cases, twice per setting: 3.57 / 5.56 s at 0.7 s, 3.79 / 6.02 s at 0.5 s, because the ear's own 0.53 s is what the turn waits for (docs/22 "Result of 19.12.2026"). D42 stays missed. Found on the way, each a row in docs/24: the model starts about 1 s late after every pause, about half of the closing yeses go unheard after a long read-back, and a phone number said in pieces is never booked. Owed checks of #1119: a seller hears "Danke, kein Interesse." (6 of 6), a person asked for by name is not put through (3 of 3), "Ist die Chefin da?" still goes to the team (3 of 3) |
@@ -173,6 +174,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.24 · 21.12.2026:** STATUS upkeep: changelog lines of 04.12. to 06.12.2026 moved to HISTORY; the rest is open or younger than 14 days
 - **v3.8.23 · 20.12.2026:** #1104 L4: a phone number said in pieces is joined, the core asks for the rest; a group the ear took for a click ends it
 - **v3.8.22 · 20.12.2026:** #1104: a short answer behind a long read-back is heard again, a fresh speech detector for every answer of the caller (Ear.listen)
 - **v3.8.21 · 19.12.2026:** Usage gate hook taken out for good (Maxi): sessions work on past the weekly cap, only Orchestrator rounds stop by it
@@ -312,13 +314,5 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 - **v3.1.13 · 07.12.2026:** caveman load at session start restored (reverts #1151); the measurement week 01.-07.12. stays, evaluated 08.12.2026
 - **v3.1.12 · 07.12.2026:** `caveman` no longer loaded at session start (CLAUDE.md §6, `/start`, `/task`, `/fix-bug`), Maxi's decision while its token cost is checked
 - **v3.1.11 · 07.12.2026:** pyproject.toml comment touched so GitHub's pip graph job refreshes and closes the 30 stale filelock alerts (main pins 4.3.0)
-- **v3.1.10 · 06.12.2026:** setup-node 7.2.0 and action-semantic-pull-request 6.1.4 pins (#1147)
-- **v3.1.9 · 06.12.2026:** httpx 0.29, pydantic-settings 2.16.4, uvicorn 0.55 and nvidia-cudnn 9.29 pins (#1149)
-- **v3.1.8 · 06.12.2026:** packaging 26.4 in the print bridge build requirements (#1138)
-- **v3.1.7 · 06.12.2026:** filelock 4.3.0 in the voice requirements (#1146), closes the 29 filelock Dependabot alerts
-- **v3.1.6 · 06.12.2026:** G0 code review #1130 block 6: every stack backs up with a passphrase of its own, a restore refuses another stack's dump, stack commands ignore the caller's COMPOSE variables
-- **v3.1.5 · 05.12.2026:** G0 code review #1130 block 5: the call's connection is released between turns, /health sees the database, a mistyped VOICE_URL alarms, a broken line's close is no hangup
-- **v3.1.4 · 05.12.2026:** G0 code review #1130 block 4: a call from another line waits for the guest's claim, an address only a draft brought verifies nobody, recording stops in ordinary words
-- **v3.1.3 · 04.12.2026:** G0 code review #1130 block 3: a register deduction named with "Ohne" is chosen and priced, "extra" before a required choice is declined, a prefixed number before "Nummer" asks back
 
-Older lines: `docs/HISTORY.md` sections "Changelog (archive)" and "STATUS upkeep (archive, changelog entries 18.11. to 23.11.2026, 26.11.2026)" and "STATUS upkeep (archive, changelog entries 24.11. and 25.11.2026, 30.11.2026)" and "STATUS upkeep (archive, changelog entries 26.11. to 30.11.2026, 07.12.2026)" and "STATUS upkeep (archive, changelog entries 30.11. and 01.12.2026, 16.12.2026)" and "STATUS upkeep (archive, changelog entries 02.12. and 03.12.2026, 18.12.2026)".
+Older lines: `docs/HISTORY.md` sections "Changelog (archive)" and "STATUS upkeep (archive, changelog entries 18.11. to 23.11.2026, 26.11.2026)" and "STATUS upkeep (archive, changelog entries 24.11. and 25.11.2026, 30.11.2026)" and "STATUS upkeep (archive, changelog entries 26.11. to 30.11.2026, 07.12.2026)" and "STATUS upkeep (archive, changelog entries 30.11. and 01.12.2026, 16.12.2026)" and "STATUS upkeep (archive, changelog entries 02.12. and 03.12.2026, 18.12.2026)" and "STATUS upkeep (archive, changelog entries 04.12. to 06.12.2026, 21.12.2026)".
