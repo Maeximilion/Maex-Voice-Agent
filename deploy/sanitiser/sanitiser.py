@@ -20,6 +20,7 @@ per intake under INTAKE_ROOT, every name a random id the dashboard chose:
                                  (as <file>.part first, renamed when complete)
     <intake>/out/<file>-<n>.png  page n (from 1) of that file, re-encoded here
     <intake>/out/<file>.json     written last: {"pages": n} or {"refused": why}
+    <intake>/out/<file>.tries    a byte per try, gone once the service outlived one
 
 What the child writes on stdout, each frame a 4-byte big-endian length and its
 bytes: first the result as JSON, {"pages": n} or {"refused": why}, then for
@@ -38,6 +39,7 @@ import json
 import math
 import os
 import resource
+import signal
 import stat
 import struct
 import subprocess
@@ -70,6 +72,10 @@ CHILD_MEMORY = 1024 * 1024 * 1024
 PAGE_BYTES = 64 * 1024 * 1024
 CHILD_OUTPUT = 256 * 1024 * 1024
 RESULT_BYTES = 4096
+# A file in which the service itself ended this often is refused: it must not hold
+# up the queue for ever. More than one, as a `docker stop` or a reboot in the
+# middle of a file counts too.
+TRIES = 3
 
 KINDS = {
     b"\xff\xd8\xff": "jpeg",
@@ -103,12 +109,14 @@ class Refused(Exception):
 _CREATE_RULESET, _RESTRICT_SELF = 444, 446
 _CREATE_RULESET_VERSION = 1
 _PR_SET_NO_NEW_PRIVS = 38
+_SCOPE_SIGNAL = 1 << 1
 
 
 def confine() -> int:
     """Take every file system right this kernel's Landlock knows from this
     process for good, with no rule that gives one back: no path can be opened,
     written, listed, made or removed any more; open descriptors stay usable.
+    From ABI 6 (Linux 6.12) it can signal no process outside itself either.
     Returns the Landlock ABI; OSError where there is none."""
     libc = ctypes.CDLL(None, use_errno=True)
     libc.syscall.restype = ctypes.c_long
@@ -121,8 +129,11 @@ def confine() -> int:
     for version, right in ((2, 1 << 13), (3, 1 << 14), (5, 1 << 15)):
         if abi >= version:
             rights |= right
-    handled = ctypes.c_uint64(rights)
-    ruleset = libc.syscall(_CREATE_RULESET, ctypes.byref(handled), 8, 0)
+    # File system rights, network rights (none handled), scopes; an older kernel
+    # knows only the first field.
+    attributes = (ctypes.c_uint64 * 3)(rights, 0, _SCOPE_SIGNAL)
+    size = ctypes.sizeof(attributes) if abi >= 6 else 8
+    ruleset = libc.syscall(_CREATE_RULESET, attributes, size, 0)
     if ruleset < 0:
         raise OSError(ctypes.get_errno(), "Landlock refused the ruleset")
     try:
@@ -252,6 +263,14 @@ def _limits() -> None:
     resource.setrlimit(resource.RLIMIT_AS, (CHILD_MEMORY, CHILD_MEMORY))
     resource.setrlimit(resource.RLIMIT_CPU, (CHILD_SECONDS, CHILD_SECONDS))
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    # No process or thread of its own: one that outlived it would hold its stdout
+    # and stderr open, and the parent would wait for their end for ever.
+    resource.setrlimit(resource.RLIMIT_NPROC, (0, 0))
+
+
+def _own_limits() -> list[tuple[int, int]]:
+    names = [name for name in dir(resource) if name.startswith("RLIMIT_")]
+    return [resource.getrlimit(getattr(resource, name)) for name in names]
 
 
 def _is_id(name: str) -> bool:
@@ -453,14 +472,25 @@ def waiting(root: Path) -> list[Path]:
     return [src for _, _, src in sorted(found)]
 
 
+def _begin(tries: Path) -> None:
+    tries.parent.mkdir(exist_ok=True)
+    with tries.open("ab") as counted:
+        counted.write(b".")
+        if counted.tell() > TRIES:
+            raise RuntimeError(f"the service ended {TRIES} times during this file")
+
+
 def process_once(root: Path = ROOT) -> int:
     handled = 0
+    limits = _own_limits()
     for src in waiting(root):
+        tries = src.parent.parent / "out" / f"{src.name}.tries"
         try:
+            _begin(tries)
             handle(src)
             handled += 1
         except FileNotFoundError:
-            continue  # the intake was deleted while it waited
+            pass  # the intake was deleted while it waited
         except Exception as problem:  # noqa: BLE001  one bad file stops no other
             _say(f"sanitiser failed on {src.name}: {problem!r:.300}")
             try:
@@ -470,12 +500,23 @@ def process_once(root: Path = ROOT) -> int:
                 _write_result(out, src.name, {"refused": UNREADABLE})
             except OSError as again:
                 _say(f"sanitiser could not refuse {src.name}: {again!r:.300}")
+        # A child of the same user may lower this process's limits (prlimit), and
+        # a hard limit never comes back: only a restart by Compose brings it.
+        if _own_limits() != limits:
+            sys.exit(f"sanitiser restarts: its limits changed during {src.name}")
+        tries.unlink(missing_ok=True)
     return handled
 
 
 def main(argv: list[str]) -> int:
     if argv[:1] == ["one"]:
         return child(int(argv[1]))
+    # The child runs as the same user and may signal this process (#1322 V1). As
+    # PID 1 of the container the kernel drops every signal from inside it that has
+    # no handler, SIGKILL too; only SIGINT has one, Python's own. So never add a
+    # handler here, for SIGTERM neither: `docker stop` ends the service with
+    # SIGKILL after its grace period, and a file cut off is begun again.
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
     while True:
         try:
             process_once()

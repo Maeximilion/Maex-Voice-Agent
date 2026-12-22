@@ -45,6 +45,19 @@ def test_the_helper_container_is_pinned_offline_and_without_spare_capabilities()
     assert added == {"CHOWN", "DAC_OVERRIDE", "FOWNER"}
 
 
+def test_the_helper_image_is_the_base_of_the_asterisk_image():
+    """#1322 E1: Dependabot moves the Dockerfile only, so the script's digest
+    would stay behind without anybody noticing."""
+    dockerfile = REPO_ROOT / "deploy" / "asterisk" / "image" / "Dockerfile"
+    bases = re.findall(r"^FROM (alpine:\S+)", dockerfile.read_text("utf-8"), re.M)
+    assert bases, "deploy/asterisk/image/Dockerfile has no `FROM alpine:` line"
+    assert set(bases) == {IMAGE}, (
+        "the Alpine pins differ: set IMAGE in scripts/volume_backup.sh and every "
+        "`FROM alpine:` line of deploy/asterisk/image/Dockerfile to the same tag and "
+        f"digest, the newer one (Dockerfile: {bases}, script: {IMAGE})"
+    )
+
+
 @pytest.fixture(scope="module")
 def _tools():
     missing = [t for t in ("bash", "gpg", "docker") if shutil.which(t) is None]

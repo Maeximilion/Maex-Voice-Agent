@@ -14,11 +14,12 @@
 # the volume's content only after the copy was unpacked next to it.
 # Configuration from the environment or .env: BACKUP_DIR (default backups/),
 # BACKUP_PASSPHRASE_FILE. Needs docker, gpg and tar. The nightly scripts/backup.sh
-# removes copies older than BACKUP_KEEP_DAYS, as it does its dumps.
+# removes copies before they are older than BACKUP_KEEP_DAYS, as it does its dumps.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib_pg.sh"
 
-# By digest (the index of alpine:3.24, as deploy/asterisk/image), with no network
+# By digest (the index of alpine:3.24, the same as in deploy/asterisk/image/Dockerfile;
+# Dependabot moves only that one, a test fails until this follows), with no network
 # and only the capabilities tar needs: the container sees n8n's stored
 # credentials (#1158 E2). DAC_OVERRIDE reads and replaces files of any owner;
 # never DAC_READ_SEARCH, which opens host files by handle (#1158 E5).
