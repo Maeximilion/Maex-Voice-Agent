@@ -60,19 +60,20 @@ routeabout='\b(models?|modell|effort|routing)\b'
 ack='^(ja|yes|y|ok(ay)?|nein|no|n|weiter|continue|go( on| ahead( with it)?)?|proceed|sounds good|leg los|mach weiter|danke|thanks|passt|mach( das)?|do it|stop|fertig|done)[.! ]*$'
 
 input=$(cat)
-sid=$(jq -r '.session_id // empty' <<<"$input")
+sid= event= model_in= to_model= agent= transcript= prompt= effort_in=
+# One jq for every field: each process costs about 50 ms on Windows. @sh quotes the values.
+eval "$(jq -rb '@sh "sid=\(.session_id // "") event=\(.hook_event_name // "") model_in=\(.model // "") to_model=\(.to_model // "") agent=\(.agent_id // "") transcript=\(.transcript_path // "") prompt=\(.prompt // "") effort_in=\((.effort | objects | .level) // (.effort | strings) // "")"' <<<"$input")"
+prompt=${prompt//$'\r'/}
 [ -n "$sid" ] || exit 0
 state="$HOME/.claude/hook-state/route-advice"
 mkdir -p "$state"
 
-case "$(jq -r '.hook_event_name // empty' <<<"$input")" in
-  SessionStart)    m=$(jq -r '.model // empty' <<<"$input"); [ -n "$m" ] && echo "$m" > "$state/$sid.model"; exit 0 ;;
-  PostModelSwitch) m=$(jq -r '.to_model // empty' <<<"$input")
-                   if [ -n "$m" ]; then echo "$m" > "$state/$sid.model"; else rm -f "$state/$sid.model"; fi; exit 0 ;;
+case "$event" in
+  SessionStart)    [ -n "$model_in" ] && echo "$model_in" > "$state/$sid.model"; exit 0 ;;
+  PostModelSwitch) if [ -n "$to_model" ]; then echo "$to_model" > "$state/$sid.model"; else rm -f "$state/$sid.model"; fi; exit 0 ;;
 esac
 
-[ -z "$(jq -r '.agent_id // empty' <<<"$input")" ] || exit 0
-prompt=$(jq -r '.prompt // ""' <<<"$input" | tr -d '\r')
+[ -z "$agent" ] || exit 0
 
 family() { case "$1" in *haiku*) echo 1 ;; *sonnet*) echo 2 ;; *opus*) echo 3 ;; *fable*) echo 4 ;; *) echo 0 ;; esac; }
 level() { case "$1" in low) echo 1 ;; medium) echo 2 ;; high) echo 3 ;; xhigh) echo 4 ;; max) echo 5 ;; *) echo 0 ;; esac; }
@@ -199,11 +200,10 @@ else
   fi
 fi
 
-model=$(jq -r '.model // empty' <<<"$input")
+model=$model_in
 [ -n "$model" ] || model=$(cat "$state/$sid.model" 2>/dev/null)
 [ -n "$model" ] || model=$(cat "$HOME/.claude/hook-state/model-router/$sid.model" 2>/dev/null)
 if [ -z "$model" ]; then
-  transcript=$(jq -r '.transcript_path // empty' <<<"$input")
   [ -f "$transcript" ] && model=$(tac "$transcript" 2>/dev/null \
     | jq -r '(select(.type == "assistant" and (.isSidechain | not)) | .message.model),
              (select(.type == "attachment" and .attachment.type == "model") | .attachment.identity.modelId)
@@ -213,7 +213,7 @@ fi
 # asynchronously: wait until the stored model is the routed one, at most 5 s (the hook
 # timeout is 10 s). A thread that really stays on the wrong model (fork, cloud) pays the
 # 5 s once, on that resend.
-if [ -n "$route" ] && [ -z "$(jq -r '.model // empty' <<<"$input")" ] \
+if [ -n "$route" ] && [ -z "$model_in" ] \
   && grep -qx "$(cksum <<<"$want $effort")" "$state/$sid.seen" 2>/dev/null; then
   for _ in 1 2 3 4 5 6 7 8 9 10; do
     m=$(cat "$state/$sid.model" 2>/dev/null)
@@ -227,7 +227,7 @@ if [ -n "$route" ] && [ -z "$(jq -r '.model // empty' <<<"$input")" ] \
 fi
 # The live effort first: Claude Code hands the effective level to hooks as CLAUDE_EFFORT,
 # and some events carry an effort object; CLAUDE_CODE_EFFORT_LEVEL is the launch value.
-have_effort=${CLAUDE_EFFORT:-$(jq -r '(.effort | objects | .level) // (.effort | strings) // empty' <<<"$input")}
+have_effort=${CLAUDE_EFFORT:-$effort_in}
 have_effort=${have_effort:-$CLAUDE_CODE_EFFORT_LEVEL}
 # No model known: the desktop app's SessionStart omits it, a prompt never carries it, and
 # on a session's first prompt the transcript has no model entry yet. A thread's first

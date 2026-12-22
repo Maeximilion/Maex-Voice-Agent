@@ -246,5 +246,5 @@ Claude Code builds: API, tools, data model, migrations, GUI, the voice layer, ev
 Ask the code graph before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code.
 
 - **The MCP connector first**: `ToolSearch` query `graphify code graph find callers impact query` (max_results 10), `repository_id` `Maeximilion/Maex-Voice-Agent`; tools `graphify_find`, `query_graph`, `graphify_callers`, `graphify_node`, `graphify_impact`, `graphify_tests_for`, `graphify_file_neighbors`.
-- **The local CLI as fallback** (no connector, or the branch's own changes): `graphify query`, `path`, `explain`; setup and a missing graph: `docs/19_CLAUDE_CODE_SETUP.md` section 5 "Graphify".
+- **The local CLI as fallback** (no connector, or the branch's own changes): `graphify query`, `path`, `explain`, for one symbol the shorter `def`, `callers`, `tests`, `outline`; setup and a missing graph: `docs/19_CLAUDE_CODE_SETUP.md` section 5 "Graphify".
 - After modifying code, run `graphify update .`.
