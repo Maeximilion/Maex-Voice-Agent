@@ -7,7 +7,8 @@ Run inside the stack's api container (`docker compose exec api python -m
 sim.selftest`), after `api.jobs.provision create` and the menu import. One
 line per check, in this order, and the run stops at the first that fails:
 
-1. health: `/health` of the running API answers `ok`.
+1. health: `/health` of the running API answers `ok`. Its 503 names no cause
+   (#1322): the run goes on while the database check has one to name.
 2. database: reachable, and at the head migration of this checkout.
 3. configuration: the stack's tenant, its `service_config` and opening hours.
 4. menu: active dishes, with how many have no allergen information (allowed:
@@ -80,7 +81,7 @@ class Failed(Exception):
     """A check failed; the message is its line."""
 
 
-def check_health(client: httpx.Client, url: str) -> str:
+def check_health(client: httpx.Client, url: str, engine: Engine) -> str:
     try:
         answer = client.get(url)
     except httpx.HTTPError as error:
@@ -89,15 +90,20 @@ def check_health(client: httpx.Client, url: str) -> str:
         body = answer.json()
     except ValueError:
         body = {}
-    if answer.status_code == 503 and body.get("status") in (
-        "database_down",
-        "schema_behind",
-    ):
-        # The API runs: the database check right after names what is wrong.
-        return f"{url} answers {answer.status_code} {body['status']}"
+    if answer.status_code == 503 and body.get("status") == "down":
+        line = f"{url} answers 503 down"
+        try:
+            check_database(engine)
+        except Failed:
+            # The API runs: the database check right after names what is wrong.
+            return line
+        raise Failed(
+            f"{line}, but the database is fine: the api's log names the cause "
+            "(docs/09 section 2)"
+        )
     if answer.status_code != 200 or body.get("status") != "ok":
         raise Failed(f"{url} answered {answer.status_code}, not ok")
-    return f"{url} ok, env {body.get('env')}"
+    return f"{url} ok"
 
 
 def check_database(engine: Engine, ini: Path = ALEMBIC_INI) -> str:
@@ -267,7 +273,7 @@ def run(
             return check_menu(session, found["tenant"])
 
     steps: list[tuple[str, Callable[[], str]]] = [
-        ("health", lambda: check_health(client, health_url)),
+        ("health", lambda: check_health(client, health_url, engine)),
         ("database", lambda: check_database(engine)),
         ("configuration", configuration),
         ("menu", menu),

@@ -176,7 +176,7 @@ def test_health_is_down_on_a_superuser_once_the_database_answers(
         probes.dispose()
 
     assert [r.status_code for r in answers] == [503, 503]
-    assert answers[-1].json()["status"] == "database_down"
+    assert answers[-1].json() == {"status": "down"}
 
 
 def test_the_api_starts_as_before_on_the_workbench():
