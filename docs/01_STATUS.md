@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.28
+> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.29
 
 ---
 
@@ -178,6 +178,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.29 · 22.12.2026:** #1322 E1, E2: no backup outlives BACKUP_KEEP_DAYS any more (it was one to two days over); a test keeps the two Alpine digests equal
 - **v3.8.28 · 22.12.2026:** #1322 V1: a menu parser taken over can no longer stop the uploads of every customer
 - **v3.8.27 · 22.12.2026:** #1322 A1, G1: the public /health names no cause (the API's log does), a malformed address gives no 500
 - **v3.8.26 · 22.12.2026:** Hooks cost less time on Windows: the Graphify guard starts graphify only while it has notes left, one jq call per hook; Graphify 0.9.132

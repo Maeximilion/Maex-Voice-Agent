@@ -10,8 +10,8 @@
 #
 # Configuration from the environment or .env: DATABASE_URL, BACKUP_PASSPHRASE_FILE,
 # BACKUP_DIR (default backups/), BACKUP_KEEP_DAYS (1 to 30, default 14: docs/03 keeps
-# backups 30 days at most; the volume copies of scripts/volume_backup.sh in BACKUP_DIR
-# go with the dumps),
+# backups 30 days at most; a file goes in the last nightly run before it reaches that
+# age; the volume copies of scripts/volume_backup.sh in BACKUP_DIR go with the dumps),
 # BACKUP_DOCKER_NETWORK, BACKUP_PG_CLIENT (auto, local, docker).
 #
 # Exit codes: 0 dump written and read back, 1 dump failed and nothing was kept,
@@ -52,6 +52,10 @@ if ! [[ "$keep_days" =~ ^[0-9]{1,9}$ ]] || ((10#$keep_days < 1 || 10#$keep_days 
     die 2 "BACKUP_KEEP_DAYS must be a number of days from 1 to 30 (docs/03: backups 30 days at most), not '$keep_days'; nothing dumped"
 fi
 keep_days=$((10#$keep_days))
+# In minutes. A file that would pass the period before the next nightly run goes in
+# this one; that run counts as on time for 26 hours (ALARM_BACKUP_HOURS). With one
+# day that is every file but the dump just written (#1322 E2).
+max_age=$((keep_days > 1 ? (keep_days * 24 - 26) * 60 : 0))
 suffix=dump
 if [ "$encrypt" = 1 ]; then
     require_passphrase
@@ -113,11 +117,12 @@ fi
 # stamp means the dump is not ours (Codex PR #386).
 find "$backup_dir" -maxdepth 1 -type f \
     -name "maex_${PGDATABASE}_????????T??????Z*.dump*" \
-    ! -name "maex_${PGDATABASE}_????????T??????Z?*[[:upper:]]*" -mtime "+$keep_days" \
-    -print -delete | sed "s/^/removed, older than $keep_days days: /"
+    ! -name "maex_${PGDATABASE}_????????T??????Z?*[[:upper:]]*" \
+    ! -name "$name" -mmin "+$max_age" \
+    -print -delete | sed "s/^/removed, BACKUP_KEEP_DAYS is $keep_days: /"
 # The copies of scripts/volume_backup.sh follow the same period (#1158 E3,
 # Maxi 2026-12-11: "Same as DB dumps"): n8n's holds guest events. They
 # have no database in their name, so every copy in the folder counts.
 find "$backup_dir" -maxdepth 1 -type f \
-    -name "volume_*_????????T??????Z.tar.gz.gpg" -mtime "+$keep_days" \
-    -print -delete | sed "s/^/removed, older than $keep_days days: /"
+    -name "volume_*_????????T??????Z.tar.gz.gpg" -mmin "+$max_age" \
+    -print -delete | sed "s/^/removed, BACKUP_KEEP_DAYS is $keep_days: /"

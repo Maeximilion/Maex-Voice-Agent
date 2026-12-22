@@ -819,6 +819,51 @@ def test_retention_keeps_young_volume_copies(db, backup_dir, passphrase_file):
     assert set(backup_dir.glob("volume_*")) == {young}
 
 
+# The next nightly run is up to 26 hours away (ALARM_BACKUP_HOURS), so a file that
+# would pass the period before it goes now. With one day that is every older file.
+@pytest.mark.parametrize(
+    ("days", "goes", "stays"),
+    [("30", 695, 693), ("14", 311, 309), ("2", 23, 21), ("1", 1, None)],
+)
+def test_no_backup_outlives_the_keep_period(
+    db, backup_dir, passphrase_file, days, goes, stays
+):
+    """#1322 E2: `-mtime +30` kept backups 31 to 32 days, docs/03 allows 30."""
+    backup_dir.mkdir()
+    name = make_url(db).database
+
+    def aged(hours: int) -> set[Path]:
+        files = {
+            backup_dir / f"maex_{name}_20200101T{hours:06d}Z.dump.gpg",
+            backup_dir / f"maex_{name}_20200101T{hours:06d}Z_by_hand.dump.gpg",
+            backup_dir / f"volume_n8ndata_20200101T{hours:06d}Z.tar.gz.gpg",
+        }
+        for path in files:
+            path.write_bytes(b"old")
+            then = time.time() - hours * 3600
+            os.utime(path, (then, then))
+        return files
+
+    expired = aged(goes)
+    young = aged(stays) if stays else set()
+
+    done = _run(
+        "backup.sh",
+        db_url=db,
+        backup_dir=backup_dir,
+        passphrase_file=passphrase_file,
+        BACKUP_KEEP_DAYS=days,
+    )
+
+    assert done.returncode == 0, done.stderr
+    left = set(backup_dir.iterdir())
+    assert not expired & left
+    assert young <= left
+    # The dump of this run stays, whatever the period.
+    (written,) = left - young
+    assert written.name in done.stdout
+
+
 # docs/24 row 49 (d): docs/03 keeps backups 30 days at most, so 0 (once "keep
 # everything") and anything above 30 are refused before a dump is taken.
 @pytest.mark.parametrize("days", ["0", "31", "000", "18446744073709551621", "14d"])
