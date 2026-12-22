@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.25
+> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.26
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 22.12.2026 | **Hooks cost less time on Windows, Graphify 0.9.132 (Maxi: check for performance gains).** Measured medians: the Graphify guard on every Bash, Grep, Read and Glob call 0.3 to 0.4 s down to about 0.05 s once a session has had its five notes (`graphify_guard.sh`), `route_advice.sh` 0.7 s to about 0.4 s per prompt, the two user hooks about halved, all with the same answers. The repository's Graphify skill is the version of the updated CLI |
 | 22.12.2026 | **Claude Code setup moved to Opus 5.6 and Sonnet 5.6 (Maxi: check every setting, hook and rule, remove what is not needed).** The routing table, `route_advice.sh` (the four IDs in one line, a test holds them equal to `CLAUDE.md`), the commands and the Orchestrator mod name the new IDs; the effort levels are those of 5.5, not measured on 5.6 (docs/19 section 6). User settings on Windows and Ubuntu got keys for the new models: without them a session ran at `medium` and compacted near 400k tokens. Fixed on the way: the documented compaction switch for rounds had no effect, `/task` and `/gate` named a closed hardening issue, `/start` suggested the STATUS sweep at every start, `/done` still posted to the finished series #562, and gate review stages could inherit Fable. Text taken out: `docs/HISTORY.md` "Session-flow text (archive, replaced 22.12.2026 ...)". Maxi decided the same day: `caveman` at `lite`, security audits at `xhigh`, the weekly README routine retired (docs/15), and the Fable and split trials go on until 31.01.2027 with a comparison line per use in #1171 (docs/19 "Trial data until 31.01.2027"). Assumption: the 300k and 450k handover thresholds stay, since window and prices are unchanged |
 | 21.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** Finished or decided and older than 14 days: only the eight changelog lines of 04.12. to 06.12.2026 (v3.1.3 to v3.1.10), moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 04.12. to 06.12.2026, 21.12.2026)". D41 and D42 are decided but only seven days old; every other row is open or active, and What's Next items 6, 7, 16 and 18 are doubtful and stay. The file stays above 60000 bytes because its rows are current. |
 | 20.12.2026 | **A phone number said in pieces is joined and the table is booked (#1104 L4, rows 9 and 10 of the G1 protocol).** The ear ends a turn at a pause, so "0721." and "5551234." never became a number. The core now asks for the rest itself before the model is asked ("Wie geht die Telefonnummer weiter?"), joins digits only behind that question, asks for the whole number anew where they are in doubt, and hands the model the turns as the one sentence they were (`state._number_heard`, `loop._guest_turn`, docs/05 §5). A group the ear took for a click is reported to the core (`on_unintelligible`) and ends the number. Two rounds of the local deep review (9 reviewers, 67 findings, the confirmed ones fixed with tests). Evals 121/121 with four new cases. Open in docs/24: only reading the number back shows a hole the ear does not report; Maxi decides, before the 20 role-play calls. |
@@ -175,6 +176,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.26 · 22.12.2026:** Hooks cost less time on Windows: the Graphify guard starts graphify only while it has notes left, one jq call per hook; Graphify 0.9.132
 - **v3.8.25 · 22.12.2026:** Claude Code setup moved to Opus 5.6 and Sonnet 5.6: routing table, hook, commands, mod and user settings; outdated session steps removed
 - **v3.8.24 · 21.12.2026:** STATUS upkeep: changelog lines of 04.12. to 06.12.2026 moved to HISTORY; the rest is open or younger than 14 days
 - **v3.8.23 · 20.12.2026:** #1104 L4: a phone number said in pieces is joined, the core asks for the rest; a group the ear took for a click ends it

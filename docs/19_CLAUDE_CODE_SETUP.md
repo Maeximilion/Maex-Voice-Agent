@@ -33,6 +33,7 @@ Not backed up here, because it is specific to one machine: the `env` block of th
 | `route_advice.sh` (project hook, `.claude/hooks/`) | SessionStart, PostModelSwitch, UserPromptSubmit | Compares the session's model and effort with the Model Routing table in `CLAUDE.md` (keyword heuristic: migration, price, zone, hours, allergen, confirm, escalation and similar go to Opus 5.6 `high`, and only a stall (the same failure after two fix attempts) or running a security audit (Maxi, 2026-12-22) raises to `xhigh` (Maxi, 2026-11-11); hooks, `domain/`, `agent/`, `deploy` and the rest to Opus 5.6 `high`; GUI, docs, seeds, imports to Sonnet 5.6 `medium`; a prompt that names only Markdown or `docs/` paths and no implementation area stays on Sonnet whatever its topic; a pure search or log read (also asked as "can you search ...") without a changing or debugging verb to Haiku 5.5, checked first so its subject does not count; doc file names such as `docs/13_DEPLOYMENT.md` do not count as code areas; a clause led by fix, implement, refactor or debug that names no GUI, docs or other Sonnet work keeps a mixed prompt off Sonnet in either order ("Fix authentication and update the GUI labels"); what a status update, review fix or run of existing tests is about stays its subject when it ends the prompt in up to three words ("Update the project status after the migration" stays on Sonnet); no keyword but a verb that asks for work (fix, add, run, review, "work on" and the like) to the default; a line without such a verb gets no advice). It compares the exact model ID (`claude-opus-5-6`, a suffix such as `[1m]` allowed; the four IDs stand in one line at the script's top, and a test holds them equal to the table) and the effort from `CLAUDE_EFFORT` (the live level Claude Code hands to hooks), else the hook input's `effort` where an event carries it, else `CLAUDE_CODE_EFFORT_LEVEL` (the launch value); an unknown effort is only asked about when `xhigh` is wanted. Never blocks: it shows the user one line and tells Claude to open its reply with it. A session stronger than the prompt needs is pointed at a thread instead of a switch. A line `Route: <model-id> <effort>` as the prompt's first line, right after a wrapper tag, or as the first line after the desktop app's `Task:` line (the brief of a thread, `CLAUDE.md` section 6, "Threads") replaces the keywords: the hook then only checks that the thread runs on what the brief asks for, and a Route line without a valid effort is reported as such. On the first mismatch it tells the thread to do no work and answer only `ROUTE-MISMATCH want=<model> <effort> have=<model> <effort>`, so the coordinating chat can switch the thread and send the brief again; on the same mismatch after that resend it lets the thread carry on and report it; after that it is silent; the count is per requested route, so a switch that only half took also carries on. When the hook does not know the model yet (the desktop app's `SessionStart` omits it, so on every session's first prompt), it does not stop the thread: it is silent when the effort is the routed one and otherwise carries on and reports that the setting could not be checked. It never recommends Fable 5.2 (the table uses it only when Maxi asks); a Fable session whose prompt names Fable is left alone unless the prompt withdraws it ("off Fable", "not on Fable"). Transfer counts as xhigh except as a file or data transfer. It runs in a UTF-8 locale, so German umlauts match without `LANG`. A hook cannot switch a model itself. Silent when model and effort match, for `/task` and `/start` (they check the table themselves), a slash command without arguments, a prompt with a pasted handover block (a `## Handover` heading) or a task id (`T-3.5`, a `/task` mention: `/task` and the work package row decide), a question about model, effort or routing that names no change of its own, subagents, machine-delivered prompts and plain answers such as "ja" or "weiter", and it repeats the same advice only once per session. The user-level `model-router.sh` yields in this repository because `CLAUDE.md` has its own table, so this is the only router here. Since it is a project hook it also runs in threads that do not use `~/.claude` (cloud, Projects) |
 | `agent_limit.sh` (project hook, `.claude/hooks/`) | SessionStart (every kind) | Reads today's row of the "Agents per weekday" table in `CLAUDE.md` (Maxi, 2026-11-02; the day in `Europe/Berlin`) and names it to the user and to Claude: agents at once, a workflow's agents included, and when workflows, ultracode, review and audit agents are worth it. The numbers live only in that table. Never blocks, and silent when the table has no row for the day. A session that runs past midnight keeps the day it started on until it resumes or compacts. On Windows, Git Bash without the zone data falls back to UTC, so the day can be one hour off around midnight |
 | `graphify_ready.sh` (project hook, `.claude/hooks/`) | SessionStart (`startup`, `resume`) | Starts `graphify update .` in the background where `graphify-out/graph.json` is missing: in the session's working folder and in the project folder (Maxi, 2026-11-15; section 5 "Graphify"). One line names the folder being built; silent when every graph exists. Without `graphify` on `PATH` it names the install steps. Never blocks |
+| `graphify_guard.sh` (project hook, `.claude/hooks/`) | PreToolUse on Bash, Grep, Read, Glob | Passes the call to `graphify hook-guard` while the session has notes left, and is silent after them without starting it (section 5 "Graphify"). Never blocks |
 | `usage_gate/gate.py hook` | none: taken out on 19.12.2026 (Maxi), only the status line is left | Was on SessionStart and UserPromptSubmit: exit 2 with a message when this week's usage has reached today's cap (Monday to Wednesday 80 percent, Thursday to Sunday 95; on the Ultra plan the Orchestrator's day budget plus 2, at most 97, #1193), so a new prompt never reaches Claude. Details in section 4. |
 | `merge_gate.sh` (project hook, `.claude/hooks/`) | PreToolUse on shell commands | Guards against a forgotten step, not against a session that tries to get around it. Any command that names `gh pr merge` passes only as `gh pr merge <number> --merge --match-head-commit <full sha>`, with `--delete-branch` after it, checked in the folder the command runs in (the hook input's `cwd`, where gh resolves the PR too); a `cd` in front is refused, it could select another repository; the check for the words ignores case, since PowerShell runs `GH` as `gh`, sees flags on either side of `pr` (`gh -R owner/repo pr merge`, `gh pr -R owner/repo merge`) and joins Bash and PowerShell line continuations first; a wrapped call, another strategy, `--auto`, a branch name, and a commit message or search that names the command are blocked with that form (write such text to a file or as `gh pr merg[e]`). A `gh api` command that names a merge endpoint (`/merge`, `/merges`, `/merge-upstream`) or a GraphQL merge mutation (`mergePullRequest`, `mergeBranch`, auto-merge, `enqueuePullRequest`) passes only as the REST merge (since 13.12.2026, #1274, Maxi's option A on #1276), for sessions where GraphQL is refused: `gh api -X PUT repos/{owner}/{repo}/pulls/<number>/merge -f sha=<full sha> -f merge_method=merge`, its words in any order, `--method` for `-X` and `-F`, `--field` or `--raw-field` for `-f`, one line of plain words without quotes, no other flag or field; GitHub answers 409 when `sha` is no longer the head, as `--match-head-commit` does for gh. Then, for a PR into `main` whose head is that sha, all read over REST (`gh api`, page by page, as `scripts/pr_checks.py` reads, so a cloud session passes too): every check passed (a check run keyed by its workflow and job name, by its app outside Actions, counts by its newest run, the one with the highest id, a legacy commit status by its newest state, and the newest run of a workflow on the head that is not completed counts as pending even before its check runs exist; a CI summary jq cannot compute blocks), the branch contains the current `main`, the status version is higher than `main`'s (read from the `> Status:` header line only, exactly three numbers, compared as numbers, so `2.7.00` is no bump over `2.7.0`; `main` and the pull ref are fetched from the repository in the PR's URL, the one gh picked, which can differ from `origin`) (not for a `chore/readme-weekly-*` branch whose changes are all `README.md`, `.github/assets/*.svg` or `png-sources.json`, read with `git diff --no-renames` so a file moved onto `README.md` lists its old path; a diff that fails blocks), and a review is clean: Codex's newest state comment names that head without open findings, or a comment by the owner or a collaborator that opens with `Merge gate: <full head sha>` and came after Codex's newest state. `onFailure: "block"` makes a timeout or a crash block too; a missing script does not (the settings line checks for it), because a session whose `CLAUDE_PROJECT_DIR` points elsewhere, for example after a move to another folder, would otherwise have every shell command blocked (seen 21.10.2026). Other commands pass after one grep for `merge` (about 0.1 s on Windows). Needs `jq`, `git` and `gh`. Tests: `api/tests/test_hooks_merge_gate.py`. Known limits: gh aliases, quoting tricks and a GraphQL query read from a file are not caught; on a `dependabot/*` branch `scripts/dependency_check.sh` still reads the PR's closing issues over GraphQL, so a cloud session cannot merge a Dependabot PR yet. |
 | `session-title.sh` | UserPromptSubmit | Keeps the session title in the form gate, task or topic, branch. Where the task ID follows from the branch it sets the title itself (`hookSpecificOutput.sessionTitle`); where only the topic is known it tells Claude to rename the session. It reads the current title from the input field `session_title`, falling back to the transcript (the desktop app records generated titles there too, a terminal session was not checked). |
@@ -201,27 +202,28 @@ complex='\b(architektur|architect|refactor|debug|multi-file|design|security|comp
 simple='\b(rename|typo|format|lookup|simple|explain this line)'
 
 input=$(cat)
-sid=$(jq -r '.session_id // empty' <<<"$input")
+sid= event= model_in= to_model= agent= cwd= transcript= prompt=
+# One jq for every field: each process costs about 50 ms on Windows. @sh quotes the values.
+eval "$(jq -rb '@sh "sid=\(.session_id // "") event=\(.hook_event_name // "") model_in=\(.model // "") to_model=\(.to_model // "") agent=\(.agent_id // "") cwd=\(.cwd // ".") transcript=\(.transcript_path // "") prompt=\(.prompt // "")"' <<<"$input")"
 [ -n "$sid" ] || exit 0
 # State lives under the home folder: a shared temp folder can be prepared by another local user.
 state="$HOME/.claude/hook-state/model-router"
 mkdir -p "$state"
 
-case "$(jq -r '.hook_event_name // empty' <<<"$input")" in
+case "$event" in
   # A start without a model (after /clear) keeps what is already remembered.
-  SessionStart)    m=$(jq -r '.model // empty' <<<"$input"); [ -n "$m" ] && echo "$m" > "$state/$sid.model"; exit 0 ;;
-  PostModelSwitch) jq -r '.to_model // empty' <<<"$input" > "$state/$sid.model"; exit 0 ;;
+  SessionStart)    [ -n "$model_in" ] && echo "$model_in" > "$state/$sid.model"; exit 0 ;;
+  PostModelSwitch) echo "$to_model" > "$state/$sid.model"; exit 0 ;;
 esac
 
 # Nobody can switch the model of a subagent and resend its task: let its prompts through.
-[ -z "$(jq -r '.agent_id // empty' <<<"$input")" ] || exit 0
-prompt=$(jq -r '.prompt // ""' <<<"$input")
+[ -z "$agent" ] || exit 0
 # Machine-delivered prompts (routines, background reports, messages from other sessions,
 # CI events) arrive as a tagged block: nobody is there to switch the model and resend.
 # Pasted text and a quoted reply also start with "<" and come from a person.
 case "$prompt" in "<pasted_content"*|"<!--"*) ;; "<"*) exit 0 ;; esac
 # A repo with its own "Model Routing" table in CLAUDE.md picks the model itself; stay out of its way.
-root=$(git -C "$(jq -r '.cwd // "."' <<<"$input")" rev-parse --show-toplevel 2>/dev/null)
+root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
 grep -qs '^#\+ Model Routing' "$root/CLAUDE.md" && exit 0
 if grep -qiE "$complex" <<<"$prompt"; then
   want=opus
@@ -235,7 +237,6 @@ fi
 # ponytail: stale if a switch was not reported; sending the prompt again passes anyway.
 model=$(cat "$state/$sid.model" 2>/dev/null)
 if [ -z "$model" ]; then
-  transcript=$(jq -r '.transcript_path // empty' <<<"$input")
   [ -f "$transcript" ] && model=$(tac "$transcript" 2>/dev/null \
     | jq -r 'select((.type == "assistant" and (.isSidechain | not)) or .attachment.type == "model")
              | (.message.model // .attachment.identity.modelId)
@@ -283,18 +284,17 @@ jq -n --arg m "$model" '{decision: "block", reason:
 after=5
 
 input=$(cat)
-sid=$(jq -r '.session_id // empty' <<<"$input")
-cwd=$(jq -r '.cwd // empty' <<<"$input")
-transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+sid= cwd= transcript= prompt= current=
+# One jq for every field: each process costs about 50 ms on Windows. @sh quotes the values.
+eval "$(jq -rb '@sh "sid=\(.session_id // "") cwd=\(.cwd // "") transcript=\(.transcript_path // "") prompt=\(.prompt // "" | .[:20]) current=\(.session_title // "")"' <<<"$input")"
 [ -n "$sid" ] || exit 0
-case "$(jq -r '.prompt // ""' <<<"$input")" in "<scheduled-task"*) exit 0 ;; esac
+case "$prompt" in "<scheduled-task"*) exit 0 ;; esac
 
 # Every title the session has had, oldest first; the app records each one in the transcript.
 # A new session has no transcript file at its first prompt.
-titles=$(grep -s '^{"type":"custom-title"' "$transcript" | jq -r '.customTitle // empty' 2>/dev/null | uniq)
+titles() { grep -s '^{"type":"custom-title"' "$transcript" | jq -r '.customTitle // empty' 2>/dev/null | uniq; }
 # The input names the current custom title; the transcript is the fallback where it does not.
-current=$(jq -r '.session_title // empty' <<<"$input")
-[ -n "$current" ] || current=$(tail -n 1 <<<"$titles")
+[ -n "$current" ] || current=$(titles | tail -n 1)
 
 # State lives under the home folder: a shared temp folder can be prepared by another local user.
 state="$HOME/.claude/hook-state/session-title"
@@ -303,7 +303,8 @@ how='Rename it with the mcp__ccd_session_mgmt__set_session_title tool (session_i
 
 branch=$(git -C "$cwd" branch --show-current 2>/dev/null)
 root=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)
-gate=$(head -n 10 "$root/docs/01_STATUS.md" 2>/dev/null | grep -m1 -oE 'Next gate: \**G[0-9]+' | grep -oE 'G[0-9]+')
+gate=
+[[ -f "$root/docs/01_STATUS.md" && "$(head -n 10 "$root/docs/01_STATUS.md")" =~ Next\ gate:\ \**(G[0-9]+) ]] && gate=${BASH_REMATCH[1]}
 task=
 [[ "$branch" =~ ^task/[Tt]?-?([0-9]+)[.-]([0-9]+)(-|$) ]] && task="T-${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
 # A task branch gives the whole title, so it needs no title to start from.
@@ -326,7 +327,7 @@ else
   # ponytail: one reminder per session; a later change of topic relies on Claude noticing it.
   n=$(($(cat "$state/$sid.count" 2>/dev/null || echo 0) + 1))
   echo "$n" > "$state/$sid.count"
-  [ "$n" -eq "$after" ] && [ "$(wc -l <<<"$titles")" -eq 1 ] || exit 0
+  [ "$n" -eq "$after" ] && [ "$(wc -l <<<"$(titles)")" -eq 1 ] || exit 0
   msg="Session title check: after $after prompts this session still has its first title \"$current\". If that no longer says what the session is about, give it a short, specific title. $how"
 fi
 jq -n --arg m "$msg" --arg t "$title" '{hookSpecificOutput: ({hookEventName: "UserPromptSubmit"}
@@ -1055,7 +1056,7 @@ gh extension install github/gh-stack
 
 ### Graphify (both systems)
 
-Graphify maps the code into a graph that Claude queries (the MCP connector below first, the local `graphify query`, `path`, `explain` as fallback) before it greps or reads files (Maxi, 2026-11-14). The repository carries what `graphify install --project` wrote (version 0.9.109): the skill in `.claude/skills/graphify/`, `.claude/CLAUDE.md`, the `## graphify` section of `CLAUDE.md` and three hooks in `.claude/settings.json` (`graphify hook-guard search`, `read`, `compact`). The CLI itself is installed once per machine. The PyPI package is `graphifyy` with two y; other `graphify*` packages are not the official one.
+Graphify maps the code into a graph that Claude queries (the MCP connector below first, the local `graphify query`, `path`, `explain` as fallback) before it greps or reads files (Maxi, 2026-11-14). The repository carries what `graphify install --project` wrote (version 0.9.132 since 22.12.2026, with the skill copied by hand): the skill in `.claude/skills/graphify/`, `.claude/CLAUDE.md`, the `## graphify` section of `CLAUDE.md` and three hooks in `.claude/settings.json` (`graphify hook-guard search`, `read`, `compact`). `search` and `read` run through `.claude/hooks/graphify_guard.sh` (22.12.2026), which starts graphify only while the session still has some of its five notes left: its Python start took about 0.3 to 0.4 s on Windows for every Bash, Grep, Read and Glob call, the wrapper takes about 0.05 s. **Do not run `graphify install --platform claude`** without a copy of `~/.claude/CLAUDE.md`: on 22.12.2026 it deleted the section that follows its own there, on both systems. For the repository, copy only the skill folder, since `install --project` would put the slow hooks back. The CLI itself is installed once per machine. The PyPI package is `graphifyy` with two y; other `graphify*` packages are not the official one.
 
 Windows, PowerShell; restart the desktop app afterwards so it sees the new `PATH`:
 
@@ -1191,4 +1192,4 @@ Maxi, 2026-12-22: both trials go on, and sessions work for the comparison data i
 
 ## 7. Keeping this file true
 
-The scripts in section 4 are copies, `sync-main.sh` excepted: it lives in `scripts/claude_user_hooks/`, and a change to it goes there through a pull request with its test. Whoever changes another hook in `~/.claude/hooks/` updates this file in the same session and repeats the change on the other machine. State of the copies: 22.12.2026 (settings only: the 5.6 keys, the `if` filters of the sync hook and the public visibility of the repository in `autoMode.environment` on Windows and Ubuntu; older backups and the dead mods lie in `~/.claude/archive-2026-12-22/` on each machine), 24.11.2026 (`sync-main.sh` moved into the repository with the ignored-file check; installed on Windows and Ubuntu only once Maxi has run the command of section 4), 21.10.2026 (`claude-rc`, hands a refreshed login back when Claude exits; `usage_gate`, backed up with the fixed installer), 13.11.2026 (`model-router.sh` no longer repeats the prompt in its block message; `session-title.sh` sets the title itself, Ubuntu and Windows, #695 Loop B), 06.10.2026 (the others).
+The scripts in section 4 are copies, `sync-main.sh` excepted: it lives in `scripts/claude_user_hooks/`, and a change to it goes there through a pull request with its test. Whoever changes another hook in `~/.claude/hooks/` updates this file in the same session and repeats the change on the other machine. State of the copies: 22.12.2026 (`model-router.sh` and `session-title.sh` read all fields with one `jq` call, about half the time on Windows, same answers in 17 compared cases; originals in `~/.claude/archive-2026-12-22/hooks/`), 22.12.2026 (settings only: the 5.6 keys, the `if` filters of the sync hook and the public visibility of the repository in `autoMode.environment` on Windows and Ubuntu; older backups and the dead mods lie in `~/.claude/archive-2026-12-22/` on each machine), 24.11.2026 (`sync-main.sh` moved into the repository with the ignored-file check; installed on Windows and Ubuntu only once Maxi has run the command of section 4), 21.10.2026 (`claude-rc`, hands a refreshed login back when Claude exits; `usage_gate`, backed up with the fixed installer), 13.11.2026 (`model-router.sh` no longer repeats the prompt in its block message; `session-title.sh` sets the title itself, Ubuntu and Windows, #695 Loop B), 06.10.2026 (the others).
