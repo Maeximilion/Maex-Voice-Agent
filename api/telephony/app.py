@@ -14,9 +14,9 @@ dialplan's question has to reach the process that took the call.
 It does not start rather than take calls it cannot serve; while `voice` is down
 the dialplan rings the team (docs/20 §5). So it refuses to start without a media
 token, without its own number, when the team number is that number, without a
-model, with the drill engines outside dev and test, without its tenant, or with
-an ear or mouth it cannot load. An engine that hangs later ends the process
-(`Watchdog`), and Compose starts it again.
+model, with the drill engines or a turn end below the measured one outside dev
+and test, without its tenant, or with an ear or mouth it cannot load. An engine
+that hangs later ends the process (`Watchdog`), and Compose starts it again.
 """
 
 import base64
@@ -41,7 +41,7 @@ from api.core.logging import configure_logging, get_logger
 from api.db import SessionLocal, bounded_sessions, engine
 from api.domain.calls import call_routing, tenant_named
 from api.domain.customers.phone import E164
-from api.telephony.adapters.speech_engines import EARS, MOUTHS
+from api.telephony.adapters.speech_engines import EARS, MOUTHS, TURN_END_SECONDS
 from api.telephony.handler import ANNOUNCEMENTS, CallHandler
 from api.telephony.port import CallEvents
 from api.telephony.router import router
@@ -258,6 +258,25 @@ def voice_from_settings() -> Voice:
         _refuse(
             "VOICE_EAR_MEASURE logs what every caller says and is for the team's "
             "test calls under ENV=dev only (#678)"
+        )
+    if settings.voice_turn_end_seconds < TURN_END_SECONDS:
+        # A "Ja" to the read-back would confirm in the pause before the caller's
+        # correction (hard rule 3, #1322 V2).
+        if not local:
+            _refuse(
+                f"VOICE_TURN_END_SECONDS below {TURN_END_SECONDS} cuts callers who "
+                "pause and is for latency runs under ENV=dev only (#1104)"
+            )
+        # The workbench takes outside calls with ENV=dev too.
+        logger.warning(
+            "VOICE_TURN_END_SECONDS is below the measured turn end: callers who "
+            "pause are cut",
+            extra={
+                "extra": {
+                    "seconds": settings.voice_turn_end_seconds,
+                    "floor": TURN_END_SECONDS,
+                }
+            },
         )
     # Raises without a model: every call would go to the team at its first turn.
     client_from_settings().close()

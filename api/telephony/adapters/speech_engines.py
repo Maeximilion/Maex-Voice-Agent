@@ -2,7 +2,8 @@
 
 `telephony/app.py` picks an ear and a mouth from `EARS` and `MOUTHS` by
 `VOICE_EAR` and `VOICE_MOUTH` and knows no engine (docs/11 §telephony, Codex on
-PR #298). Each entry loads its engine once per process, watched, runs it once,
+PR #298); `TURN_END_SECONDS`, the shortest turn end for real callers, it checks
+at start. Each entry loads its engine once per process, watched, runs it once,
 and returns what makes the ear or mouth of one call. An engine that loads may
 still fail on its first run, when the graphics card's libraries are set up:
 refused at start then, not in a caller's first sentence. The first run also
@@ -24,6 +25,7 @@ from api.telephony.adapters.fake_speech import (
     LoadEar,
     LoadMouth,
 )
+from api.telephony.adapters.stt_whisper import TURN_END_SECONDS as TURN_END_SECONDS
 from api.telephony.speech import Ear, Mouth
 from api.telephony.watchdog import ENGINE_LOAD_SECONDS, Watchdog, WatchedMouth
 

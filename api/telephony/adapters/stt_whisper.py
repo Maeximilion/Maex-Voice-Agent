@@ -38,7 +38,8 @@ _WINDOW_BYTES = WINDOW * 2
 _WINDOW_SECONDS = WINDOW / SAMPLE_RATE
 # Silence that ends an utterance. 500 ms cut one spoken order in ten in two,
 # 700 ms one in thirty-five (docs/20 §11, run of 13.10.2026). The default of
-# `VOICE_TURN_END_SECONDS`, which shortens it for a latency run (L4, #1104).
+# `VOICE_TURN_END_SECONDS`, which shortens it for a latency run (L4, #1104), and
+# its floor outside dev and test (`telephony/app.py`).
 TURN_END_SECONDS = 0.7
 # Speech shorter than this is a click or a breath, reported as no speech: the
 # engine is not asked, it would make words of it.

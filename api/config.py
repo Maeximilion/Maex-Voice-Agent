@@ -162,7 +162,8 @@ class Settings(BaseSettings):
     # (`stt_whisper.TURN_END_SECONDS`, 0.7 s). Shorter answers sooner and cuts
     # more callers who pause: 0.5 s cut one spoken order in ten (docs/20 §11).
     # L4 of #1104 (Maxi, 18.12.2026): a setting for latency runs, the default
-    # unchanged. The floor stays above the 0.3 s pad the engine hears.
+    # unchanged. The floor stays above the 0.3 s pad the engine hears. Outside dev
+    # and test `voice` refuses less than 0.7 s (`telephony/app.py`, #1322 V2).
     voice_turn_end_seconds: float = Field(default=0.7, ge=0.4, le=1.5)
     # The mouth's voice, by the name of its file among the model files; empty
     # for the engine's own (`telephony/adapters/`). Which one is Maxi's to
