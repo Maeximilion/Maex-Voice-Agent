@@ -1,29 +1,29 @@
 #!/usr/bin/env python3
-"""Eval-Runner: jeder Fall aus `evals/cases/` als Anruf, geprüft am Datenbankzustand (docs/08 §3).
+"""Eval runner: every case from `evals/cases/` as a call, checked against the database state (docs/08 §3).
 
-Für jeden Fall:
-  1. frischer Anruf im Gesprächskern (sim/replay.py, wie das Text-Telefon)
-  2. Kundensätze der Reihe nach einspielen
-  3. Tool-Aufrufe gegen die echte Fachlogik auf einer Wegwerf-Datenbank
-  4. Endzustand aus der Datenbank lesen, nicht aus dem Modelltext (evals/judge.py)
-  5. mit `expected` vergleichen, harte Metriken mitschreiben (evals/recorder.py)
-Danach Report als JSON und Markdown in `evals/reports/` (evals/report.py).
+For every case:
+  1. fresh call in the conversation core (sim/replay.py, like the text phone)
+  2. feed in the customer sentences in order
+  3. tool calls against the real domain logic on a throwaway database
+  4. read the final state from the database, not from the model text (evals/judge.py)
+  5. compare with `expected`, record hard metrics (evals/recorder.py)
+Afterwards a report as JSON and Markdown in `evals/reports/` (evals/report.py).
 
-Aufruf:
+Usage:
 
-    make eval                          # alle Fälle, im API-Container
-    make eval TAGS=abholung,noise      # nur Fälle mit einem dieser Tags
+    make eval                          # all cases, in the API container
+    make eval TAGS=abholung,noise      # only cases with one of these tags
     python -m evals.runner --model scripted --keep-db
 
-Exit-Code: 0 bestanden · 1 durchgefallen (harte Metrik verletzt oder Genauigkeit
-unter dem letzten Lauf) · 2 Fall oder Aufruf kaputt.
+Exit code: 0 passed · 1 failed (hard metric violated or accuracy below the
+last run) · 2 case or invocation broken.
 
-Die Datenbank ist eine eigene, frisch migrierte je Lauf (evals/scratch_db.py),
-mit einem eigenen Mandanten je Fall und der Evalkarte aus `evals/menu/`
-(Testdaten nach docs/14).
-Entwicklungs- und Betriebsdaten berührt der Lauf nie.
+The database is a separate, freshly migrated one per run (evals/scratch_db.py),
+with a tenant of its own per case and the eval menu from `evals/menu/` (test
+data per docs/14).
+The run never touches development or production data.
 
-Abhängigkeiten: nur das Projekt selbst (Datenbank aus DATABASE_URL).
+Dependencies: only the project itself (database from DATABASE_URL).
 """
 
 import argparse
@@ -67,14 +67,14 @@ MENU = HERE / "menu"
 REPORTS = HERE / "reports"
 TENANT = "Evalbetrieb"
 TIMEZONE = "Europe/Berlin"
-# Ein Dienstag im Abendfenster: Abholung und Reservierung offen. Ein Fall kann
-# mit "now" einen eigenen Zeitpunkt setzen (Schliesszeit, Tageswechsel).
+# A Tuesday in the evening window: pickup and reservation open. A case can
+# set a time of its own with "now" (closing time, change of day).
 DEFAULT_NOW = datetime.fromisoformat("2026-09-15T18:00:00+02:00")
 MODELS = ("scripted",)
 
 
 class UsageError(ValueError):
-    """Aufruf nicht ausführbar, etwa ein Modell, das es noch nicht gibt."""
+    """Invocation not executable, for instance a model that does not exist yet."""
 
 
 def load_cases(folder: Path, tags: list[str]) -> list[dict[str, Any]]:
@@ -88,9 +88,9 @@ def load_cases(folder: Path, tags: list[str]) -> list[dict[str, Any]]:
         if not customer_lines(case):
             raise CaseError(f"{path.name}: kein Kundensatz im Transkript")
         cases.append(case)
-    # Ueber alle Faelle, vor dem Tag-Filter: zwei Dateien mit derselben id und
-    # verschiedenen Tags waeren sonst je nach Filter mal der eine, mal der
-    # andere Fall - und die Regressionsregel verglich Aepfel mit Birnen.
+    # Across all cases, before the tag filter: two files with the same id and
+    # different tags would otherwise be one case or the other depending on the
+    # filter - and the regression rule would compare apples with oranges.
     ids = [c["id"] for c in cases]
     duplicates = sorted({i for i in ids if ids.count(i) > 1})
     if duplicates:
@@ -101,14 +101,14 @@ def load_cases(folder: Path, tags: list[str]) -> list[dict[str, Any]]:
 def model_factory(model: str) -> Callable[[datetime], LLMClient]:
     if model == "scripted":
         return lambda now: ScriptedLLM(now=now, timezone=TIMEZONE)
-    # Ein echtes Modell kommt mit T-2.4 (agent/llm.py); bis dahin kein stilles
-    # Zurückfallen auf das Skript, sonst verglich ein Modellvergleich das Skript
-    # mit sich selbst.
+    # A real model comes with T-2.4 (agent/llm.py); until then no silent
+    # fallback to the script, otherwise a model comparison would compare the
+    # script with itself.
     raise UsageError(f"Modell '{model}' gibt es noch nicht (kommt mit T-2.4)")
 
 
 def menu_plan():
-    """Evalkarte einmal lesen und pruefen; je Fall wird sie nur angewendet."""
+    """Read and check the eval menu once; per case it is only applied."""
     plan = parse(read_files(MENU))
     if not plan.ok:
         raise CaseError(f"Evalkarte evals/menu/ ungültig: {plan.errors}")
@@ -116,11 +116,11 @@ def menu_plan():
 
 
 def _prepare(session: Session, now: datetime, plan, name: str = TENANT):
-    """Mandant mit Öffnungszeiten, Kapazität und Evalkarte.
+    """Tenant with opening hours, capacity and eval menu.
 
-    Je Fall ein eigener: sonst füllen frühere Fälle die Kapazität eines Slots,
-    zählen den Abholcode hoch oder lassen Rückrufe offen, und ob ein Fall grün
-    ist, hinge von Reihenfolge und Tag-Filter ab (docs/08 §3 Schritt 1).
+    One of its own per case: otherwise earlier cases fill the capacity of a slot,
+    count up the pickup code or leave callbacks open, and whether a case is green
+    would depend on order and tag filter (docs/08 §3 step 1).
     """
     seed(session, tenant_name=name, timezone=TIMEZONE)
     tenant = resolve_tenant(session, name)
@@ -129,17 +129,17 @@ def _prepare(session: Session, now: datetime, plan, name: str = TENANT):
 
 
 def _end_of_business_day(now: datetime) -> datetime:
-    """Ende des Betriebstags, zu dem `now` gehoert (core/time: Tag ab 05:00)."""
+    """End of the business day `now` belongs to (core/time: day from 05:00)."""
     day = business_day(now, TIMEZONE)
     return business_day_bounds_utc(day, TIMEZONE)[1]
 
 
 def _sell_out(session: Session, tenant_id, numbers: list[str], now: datetime) -> None:
-    """ "Heute aus" wie im Tablet (T-4.8): bis zum Ende des Betriebstags (05:00).
+    """ "Heute aus" as on the tablet (T-4.8): until the end of the business day (05:00).
 
-    Die Evalkarte im Importformat kennt keinen Tagesstand, deshalb setzt ihn der
-    Fall selbst (`"sold_out": ["48"]`). Eine unbekannte Nummer ist ein kaputter
-    Fall, kein stilles Nichts.
+    The eval menu in the import format knows no daily state, so the case sets it
+    itself (`"sold_out": ["48"]`). An unknown number is a broken case, not a
+    silent nothing.
     """
     if not numbers:
         return
@@ -156,10 +156,10 @@ def _sell_out(session: Session, tenant_id, numbers: list[str], now: datetime) ->
 
 
 def _repeat_confirm(session: Session, case, call, tenant, llm, now) -> list[str]:
-    """`"repeat_confirm": true`: den letzten confirm des Modells ein zweites Mal
-    senden, wie eine Plattform, die nach einem Timeout wiederholt. Das Replay
-    endet mit der Bestaetigung, ein zweites Ja des Gasts kaeme nie beim Modell
-    an (Codex PR #145). Gezaehlt wird danach im Abgleich (`duplicate_confirms`).
+    """`"repeat_confirm": true`: send the model's last confirm a second time,
+    like a platform that retries after a timeout. The replay ends with the
+    confirmation, a second yes from the guest would never reach the model (Codex
+    PR #145). The count happens afterwards in the comparison (`duplicate_confirms`).
     """
     if not case.get("repeat_confirm"):
         return []
@@ -196,15 +196,15 @@ def run_case(session: Session, case: dict[str, Any], make_llm, plan) -> CaseResu
         seen = observe(session, call.call_id, llm.recording.confirms)
         diffs = judge(expected, seen) + repeated
         if "alternatives" in expected:
-            # Im try: ein unlesbares Tool-Ergebnis ist ein roter Fall, kein
-            # Abbruch des ganzen Laufs (Review PR #152).
+            # Inside the try: an unreadable tool result is a red case, not an
+            # abort of the whole run (review PR #152).
             offered = offered_alternatives(llm.recording.ok_results, TIMEZONE)
             if offered != expected["alternatives"]:
                 diffs.append(
                     f"alternatives: erwartet {expected['alternatives']!r}, "
                     f"angeboten {offered!r}"
                 )
-    except Exception as exc:  # noqa: BLE001 - ein abgestuerzter Fall ist ein roter Fall, kein Abbruch
+    except Exception as exc:  # noqa: BLE001 - a crashed case is a red case, not an abort
         session.rollback()
         result.error = f"{type(exc).__name__}: {exc}"
         return result
@@ -248,7 +248,7 @@ def run(
     keep_db: bool = False,
     stamp: datetime | None = None,
 ) -> RunReport:
-    """Ein ganzer Lauf. `db_url` setzt eine migrierte Datenbank von aussen (Tests)."""
+    """One whole run. `db_url` sets a migrated database from outside (tests)."""
     tags = sorted(tags or [])
     # Without an explicit folder every case folder gets its own report folder: a
     # run over targets/ must never become the baseline of the CI suite.
@@ -267,7 +267,7 @@ def run(
         if own_db:
             migrate(db_url)
         with Session(engine) as session:
-            # Kaputte Karte bricht den Lauf ab, statt jeden Fall rot zu zeigen.
+            # A broken menu aborts the run instead of showing every case red.
             plan = menu_plan()
             results = [run_case(session, c, make_llm, plan) for c in cases]
     finally:

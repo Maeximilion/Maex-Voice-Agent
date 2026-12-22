@@ -1,4 +1,4 @@
-"""Vertrag des Anruf-Logs (docs/03 §calls, docs/04 §Endpunkte)."""
+"""Contract of the call log (docs/03 §calls, docs/04 §Endpunkte)."""
 
 import uuid
 from typing import Literal

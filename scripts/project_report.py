@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-"""Taegliche Pflege des GitHub-Projects: Abweichungen melden, nichts nebenbei aendern.
+"""Daily maintenance of the GitHub Project: report deviations, change nothing on the
+side.
 
-Zweck : Das Board ist eine Ableitung. Waehrend der Arbeit fasst es niemand an;
-        einmal taeglich prueft dieses Skript, ob es noch zu Issues und
-        docs/07_WORKPACKAGES.md passt, und meldet die Abweichungen.
-Aufruf: python scripts/project_report.py [--fix] [--archive]
-        Ohne Schalter wird nur gelesen und berichtet (Trockenlauf).
-        --fix      setzt Abgeschlossenes auf Done und traegt bei Pull Requests leere
-                   Felder nach (Start, Ziel, Iteration, Quarter) - der taegliche Lauf
-        --archive  archiviert Done-Eintraege nach 14 Tagen, nur von Hand
-        --findings-json DATEI  schreibt die offenen Befunde als JSON, fuer das
-                   Entscheidungs-Issue (scripts/decision_issue.py)
-Umgeb.: PROJECT_TOKEN   Token mit Projects-Recht (Lesen; fuer --fix/--archive Schreiben)
-        PROJECT_OWNER   Kontoname, dem das Project gehoert
-        PROJECT_NUMBER  Nummer des Projects aus seiner URL
-        PROJECT_REPO    owner/name des Repos fuer den Abgleich offener Issues und
-                        Pull Requests; in einer Action faellt es auf GITHUB_REPOSITORY
-                        zurueck. Fehlt beides, entfaellt dieser eine Abgleich - laut.
-Abhaeng.: nur Standardbibliothek.
+Purpose: The board is a derivation. Nobody touches it during the work; once a
+         day this script checks whether it still matches the issues and
+         docs/07_WORKPACKAGES.md, and reports the deviations.
+Usage  : python scripts/project_report.py [--fix] [--archive]
+         Without a switch it only reads and reports (dry run).
+         --fix      sets finished items to Done and fills in empty fields on pull
+                    requests (Start, Ziel, Iteration, Quarter) - the daily run
+         --archive  archives Done entries after 14 days, by hand only
+         --findings-json FILE  writes the open findings as JSON, for the
+                    decision issue (scripts/decision_issue.py)
+Env    : PROJECT_TOKEN   token with Projects permission (read; write for
+--fix/--archive)
+         PROJECT_OWNER   account name the Project belongs to
+         PROJECT_NUMBER  number of the Project from its URL
+         PROJECT_REPO    owner/name of the repo for the comparison of open issues and
+                         pull requests; in an action it falls back to
+                         GITHUB_REPOSITORY. If both are missing, this one comparison
+                         is skipped - loudly.
+Deps   : standard library only.
 """
 
 from __future__ import annotations
@@ -35,8 +38,8 @@ from zoneinfo import ZoneInfo
 
 GRAPHQL_URL = "https://api.github.com/graphql"
 
-# Ab wann ein Eintrag auffaellt. Bewusst grosszuegig: der Bericht soll auf echte
-# Unordnung zeigen, nicht auf jeden Vorgang, der zwei Tage liegen bleibt.
+# From when an entry stands out. Deliberately generous: the report should point at
+# real disorder, not at every item that lies around for two days.
 DONE_ARCHIVE_AFTER_DAYS = 14
 IN_PROGRESS_STALE_AFTER_DAYS = 7
 
@@ -85,9 +88,9 @@ query($owner: String!, $number: Int!, $cursor: String) {
 }
 """
 
-# Ein Platzhalter statt zwei fast gleicher Abfragen: issues und pullRequests haben
-# dieselbe Form. Getrennt blaettern, weil ein gemeinsamer Cursor die fertige Seite
-# der kuerzeren Liste erneut holen und Eintraege doppeln wuerde.
+# One placeholder instead of two almost identical queries: issues and pullRequests
+# have the same shape. Paged separately, because a shared cursor would fetch the
+# finished page of the shorter list again and duplicate entries.
 REPO_OPEN_QUERY = """
 query($owner: String!, $name: String!, $cursor: String) {
   repository(owner: $owner, name: $name) {
@@ -167,24 +170,24 @@ mutation($projectId: ID!, $itemId: ID!) {
 """
 
 
-# GitHub schreibt die Optionen so, wie sie angelegt wurden: "In progress" aus der
-# Vorlage, "In Progress" von Hand. Ein Vergleich auf den exakten Text laesst den
-# Bericht still danebenliegen, darum wird normalisiert statt gleichgesetzt.
+# GitHub writes the options the way they were created: "In progress" from the
+# template, "In Progress" by hand. A comparison on the exact text makes the
+# report silently miss, so it normalizes instead of testing for equality.
 IN_PROGRESS_NAMES = frozenset({"in progress", "in arbeit"})
 DONE_NAMES = frozenset({"done", "fertig", "erledigt"})
 
-# Das Label des Entscheidungs-Issues (scripts/decision_issue.py). Das Issue landet
-# ueber die automatische Aufnahme selbst auf dem Board; wieder geoeffnet steht es auf
-# In progress ohne Iteration. Pruefte man es mit, meldete es sich selbst und koennte
-# sich nie schliessen. Darum ist es von jeder Pruefung ausgenommen.
+# The label of the decision issue (scripts/decision_issue.py). The issue lands
+# on the board itself via auto-add; reopened it sits on In progress without an
+# iteration. If it were checked too, it would report itself and could never
+# close. That is why it is exempt from every check.
 MAINTENANCE_LABEL = "projektpflege"
 
-# Gespeichert wird in UTC, angezeigt in Berlin. Ein Datum auf dem Board ist Anzeige:
-# ein Pull Request von 23:30 UTC gehoert in Berlin schon zum naechsten Tag.
+# Stored in UTC, displayed in Berlin. A date on the board is display:
+# a pull request from 23:30 UTC already belongs to the next day in Berlin.
 BERLIN = ZoneInfo("Europe/Berlin")
 
-# Welche Board-Felder bei Pull Requests aus Fakten folgen. Bei Issues keines davon:
-# dort ist die Iteration eine Planungsentscheidung, keine Tatsache.
+# Which board fields follow from facts for pull requests. For issues none of them:
+# there the iteration is a planning decision, not a fact.
 DATE_FIELDS = ("Start date", "Target date")
 ITERATION_FIELDS = ("Iteration", "Quarter")
 
@@ -194,12 +197,12 @@ def _normalized(name: str | None) -> str:
 
 
 class ProjectError(RuntimeError):
-    """Das Project liess sich nicht lesen oder aendern."""
+    """The Project could not be read or changed."""
 
 
 @dataclass
 class Item:
-    """Ein Eintrag auf dem Board, auf die Felder reduziert, die der Bericht braucht."""
+    """An entry on the board, reduced to the fields the report needs."""
 
     node_id: str
     title: str
@@ -209,12 +212,12 @@ class Item:
     url: str | None = None
     fields: dict[str, str] = field(default_factory=dict)
     is_archived: bool = False
-    # "Issue", "PullRequest" oder "DraftIssue". Noetig, weil CLOSED bei einem Issue
-    # erledigt heisst, bei einem Pull Request aber abgelehnt.
+    # "Issue", "PullRequest" or "DraftIssue". Needed because CLOSED means done for
+    # an issue but rejected for a pull request.
     kind: str | None = None
     labels: frozenset[str] = frozenset()
     created_at: datetime | None = None
-    # Bei Pull Requests der Merge, sonst das Schliessen. None, solange offen.
+    # For pull requests the merge, otherwise the closing. None as long as it is open.
     closed_at: datetime | None = None
 
     @property
@@ -235,15 +238,15 @@ class Item:
 
     @property
     def is_closed(self) -> bool:
-        """Auf GitHub zu, gleich auf welchem Weg. Reicht fuers Archiv: auch ein
-        abgelehnter Pull Request ist vorbei."""
+        """Closed on GitHub, no matter how. Enough for the archive: a rejected pull
+        request is over too."""
         return self.state in ("CLOSED", "MERGED")
 
     @property
     def is_finished(self) -> bool:
-        """Erledigt im Sinne der Konvention: ein Issue geschlossen, ein Pull Request
-        gemerged. Nur das darf auf Done. Ein Pull Request ohne Merge hat ebenfalls
-        den Zustand CLOSED und waere sonst als erledigt durchgerutscht."""
+        """Done in the sense of the convention: an issue closed, a pull request
+        merged. Only that may go to Done. A pull request without a merge also has the
+        state CLOSED and would otherwise have slipped through as done."""
         if self.kind == "PullRequest":
             return self.state == "MERGED"
         return self.is_closed
@@ -259,7 +262,7 @@ class Item:
 
 
 def graphql(query: str, variables: dict, token: str) -> dict:
-    """Eine GraphQL-Anfrage stellen. Fehler kommen als ProjectError mit Klartext zurueck."""
+    """Send a GraphQL request. Errors come back as ProjectError in plain text."""
     payload = json.dumps({"query": query, "variables": variables}).encode()
     request = urllib.request.Request(
         GRAPHQL_URL,
@@ -290,18 +293,18 @@ def _timestamp(raw: str | None) -> datetime | None:
 
 
 def parse_item(node: dict) -> Item | None:
-    """Einen GraphQL-Knoten in ein Item uebersetzen.
+    """Translate a GraphQL node into an Item.
 
-    Archivierte Eintraege werden markiert, nicht verworfen: der Abgleich mit dem Repo
-    braucht ihre URL. Sonst gilt ein wieder geoeffnetes Issue als fehlend, und
-    /project wuerde es neu hinzufuegen, statt den archivierten Eintrag zurueckzuholen.
+    Archived entries are marked, not discarded: the comparison with the repo
+    needs their URL. Otherwise a reopened issue counts as missing, and /project
+    would add it anew instead of bringing back the archived entry.
     """
     fields: dict[str, str] = {}
     for value in node.get("fieldValues", {}).get("nodes", []):
         field_name = (value.get("field") or {}).get("name")
         if not field_name:
             continue
-        # Single-Select liefert "name", Iterationen "title", Datumsfelder "date".
+        # Single select returns "name", iterations "title", date fields "date".
         fields[field_name] = (
             value.get("name") or value.get("title") or value.get("date") or ""
         )
@@ -325,16 +328,16 @@ def parse_item(node: dict) -> Item | None:
     )
 
 
-# Laut Schema (Union ProjectV2ItemContent) gibt es genau diese drei Inhalte.
+# Per the schema (union ProjectV2ItemContent) there are exactly these three contents.
 READABLE_CONTENT = frozenset({"Issue", "PullRequest", "DraftIssue"})
 
 
 def _is_unreadable(node: dict) -> bool:
-    """Ob der Token den Inhalt eines Board-Eintrags sehen darf.
+    """Whether the token may see the content of a board entry.
 
-    Das offizielle Signal ist ProjectV2Item.type = REDACTED. Dazu kommt content = null,
-    und defensiv jeder Inhaltstyp ausserhalb des Schemas - lieber einmal zu laut als
-    einen Eintrag still uebergehen.
+    The official signal is ProjectV2Item.type = REDACTED. On top of that comes
+    content = null, and defensively any content type outside the schema - better
+    once too loud than silently skipping an entry.
     """
     if node.get("type") == "REDACTED":
         return True
@@ -364,8 +367,8 @@ def fetch_items(owner: str, number: int, token: str) -> tuple[str, str, list[Ite
         project_title = project["title"]
 
         page = project["items"]
-        # Unlesbare Eintraege haben weder Nummer noch Zustand, --fix faende nichts und
-        # liefe still gruen durch.
+        # Unreadable entries have neither number nor state, --fix would find nothing
+        # and run through silently green.
         unreadable += sum(1 for node in page["nodes"] if _is_unreadable(node))
         items.extend(item for node in page["nodes"] if (item := parse_item(node)))
 
@@ -383,7 +386,7 @@ def fetch_items(owner: str, number: int, token: str) -> tuple[str, str, list[Ite
 
 
 def fetch_open_in_repo(repo: str, token: str) -> list[Item]:
-    """Alle offenen Issues und Pull Requests des Repos, als Items ohne Board-Felder."""
+    """All open issues and pull requests of the repo, as Items without board fields."""
     owner, _, name = repo.partition("/")
     if not owner or not name:
         raise ProjectError(f"PROJECT_REPO muss owner/name sein, nicht {repo!r}")
@@ -425,9 +428,9 @@ def fetch_open_in_repo(repo: str, token: str) -> list[Item]:
 
 
 def find_missing(items: list[Item], open_in_repo: list[Item]) -> list[Item]:
-    """Offen im Repo, aber nicht auf dem Board. Verglichen wird die URL: Issue- und
-    PR-Nummern teilen sich einen Zaehler, aber das Board kann Eintraege aus anderen
-    Repos tragen, und dort waere #12 etwas anderes."""
+    """Open in the repo but not on the board. The URL is compared: issue and PR
+    numbers share one counter, but the board can carry entries from other repos,
+    and there #12 would be something else."""
     on_board = {item.url for item in items if item.url}
     return [ref for ref in open_in_repo if ref.url not in on_board]
 
@@ -435,16 +438,16 @@ def find_missing(items: list[Item], open_in_repo: list[Item]) -> list[Item]:
 def find_issues(
     items: list[Item], now: datetime, open_in_repo: list[Item] | None = None
 ) -> dict[str, list[Item]]:
-    """Die Pruefungen. Jede liefert eine Liste von Eintraegen, die auffallen.
+    """The checks. Each returns a list of entries that stand out.
 
-    open_in_repo=None heisst: der Abgleich mit dem Repo lief nicht. Dann fehlt der
-    Befund ganz, statt faelschlich "nichts fehlt" zu behaupten.
+    open_in_repo=None means: the comparison with the repo did not run. Then the
+    finding is missing entirely instead of wrongly claiming "nothing is missing".
     """
-    # Nach URL, nicht nach Nummer: das Board kann Eintraege aus mehreren Repos tragen,
-    # und #5 aus zwei Repos sind zwei Vorgaenge. Entwuerfe haben keine URL und keinen
-    # Zwilling, sie bleiben aussen vor.
-    # Archiviert heisst weggelegt: fuer Drift, Dopplung und Archiv zaehlt nur das
-    # sichtbare Board. Beim Abgleich mit dem Repo zaehlen archivierte dagegen mit.
+    # By URL, not by number: the board can carry entries from several repos, and
+    # #5 from two repos are two items. Drafts have no URL and no twin, they stay
+    # out of it.
+    # Archived means put away: for drift, duplicates and archive only the visible
+    # board counts. For the comparison with the repo, however, archived ones count.
     board = [item for item in items if not item.is_archived and not item.is_maintenance]
     archived = [item for item in items if item.is_archived and not item.is_maintenance]
 
@@ -454,8 +457,8 @@ def find_issues(
     findings = {
         "Doppelt auf dem Board": duplicates,
         "Ohne Status": [item for item in board if not item.status],
-        # Nur was wirklich in Arbeit ist, braucht eine Iteration. Die Prueflinie auf
-        # jeden offenen Eintrag zu legen hiesse, den ganzen Backlog taeglich zu melden.
+        # Only what is really in progress needs an iteration. Putting the check on
+        # every open entry would mean reporting the whole backlog daily.
         "In Arbeit, aber ohne Iteration": [
             item
             for item in board
@@ -470,8 +473,8 @@ def find_issues(
         f"Fertig, aelter als {DONE_ARCHIVE_AFTER_DAYS} Tage (Archiv-Kandidat)": [
             item
             for item in board
-            # is_finished zusaetzlich: ein wieder geoeffneter Eintrag, der auf Done
-            # haengen blieb, ist aktive Arbeit und darf nie aus der Sicht verschwinden.
+            # is_finished in addition: a reopened entry that got stuck on Done
+            # is active work and must never vanish from view.
             if item.is_done
             and item.is_closed
             and item.age_days(now) >= DONE_ARCHIVE_AFTER_DAYS
@@ -482,10 +485,10 @@ def find_issues(
         "Offen, steht aber auf Done": [
             item for item in board if item.state == "OPEN" and item.is_done
         ],
-        # Wieder geoeffnet, aber archiviert: gehoert zurueckgeholt, nicht neu angelegt.
-        # Weder erledigt noch Drift: ob ein abgelehnter Pull Request auf Done oder ins
-        # Archiv gehoert, entscheidet ein Mensch. Steht er schon auf Done, ist das
-        # entschieden, und er meldet sich nicht jeden Tag neu.
+        # Reopened but archived: to be brought back, not created anew.
+        # Neither done nor drift: whether a rejected pull request belongs on Done or in
+        # the archive is decided by a human. If it is already on Done, that is decided,
+        # and it does not report itself anew every day.
         "Pull Request ohne Merge geschlossen": [
             item
             for item in board
@@ -493,9 +496,9 @@ def find_issues(
             and item.state == "CLOSED"
             and not item.is_done
         ],
-        # Nur ohne aktiven Zwilling: eine archivierte Dopplung teilt Zustand und URL mit
-        # dem Eintrag, der stehen blieb. Sie zurueckzuholen hiesse, die eben beseitigte
-        # Dopplung wiederherzustellen.
+        # Only without an active twin: an archived duplicate shares state and URL with
+        # the entry that stayed. Bringing it back would mean restoring the duplicate
+        # that was just removed.
         "Archiviert, aber wieder offen": [
             item for item in archived if item.state == "OPEN" and item.url not in seen
         ],
@@ -508,11 +511,11 @@ def find_issues(
 
 
 def findings_to_json(findings: dict[str, list[Item]]) -> dict[str, list[dict]]:
-    """Befunde als schlichtes JSON: Ueberschrift -> Eintraege mit Label und URL.
-    Leere Befunde fallen weg, damit 'nichts offen' eindeutig ein leeres Objekt ist."""
+    """Findings as plain JSON: heading -> entries with label and URL. Empty
+    findings drop out, so 'nothing open' is unambiguously an empty object."""
     return {
-        # id: die Board-ID, damit zwei Kopien desselben Issues unterscheidbar bleiben.
-        # Leer bei Eintraegen, die auf dem Board fehlen - die haben noch keine.
+        # id: the board ID, so two copies of the same issue stay distinguishable.
+        # Empty for entries that are missing on the board - they do not have one yet.
         heading: [
             {"id": item.node_id or None, "label": item.label, "url": item.url}
             for item in found
@@ -528,7 +531,7 @@ def render_report(
     findings: dict[str, list[Item]],
     now: datetime,
 ) -> str:
-    """Den Bericht als Markdown bauen - eine Zusammenfassung, kein Eintrag-fuer-Eintrag-Geplapper."""
+    """Build the report as Markdown - a summary, not entry-by-entry chatter."""
     lines = [
         f"# Projektpflege - {project_title}",
         "",
@@ -555,8 +558,8 @@ def render_report(
 
 
 def items_to_mark_done(items: list[Item]) -> list[Item]:
-    """Was GitHub abgeschlossen hat, das Board aber nicht. Genau die Luecke, die die
-    eingebauten Workflows rueckwirkend nicht schliessen."""
+    """What GitHub has completed but the board has not. Exactly the gap the
+    built-in workflows do not close retroactively."""
     return [
         item
         for item in items
@@ -565,7 +568,7 @@ def items_to_mark_done(items: list[Item]) -> list[Item]:
 
 
 def pick_done_option(options: list[dict]) -> str:
-    """Die Done-Option des Status-Felds finden, gleich welche Schreibweise sie hat."""
+    """Find the Done option of the status field, whatever its spelling."""
     for option in options:
         if _normalized(option.get("name")) in DONE_NAMES:
             return option["id"]
@@ -576,7 +579,7 @@ def pick_done_option(options: list[dict]) -> str:
 def mark_done(
     owner: str, number: int, project_id: str, items: list[Item], token: str
 ) -> list[str]:
-    """Abgeschlossene Eintraege auf Done setzen. Idempotent: ein zweiter Lauf findet nichts."""
+    """Set completed entries to Done. Idempotent: a second run finds nothing."""
     if not items:
         return []
     data = graphql(STATUS_FIELD_QUERY, {"owner": owner, "number": number}, token)
@@ -597,19 +600,19 @@ def mark_done(
             },
             token,
         )
-        # Lokal nachziehen, damit der Bericht den Stand nach der Korrektur zeigt.
+        # Update locally, so the report shows the state after the correction.
         item.fields["Status"] = "Done"
-        # GitHub setzt updatedAt bei jeder Feldaenderung neu. Ohne das hier galte ein
-        # eben korrigierter Eintrag im selben Lauf als 14 Tage alt und wuerde mit
-        # --archive sofort wieder verschwinden, statt erst sichtbar Done zu sein.
+        # GitHub resets updatedAt on every field change. Without this, an entry
+        # just corrected would count as 14 days old in the same run and would vanish
+        # again at once with --archive, instead of being visibly Done first.
         item.updated_at = datetime.now(UTC)
         fixed.append(item.label)
     return fixed
 
 
 def pick_iteration(iterations: list[dict], day: date) -> str | None:
-    """Die Iteration, in deren Zeitraum der Tag liegt. Keine, wenn er davor oder
-    dazwischen liegt - dann wird nichts erfunden."""
+    """The iteration whose period contains the day. None if it lies before or
+    in between - then nothing is invented."""
     for iteration in iterations:
         start = date.fromisoformat(iteration["startDate"])
         if start <= day < start + timedelta(days=iteration["duration"]):
@@ -618,10 +621,10 @@ def pick_iteration(iterations: list[dict], day: date) -> str | None:
 
 
 def derive_pr_fields(item: Item) -> dict[str, str]:
-    """Welche leeren Board-Felder eines Pull Requests aus Fakten folgen, als Berliner
-    Tag (ISO). Bei Iteration und Quarter ist es der Tag, nach dem sie gewaehlt werden.
+    """Which empty board fields of a pull request follow from facts, as a Berlin
+    day (ISO). For Iteration and Quarter it is the day by which they are chosen.
 
-    Nur Pull Requests, nur leere Felder: was von Hand gesetzt ist, bleibt stehen.
+    Only pull requests, only empty fields: what was set by hand stays.
     """
     if item.kind != "PullRequest" or item.created_at is None:
         return {}
@@ -635,8 +638,8 @@ def derive_pr_fields(item: Item) -> dict[str, str]:
 def fill_pr_fields(
     owner: str, number: int, project_id: str, items: list[Item], token: str
 ) -> list[str]:
-    """Leere Board-Felder von Pull Requests nachtragen. Idempotent: gefuellte Felder
-    werden nie ueberschrieben, ein zweiter Lauf findet nichts mehr."""
+    """Fill in empty board fields of pull requests. Idempotent: filled fields
+    are never overwritten, a second run finds nothing more."""
     todo = [
         (item, derived)
         for item in items
@@ -655,7 +658,7 @@ def fill_pr_fields(
         for name, day in derived.items():
             field_def = fields.get(name)
             if field_def is None:
-                continue  # Das Board hat dieses Feld nicht - nichts zu tun.
+                continue  # The board does not have this field - nothing to do.
             variables = {
                 "projectId": project_id,
                 "itemId": item.node_id,
@@ -679,9 +682,9 @@ def fill_pr_fields(
             item.fields[name] = day
             done.append(name)
         if done:
-            # Wie in mark_done: GitHub setzt updatedAt bei jeder Feldaenderung neu. Sonst
-            # galte ein eben ergaenzter PR im selben Lauf als alt und --archive nahme
-            # ihn sofort mit.
+            # As in mark_done: GitHub resets updatedAt on every field change. Otherwise
+            # a PR just completed would count as old in the same run and --archive
+            # would take it along at once.
             item.updated_at = datetime.now(UTC)
             filled.append(f"{item.label}: {', '.join(done)}")
     return filled
@@ -690,7 +693,7 @@ def fill_pr_fields(
 def archive_stale_done(
     project_id: str, candidates: list[Item], token: str
 ) -> list[str]:
-    """Fertige Eintraege archivieren. Laeuft nur mit --archive."""
+    """Archive finished entries. Runs only with --archive."""
     archived = []
     for item in candidates:
         graphql(
@@ -701,7 +704,8 @@ def archive_stale_done(
 
 
 def main() -> int:
-    # Ohne das schreibt Windows den Bericht in cp1252 und zerlegt jedes Sonderzeichen.
+    # Without this Windows writes the report in cp1252 and mangles every special
+    # character.
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -750,7 +754,7 @@ def main() -> int:
     try:
         project_id, project_title, items = fetch_items(owner, number, token)
 
-        # Erst korrigieren, dann pruefen: der Bericht zeigt, was danach noch offen ist.
+        # Correct first, then check: the report shows what is still open afterwards.
         fixed = (
             mark_done(owner, number, project_id, items_to_mark_done(items), token)
             if args.fix
@@ -765,8 +769,8 @@ def main() -> int:
         findings = find_issues(items, now, open_in_repo)
         archive_key = next(key for key in findings if "Archiv-Kandidat" in key)
         candidates = findings.pop(archive_key)
-        # Erledigtes bleibt sichtbar, bis es jemand bewusst archiviert. Ohne --archive
-        # wuerde die Liste taeglich mit jedem fertigen Eintrag laenger - reines Rauschen.
+        # Finished items stay visible until someone archives them deliberately. Without
+        # --archive the list would grow daily with every finished entry - pure noise.
         if args.archive:
             findings[archive_key] = candidates
 
@@ -788,8 +792,9 @@ def main() -> int:
         return 1
 
     if args.findings_json:
-        # Ohne Archiv-Kandidaten: die sind mit --archive erledigt und ohne es bewusst
-        # kein Befund (siehe oben). Eine leere Liste heisst: das Issue darf zu.
+        # Without archive candidates: with --archive they are dealt with and without
+        # it deliberately no finding (see above). An empty list means: the issue may
+        # close.
         open_findings = {k: v for k, v in findings.items() if k != archive_key}
         with open(args.findings_json, "w", encoding="utf-8") as handle:
             json.dump(

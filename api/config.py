@@ -1,4 +1,4 @@
-"""Einstellungen aus der Umgebung. Keine Werte hier hartkodieren."""
+"""Settings from the environment. Do not hard-code values here."""
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -17,23 +17,23 @@ class Settings(BaseSettings):
     team_phone: str = "+49000000000"
     max_call_seconds: int = 420
 
-    # Kalter Pfad: n8n und Dispatcher (docs/03 §outbox, docs/11 §events)
+    # Cold path: n8n and dispatcher (docs/03 §outbox, docs/11 §events)
     n8n_webhook_url: str = "http://n8n:5678/webhook/maex"
     n8n_basic_auth_user: str = ""
     n8n_basic_auth_password: str = ""
     n8n_timeout_seconds: float = 10.0
     dispatcher_interval_seconds: float = 5.0
     dispatcher_batch: int = 20
-    # Druckbruecke im Lokal (T-4.6): leer heisst, /v1/kitchen/* ist zu.
+    # Print bridge in the restaurant (T-4.6): empty means /v1/kitchen/* is closed.
     kitchen_bridge_token: str = ""
-    # Betrieb, fuer den das Token gilt; ohne ihn ist /v1/kitchen/* zu. Jeder
-    # andere tenant_id wird abgelehnt: ein Token oeffnet nie die Bons aller.
+    # Tenant the token is valid for; without it /v1/kitchen/* is closed. Any
+    # other tenant_id is rejected: one token never opens everybody's tickets.
     kitchen_bridge_tenant_id: str = ""
 
     menu_fuzzy_threshold_high: float = 0.72
     menu_fuzzy_threshold_low: float = 0.45
 
-    # Anrufprotokoll (docs/17): Loeschfrist der CSV in Tagen, D10
+    # Call log (docs/17): retention period of the CSV in days, D10
     call_log_retention_days: int | None = None
 
 

@@ -1,11 +1,12 @@
-"""Gespräch im Terminal: du tippst den Kunden, der Agent antwortet (docs/11 §sim).
+"""Conversation in the terminal: you type the customer, the agent answers (docs/11
+§sim).
 
     python -m sim.cli
     python -m sim.cli --noise 0.2 --seed 7
     python -m sim.cli --now 2026-09-15T18:00+02:00
 
-Schreibt in dieselbe Datenbank wie die API: eine bestätigte Reservierung steht
-danach wirklich in `reservations` und taucht später in der GUI auf.
+Writes to the same database as the API: a confirmed reservation is really in
+`reservations` afterwards and shows up in the GUI later.
 """
 
 import argparse
@@ -63,7 +64,7 @@ def _converse(call: SimCall, *, noise: float, rng: random.Random) -> None:
         try:
             line = input(PROMPT).strip()
         except (EOFError, KeyboardInterrupt):
-            # Auflegen mitten im Satz ist der Normalfall am Telefon, kein Fehler.
+            # Hanging up mid-sentence is the normal case on the phone, not an error.
             print()
             return
         if not line:

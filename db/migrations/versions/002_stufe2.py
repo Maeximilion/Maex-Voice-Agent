@@ -1,16 +1,16 @@
-"""Stufe 2: pg_trgm, menu_items, item_options, item_allergens, item_aliases, orders, order_items.
+"""Stage 2: pg_trgm, menu_items, item_options, item_allergens, item_aliases, orders, order_items.
 
-Quelle: docs/03_DATA_MODEL.md §Stufe 2 und §Migrationsreihenfolge. Von Hand
-geschrieben, nach den Modellen in api/models/menu.py und orders.py; der Test
-test_migration_002 vergleicht beide.
+Source: docs/03_DATA_MODEL.md §Stufe 2 and §Migrationsreihenfolge. Written by
+hand, following the models in api/models/menu.py and orders.py; the test
+test_migration_002 compares the two.
 
-Abweichend von docs/03: `orders.pickup_code` (docs/04 confirm liefert ihn,
-docs/06 zeigt ihn gross). `orders.address_id` und der Fremdschlüssel auf
-`customer_id` kommen mit 004 (003 ist `item_options.price_reason`, T-4.10).
+Deviating from docs/03: `orders.pickup_code` (docs/04 confirm returns it,
+docs/06 shows it large). `orders.address_id` and the foreign key on
+`customer_id` come with 004 (003 is `item_options.price_reason`, T-4.10).
 
 Revision: 002
-Vorgänger: 001
-Erstellt: 2026-09-18
+Revises: 001
+Created: 2026-09-18
 """
 
 from collections.abc import Sequence
@@ -118,7 +118,7 @@ def upgrade() -> None:
         sa.Column("confirmed_by", sa.Text(), nullable=False),
         sa.Column("confirmed_at", sa.DateTime(timezone=True), nullable=False),
         *_timestamps(),
-        # LMIV-Kennbuchstaben, siehe api/models/menu.py ALLERGEN_CODES.
+        # LMIV code letters, see api/models/menu.py ALLERGEN_CODES.
         sa.CheckConstraint(
             "allergen_code IN ('A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'L', 'M', 'N', 'O', 'P', 'R')",
             name="ck_item_allergens_code",
@@ -230,7 +230,7 @@ def upgrade() -> None:
         *_timestamps(),
         sa.CheckConstraint("quantity > 0", name="ck_order_items_quantity"),
         sa.CheckConstraint("unit_price_cents >= 0", name="ck_order_items_unit_price"),
-        # Bestellung und Gericht im selben Mandanten (Befund Codex PR #114).
+        # Order and dish in the same tenant (finding Codex PR #114).
         sa.ForeignKeyConstraint(
             ["order_id", "tenant_id"],
             ["orders.id", "orders.tenant_id"],
@@ -270,5 +270,5 @@ def downgrade() -> None:
     op.drop_index("ix_menu_items_name_trgm", table_name="menu_items")
     op.drop_index(op.f("ix_menu_items_tenant_id"), table_name="menu_items")
     op.drop_table("menu_items")
-    # pg_trgm bleibt bewusst: eine Extension ist datenbankweit, und ein Downgrade
-    # soll nichts entfernen, was ausserhalb dieser Migration genutzt werden kann.
+    # pg_trgm stays on purpose: an extension is database-wide, and a downgrade
+    # should not remove anything that may be used outside this migration.

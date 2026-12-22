@@ -1,4 +1,4 @@
-"""JSON-Logging. Jede Zeile trägt call_id und request_id, sofern im Kontext gesetzt."""
+"""JSON logging. Every line carries call_id and request_id, if set in the context."""
 
 import json
 import logging
@@ -18,7 +18,7 @@ REQUEST_ID_HEADER = "X-Request-ID"
 
 
 def bind_call_id(call_id: str | None) -> None:
-    """Von Tools aufgerufen, sobald die call_id aus dem Request bekannt ist."""
+    """Called by tools as soon as the call_id is known from the request."""
     call_id_var.set(call_id)
 
 
@@ -48,11 +48,11 @@ def configure_logging(level: str = "INFO") -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level.upper())
-    # Uvicorn bringt eigene Handler mit; die würden sonst zweimal und unformatiert loggen.
+    # Uvicorn brings its own handlers; they would otherwise log twice and unformatted.
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         logger = logging.getLogger(name)
         logger.handlers[:] = []
-        # Die Middleware loggt jede Anfrage mit Dauer und request_id; das Access-Log wäre ein Duplikat ohne Kontext.
+        # The middleware logs every request with duration and request_id; the access log would be a duplicate without context.
         logger.propagate = name != "uvicorn.access"
 
 
@@ -67,7 +67,7 @@ def log(logger: logging.Logger, level: int, msg: str, **fields: object) -> None:
 async def request_context_middleware(
     request: Request, call_next: Callable[[Request], Awaitable[Response]]
 ) -> Response:
-    """Setzt request_id je Request, misst die Dauer und schreibt eine Zeile ins Log."""
+    """Sets request_id per request, measures the duration and writes one log line."""
     request_id = request.headers.get(REQUEST_ID_HEADER) or uuid.uuid4().hex
     token_request = request_id_var.set(request_id)
     token_call = call_id_var.set(None)

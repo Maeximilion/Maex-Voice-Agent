@@ -1,8 +1,8 @@
-"""System-Prompt aus `prompts/system_vN.md` plus Menü-Index bauen (docs/05 §1, §5).
+"""Build the system prompt from `prompts/system_vN.md` plus menu index (docs/05 §1, §5).
 
-Version 2 kennt die Menü-Tools und die Abholung. Der Menü-Index (Nummer und Name,
-nie die ganze Karte, CLAUDE.md §2 Regel 6) wird angehängt, sobald ein Aufrufer ihn
-mitgibt.
+Version 2 knows the menu tools and the pickup. The menu index (number and
+name, never the whole menu, CLAUDE.md §2 rule 6) is appended as soon as a
+caller passes it in.
 """
 
 from pathlib import Path

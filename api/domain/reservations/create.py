@@ -1,4 +1,4 @@
-"""create_reservation: Entwurf anlegen, Satz zum Vorlesen zurückgeben. Erst confirm macht ihn gültig."""
+"""create_reservation: create a draft, return the sentence to read out. Only confirm makes it valid."""
 
 import uuid
 from datetime import date, datetime, timedelta
@@ -30,7 +30,7 @@ def create_reservation(
         raise NotFound("Mandant unbekannt")
     zone = ZoneInfo(tenant.timezone)
 
-    # Gleicher Schlüssel → gleiche Antwort, kein zweiter Vorgang (docs/04 §1).
+    # Same key → same answer, no second record (docs/04 §1).
     existing = _by_key(session, req.idempotency_key)
     if existing is not None:
         return _replay(existing, req.tenant_id, req.call_id, zone)
@@ -62,15 +62,15 @@ def create_reservation(
         reserved_for=req.reserved_for,
         note=note,
         idempotency_key=req.idempotency_key,
-        # Fester Bezugspunkt für den readback, damit ein Replay über Mitternacht
-        # nicht plötzlich "heute" statt "morgen" sagt.
+        # Fixed reference point for the readback, so a replay across midnight
+        # does not suddenly say "heute" instead of "morgen".
         created_at=now,
     )
     session.add(reservation)
     try:
         session.flush()
     except IntegrityError:
-        # Zwei gleichzeitige Aufrufe mit demselben Schlüssel: der zweite liest den ersten.
+        # Two simultaneous calls with the same key: the second reads the first.
         session.rollback()
         existing = _by_key(session, req.idempotency_key)
         if existing is None:
@@ -96,14 +96,14 @@ def create_reservation(
 
 
 def _lock_capacity_days(session: Session, tenant_id: uuid.UUID, day: date) -> None:
-    """Prüfen und Anlegen laufen je Betrieb und Tag nacheinander, sonst überbuchen
-    zwei gleichzeitige Anrufe dasselbe Fenster: beide lesen die Kapazität, bevor
-    einer schreibt. Die Sperre hält bis zum Ende der Transaktion.
+    """Check and create run one after the other per tenant and day, otherwise two
+    simultaneous calls overbook the same window: both read the capacity before
+    either writes. The lock holds until the end of the transaction.
 
-    Gesperrt wird, was check_slot liest: die Fenster von Vortag und Tag. Montag
-    23:30 und Dienstag 00:30 fallen ins selbe Fenster über Mitternacht und teilen
-    sich so die Sperre "Montag" (Review PR #152). Immer aufsteigend, damit zwei
-    Anrufe nicht übers Kreuz aufeinander warten."""
+    What is locked is what check_slot reads: the windows of the previous day and
+    the day. Monday 23:30 and Tuesday 00:30 fall into the same window across
+    midnight and thus share the lock "Monday" (review PR #152). Always ascending,
+    so two calls do not wait for each other crosswise."""
     for locked in (day - timedelta(days=1), day):
         session.execute(
             text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
@@ -118,7 +118,7 @@ def _by_key(session: Session, key: str) -> Reservation | None:
 def _replay(
     existing: Reservation, tenant_id: uuid.UUID, call_id: uuid.UUID, zone: ZoneInfo
 ) -> ReservationDraft:
-    # Wie bei Bestellungen: nie die Reservierung eines anderen Anrufs (Codex PR
+    # As with orders: never the reservation of another call (Codex PR
     # #127, P1).
     if existing.tenant_id != tenant_id or existing.call_id != call_id:
         raise Conflict("Idempotenz-Schlüssel gehört zu einem anderen Vorgang")
@@ -139,10 +139,10 @@ def _draft(r: Reservation, zone: ZoneInfo) -> ReservationDraft:
 
 
 def readback(r: Reservation, zone: ZoneInfo) -> str:
-    """Deterministisch aus dem Entwurf, der Agent liest ihn wörtlich vor.
+    """Deterministic from the draft, the agent reads it out verbatim.
 
-    Bezug ist der Anlagezeitpunkt, nicht die aktuelle Uhrzeit: derselbe Schlüssel
-    liefert dieselbe Antwort, auch wenn der Tag inzwischen gewechselt hat.
+    The reference is the creation time, not the current time: the same key
+    yields the same answer, even if the day has changed in the meantime.
     """
     local = r.reserved_for.astimezone(zone)
     when = spoken_date(local, today=r.created_at.astimezone(zone).date())

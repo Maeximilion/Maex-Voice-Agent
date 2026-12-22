@@ -1,13 +1,13 @@
-"""Speisekarte (docs/03 Stufe 2, Importformat docs/14).
+"""Menu (docs/03 stage 2, import format docs/14).
 
-Preise, Optionen und Allergene kommen nur von hier (CLAUDE.md §2 Regel 1). Die
-Kartennummer ist der fachliche Schlüssel je Mandant: sie ist der robusteste Weg
-durch eine schlechte Leitung.
+Prices, options and allergens come only from here (CLAUDE.md §2 rule 1). The
+card number is the business key per tenant: it is the most robust way through
+a bad line.
 
-Die Kindtabellen (Optionen, Allergene, Aliase) tragen kein eigenes tenant_id:
-sie hängen an genau einem Gericht und erreichen den Mandanten über dessen
-Zeile, wie es docs/03 je Tabelle festlegt. Anders order_items (orders.py): die
-Position hat zwei Eltern und muss beide im selben Mandanten halten.
+The child tables (options, allergens, aliases) carry no tenant_id of their
+own: they hang on exactly one dish and reach the tenant through its row, as
+docs/03 specifies per table. order_items (orders.py) is different: the item
+has two parents and must keep both in the same tenant.
 """
 
 import uuid
@@ -30,11 +30,11 @@ from api.models.base import Base, TenantScoped, Timestamps, UUIDPrimaryKey
 from api.models.tenants import _in
 
 ALIAS_SOURCES = ("manual", "call", "import")
-# Die 14 Hauptallergene der LMIV (Anhang II) mit den in Deutschland üblichen
-# Kennbuchstaben. Kein I, J, K, Q: die Lücken sind Absicht, nicht Versehen.
-# A Gluten, B Krebstiere, C Eier, D Fisch, E Erdnüsse, F Soja, G Milch,
-# H Schalenfrüchte, L Sellerie, M Senf, N Sesam, O Sulfite, P Lupinen,
-# R Weichtiere.
+# The 14 major allergens of the LMIV (Annex II) with the code letters common
+# in Germany. No I, J, K, Q: the gaps are intentional, not an oversight.
+# A gluten, B crustaceans, C eggs, D fish, E peanuts, F soy, G milk,
+# H tree nuts, L celery, M mustard, N sesame, O sulphites, P lupins,
+# R molluscs.
 ALLERGEN_CODES = ("A", "B", "C", "D", "E", "F", "G", "H", "L", "M", "N", "O", "P", "R")
 
 
@@ -42,12 +42,12 @@ class MenuItem(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
     __tablename__ = "menu_items"
     __table_args__ = (
         UniqueConstraint("tenant_id", "number", name="uq_menu_items_tenant_number"),
-        # Ziel des zusammengesetzten Fremdschluessels aus order_items: eine
-        # Position darf nur auf ein Gericht desselben Mandanten zeigen.
+        # Target of the composite foreign key from order_items: an item may only
+        # point to a dish of the same tenant.
         UniqueConstraint("id", "tenant_id", name="uq_menu_items_id_tenant"),
         CheckConstraint("price_cents >= 0", name="ck_menu_items_price_cents"),
-        # Trigram-Suche fuer search_menu (docs/04): "Fruehlingsrolle" findet
-        # "Frühlingsrollen (4 Stück)" auch bei Tippfehlern der Erkennung.
+        # Trigram search for search_menu (docs/04): "Fruehlingsrolle" finds
+        # "Frühlingsrollen (4 Stück)" even with typos from the speech recognition.
         Index(
             "ix_menu_items_name_trgm",
             "name",
@@ -56,22 +56,22 @@ class MenuItem(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
         ),
     )
 
-    # Text, nicht Zahl: "23a" kommt vor (docs/14).
+    # Text, not a number: "23a" occurs (docs/14).
     number: Mapped[str] = mapped_column(Text, nullable=False)
     name: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(Text, nullable=False)
     price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
-    # Schalter "Gericht aus" (docs/06 §3): ausverkauft bis zu diesem Zeitpunkt.
+    # Switch "Gericht aus" (docs/06 §3): sold out until this point in time.
     sold_out_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     description: Mapped[str | None] = mapped_column(Text)
-    # Artikelnummer genau wie in der Kasse ("35B"); `number` ist klein für die
-    # Suche. Eingabezettel und Kassenübergabe brauchen diese Schreibweise (T-4.11).
+    # Article number exactly as in the till ("35B"); `number` is lowercase for the
+    # search. Hand-entry slip and till handover need this spelling (T-4.11).
     pos_code: Mapped[str | None] = mapped_column(Text)
 
 
 class ItemOption(UUIDPrimaryKey, Timestamps, Base):
-    """Variante oder Extra mit Preisdifferenz. Die Differenz darf negativ sein."""
+    """Variant or extra with a price difference. The difference may be negative."""
 
     __tablename__ = "item_options"
     __table_args__ = (
@@ -97,13 +97,13 @@ class ItemOption(UUIDPrimaryKey, Timestamps, Base):
     required: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
-    # Warum die Option mehr kostet (Migration 003, T-4.10). Der Agent nennt nur
-    # diesen Satz, nie eine eigene Begruendung.
+    # Why the option costs more (migration 003, T-4.10). The agent says only
+    # this sentence, never a reason of its own.
     price_reason: Mapped[str | None] = mapped_column(Text)
 
 
 class ItemAllergen(Timestamps, Base):
-    """Ein gepflegter Allergen-Wert. Keine Zeile heisst "keine Auskunft", nie "frei davon"."""
+    """One maintained allergen value. No row means "no information", never "free of it"."""
 
     __tablename__ = "item_allergens"
     __table_args__ = (_in("allergen_code", ALLERGEN_CODES, "ck_item_allergens_code"),)
@@ -113,9 +113,9 @@ class ItemAllergen(Timestamps, Base):
         ForeignKey("menu_items.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    # LMIV-Kennbuchstabe, nur aus ALLERGEN_CODES.
+    # LMIV code letter, only from ALLERGEN_CODES.
     allergen_code: Mapped[str] = mapped_column(Text, primary_key=True)
-    # Pflicht: ein Allergen-Wert ohne Namen dahinter ist keine Auskunft.
+    # Mandatory: an allergen value without a name behind it is no information.
     confirmed_by: Mapped[str] = mapped_column(Text, nullable=False)
     confirmed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
@@ -123,10 +123,10 @@ class ItemAllergen(Timestamps, Base):
 
 
 class ItemAlias(UUIDPrimaryKey, Timestamps, Base):
-    """Kundensprache zur Karte. Normalisiert gespeichert (docs/14), deshalb eindeutig je Gericht.
+    """Customer language for the menu. Stored normalized (docs/14), hence unique per dish.
 
-    Derselbe Alias darf an zwei Gerichten hängen - der Importer warnt dann, und
-    search_menu fragt nach statt zu raten (CLAUDE.md §2 Regel 2).
+    The same alias may hang on two dishes - the importer then warns, and
+    search_menu asks back instead of guessing (CLAUDE.md §2 rule 2).
     """
 
     __tablename__ = "item_aliases"

@@ -1,4 +1,4 @@
-"""POST /v1/tools/draft_order. Dünne Hülle um domain.ordering (docs/04)."""
+"""POST /v1/tools/draft_order. Thin wrapper around domain.ordering (docs/04)."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

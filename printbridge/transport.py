@@ -1,12 +1,13 @@
-"""Weg zum Drucker: Netzwerkdrucker (TCP 9100) oder Windows-Warteschlange (USB am Kassenrechner).
+"""Path to the printer: network printer (TCP 9100) or Windows print queue (USB on the till PC).
 
-`from_spec` liest die Angabe aus der Umgebung:
-- `tcp:192.168.1.50` oder `tcp:192.168.1.50:9100`
-- `windows:EPSON TM-T20II Küche` (Name wie in "Drucker und Scanner")
+`from_spec` reads the setting from the environment:
+- `tcp:192.168.1.50` or `tcp:192.168.1.50:9100`
+- `windows:EPSON TM-T20II Küche` (name as in "Drucker und Scanner")
 
-Beide Wege pruefen vor dem Druck, ob der Drucker bereit ist, und werfen sonst:
-die Bruecke meldet den Fehler, und die Karte im Tablet wird rot, statt dass ein
-Bon still im Papierfach eines ausgeschalteten Druckers verschwindet.
+Both paths check before printing whether the printer is ready and raise
+otherwise: the bridge reports the error, and the card on the tablet turns
+red, instead of a ticket silently vanishing in the paper tray of a printer
+that is switched off.
 """
 
 import contextlib
@@ -19,7 +20,7 @@ DLE_EOT = b"\x10\x04"
 
 
 class PrinterError(Exception):
-    """Drucker nicht bereit oder Druck fehlgeschlagen. Die Meldung geht ins Tablet-Log."""
+    """Printer not ready or print failed. The message goes into the tablet log."""
 
 
 class Printer(Protocol):
@@ -27,13 +28,13 @@ class Printer(Protocol):
 
 
 class TcpPrinter:
-    """Epson mit Netzwerkkarte, roher Druck auf Port 9100."""
+    """Epson with a network card, raw print on port 9100."""
 
     def __init__(self, host: str, port: int = 9100, timeout: float = 5.0):
         self.host, self.port, self.timeout = host, port, timeout
 
     def _status(self, conn: socket.socket, n: int) -> int | None:
-        """Echtzeit-Status (DLE EOT n). None, wenn der Drucker nicht antwortet."""
+        """Real-time status (DLE EOT n). None if the printer does not answer."""
         conn.sendall(DLE_EOT + bytes([n]))
         try:
             reply = conn.recv(1)
@@ -59,7 +60,7 @@ class TcpPrinter:
             ) from exc
 
 
-# Aus der Windows-API (winspool): Status-Bits, bei denen nichts gedruckt wird.
+# From the Windows API (winspool): status bits at which nothing is printed.
 PRINTER_STATUS_BLOCKING = {
     0x00000002: "Fehler",
     0x00000008: "Papierstau",
@@ -68,19 +69,19 @@ PRINTER_STATUS_BLOCKING = {
     0x00400000: "Tuer offen",
 }
 PRINTER_ATTRIBUTE_WORK_OFFLINE = 0x00000400
-# Fehler, offline, Papier leer, Geraetewarteschlange blockiert, Eingriff noetig
+# Error, offline, paper out, device queue blocked, intervention needed
 JOB_STATUS_ERROR = 0x00000002 | 0x00000020 | 0x00000040 | 0x00000200 | 0x00000400
 JOB_STATUS_PRINTED = 0x00000080
 JOB_CONTROL_DELETE = 5
 
 
 class WindowsPrinter:
-    """Drucker in der Windows-Warteschlange, roh (RAW) ueber pywin32.
+    """Printer in the Windows print queue, raw (RAW) via pywin32.
 
-    Die Warteschlange nimmt einen Auftrag auch an, wenn der Drucker aus ist. Darum
-    wartet `send`, bis der Auftrag die Warteschlange verlassen hat. Haengt er fest,
-    wird er geloescht und der Fehler gemeldet - sonst druckte er spaeter noch
-    einmal, nachdem die Bruecke ihn schon wiederholt hat.
+    The queue accepts a job even when the printer is off. That is why `send`
+    waits until the job has left the queue. If it gets stuck, it is deleted and
+    the error reported - otherwise it would print once more later, after the
+    bridge has already repeated it.
     """
 
     def __init__(
@@ -119,7 +120,7 @@ class WindowsPrinter:
             jobs = {j["JobId"]: j for j in self.api.EnumJobs(handle, 0, 999, 1)}
             job = jobs.get(job_id)
             if job is None or job.get("Status", 0) & JOB_STATUS_PRINTED:
-                return  # Auftrag hat die Warteschlange verlassen: gedruckt
+                return  # job has left the queue: printed
             if job.get("Status", 0) & JOB_STATUS_ERROR or waited >= self.wait_seconds:
                 self.api.SetJob(handle, job_id, 0, None, JOB_CONTROL_DELETE)
                 raise PrinterError(f"{self.name}: Auftrag haengt in der Warteschlange")
@@ -146,8 +147,8 @@ class WindowsPrinter:
         except PrinterError:
             raise
         except Exception as exc:
-            # Der Auftrag steht schon in der Warteschlange: loeschen, sonst druckt
-            # Windows ihn spaeter noch, zusaetzlich zur Wiederholung (Codex PR #143).
+            # The job is already in the queue: delete it, otherwise Windows still
+            # prints it later, in addition to the retry (Codex PR #143).
             if job_id is not None:
                 self._cancel(handle, job_id)
             raise PrinterError(f"{self.name}: {exc}") from exc
@@ -155,7 +156,7 @@ class WindowsPrinter:
             api.ClosePrinter(handle)
 
     def _cancel(self, handle: Any, job_id: int) -> None:
-        # Schon weg ist auch gut: dann druckt ihn Windows ebenfalls nicht mehr.
+        # Already gone is fine too: then Windows does not print it any more either.
         with contextlib.suppress(Exception):
             self.api.SetJob(handle, job_id, 0, None, JOB_CONTROL_DELETE)
 

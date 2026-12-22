@@ -1,4 +1,4 @@
-"""Die Antwort-Hülle aus docs/04 §1. Jede Antwort der Agent-API geht hier durch."""
+"""The response envelope from docs/04 §1. Every Agent API response goes through it."""
 
 from typing import Any
 

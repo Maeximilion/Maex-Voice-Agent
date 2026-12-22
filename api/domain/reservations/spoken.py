@@ -1,4 +1,4 @@
-"""Uhrzeiten so, wie man sie am Telefon sagt: „halb sieben", „sechs Uhr", „viertel nach acht"."""
+"""Times the way they are said on the phone: „halb sieben", „sechs Uhr", „viertel nach acht"."""
 
 from datetime import date, datetime, timedelta
 
@@ -65,7 +65,7 @@ COUNTS = {
 
 
 def spoken_date(dt: datetime, today: date | None = None) -> str:
-    """„heute", „morgen" oder „am Dienstag, den 15. September". dt und today in Ortszeit."""
+    """„heute", „morgen" or „am Dienstag, den 15. September". dt and today in local time."""
     day = dt.date()
     if today is not None:
         if day == today:
@@ -95,7 +95,7 @@ def spoken_time(dt: datetime) -> str:
 
 
 def spoken_daytime(dt: datetime) -> str:
-    """„abends um sieben": die Tageszeit macht eine Uhrzeit ohne Tag eindeutig."""
+    """„abends um sieben": the time of day makes a time without a day unambiguous."""
     hour = dt.hour
     if 5 <= hour < 11:
         daytime = "morgens"

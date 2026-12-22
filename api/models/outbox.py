@@ -1,4 +1,4 @@
-"""Outbox: der kalte Pfad beginnt hier, in derselben Transaktion wie der Fachvorgang."""
+"""Outbox: the cold path starts here, in the same transaction as the business record."""
 
 from datetime import datetime
 

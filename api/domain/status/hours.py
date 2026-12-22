@@ -1,7 +1,8 @@
-"""Öffnungsfenster aus opening_hours und special_days. Reine Funktionen über geladenen Zeilen.
+"""Opening windows from opening_hours and special_days. Pure functions over loaded rows.
 
-Ein Fenster ist ein Paar zeitzonenbewusster datetimes [opens, closes). Endet closes_at nicht
-nach opens_at (z. B. 18:00 bis 01:00), reicht das Fenster in den Folgetag.
+A window is a pair of timezone-aware datetimes [opens, closes). If closes_at
+does not end after opens_at (e.g. 18:00 to 01:00), the window reaches into
+the following day.
 """
 
 import uuid
@@ -54,7 +55,7 @@ def _window(day: date, opens: time, closes: time, zone: ZoneInfo) -> Window:
 def windows_for_day(
     data: HoursData, day: date, service: str, zone: ZoneInfo
 ) -> list[Window]:
-    """Sondertag schlägt Wochentag: geschlossen heißt keine Fenster, Sonderzeiten gelten für alle Services."""
+    """Special day beats weekday: closed means no windows, special hours apply to all services."""
     special = data.special.get(day)
     if special is not None:
         if special.closed:
@@ -71,7 +72,7 @@ def windows_for_day(
 def open_window_at(
     data: HoursData, now: datetime, service: str, zone: ZoneInfo
 ) -> Window | None:
-    """Das Fenster, in dem now liegt. Prüft auch den Vortag, weil Fenster über Mitternacht reichen."""
+    """The window that now lies in. Also checks the previous day, because windows reach across midnight."""
     local = now.astimezone(zone)
     for day in (local.date() - timedelta(days=1), local.date()):
         for opens, closes in windows_for_day(data, day, service, zone):

@@ -1,9 +1,9 @@
-"""start_call: Anruf-Log beginnt (docs/03 §calls, docs/04 §Endpunkte).
+"""start_call: call log begins (docs/03 §calls, docs/04 §Endpunkte).
 
-Ohne diese Zeile hat kein Tool-Aufruf eine gültige call_id (CLAUDE.md §8: "Jede
-Transaktion trägt eine call_id"). Ein Plattform-Retry darf keinen zweiten Anruf
-anlegen: dieselbe external_session_id auf einen noch offenen Anruf liefert die
-bestehende call_id zurück, statt eine zweite Zeile zu schreiben.
+Without this row no tool call has a valid call_id (CLAUDE.md §8: "Every
+transaction carries a `call_id`"). A platform retry must not create a second
+call: the same external_session_id on a call that is still open returns the
+existing call_id instead of writing a second row.
 """
 
 import uuid
@@ -33,10 +33,10 @@ def start_call(
     if not external_session_id:
         raise InvalidInput("external_session_id: darf nicht leer sein")
 
-    # Prüfen und Anlegen laufen je Session nacheinander, wie in
-    # domain/callbacks/create.py: ohne die Sperre finden zwei gleichzeitige
-    # Plattform-Retries beide keinen offenen Anruf und legen beide einen an, mit
-    # zwei verschiedenen call_id (Codex-Review PR #99, P1).
+    # Check and create run one after the other per session, as in
+    # domain/callbacks/create.py: without the lock two simultaneous platform
+    # retries both find no open call and both create one, with two different
+    # call_ids (Codex review PR #99, P1).
     _lock_session(session, req.tenant_id, external_session_id)
 
     existing = session.scalars(
@@ -64,9 +64,9 @@ def start_call(
 def _lock_session(
     session: Session, tenant_id: uuid.UUID, external_session_id: str
 ) -> None:
-    """Advisory-Sperre statt einer Zeilensperre: die Anruf-Zeile, um die es geht,
-    existiert beim ersten Start noch nicht (gleiches Muster wie
-    domain/callbacks/create.py `_lock_call`). Haelt bis Transaktionsende."""
+    """Advisory lock instead of a row lock: the call row in question does not
+    exist yet at the first start (same pattern as domain/callbacks/create.py
+    `_lock_call`). Holds until the end of the transaction."""
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
         {"key": f"calls:start:{tenant_id}:{external_session_id}"},
@@ -74,9 +74,9 @@ def _lock_session(
 
 
 def _caller_id(raw: str | None) -> str | None:
-    """Unterdrückte Nummer bleibt NULL. Ist die Plattform-Kennung keine gültige
-    Nummer, wird sie unverändert übernommen statt den Anruf abzulehnen — ein Anruf
-    darf nie verloren gehen (CLAUDE.md §2 Regel 5), nur weil das Log unvollständig wäre."""
+    """A suppressed number stays NULL. If the platform identifier is not a valid
+    number, it is taken over unchanged instead of rejecting the call — a call
+    must never be lost (CLAUDE.md §2 rule 5) just because the log would be incomplete."""
     if raw is None:
         return None
     try:
@@ -86,9 +86,9 @@ def _caller_id(raw: str | None) -> str | None:
 
 
 def _delete_after(started_at: datetime) -> date:
-    """24 Monate ab Anrufbeginn. Tag wird aufs Zielmonat begrenzt, z. B. 31. Januar
-    plus 24 Monate ergibt 31. Januar (kein Schaltproblem), 31. Dezember plus 26
-    Monate würde auf den 28./29. Februar begrenzt."""
+    """24 months from the start of the call. The day is clamped to the target
+    month, e.g. 31 January plus 24 months gives 31 January (no leap problem), 31
+    December plus 26 months would be clamped to 28/29 February."""
     day = started_at.date()
     month_index = day.month - 1 + RETENTION_MONTHS
     year = day.year + month_index // 12

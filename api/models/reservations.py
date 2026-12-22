@@ -1,4 +1,4 @@
-"""Reservierungen (docs/03 Stufe 1). confirm ist der einzige Weg von draft nach confirmed."""
+"""Reservations (docs/03 stage 1). confirm is the only path from draft to confirmed."""
 
 import uuid
 from datetime import datetime

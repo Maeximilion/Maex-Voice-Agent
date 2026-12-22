@@ -1,4 +1,4 @@
-"""Betriebsansicht: Router, Ereignisstrom, Vorlagen, eigene Dateien."""
+"""Operations view: router, event stream, templates, static files."""
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -7,10 +7,10 @@ __all__ = ["mount_gui"]
 
 
 def mount_gui(app: FastAPI) -> None:
-    """Seiten unter /gui, eigene Dateien unter /gui/static (docs/13 §Caddy).
+    """Pages under /gui, static files under /gui/static (docs/13 §Caddy).
 
-    Der Import steht bewusst in der Funktion: sonst haengt am Paket ein
-    Name `router`, der das Modul `api.gui.router` verdeckt.
+    The import is deliberately inside the function: otherwise the package gets a
+    name `router` that shadows the module `api.gui.router`.
     """
     from api.gui.router import STATIC, router
 

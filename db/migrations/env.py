@@ -1,4 +1,4 @@
-"""Alembic-Umgebung. URL aus den App-Settings, Metadaten aus api.models."""
+"""Alembic environment. URL from the app settings, metadata from api.models."""
 
 import logging
 from logging.config import fileConfig
@@ -11,19 +11,19 @@ from api.models import Base
 
 config = context.config
 if config.config_file_name is not None:
-    # disable_existing_loggers=False: sonst schaltet eine Migration im Test alle
-    # bereits importierten App-Logger stumm (api.events.dispatcher, api.request).
+    # disable_existing_loggers=False: otherwise a migration in a test silences all
+    # app loggers that are already imported (api.events.dispatcher, api.request).
     #
-    # Root-Level danach zurücksetzen: db/alembic.ini setzt [logger_root] auf WARN,
-    # fileConfig() wendet das unbedingt an. Läuft eine Migration im selben Prozess
-    # wie die App (jeder Test über die migrated_db_url-Fixture), würde das
-    # api.core.logging.configure_logging()s INFO-Pegel für den Rest des Prozesses
-    # stumm überschreiben, ohne dass ein einzelner Test das lokal bemerkt.
+    # Reset the root level afterwards: db/alembic.ini sets [logger_root] to WARN,
+    # fileConfig() applies that unconditionally. If a migration runs in the same
+    # process as the app (every test via the migrated_db_url fixture), that would
+    # silently overwrite api.core.logging.configure_logging()'s INFO level for the
+    # rest of the process, without any single test noticing it locally.
     _root_level = logging.getLogger().level
     fileConfig(config.config_file_name, disable_existing_loggers=False)
     logging.getLogger().setLevel(_root_level)
 
-# Tests setzen eine eigene URL (Wegwerf-DB); sonst gilt DATABASE_URL.
+# Tests set a URL of their own (throwaway DB); otherwise DATABASE_URL applies.
 if not config.get_main_option("sqlalchemy.url"):
     config.set_main_option("sqlalchemy.url", settings.database_url)
 

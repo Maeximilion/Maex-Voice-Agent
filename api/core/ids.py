@@ -1,4 +1,4 @@
-"""Kennungen: UUIDs und deterministische Idempotenz-Schlüssel (docs/11 §core)."""
+"""Identifiers: UUIDs and deterministic idempotency keys (docs/11 §core)."""
 
 import hashlib
 import uuid
@@ -9,10 +9,10 @@ def new_id() -> uuid.UUID:
 
 
 def idempotency_key(call_id: uuid.UUID | str, tool: str, *parts: object) -> str:
-    """Gleicher Anruf, gleiches Tool, gleiche Eingabe → gleicher Schlüssel.
+    """Same call, same tool, same input → same key.
 
-    Für Aufrufer, die keinen eigenen Schlüssel mitbringen (Simulator, Agent-Kern).
-    Die Voice-Plattform darf ihren eigenen schicken.
+    For callers that bring no key of their own (simulator, agent core).
+    The voice platform may send its own.
     """
     raw = "\x1f".join([str(call_id), tool, *(str(p) for p in parts)])
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]

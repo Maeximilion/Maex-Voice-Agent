@@ -1,13 +1,13 @@
-"""Artikelnummer der Kasse in Originalschreibweise (T-4.11).
+"""Article number of the till in its original spelling (T-4.11).
 
-`menu_items.number` wird für die Suche klein gespeichert ("35b"), die Kasse
-braucht ihre Schreibweise ("35B"). Eingabezettel und Kassenübergabe drucken
-`pos_code`, nie `number` (docs/14 §Quelle Kasse). Leer bei Gerichten, die nicht
-aus der Kasse kommen.
+`menu_items.number` is stored lowercase for the search ("35b"), the till
+needs its own spelling ("35B"). Hand-entry slip and till handover print
+`pos_code`, never `number` (docs/14 §Quelle Kasse). Empty for dishes that do
+not come from the till.
 
 Revision: 004
-Vorgänger: 003
-Erstellt: 2026-09-26
+Revises: 003
+Created: 2026-09-26
 """
 
 from collections.abc import Sequence

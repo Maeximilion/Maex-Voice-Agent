@@ -1,8 +1,8 @@
-"""Kompakter Gesprächszustand statt wachsendem Verlauf (docs/05 §5).
+"""Compact conversation state instead of a growing history (docs/05 §5).
 
-Nach jedem Zug wird der Stand zusammengefasst und dem Modell mitgegeben, statt den
-ganzen bisherigen Wortlaut erneut zu schicken: der Zustand wächst nicht mit der
-Gesprächsdauer, der Verlauf schon.
+After every turn the state is summarized and handed to the model, instead of
+sending the whole wording so far again: the state does not grow with the
+length of the conversation, the history does.
 """
 
 import uuid
@@ -38,18 +38,18 @@ class ConversationState(BaseModel):
     transferred: bool = False
 
     def to_prompt_json(self) -> dict[str, Any]:
-        """Format aus docs/05 §5: geht bei jedem Zug ans Modell statt des Verlaufs."""
+        """Format from docs/05 §5: sent to the model instead of the history."""
         data: dict[str, Any] = {"stage": self.stage, "open": self.open_questions}
         if self.intent:
             data["intent"] = self.intent
         if self.slots:
             data["slots"] = self.slots
         if self.reservation_id:
-            # Ohne das kann ein zustandsloses LLMClient auf dem "Ja" nach dem
-            # readback kein entity_id für `confirm` liefern (Codex-Review PR #101, P1).
+            # Without this a stateless LLMClient cannot supply an entity_id for
+            # `confirm` on the "yes" after the readback (Codex review PR #101, P1).
             data["reservation_id"] = str(self.reservation_id)
         if self.order_id:
-            # Dasselbe fuer Bestellungen: confirm braucht entity_id.
+            # The same for orders: confirm needs entity_id.
             data["order_id"] = str(self.order_id)
         return data
 
@@ -57,11 +57,11 @@ class ConversationState(BaseModel):
 def initial_state(
     call_id: uuid.UUID, tenant_id: uuid.UUID, caller_id: str | None = None
 ) -> ConversationState:
-    """Zustand zu Gespraechsbeginn. Der Gast ruft an, seine Nummer kennt die
-    Rufnummernerkennung schon: sie steht vorab in `slots.phone`, und der Agent
-    fragt nicht danach (Maxi, PR #127). Nennt der Gast eine andere, ueberschreibt
-    sein `state_patch` sie. Unterdrueckt oder keine gueltige Nummer: der Slot
-    bleibt leer, und der Agent fragt wie bisher."""
+    """State at the start of the conversation. The guest calls, caller ID
+    already knows their number: it is in `slots.phone` upfront, and the agent
+    does not ask for it (Maxi, PR #127). If the guest gives a different one,
+    their `state_patch` overwrites it. Suppressed or no valid number: the slot
+    stays empty, and the agent asks as before."""
     slots: dict[str, Any] = {}
     if caller_id:
         with suppress(InvalidInput):
@@ -70,29 +70,29 @@ def initial_state(
 
 
 def apply_state_patch(state: ConversationState, patch: dict[str, Any]) -> None:
-    """Vom Modell gelieferte Gesprächsdetails in den kompakten Zustand übernehmen
-    (`LLMTurn.state_patch`), bevor sie mit dem nächsten Zug verloren gehen. Reine
-    Gesprächsangaben (Name, Datum, Personenzahl, ...), keine Fachdaten aus der DB
-    (CLAUDE.md §2 Regel 1 betrifft Preise/Zeiten/Verfügbarkeit/Allergene, nicht das,
-    was der Gast gesagt hat)."""
+    """Take conversation details supplied by the model into the compact state
+    (`LLMTurn.state_patch`) before they are lost with the next turn. Pure
+    conversation details (name, date, party size, ...), no business data from
+    the DB (CLAUDE.md §2 rule 1 concerns prices/times/availability/allergens,
+    not what the guest said)."""
     state.slots.update(patch)
 
 
 def apply_tool_result(state: ConversationState, name: str, result: ToolResult) -> None:
-    """Schreibt ein erfolgreiches Tool-Ergebnis in den Zustand. Fehlschläge ändern
-    den Zustand nicht: das Modell entscheidet auf Basis von `say`/`error_code`,
-    was als Nächstes versucht wird (Verständnis-Leiter, T-2.2).
+    """Writes a successful tool result into the state. Failures do not change
+    the state: the model decides on the basis of `say`/`error_code` what is tried
+    next (understanding ladder, T-2.2).
 
-    Ausnahme: der Gast korrigiert nach dem Vorlesen. Dann ist der vorgelesene
-    Entwurf nicht mehr, was er will, auch wenn die Korrektur scheitert."""
+    Exception: the guest corrects after the read-back. Then the draft that was
+    read out is no longer what they want, even if the correction fails."""
     if state.stage == "readback_pending" and _supersedes(name, result):
         _drop_readback(state, name)
     if not result.ok:
         return
-    # Aktiv ist der Vorgang, der zuletzt vorgelesen wurde: wechselt der Gast
-    # zwischen Reservierung und Bestellung, faellt die andere ID heraus. Sonst
-    # stuenden zwei bestaetigbare Vorgaenge im Prompt, und das naechste Ja
-    # koennte den verlassenen bestaetigen (Codex PR #127).
+    # The active record is the one read out last: if the guest switches
+    # between reservation and order, the other ID drops out. Otherwise two
+    # confirmable records would be in the prompt, and the next yes could
+    # confirm the abandoned one (Codex PR #127).
     if name == "create_reservation":
         state.intent = "reservation"
         state.reservation_id = uuid.UUID(result.data["reservation_id"])
@@ -112,33 +112,33 @@ def apply_tool_result(state: ConversationState, name: str, result: ToolResult) -
         state.stage = "transferred"
 
 
-# Tools, mit denen eine Korrektur nach dem Vorlesen beginnt: eine Reservierung ueber
-# check_slot, eine Bestellung ueber draft_order (prompts/system_v2.md).
+# Tools a correction after the read-back starts with: a reservation via
+# check_slot, an order via draft_order (prompts/system_v2.md).
 _CORRECTING = frozenset({"check_slot", "create_reservation", "draft_order"})
-# Eine Korrektur der Gerichte beginnt mit search_menu: das loest den
-# vorgelesenen Entwurf ab, erfolgreich oder nicht - endet der Zug mit einer
-# Rueckfrage, darf ein Ja darauf nicht den alten bestaetigen (Codex PR #127, P1).
-# get_item_details nicht: es beantwortet eine Frage (Allergene, Beschreibung) und
-# aendert nichts; eine andere Option geht nur ueber draft_order (Codex PR #127, P2).
+# A correction of the dishes starts with search_menu: that replaces the draft
+# that was read out, successful or not - if the turn ends with a question back,
+# a yes to it must not confirm the old one (Codex PR #127, P1).
+# Not get_item_details: it answers a question (allergens, description) and
+# changes nothing; a different option only goes via draft_order (Codex PR #127, P2).
 _MENU_LOOKUP = frozenset({"search_menu"})
 _PICKUP_TOOLS = frozenset({"draft_order"}) | _MENU_LOOKUP
 
 
 def _supersedes(name: str, result: ToolResult) -> bool:
-    """Loest dieser Aufruf den vorgelesenen Entwurf ab, ohne selbst einen neuen
-    zu liefern? Ein neuer Entwurf ersetzt die ID ohnehin; ein gescheiterter
-    draft_order oder create_reservation und jede neue Slotpruefung liefern
-    keinen, und der alte bliebe bestaetigbar. Das naechste Ja bestaetigte dann
-    den Entwurf, den der Gast gerade korrigiert hat (Codex PR #127, P1)."""
+    """Does this call replace the draft that was read out without supplying a
+    new one itself? A new draft replaces the ID anyway; a failed draft_order or
+    create_reservation and every new slot check supply none, and the old one
+    would stay confirmable. The next yes would then confirm the draft the guest
+    has just corrected (Codex PR #127, P1)."""
     if name == "check_slot" or name in _MENU_LOOKUP:
         return True
     return name in _CORRECTING and not result.ok
 
 
 def _drop_readback(state: ConversationState, name: str) -> None:
-    """Die Absicht folgt dem Ablauf, der den alten Entwurf abloest: wechselt der
-    Gast von der Bestellung zum Tisch und der Slot ist belegt, geht es danach um
-    Alternativen, nicht mehr um die Abholung (Codex PR #127, P2)."""
+    """The intent follows the flow that replaces the old draft: if the guest
+    switches from the order to the table and the slot is taken, it is about
+    alternatives afterwards, no longer about the pickup (Codex PR #127, P2)."""
     state.order_id = None
     state.reservation_id = None
     state.intent = "pickup" if name in _PICKUP_TOOLS else "reservation"

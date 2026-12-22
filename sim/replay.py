@@ -1,11 +1,11 @@
-"""Ein Transkript aus `evals/cases/` abspielen (docs/11 §sim, Format docs/08 §1).
+"""Play back a transcript from `evals/cases/` (docs/11 §sim, format docs/08 §1).
 
     python -m sim.replay evals/cases/reservierung_0001_tisch_fuer_vier.json
     python -m sim.replay evals/cases/*.json --noise 0.2 --seed 7
 
-Bewertet **nicht**: der Abgleich mit `expected` und die Metriken sind Sache des
-Eval-Runners (T-5.1, docs/08 §3). Hier geht es darum, denselben Anruf beliebig oft
-identisch zu fahren und zu sehen, was dabei in der Datenbank landet.
+Does **not** score: the comparison with `expected` and the metrics are the
+job of the eval runner (T-5.1, docs/08 §3). The point here is to run the same
+call identically as often as wanted and to see what ends up in the database.
 """
 
 import argparse
@@ -38,8 +38,8 @@ def load_case(path: Path) -> dict[str, Any]:
 
 
 def customer_lines(case: dict[str, Any]) -> list[str]:
-    """Nur die Kundenzüge: was der Agent damals gesagt hat, ist für den Lauf
-    bedeutungslos - er sagt es jetzt neu."""
+    """Only the customer turns: what the agent said back then is meaningless
+    for the run - it says it anew now."""
     return [
         entry["text"]
         for entry in case.get("transcript", [])
@@ -58,15 +58,15 @@ def replay(
     on_turn: Callable[[Turn], None] | None = None,
     llm: LLMClient | None = None,
 ) -> tuple[SimCall, list[Turn]]:
-    """`llm` ersetzt das Skript-Modell; der Eval-Runner schaltet hier seinen
-    Beobachter dazwischen (evals/recorder.py)."""
+    """`llm` replaces the scripted model; the eval runner inserts its observer
+    here (evals/recorder.py)."""
     rng = rng or random.Random()
     call = SimCall(
         session,
         tenant,
         now=now,
         external_session_id=f"replay-{case.get('id', 'ohne-id')}-{rng.random():.6f}",
-        # Rufnummernerkennung: ohne das Feld ist die Nummer unterdrueckt.
+        # Caller ID: without the field the number is suppressed.
         caller_id=case.get("caller_id"),
         llm=llm,
     )
@@ -132,7 +132,7 @@ def _run_one(
 
 
 def _db_summary(session: Session, call: SimCall) -> str:
-    """Gelesen wird der Datenbankzustand, nicht der Modelltext (docs/08 §3)."""
+    """The database state is read, not the model text (docs/08 §3)."""
     rows = session.execute(
         select(Reservation.id, Reservation.status).where(
             Reservation.call_id == call.call_id

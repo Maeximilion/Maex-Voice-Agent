@@ -1,4 +1,4 @@
-"""Verträge der Betriebsansicht (docs/06 §3). Keine Tool-Verträge, nur Anzeigedaten."""
+"""Contracts of the operations view (docs/06 §3). Display data, not tool contracts."""
 
 import uuid
 from datetime import datetime
@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 
 class TodayReservation(BaseModel):
-    """Eine Zeile der Spalte "Heute"."""
+    """One row of the column "Heute"."""
 
     reservation_id: uuid.UUID
     status: Literal["confirmed"]

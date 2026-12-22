@@ -1,9 +1,9 @@
-"""Prüfungen vor der Summe: offen, aktiv, nicht aus, Optionen gültig, Pflichtgruppen gewählt.
+"""Checks before the total: open, active, not sold out, options valid, required groups chosen.
 
-Im Code, nicht im Modell (docs/04 §draft_order). Eine fehlende Pflichtwahl wird
-nicht mit der Voreinstellung gefüllt, sondern erfragt - die Voreinstellung wäre
-geraten (CLAUDE.md §2 Regel 2). Jeder Verstoß kommt mit einem `say`, das der
-Agent vorlesen kann.
+In the code, not in the model (docs/04 §draft_order). A missing required
+choice is not filled with the default but asked for - the default would be a
+guess (CLAUDE.md §2 rule 2). Every violation comes with a `say` the agent can
+read out.
 """
 
 import uuid
@@ -33,7 +33,7 @@ SAY_MENU_BROKEN = (
 )
 SAY_OPTION_TWICE = "Bei {group} zu {name} geht nur eine Auswahl. Welche möchten Sie?"
 
-# Gruppe -> Option -> Zeile, beide Schlüssel über option_key() vereinheitlicht.
+# Group -> option -> row, both keys unified via option_key().
 Offered = dict[str, dict[str, ItemOption]]
 
 
@@ -54,7 +54,7 @@ def pickup_open_at(
 def validated_lines(
     session: Session, tenant_id: uuid.UUID, items: list[OrderItemIn], now: datetime
 ) -> list[Line]:
-    """Die Positionen in der gesprochenen Reihenfolge, Preise aus der Karte."""
+    """The items in the spoken order, prices from the menu."""
     ids = {i.menu_item_id for i in items}
     menu = {
         m.id: m
@@ -79,19 +79,19 @@ def validated_lines(
         if first is not None and (
             first.group_name != opt.group_name or first.required != opt.required
         ):
-            # Dieselbe Gruppe in zwei Schreibweisen ("Sauce", "sauce") oder mit
-            # uneinheitlichem required: ob sie Pflicht ist, entschiede sonst die
-            # zufällig erste Zeile. Der Import lehnt beides ab; Altdaten gehen
-            # ans Team (Codex PR #124).
+            # The same group in two spellings ("Sauce", "sauce") or with an
+            # inconsistent required: whether it is mandatory would otherwise be
+            # decided by whichever row happens to come first. The import rejects
+            # both; legacy data goes to the team (Codex PR #124).
             raise ServiceUnavailable(
                 f"Gruppe {first.group_name}/{opt.group_name} an Gericht "
                 f"{opt.menu_item_id} uneinheitlich",
                 say=SAY_MENU_BROKEN,
             )
         if name in group:
-            # Zwei Zeilen, die sich nur in der Schreibweise unterscheiden: welche
-            # gemeint ist, und damit der Preis, wäre geraten. Der Import lehnt das
-            # ab; Altdaten fängt diese Stelle (Codex PR #124).
+            # Two rows that differ only in spelling: which one is meant, and with
+            # it the price, would be a guess. The import rejects that; this spot
+            # catches legacy data (Codex PR #124).
             raise ServiceUnavailable(
                 f"Option {opt.group_name}/{opt.option_name} an Gericht "
                 f"{opt.menu_item_id} doppelt in der Karte",
@@ -159,8 +159,9 @@ def _options(item: MenuItem, wanted: OrderItemIn, offered: Offered) -> list[dict
         for opt in chosen
     ]
     if item.price_cents + sum(o["price_delta_cents"] for o in options) < 0:
-        # Datenfehler in der Karte, kein Fall für den Gast: der kann nichts
-        # korrigieren, also Übergabe ans Team statt Rückfrage (Codex PR #124).
+        # A data error in the menu, not a case for the guest: they cannot
+        # correct anything, so handover to the team instead of asking back
+        # (Codex PR #124).
         raise ServiceUnavailable(
             f"Preis von {item.number} mit Optionen negativ", say=SAY_MENU_BROKEN
         )

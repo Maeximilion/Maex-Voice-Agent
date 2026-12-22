@@ -1,4 +1,4 @@
-"""Verträge der Menü-Tools (docs/04 §search_menu, §get_item_details)."""
+"""Contracts of the menu tools (docs/04 §search_menu, §get_item_details)."""
 
 import uuid
 from datetime import date
@@ -17,11 +17,11 @@ class SearchMenuRequest(ToolRequest):
 
 
 class _WithoutEmpty(BaseModel):
-    """Leere Felder gehen nicht ans Modell: jede Option jedes Treffers truege
-    sonst "reason": null mit (CLAUDE.md §2 Regel 6, Review PR #139)."""
+    """Empty fields do not go to the model: otherwise every option of every hit
+    would carry "reason": null along (CLAUDE.md §2 rule 6, review PR #139)."""
 
-    # Ohne Rueckgabetyp: sonst ersetzt Pydantic das Schema durch ein freies
-    # dict und die Felder fehlen in der API-Doku (Review PR #139).
+    # Without a return type: otherwise Pydantic replaces the schema with a free
+    # dict and the fields are missing from the API docs (review PR #139).
     @model_serializer(mode="wrap")
     def _drop_none(self, handler: Any, info: SerializationInfo):
         return {k: v for k, v in handler(self).items() if v is not None}
@@ -31,7 +31,7 @@ class OptionOut(_WithoutEmpty):
     name: str
     price_delta_cents: int
     default: bool
-    # Warum die Option mehr kostet, aus der Karte (T-4.10). None: nichts gepflegt.
+    # Why the option costs more, from the menu (T-4.10). None: nothing maintained.
     reason: str | None = None
 
 
@@ -51,10 +51,10 @@ class MenuHit(BaseModel):
 
 
 class Wish(_WithoutEmpty):
-    """Ein Wunsch zur Position (T-4.10, domain/menu/wishes.py). `kind`: `note`
-    (Weglassen), `option` (steht auf der Karte, mit Aufpreis und Grund),
-    `allergy` (Hinweis ohne Zusage), `unknown` (nicht angeboten, D8), `open`
-    (erst nach der Wahl des Gerichts einzuordnen)."""
+    """A wish for the item (T-4.10, domain/menu/wishes.py). `kind`: `note`
+    (leave something out), `option` (is on the menu, with surcharge and reason),
+    `allergy` (note without a promise), `unknown` (not offered, D8), `open`
+    (can only be classified once the dish is chosen)."""
 
     text: str
     kind: Literal["note", "option", "allergy", "unknown", "open"]
@@ -62,14 +62,14 @@ class Wish(_WithoutEmpty):
     option: str | None = None
     price_delta_cents: int | None = None
     reason: str | None = None
-    # Bei einer Allergie die Zutat aus den Worten des Gastes (E14). None: der
-    # Agent fragt nach, wogegen.
+    # For an allergy, the ingredient in the guest's own words (E14). None: the
+    # agent asks what the allergy is to.
     ingredient: str | None = None
-    # Weglassen, das zu einer Zugabe gehoert ("ohne Zwiebeln, dafür mit
-    # Nudeln"): geht als Hinweis mit, die Zugabe ist `option` oder `unknown`.
+    # An omission that belongs to an addition ("ohne Zwiebeln, dafür mit
+    # Nudeln"): goes along as a note, the addition is `option` or `unknown`.
     note: str | None = None
-    # Bei `open` nach einem Gericht: die Gruppen, in denen die Option steht
-    # (Reis als Beilage und als Extra) - der Agent fragt, welche.
+    # For `open` after a dish: the groups the option is in (rice as a side and
+    # as an extra) - the agent asks which one.
     groups: list[str] | None = None
 
 
@@ -82,15 +82,15 @@ class SearchResult(BaseModel):
 
 class ItemDetailsRequest(ToolRequest):
     menu_item_id: uuid.UUID
-    # Pflichtfeld ohne Vorgabe: fragt der Gast nach Allergenen, haengt daran der
-    # Satz zum Rueckruf (docs/04, docs/05 §3). Ein Vorgabewert waere hier die
-    # falsche Sicherheit - fehlt das Feld, ist die Antwort invalid_input und der
-    # Agent merkt es, statt still die Auskunft zu verlieren.
+    # Required field without a default: if the guest asks about allergens, the
+    # sentence about the callback depends on it (docs/04, docs/05 §3). A default
+    # value would be false safety here - if the field is missing, the answer is
+    # invalid_input and the agent notices, instead of silently losing the information.
     allergen_question: bool
 
 
 class Allergens(BaseModel):
-    """`known: false` heisst "keine Auskunft", nie "frei davon" (docs/04, CLAUDE.md §9)."""
+    """`known: false` means "no information", never "free of it" (docs/04, CLAUDE.md §9)."""
 
     known: bool
     codes: list[str] = Field(default_factory=list)

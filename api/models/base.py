@@ -1,4 +1,4 @@
-"""Gemeinsame Bausteine aller Tabellen nach docs/03 §Grundregeln."""
+"""Shared building blocks of all tables per docs/03 §Grundregeln."""
 
 import uuid
 from datetime import datetime
@@ -39,6 +39,6 @@ class TenantScoped:
 
 
 class SoftDelete:
-    """Vorgänge werden weich gelöscht; hart löschen nur personenbezogene Daten nach Frist."""
+    """Records are soft-deleted; hard deletion only for personal data after the retention period."""
 
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -1,12 +1,12 @@
-"""Darstellung der Spalte "Neue Bestellungen" und Zustand der Korrektur im Tablet (T-4.7).
+"""Presentation of the column "Neue Bestellungen" and state of the correction on the tablet (T-4.7).
 
-Nur Auswahl und Darstellung (docs/11 §1): was eine Bestellung kostet und was
-gespeichert werden darf, rechnet `domain/ordering/`. Hier entsteht die Karte in
-Worten des Teams und der Bearbeitungsstand, den das Tablet zwischen zwei Taps
-als JSON in einem versteckten Feld mitschickt.
+Selection and presentation only (docs/11 §1): what an order costs and what
+may be saved is calculated by `domain/ordering/`. What is built here is the
+card in the team's words and the editing state that the tablet sends along
+as JSON in a hidden field between two taps.
 
-Der Stand ist Eingabe, keine Wahrheit: Preise und Summen kommen bei jedem Tap
-neu aus der Datenbank, und beim Speichern prueft die Domain alles noch einmal.
+The state is input, not truth: prices and totals come fresh from the
+database on every tap, and on saving the domain checks everything once more.
 """
 
 import json
@@ -33,7 +33,7 @@ BAD_STATE = "Die Korrektur ist durcheinander geraten. Bitte neu öffnen."
 
 
 def euro(cents: int) -> str:
-    """1380 -> "13,80 €". Nur Anzeige; gerechnet wird in Cent."""
+    """1380 -> "13,80 €". Display only; calculation is in cents."""
     sign = "-" if cents < 0 else ""
     cents = abs(cents)
     return f"{sign}{cents // 100},{cents % 100:02d} €"
@@ -44,10 +44,10 @@ def _clock(value, tz_name: str) -> str:
 
 
 def card(order: BoardOrder, tz_name: str) -> dict:
-    """Eine Karte der Spalte. Zustand immer mit Text, nie nur Farbe (docs/06 §1 Regel 4).
+    """One card of the column. State always with text, never colour alone (docs/06 §1 rule 4).
 
-    Die Bruecke druckt einen Eingabezettel an der Kasse, die Kasse erst den
-    Kuechenbon (D2, docs/02 §2a): die Karte sagt, wo der Zettel ist, nicht "Kueche".
+    The bridge prints a hand-entry slip at the till, only the till prints the
+    kitchen ticket (D2, docs/02 §2a): the card says where the slip is, not "Kueche".
     """
     if order.handover_state == "failed":
         tone, state = "danger", "Zettel nicht gedruckt"
@@ -71,8 +71,8 @@ def card(order: BoardOrder, tz_name: str) -> dict:
         "state": state,
         "failed": order.handover_state == "failed",
         "awaiting": order.handover_state is None,
-        # "Passt" nur, solange das Team noch nicht abgehakt hat und die Kueche
-        # erreichbar war; eine rote Karte braucht "Nochmal senden".
+        # "Passt" only as long as the team has not ticked it off yet and the
+        # kitchen was reachable; a red card needs "Nochmal senden".
         "can_approve": order.status == "confirmed" and order.handover_state != "failed",
         "corrected": REASONS.get(order.corrected) if order.corrected else None,
     }
@@ -85,10 +85,10 @@ def card(order: BoardOrder, tz_name: str) -> dict:
 class EditState:
     version: str
     edit_id: str
-    # Je bestehender Position: q Menge, s getauscht gegen, o Auswahl, d Hinweis streichen.
+    # Per existing item: q quantity, s swapped for, o choice, d drop the note.
     rows: list[dict]
     added: list[dict]
-    # Position, die gerade auf eine Nummer zum Tauschen wartet.
+    # Item that is currently waiting for a number to swap to.
     swapping: int | None = None
 
     def dump(self) -> str:
@@ -153,10 +153,10 @@ def parse_state(raw: str) -> EditState:
             added=list(data["a"]),
             swapping=data.get("t"),
         )
-        state.request()  # prueft Form und ids, wirft bei Unsinn
-        # Die Position im Tauschen-Modus: None oder ein Index in rows. "0" als
-        # Text oder ein Index ausserhalb liefe sonst erst beim naechsten Tap
-        # in einen Fehler 500 (Codex PR #140).
+        state.request()  # checks shape and ids, raises on nonsense
+        # The item in swap mode: None or an index into rows. "0" as
+        # text or an index out of range would otherwise only run into an
+        # error 500 on the next tap (Codex PR #140).
         t = state.swapping
         if t is not None and (type(t) is not int or not 0 <= t < len(state.rows)):
             raise ValueError(f"t={t!r}")
@@ -172,9 +172,9 @@ def apply_op(
     number: str,
     find_item,
 ) -> str | None:
-    """Einen Tap anwenden. Gibt eine Meldung fuer das Team zurueck oder None.
+    """Apply one tap. Returns a message for the team or None.
 
-    `find_item(nummer)` liefert die id eines aktiven Gerichts oder None.
+    `find_item(nummer)` returns the id of an active dish or None.
     """
     parts = op.split(":")
     kind = parts[0]
@@ -201,7 +201,7 @@ def apply_op(
                 and target["q"] == 0
                 and _line(plan, "r", int(parts[2])).note
             ):
-                # Mit Hinweis geht es nur ueber "Entfernen" mit Rueckfrage.
+                # With a note it only works via "Entfernen" with a confirmation prompt.
                 target["q"] = 1
             return None
         if kind == "remove":
@@ -211,7 +211,7 @@ def apply_op(
         if kind == "restore":
             i = int(parts[1])
             row = state.rows[i]
-            # Eine entfernte Zeile zeigt ihre Menge von vorher.
+            # A removed row shows its quantity from before.
             row.update({"q": plan.rows[i].quantity, "d": False, "s": None, "o": []})
             return None
         if kind == "swap":
@@ -247,11 +247,11 @@ def _line(plan: CorrectionPlan, where: str, index: int) -> PlannedLine:
 
 
 def edit_lines(plan: CorrectionPlan, state: EditState) -> dict:
-    """Werte fuer das Template der Korrektur.
+    """Values for the template of the correction.
 
-    Der Stand muss Zeile fuer Zeile zu den Positionen passen, sonst zeigte das
-    Template Auswahl und Mengen an der falschen Zeile (oder griffe ins Leere,
-    Codex PR #140). Die Domain ergaenzt fehlende Zeilen stumm; hier nicht.
+    The state must match the items row by row, otherwise the template would show
+    choice and quantities on the wrong row (or reach into the void, Codex PR
+    #140). The domain silently fills in missing rows; not here.
     """
     expected = [str(line.order_item_id) for line in plan.rows]
     if [r.get("id") for r in state.rows] != expected or len(state.added) != len(

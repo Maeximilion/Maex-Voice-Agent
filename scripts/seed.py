@@ -1,11 +1,12 @@
-"""Testkonfiguration für einen Mandanten anlegen. Aufruf: python -m scripts.seed [--tenant-name N]
+"""Create the test configuration for a tenant. Usage: python -m scripts.seed [--tenant-name N]
 
-Idempotent: zweimal ausführen ergibt denselben Zustand. Mandant und service_config
-werden nur angelegt, wenn sie fehlen (der Live-Schalter gehört dem Team, nicht dem
-Skript); Öffnungszeiten und Kapazität werden deterministisch ersetzt.
+Idempotent: running it twice gives the same state. Tenant and service_config
+are only created if they are missing (the live switch belongs to the team, not
+to the script); opening hours and capacity are replaced deterministically.
 
-Die Werte sind Platzhalter, bis die Ist-Aufnahme (C1) die echten liefert. Im Betrieb
-kommen Öffnungszeiten und Kapazität ausschließlich aus der Datenbank (CLAUDE.md §2).
+The values are placeholders until the current-state capture (C1) delivers the
+real ones. In operation, opening hours and capacity come exclusively from the
+database (CLAUDE.md §2).
 """
 
 import argparse

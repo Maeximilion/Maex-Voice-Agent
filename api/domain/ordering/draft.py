@@ -1,12 +1,12 @@
-"""draft_order: Entwurf anlegen, Summe und readback zurückgeben (T-4.5, docs/04).
+"""draft_order: create a draft, return total and readback (T-4.5, docs/04).
 
-Die einzige Stelle, an der eine Summe entsteht. Preise und Optionen kommen aus
-der Karte, nie aus dem Request (CLAUDE.md §2 Regel 1): der Agent schickt nur
-`menu_item_id`, Menge und die Namen der gewählten Optionen. Erst `confirm`
-macht den Entwurf gültig.
+The only place where a total comes into being. Prices and options come from
+the menu, never from the request (CLAUDE.md §2 rule 1): the agent only sends
+`menu_item_id`, quantity and the names of the chosen options. Only `confirm`
+makes the draft valid.
 
-Lieferung kommt mit T-6.5 (Zone, Pauschale, Mindestbestellwert); bis dahin
-nimmt das Tool nur Abholungen an.
+Delivery comes with T-6.5 (zone, flat fee, minimum order value); until then
+the tool only accepts pickups.
 """
 
 import uuid
@@ -33,8 +33,8 @@ from api.models import AuditLog, Call, Order, OrderItem, ServiceConfig, Tenant
 from api.schemas.orders import DraftOrderRequest, OrderDraft
 
 ACTOR_AGENT = "agent"
-# Die zugesagte Zeit liegt nach Schluss der Abholung. Der Agent sagt es dem
-# Gast nicht selbst; das Team sieht die Warnung am Entwurf.
+# The promised time is after the pickup service closes. The agent does not
+# tell the guest itself; the team sees the warning on the draft.
 WARNING_READY_AFTER_CLOSE = "ready_after_close"
 
 SAY_CALL_UNKNOWN = "Bei mir gibt es gerade eine technische Störung. Ich verbinde Sie mit dem Restaurant."
@@ -53,7 +53,7 @@ def draft_order(
         raise NotFound("Mandant unbekannt")
     zone = ZoneInfo(tenant.timezone)
 
-    # Gleicher Schlüssel → gleiche Antwort, kein zweiter Vorgang (docs/04 §1).
+    # Same key → same answer, no second record (docs/04 §1).
     existing = _by_key(session, req.idempotency_key)
     if existing is not None:
         return _replay(session, existing, req.tenant_id, req.call_id)
@@ -86,14 +86,14 @@ def draft_order(
         total_cents=total,
         ready_at=ready_at,
         idempotency_key=req.idempotency_key,
-        # Fester Bezugspunkt für den readback, damit ein Replay dieselbe Zahl sagt.
+        # Fixed reference point for the readback, so a replay says the same number.
         created_at=now,
     )
     session.add(order)
     try:
         session.flush()
     except IntegrityError:
-        # Zwei gleichzeitige Aufrufe mit demselben Schlüssel: der zweite liest den ersten.
+        # Two simultaneous calls with the same key: the second reads the first.
         session.rollback()
         existing = _by_key(session, req.idempotency_key)
         if existing is None:
@@ -110,9 +110,9 @@ def draft_order(
                 unit_price_cents=line.item.price_cents,
                 options=line.options,
                 note=line.note,
-                # Die Tabelle hat keine Positionsspalte. Der Abstand in
-                # Mikrosekunden hält die gesprochene Reihenfolge fest, in der
-                # Replay, Tablet und Bon die Positionen lesen.
+                # The table has no position column. The offset in
+                # microseconds preserves the spoken order in which
+                # replay, tablet and ticket read the items.
                 created_at=now + timedelta(microseconds=position),
             )
         )
@@ -131,11 +131,11 @@ def draft_order(
                 "type": req.type,
                 "positions": len(lines),
                 "total_cents": total,
-                # Stand von Karte und Öffnungszeiten beim Anlegen. Der Replay
-                # liest ihn von hier, statt neu zu rechnen, denn beides kann
-                # sich seitdem geändert haben (Codex PR #124). Nur Kartendaten:
-                # audit_log bleibt länger als die Bestellung, Name, Telefon und
-                # Hinweise stehen in orders und order_items und gehen mit ihnen.
+                # State of menu and opening hours at creation. The replay
+                # reads it from here instead of recalculating, because both
+                # may have changed since (Codex PR #124). Menu data only:
+                # audit_log stays longer than the order; name, phone and
+                # notes are in orders and order_items and go with them.
                 "labels": labels,
                 "warnings": warnings,
             },
@@ -146,13 +146,13 @@ def draft_order(
 
 
 def _ready_at(now: datetime, wait_minutes: int) -> datetime:
-    """Auf die volle Minute aufgerundet: die Zusage wird nie kürzer als die Wartezeit.
+    """Rounded up to the full minute: the promise is never shorter than the wait time.
 
-    Abgerundet sagte ein Anruf um 18:00:45 bei 20 Minuten Wartezeit "in etwa 19
-    Minuten" an (Codex PR #124).
+    Rounded down, a call at 18:00:45 with a wait time of 20 minutes announced "in
+    etwa 19 Minuten" (Codex PR #124).
     """
-    # In UTC wie jede gespeicherte Zeit (CLAUDE.md §8): Antwort und Replay aus
-    # der Datenbank serialisieren sonst verschieden.
+    # In UTC like every stored time (CLAUDE.md §8): otherwise the answer and
+    # the replay from the database serialize differently.
     ready = (now + timedelta(minutes=wait_minutes)).astimezone(UTC)
     floored = ready.replace(second=0, microsecond=0)
     return floored if floored == ready else floored + timedelta(minutes=1)
@@ -165,8 +165,8 @@ def _by_key(session: Session, key: str) -> Order | None:
 def _replay(
     session: Session, existing: Order, tenant_id: uuid.UUID, call_id: uuid.UUID
 ) -> OrderDraft:
-    # Auch ein anderer Anruf desselben Betriebs bekommt nie die Antwort unter
-    # diesem Schluessel: sie traegt Name, Gerichte und Summe (Codex PR #127, P1).
+    # Another call of the same tenant never gets the answer under this key
+    # either: it carries name, dishes and total (Codex PR #127, P1).
     if existing.tenant_id != tenant_id or existing.call_id != call_id:
         raise Conflict("Idempotenz-Schlüssel gehört zu einem anderen Vorgang")
     snapshot = _snapshot(session, existing.id)
@@ -183,7 +183,7 @@ def _replay(
 
 
 def draft_labels(session: Session, order_id: uuid.UUID) -> list[list[str]]:
-    """Nummer und Name je Position, wie vorgelesen oder im Tablet korrigiert."""
+    """Number and name per item, as read out or as corrected on the tablet."""
     return _snapshot(session, order_id)["labels"]
 
 
@@ -196,11 +196,11 @@ def _snapshot(session: Session, order_id: uuid.UUID) -> dict:
         )
     )
     if snapshot is None:
-        # Entwurf und Audit-Zeile entstehen in derselben Transaktion; fehlt
-        # die Zeile, ist der Zustand kaputt und der Anruf geht ans Team.
+        # Draft and audit row are created in the same transaction; if the
+        # row is missing, the state is broken and the call goes to the team.
         raise ServiceUnavailable("Entwurf ohne Audit-Zeile", say=SAY_CALL_UNKNOWN)
-    # Hat das Team im Tablet Positionen geaendert (T-4.7), passen die Namen
-    # vom Anlegen nicht mehr zu den Zeilen; die Warnungen bleiben die vom Anruf.
+    # If the team changed items on the tablet (T-4.7), the names from creation
+    # no longer match the rows; the warnings remain those of the call.
     return {**snapshot, "labels": current_labels(session, order_id)}
 
 

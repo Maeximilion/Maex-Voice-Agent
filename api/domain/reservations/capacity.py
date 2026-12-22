@@ -1,8 +1,9 @@
-"""Freie Plätze je Kapazitätsfenster.
+"""Free seats per capacity window.
 
-Annahme (docs/01): max_guests ist die Summe aller Gäste, deren Reservierung im Fenster
-beginnt. Die Fenster bilden damit die Sitz-Turns des Betriebs ab. Entwürfe zählen mit,
-damit während eines Gesprächs nichts doppelt vergeben wird; Stornierte zählen nicht.
+Assumption (docs/01): max_guests is the sum of all guests whose reservation
+begins in the window. The windows thus represent the seat turns of the
+restaurant. Drafts count, so nothing is handed out twice during a
+conversation; cancelled ones do not count.
 """
 
 import uuid
@@ -57,7 +58,7 @@ def capacity_windows(
 def booked_guests(
     session: Session, tenant_id: uuid.UUID, windows: list[CapacityWindow]
 ) -> dict[CapacityWindow, int]:
-    """Eine Abfrage für alle Fenster des Tages, danach Summen im Speicher."""
+    """One query for all windows of the day, then sums in memory."""
     if not windows:
         return {}
     rows = session.execute(

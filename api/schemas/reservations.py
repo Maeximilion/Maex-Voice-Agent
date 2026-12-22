@@ -1,4 +1,4 @@
-"""Verträge der Reservierungs-Tools (docs/04)."""
+"""Contracts of the reservation tools (docs/04)."""
 
 import uuid
 from datetime import datetime

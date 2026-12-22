@@ -1,4 +1,4 @@
-"""get_service_status: Geht gerade etwas, und was? Alles aus der Datenbank, nichts geschätzt."""
+"""get_service_status: is anything possible right now, and what? Everything from the database, nothing estimated."""
 
 import uuid
 from datetime import UTC, datetime
@@ -43,7 +43,7 @@ def get_service_status(
     now = now or utcnow()
     data = load_hours(session, tenant_id, now.astimezone(zone).date())
 
-    # Ein pausierter Service zählt nicht als offen, auch wenn sein Fenster läuft.
+    # A paused service does not count as open, even if its window is running.
     enabled = [s for s in all_services() if s != DELIVERY or config.delivery_enabled]
     windows = {s: open_window_at(data, now, s, zone) for s in all_services()}
     active = [windows[s] for s in enabled if windows[s] is not None]

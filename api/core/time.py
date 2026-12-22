@@ -1,12 +1,13 @@
-"""Zeit-Helfer: UTC speichern, in der Mandanten-Zeitzone rechnen, Betriebstag statt Kalendertag."""
+"""Time helpers: store UTC, calculate in the tenant's time zone, business day instead of calendar day."""
 
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from api.config import settings
 
-# Annahme (docs/01_STATUS.md): Der Betriebstag beginnt um 05:00 Ortszeit. Eine Bestellung
-# um 00:30 gehört damit noch zum Vortag, so wie Küche und Kasse den Abend abrechnen.
+# Assumption (docs/01_STATUS.md): the business day starts at 05:00 local time. An order
+# at 00:30 therefore still belongs to the previous day, the way kitchen and till
+# settle the evening.
 DAY_STARTS_AT = time(5, 0)
 
 
@@ -25,7 +26,7 @@ def to_local(dt: datetime, tz_name: str | None = None) -> datetime:
 
 
 def to_utc(dt: datetime, tz_name: str | None = None) -> datetime:
-    """Naive Werte gelten als Ortszeit des Mandanten (z. B. aus der GUI)."""
+    """Naive values count as the tenant's local time (e.g. from the GUI)."""
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz(tz_name))
     return dt.astimezone(UTC)
@@ -47,7 +48,7 @@ def business_day_bounds_utc(
     tz_name: str | None = None,
     day_starts_at: time = DAY_STARTS_AT,
 ) -> tuple[datetime, datetime]:
-    """[Beginn, Ende) des Betriebstags in UTC, korrekt über Sommerzeit-Umstellungen hinweg."""
+    """[start, end) of the business day in UTC, correct across daylight-saving changes."""
     zone = tz(tz_name)
     start = datetime.combine(day, day_starts_at, tzinfo=zone)
     end = datetime.combine(day + timedelta(days=1), day_starts_at, tzinfo=zone)

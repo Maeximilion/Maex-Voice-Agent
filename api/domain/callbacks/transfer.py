@@ -1,14 +1,15 @@
-"""transfer_to_team: Durchwahl, Erreichbarkeit, Schleifenschutz (docs/04 §transfer_to_team).
+"""transfer_to_team: extension, availability, loop protection (docs/04 §transfer_to_team).
 
-Bei Beschwerde, Mensch-Wunsch oder Storno gibt der Agent sofort ab (docs/05 §4).
-Ziel ist immer die Durchwahl aus service_config, nie eine Hauptnummer — die kommt
-im Code gar nicht vor. Der Übergang läuft je Anruf höchstens einmal: erst der
-Zustand auf calls.transfer_reason macht ihn wahr, ein zweiter Aufruf (Modell-Loop,
-Plattform-Retry) liest nur den bereits gesetzten Grund, ohne ein zweites Mal ins
-audit_log zu schreiben. Ist niemand erreichbar, findet kein Übergang statt: der
-Agent legt stattdessen einen Rückruf an (create_callback), und dieser Aufruf darf
-weder den Zustand noch das Audit belegen, sonst zählt ein Anruf als "transferred",
-obwohl das Team ihn nie bekommen hat (Codex-Review PR #98, P2).
+On a complaint, a request for a human or a cancellation the agent hands over
+immediately (docs/05 §4). The target is always the extension from
+service_config, never a main number — that does not occur in the code at all.
+The handover runs at most once per call: only the state on
+calls.transfer_reason makes it true, a second call (model loop, platform
+retry) merely reads the reason already set, without writing to audit_log a
+second time. If nobody is reachable, no handover takes place: the agent
+creates a callback instead (create_callback), and this call must occupy
+neither the state nor the audit, otherwise a call counts as "transferred"
+although the team never got it (Codex review PR #98, P2).
 """
 
 import uuid
@@ -38,8 +39,8 @@ def transfer_to_team(
     if tenant is None or config is None:
         raise NotFound("Mandant unbekannt oder ohne service_config")
 
-    # Zeilensperre bis Transaktionsende, wie in domain/confirm.py: zwei
-    # gleichzeitige Aufrufe desselben Anrufs duerfen den Zustand nur einmal setzen.
+    # Row lock until the end of the transaction, as in domain/confirm.py: two
+    # simultaneous calls of the same call may set the state only once.
     call = session.execute(
         select(Call).where(Call.id == req.call_id).with_for_update(),
         execution_options={"populate_existing": True},
@@ -49,9 +50,9 @@ def transfer_to_team(
 
     available = _team_reachable(session, req.tenant_id, tenant.timezone, now)
 
-    # Nur ein tatsächlicher Übergang belegt den Zustand und das Audit. Ist niemand
-    # erreichbar, ist dieser Aufruf folgenlos: der Agent legt stattdessen einen
-    # Rückruf an, und ein späterer echter Übergang im selben Anruf muss noch möglich sein.
+    # Only an actual handover occupies the state and the audit. If nobody is
+    # reachable, this call has no consequences: the agent creates a callback
+    # instead, and a later real handover in the same call must still be possible.
     if available and call.transfer_reason is None:
         call.transfer_reason = req.reason
         session.add(
@@ -71,12 +72,12 @@ def transfer_to_team(
 def _team_reachable(
     session: Session, tenant_id: uuid.UUID, timezone: str, now: datetime
 ) -> bool:
-    """Angenommen erreichbar, solange irgendein Service gerade offen hat.
+    """Assumed reachable as long as any service is currently open.
 
-    Ein echter Leitungs-Ping auf die Durchwahl ist erst mit dem Telefonie-Adapter
-    (T-1.11, nach D1) möglich. Bis dahin ist die Öffnungszeit der einzige Fakt in
-    der DB, der etwas über Anwesenheit aussagt. Assumption vom 17.09.2026, siehe
-    docs/01_STATUS.md — zu ersetzen, sobald der Adapter eine echte Antwort liefert.
+    A real line ping to the extension is only possible with the telephony adapter
+    (T-1.11, after D1). Until then the opening hours are the only fact in the DB
+    that says anything about presence. Assumption of 17.09.2026, see
+    docs/01_STATUS.md — to be replaced as soon as the adapter delivers a real answer.
     """
     zone = ZoneInfo(timezone)
     data = load_hours(session, tenant_id, now.astimezone(zone).date())

@@ -1,13 +1,13 @@
-"""Begruendung fuer den Aufpreis einer Option (T-4.10, Entscheidung D8).
+"""Reason for the surcharge of an option (T-4.10, decision D8).
 
-Fragt der Gast, warum "Nudeln statt Reis" mehr kostet, nennt der Agent nur, was
-hier steht - nie eine eigene Erklaerung (CLAUDE.md §2 Regel 1). Leer heisst: der
-Preis steht so in der Karte, mehr sagt der Agent nicht. Kommt aus der optionalen
-Spalte `price_reason` in `item_options.csv` (docs/14).
+If the guest asks why "Nudeln statt Reis" costs more, the agent says only what
+is stored here - never an explanation of its own (CLAUDE.md §2 rule 1). Empty
+means: the price is on the menu like that, the agent says no more. Comes from
+the optional column `price_reason` in `item_options.csv` (docs/14).
 
 Revision: 003
-Vorgänger: 002
-Erstellt: 2026-09-24
+Revises: 002
+Created: 2026-09-24
 """
 
 from collections.abc import Sequence

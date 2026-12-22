@@ -1,20 +1,20 @@
-"""Sofort-Auslöser aus docs/05 §4, geprüft vor dem Modell (docs/11 §agent).
+"""Immediate triggers from docs/05 §4, checked before the model (docs/11 §agent).
 
-Bei diesen Signalen steht die Reaktion schon fest (sofortige Übergabe an das
-Team): ein Modell-Aufruf würde nur Tokens kosten, um zum selben Ergebnis zu
-kommen (CLAUDE.md §2 Regel 6). Reine Stichwort-Erkennung auf dem rohen
-Kundentext, kein Sprachverständnis — eindeutige Signalwörter, keine
-Interpretation. Feinere Fälle (Allergie ohne DB-Wert, große Bestellung, …)
-kommen erst mit Stufe 2/3, wenn es Bestellungen überhaupt gibt.
+With these signals the reaction is already settled (immediate handover to the
+team): a model call would only cost tokens to arrive at the same result
+(CLAUDE.md §2 rule 6). Plain keyword detection on the raw customer text, no
+language understanding — unambiguous signal words, no interpretation. Finer
+cases (allergy without a DB value, large order, …) only come with stage 2/3,
+once orders exist at all.
 """
 
 from typing import Literal
 
 EscalationReason = Literal["complaint", "human_requested", "cancellation"]
 
-# Reihenfolge ist die Prüfreihenfolge: "storniert die Reklamation" träfe sowohl
-# complaint- als auch cancellation-Wörter, complaint zuerst geprüft ist die
-# sicherere Lesart (docs/05 §4 nennt Beschwerde vor Storno).
+# The order is the order of checking: "storniert die Reklamation" would hit both
+# complaint and cancellation words, checking complaint first is the safer
+# reading (docs/05 §4 names complaint before cancellation).
 _TRIGGERS: tuple[tuple[EscalationReason, tuple[str, ...]], ...] = (
     (
         "complaint",
@@ -44,10 +44,10 @@ _TRIGGERS: tuple[tuple[EscalationReason, tuple[str, ...]], ...] = (
     (
         "cancellation",
         (
-            # "storn" statt einzelner Formen: deckt "Storno", "stornieren",
-            # "Stornierung", "storniert" in einem Wort ab, sie teilen sich nur
-            # die ersten fünf Buchstaben, nicht mehr (Codex-Review PR #102, P2:
-            # "Storno meiner Reservierung" traf bisher kein Stichwort).
+            # "storn" instead of individual forms: covers "Storno", "stornieren",
+            # "Stornierung", "storniert" in one word, they only share the
+            # first five letters, no more (Codex review PR #102, P2:
+            # "Storno meiner Reservierung" hit no keyword before).
             "storn",
             "rückgängig machen",
             "absagen",
@@ -58,8 +58,8 @@ _TRIGGERS: tuple[tuple[EscalationReason, tuple[str, ...]], ...] = (
 
 
 def check(text: str) -> EscalationReason | None:
-    """Erster treffende Auslöser aus docs/05 §4, oder `None`. Wird auf jedem
-    rohen Kundenzug geprüft, bevor `loop.py` das Modell überhaupt aufruft."""
+    """First matching trigger from docs/05 §4, or `None`. Checked on every raw
+    customer turn before `loop.py` calls the model at all."""
     lowered = text.lower()
     for reason, keywords in _TRIGGERS:
         if any(keyword in lowered for keyword in keywords):

@@ -1,4 +1,4 @@
-"""Token-Prüfung als FastAPI-Dependency. Gilt für alle /v1/tools/*-Endpunkte."""
+"""Token check as a FastAPI dependency. Applies to all /v1/tools/* endpoints."""
 
 import hmac
 
@@ -14,11 +14,11 @@ def require_token(authorization: str = Header(default="")) -> None:
 
 
 def require_kitchen_token(authorization: str = Header(default="")) -> None:
-    """Token der Druckbruecke (/v1/kitchen/*).
+    """Token of the print bridge (/v1/kitchen/*).
 
-    Das Token gilt fuer genau einen Betrieb (`KITCHEN_BRIDGE_TENANT_ID`). Fehlt
-    Token oder Betrieb, ist der Eingang zu: ein Token ohne Betrieb liesse jede
-    Bruecke die Bons jedes Betriebs abholen (Codex PR #143).
+    The token is valid for exactly one tenant (`KITCHEN_BRIDGE_TENANT_ID`). If
+    the token or the tenant is missing, the entrance is closed: a token without a
+    tenant would let any bridge fetch the tickets of any tenant (Codex PR #143).
     """
     token = settings.kitchen_bridge_token
     if (

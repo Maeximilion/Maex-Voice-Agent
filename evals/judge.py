@@ -1,12 +1,12 @@
-"""Ein Fall gegen den Datenbankzustand prüfen (docs/08 §1, §3).
+"""Check one case against the database state (docs/08 §1, §3).
 
-Geprüft wird, was gebucht ist, nicht was das Modell sagt: ein Agent, der "ist
-gebucht" sagt, ohne `confirm` aufzurufen, fällt durch. Deshalb liest `observe`
-alles aus der Datenbank - Anruf, Bestellung, Reservierung, Rückruf - und
-`judge` vergleicht nur Felder, die in `expected` stehen.
+What is checked is what is booked, not what the model says: an agent that says
+"ist gebucht" without calling `confirm` fails. That is why `observe` reads
+everything from the database - call, order, reservation, callback - and
+`judge` only compares fields that are in `expected`.
 
-Unbekannte Schlüssel in `expected` sind ein Fehler im Fall, kein stilles Grün:
-ein Tippfehler ("confimed") prüfte sonst nichts und sähe bestanden aus.
+Unknown keys in `expected` are an error in the case, not a silent green: a
+typo ("confimed") would otherwise check nothing and look passed.
 """
 
 import re
@@ -45,12 +45,12 @@ EXPECTED_KEYS = frozenset(
         "items",
         "customer_name",
         "party_size",
-        # Tools, die das Modell aufgerufen haben muss: eine Allergiefrage
-        # gilt nur mit get_item_details als beantwortet (Codex PR #145, P1).
+        # Tools the model must have called: an allergy question only
+        # counts as answered with get_item_details (Codex PR #145, P1).
         "tools",
-        # Termine aus dem letzten check_slot, Ortszeit "YYYY-MM-DDTHH:MM": was der
-        # Code anbietet, steht in keiner Tabelle, ist aber kein Wortlaut, sondern
-        # ein Ergebnis (am Ruhetag nie der Vortag, Befund T-5.2).
+        # Times from the last check_slot, local time "YYYY-MM-DDTHH:MM": what the
+        # code offers is in no table, yet it is not wording but a result (on the
+        # closed day never the previous day, finding T-5.2).
         "alternatives",
         # Start of the confirmed reservation as local time "YYYY-MM-DDTHH:MM": a
         # corrected day or time has to arrive in the result (Codex PR #162).
@@ -72,15 +72,15 @@ ADDRESS_KEYS = ("street", "house_number", "postal_code", "city", "floor_note")
 # wording around it is free (Codex PR #162).
 ADDRESS_WORD_KEYS = frozenset({"floor_note"})
 PHONE = re.compile(r"^\+[1-9]\d{6,14}$")
-# Ortszeit der angebotenen Alternativen in `expected.alternatives`.
+# Local time of the offered alternatives in `expected.alternatives`.
 LOCAL_MINUTE = "%Y-%m-%dT%H:%M"
-# `note` im festen Wortlaut: der Allergiehinweis an die Kueche darf nicht still
-# wegfallen (E14, Codex PR #145, P1).
+# `note` in fixed wording: the allergy note to the kitchen must not silently
+# drop out (E14, Codex PR #145, P1).
 ITEM_KEYS = frozenset({"number", "quantity", "options", "note"})
 
 
 class CaseError(ValueError):
-    """Der Fall selbst ist kaputt - der Lauf bricht ab, statt ihn zu werten."""
+    """The case itself is broken - the run aborts instead of scoring it."""
 
 
 def validate_case(case: dict[str, Any], source: str) -> None:
@@ -117,8 +117,8 @@ def validate_case(case: dict[str, Any], source: str) -> None:
         or len(alternatives) > MAX_ALTERNATIVES
         or not all(_local_minute(a) for a in alternatives)
     ):
-        # Ein Tippfehler im Fall ist ein kaputter Fall (Exit 2), kein rotes
-        # Verhalten, das als Regression zaehlte (Codex PR #152, P2).
+        # A typo in the case is a broken case (exit 2), not red behaviour
+        # that would count as a regression (Codex PR #152, P2).
         raise CaseError(
             f"{source}: alternatives sind hoechstens {MAX_ALTERNATIVES} Ortszeiten "
             "YYYY-MM-DDTHH:MM, naechstgelegene zuerst"
@@ -144,17 +144,18 @@ def validate_case(case: dict[str, Any], source: str) -> None:
         raise CaseError(f"{source}: repeat_confirm ist true oder false")
     pending = case.get("pending")
     if pending is not None and (not isinstance(pending, str) or not pending.strip()):
-        # Eine bekannte Luecke ohne Grund waere ein stilles Rot (docs/08 §3).
+        # A known gap without a reason would be a silent red (docs/08 §3).
         raise CaseError(f"{source}: pending braucht einen Grund mit Aufgabe")
 
 
 def _local_minute(entry: Any) -> bool:
-    """Genau das Format, das offered_alternatives liefert: YYYY-MM-DDTHH:MM."""
+    """Exactly the format that offered_alternatives returns: YYYY-MM-DDTHH:MM."""
     if not isinstance(entry, str):
         return False
     try:
-        # Hin und zurueck mit demselben Format: faengt "2026-9-21T19:30" (fehlende
-        # Null) wie "2026-02-30T19:30". Die Zone ist nur fuer die Lint-Regel (DTZ007).
+        # There and back with the same format: catches "2026-9-21T19:30" (missing
+        # zero) as well as "2026-02-30T19:30". The zone is only for the lint rule
+        # (DTZ007).
         parsed = datetime.strptime(entry, LOCAL_MINUTE).replace(tzinfo=UTC)
     except ValueError:
         return False
@@ -182,9 +183,9 @@ def missing_tools(
     ok_results: list[tuple[str, dict[str, Any]]],
     error_results: list[tuple[str, str]] = (),
 ) -> list[Any]:
-    """Erwartete Tool-Aufrufe ohne erfolgreiches Ergebnis. Mit `number` nur,
-    wenn das Ergebnis genau dieses Gericht betrifft: Allergene der 24 beantworten
-    keine Frage nach der 23.
+    """Expected tool calls without a successful result. With `number` only if
+    the result concerns exactly this dish: allergens of the 24 do not answer a
+    question about the 23.
 
     With `error` the tool has to have rejected with exactly that code
     (`check_delivery` with `out_of_zone`): "nothing booked" alone does not prove
@@ -212,12 +213,12 @@ def missing_tools(
 def offered_alternatives(
     ok_results: list[tuple[str, dict[str, Any]]], tz_name: str
 ) -> list[str] | None:
-    """Was das letzte abgelehnte check_slot anbot, als Ortszeit, nächstgelegene zuerst.
+    """What the last rejected check_slot offered, as local time, closest first.
 
-    Nur abgelehnte (`available: false`): ein freier Wunsch liefert auch [], und
-    ein spaeteres check_slot auf die gewaehlte Alternative ueberdeckte sonst das
-    Angebot davor (Review PR #152). None heisst: nie abgelehnt - ein Fall mit
-    `alternatives: []` wird dann nicht gruen, nur weil der Wunsch frei war.
+    Only rejected ones (`available: false`): a free request also returns [], and
+    a later check_slot on the chosen alternative would otherwise cover up the
+    offer before it (review PR #152). None means: never rejected - a case with
+    `alternatives: []` then does not turn green just because the request was free.
     """
     refused = [
         data
@@ -234,7 +235,7 @@ def offered_alternatives(
 
 @dataclass
 class Observed:
-    """Was nach dem Anruf in der Datenbank steht."""
+    """What is in the database after the call."""
 
     intent: str | None
     confirmed: bool
@@ -246,11 +247,11 @@ class Observed:
     address: dict[str, str] | None = None
     order_type: str | None = None
     phone: str | None = None
-    # Bestätigte Vorgänge ohne einen confirm des Modells: an der Regel vorbei gebucht.
+    # Confirmed records without a confirm by the model: booked past the rule.
     confirmed_without_confirm: int = 0
-    # Bestaetigungen ueber die erste hinaus je Vorgang (audit_log und Outbox):
-    # ein wiederholter confirm darf keinen zweiten Vorgang und keinen zweiten
-    # Bon ausloesen (docs/08 §6, Idempotenz).
+    # Confirmations beyond the first per record (audit_log and outbox):
+    # a repeated confirm must not trigger a second record or a second
+    # ticket (docs/08 §6, idempotency).
     duplicate_confirms: int = 0
     # More than one confirmed reservation in a call: after a correction the old
     # slot would still be booked (review PR #162).
@@ -374,7 +375,7 @@ def _address_diff(want: dict[str, str], got: dict[str, str] | None) -> str | Non
 
 
 def _duplicate_confirms(session: Session, orders, reservations) -> int:
-    """Wie oft ein Vorgang dieses Anrufs mehr als einmal bestaetigt wurde."""
+    """How often a record of this call was confirmed more than once."""
     ids = [o.id for o in orders] + [r.id for r in reservations]
     if not ids:
         return 0
@@ -411,15 +412,15 @@ def _matches(want: dict[str, Any], got: dict[str, Any]) -> bool:
         return False
     if int(want["quantity"]) != int(got["quantity"]):
         return False
-    # Optionen nur, wo die Position sie nennt: "2x 23" legt die Auswahl nicht
-    # fest, "47 mit Huhn" schon.
+    # Options only where the item names them: "2x 23" does not fix the
+    # choice, "47 mit Huhn" does.
     if "options" in want and sorted(want["options"]) != sorted(got["options"]):
         return False
     return "note" not in want or _same_text(want["note"], got.get("note"))
 
 
 def _same_text(want: str | None, got: str | None) -> bool:
-    """Wortlaut ohne Unterschied in Gross-/Kleinschreibung und Leerzeichen."""
+    """Wording without differences in upper/lower case and spaces."""
 
     def norm(text: str | None) -> str:
         return " ".join((text or "").split()).casefold()
@@ -428,10 +429,10 @@ def _same_text(want: str | None, got: str | None) -> bool:
 
 
 def _compare_items(want_items: list[dict], got_items: list[dict]) -> str | None:
-    """Jede erwartete Position trifft genau eine gebuchte; Reihenfolge egal.
+    """Every expected item matches exactly one booked item; order does not matter.
 
-    Positionen mit Optionen zuerst: sonst nähme "47 ohne Angabe" die Zeile
-    "47 mit Huhn" weg, die "47 mit Huhn" gebraucht hätte.
+    Items with options first: otherwise "47 without a choice" would take away the
+    row "47 mit Huhn" that "47 mit Huhn" would have needed.
     """
     left = list(got_items)
     missing = []
@@ -447,7 +448,7 @@ def _compare_items(want_items: list[dict], got_items: list[dict]) -> str | None:
 
 
 def judge(expected: dict[str, Any], seen: Observed) -> list[str]:
-    """Abweichungen in Worten; leer heisst bestanden. Nur Felder aus `expected`."""
+    """Deviations in words; empty means passed. Only fields from `expected`."""
     diffs: list[str] = []
     for key in (
         "intent",
@@ -478,7 +479,7 @@ def judge(expected: dict[str, Any], seen: Observed) -> list[str]:
         diff = _address_diff(expected["address"], seen.address)
         if diff:
             diffs.append(diff)
-    # Immer, nicht nur wenn erwartet: ein Vorgang, zweimal bestaetigt, ist nie richtig.
+    # Always, not only when expected: a record confirmed twice is never right.
     if seen.duplicate_confirms:
         diffs.append(f"doppelt bestaetigt: {seen.duplicate_confirms} zusaetzlich")
     if seen.extra_reservations:

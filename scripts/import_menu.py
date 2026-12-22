@@ -1,17 +1,17 @@
-"""Speisekarte aus CSV einspielen (docs/14, T-4.2).
+"""Import the menu from CSV (docs/14, T-4.2).
 
-Aufruf:
+Usage:
     python -m scripts.import_menu imports/ --dry-run
     python -m scripts.import_menu imports/ [--apply-price-changes] [--tenant-name N]
-    python -m scripts.import_menu imports/ --dry-run --deactivate-missing   # Kasse
+    python -m scripts.import_menu imports/ --dry-run --deactivate-missing   # till
 
-Erwartet im Ordner menu_items.csv und optional item_options.csv,
-item_allergens.csv, item_aliases.csv (UTF-8, Semikolon, Dezimalkomma). Der
-Ordner imports/ ist im .gitignore: echte Kartendaten kommen nicht ins Repo.
+Expects menu_items.csv in the folder and optionally item_options.csv,
+item_allergens.csv, item_aliases.csv (UTF-8, semicolon, decimal comma). The
+folder imports/ is in .gitignore: real menu data does not enter the repo.
 
-Exit-Code: 0 eingespielt (oder Probelauf ohne Fehler), 1 Prüffehler in den
-Dateien, 2 Ordner oder Mandant nicht gefunden. Die Logik steckt in
-api/domain/menu/importer.py, hier nur Dateien lesen und Bericht drucken.
+Exit code: 0 imported (or dry run without errors), 1 validation errors in the
+files, 2 folder or tenant not found. The logic is in
+api/domain/menu/importer.py, here only reading files and printing the report.
 """
 
 import argparse
@@ -94,7 +94,8 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 1
         except ValueError as exc:
-            # Bestand passt nicht zum Plan (z. B. 23A und 23a): nichts eingespielt.
+            # The existing data does not match the plan (e.g. 23A and 23a): nothing
+            # imported.
             print(f"Fehler: {exc}", file=sys.stderr)
             return 1
     print(report.as_text())

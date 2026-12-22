@@ -1,8 +1,8 @@
-"""Austauschbare Modell-Anbindung (docs/11 §agent).
+"""Swappable model connection (docs/11 §agent).
 
-T-2.1 legt nur die Schnittstelle und ein Testdouble an. Ein echtes Modell mit
-Token-Zählung kommt mit T-2.4 gegen dieselbe `LLMClient`-Schnittstelle, damit
-`agent/loop.py` sich dann nicht ändern muss.
+T-2.1 only sets up the interface and a test double. A real model with token
+counting comes with T-2.4 against the same `LLMClient` interface, so that
+`agent/loop.py` does not have to change then.
 """
 
 from dataclasses import dataclass, field
@@ -17,22 +17,22 @@ class ToolCall:
 
 @dataclass(frozen=True)
 class LLMTurn:
-    """Ein Modell-Zug ist genau eins von beidem: ein Satz an den Kunden (`say`)
-    oder ein Tool-Aufruf. Nie beides, nie keins — sonst weiß `loop.py` nicht,
-    ob es auf den Kunden wartet oder weitermacht.
+    """A model turn is exactly one of two things: a sentence to the customer
+    (`say`) or a tool call. Never both, never neither — otherwise `loop.py` does
+    not know whether it waits for the customer or carries on.
 
-    `state_patch` ist davon unabhängig und darf bei beidem mitkommen: gewöhnliche
-    Gesprächsdetails (Name, Datum, Personenzahl, ...), die das Modell aus dem
-    Kundenzug herausgehört hat. Ohne ihn hat das Modell keine Möglichkeit, so
-    etwas in den kompakten Zustand (docs/05 §5) zu schreiben — es sieht beim
-    nächsten Zug nur `state.to_prompt_json()` und den neuen Zug, nie den Verlauf,
-    und würde sonst verstreute Angaben aus früheren Zügen wieder verlieren.
+    `state_patch` is independent of that and may come with either: ordinary
+    conversation details (name, date, party size, ...) that the model picked up
+    from the customer turn. Without it the model has no way to write such things
+    into the compact state (docs/05 §5) — on the next turn it only sees
+    `state.to_prompt_json()` and the new turn, never the history, and would
+    otherwise lose scattered details from earlier turns again.
 
-    `understanding_failure` ist ebenfalls unabhängig: der Feldname (z. B.
-    `party_size`, `reserved_for`), an dem der Kunde gerade nicht verstanden
-    wurde. `loop.py` zählt das über `agent/ladder.py` (docs/05 §2) und eskaliert
-    selbst, wenn dieselbe Information dreimal die Stufe wechselt, ohne dass das
-    Modell das selbst nachhalten müsste."""
+    `understanding_failure` is independent as well: the field name (e.g.
+    `party_size`, `reserved_for`) at which the customer was just not understood.
+    `loop.py` counts that via `agent/ladder.py` (docs/05 §2) and escalates by
+    itself when the same information changes level three times, without the model
+    having to keep track of it."""
 
     say: str | None = None
     tool_call: ToolCall | None = None
@@ -51,9 +51,9 @@ class LLMClient(Protocol):
 
 
 class FakeLLM:
-    """Testdouble für `loop.py`: spielt eine vorbereitete Zug-Liste ab, unabhängig
-    vom Inhalt des Prompts. `sim/` (T-2.3) und `evals/` (T-5.1) bekommen bei Bedarf
-    eigene, skriptfähige Fakes; dieser hier dient den Loop-Unit-Tests."""
+    """Test double for `loop.py`: plays back a prepared list of turns, regardless
+    of the content of the prompt. `sim/` (T-2.3) and `evals/` (T-5.1) get their
+    own scriptable fakes where needed; this one serves the loop unit tests."""
 
     def __init__(self, turns: list[LLMTurn]):
         self._turns = list(turns)

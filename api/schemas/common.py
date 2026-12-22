@@ -1,4 +1,4 @@
-"""Gemeinsame Request-Bausteine der Tool-Verträge (docs/04 §Gemeinsame Regeln)."""
+"""Shared request building blocks of the tool contracts (docs/04 §Gemeinsame Regeln)."""
 
 import uuid
 

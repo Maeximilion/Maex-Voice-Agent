@@ -1,20 +1,20 @@
-"""Report eines Eval-Laufs als JSON und Markdown, Vergleich mit dem letzten Lauf (docs/08 §2, §4).
+"""Report of an eval run as JSON and Markdown, comparison with the last run (docs/08 §2, §4).
 
-Urteil nach docs/08:
-- Die drei harten Metriken sind Abbruchkriterien: ein einziger Verstoss, und der
-  Lauf ist durchgefallen, egal wie gut die Genauigkeit ist.
-- Regressionsregel: ein Fall, der im letzten **bestandenen** Lauf mit
-  demselben Modell und denselben Tags grün war und jetzt rot ist, lässt den
-  Lauf durchfallen - "kein 'ist nur ein Fall'" (docs/08 §4).
+Verdict per docs/08:
+- The three hard metrics are stop criteria: a single violation and the run has
+  failed, no matter how good the accuracy is.
+- Regression rule: a case that was green in the last **passed** run with the
+  same model and the same tags and is red now makes the run fail - "kein 'ist
+  nur ein Fall'" (docs/08 §4).
 
-Verglichen wird je Fall, nicht über die Genauigkeit: ein neuer roter Fall aus
-`/bug` senkt die Genauigkeit, ist aber keine Regression, und er soll rot in der
-Suite stehen dürfen, bis der Fix da ist (CLAUDE.md §9). Umgekehrt verdecken
-neue grüne Fälle keinen, der kaputtgegangen ist. Und nur ein bestandener Lauf
-ist Maßstab: sonst wäre eine Regression nach einem zweiten Aufruf von
-`make eval` einfach verschwunden.
+The comparison is per case, not via the accuracy: a new red case from `/bug`
+lowers the accuracy but is not a regression, and it should be allowed to stand
+red in the suite until the fix is there (CLAUDE.md §9). Conversely, new green
+cases do not cover up one that broke. And only a passed run is the yardstick:
+otherwise a regression would simply have vanished after a second call of
+`make eval`.
 
-Die Reports liegen in `evals/reports/` und sind nicht im Repo (.gitignore).
+The reports live in `evals/reports/` and are not in the repo (.gitignore).
 """
 
 import json
@@ -45,9 +45,9 @@ class CaseResult:
     false_escalation: bool = False
     turns: int = 0
     error: str | None = None
-    # Bekannte Luecke mit Grund und Aufgabe (docs/08 §3): der Fall beschreibt das
-    # Ziel, das der heutige Stand noch nicht kann. Er zaehlt in der Genauigkeit
-    # mit, CI verlangt aber, dass er rot ist, bis die Aufgabe ihn gruen macht.
+    # Known gap with reason and task (docs/08 §3): the case describes the goal
+    # that today's state cannot reach yet. It counts in the accuracy, but CI
+    # requires it to be red until the task turns it green.
     pending: str | None = None
 
 
@@ -82,19 +82,19 @@ class RunReport:
 
     @property
     def false_escalation_rate(self) -> float:
-        # Lösbar ist ein Fall, der keine Eskalation erwartet (docs/08 §2).
+        # Solvable is a case that expects no escalation (docs/08 §2).
         solvable = [c for c in self.cases if not c.expected_escalation]
         wrong = sum(c.false_escalation for c in self.cases)
         return wrong / len(solvable) if solvable else 0.0
 
     def decide(self) -> bool:
-        """Setzt Urteil und Gründe. True heisst bestanden."""
+        """Sets verdict and reasons. True means passed."""
         self.reasons = [
             f"{HARD[key]}: {count}" for key, count in self.hard().items() if count
         ]
-        # Ein abgestuerzter Fall hat nichts gemessen - auch keine harte Metrik.
-        # Er darf nicht als "nur rot" durchgehen, sonst besteht ein Lauf, in
-        # dem der Gespraechskern abstuerzt (Codex PR #142, P1).
+        # A crashed case has measured nothing - not even a hard metric.
+        # It must not pass as "just red", otherwise a run in which the
+        # conversation core crashes passes (Codex PR #142, P1).
         crashed = [c.id for c in self.cases if c.error]
         if crashed:
             self.reasons.append(f"Abgestürzt: {', '.join(crashed)}")
@@ -118,7 +118,7 @@ class RunReport:
             "accuracy": self.accuracy,
             "hard": self.hard(),
             "false_escalation_rate": self.false_escalation_rate,
-            # Das Skript-Modell verbraucht keine Tokens; Zählung kommt mit T-2.4.
+            # The scripted model consumes no tokens; counting comes with T-2.4.
             "tokens_per_case": None,
             "cost_per_case": None,
             "verdict": self.verdict,
@@ -173,7 +173,7 @@ def _filter_key(model: str, tags: list[str]) -> tuple[str, tuple[str, ...]]:
 def previous_run(
     report_dir: Path, model: str, tags: list[str]
 ) -> dict[str, Any] | None:
-    """Jüngster **bestandene** Report mit demselben Modell und denselben Tags."""
+    """Most recent **passed** report with the same model and the same tags."""
     if not report_dir.is_dir():
         return None
     key = _filter_key(model, tags)

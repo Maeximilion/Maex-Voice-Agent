@@ -1,25 +1,26 @@
-"""Kuechenbon ueber die Druckbruecke: abholen, Rueckmeldung, Waechter (T-4.6, docs/04 §Kuechenbon).
+"""Kitchen ticket via the print bridge: claim, acknowledgement, watchdog (T-4.6, docs/04 §Kuechenbon).
 
-Der Server steht im Rechenzentrum, der Bondrucker im Lokal. Der Server erreicht
-den Drucker nicht, die Druckbruecke im Lokal den Server schon: sie holt faellige
-Bons ab (`claim_tickets`), druckt und meldet zurueck (`ack_ticket`). Kein Loch in
-der Firewall des Restaurants, und faellt die Bruecke aus, warten die Bons in der
-Outbox, statt verloren zu gehen.
+The server is in the data centre, the ticket printer in the restaurant. The
+server cannot reach the printer, but the print bridge in the restaurant can
+reach the server: it fetches due tickets (`claim_tickets`), prints and reports
+back (`ack_ticket`). No hole in the restaurant's firewall, and if the bridge
+fails, the tickets wait in the outbox instead of getting lost.
 
-Regeln:
-- Abholen zaehlt als Versuch und leiht den Bon fuer `LEASE_SECONDS` aus. Kommt
-  keine Rueckmeldung, ist er danach wieder faellig. Die Bruecke erkennt einen
-  schon gedruckten Bon und druckt ihn nicht zweimal.
-- Ein Bon, zu dem es schon eine hoehere Revision gibt, wird nicht mehr
-  ausgeliefert: die Kueche soll nie einen ueberholten Stand kochen (docs/04
-  §confirm, Vertrag b). Er gilt als erledigt, `last_error` sagt warum.
-- `handover_state` folgt nur dem Bon mit der neuesten Revision (Vertrag c).
-- Rot wird die Karte, sobald die Kueche den Bon nicht hat: beim ersten
-  Druckfehler oder wenn ein faelliger Bon `PICKUP_TIMEOUT_SECONDS` lang nicht
-  abgeholt wurde (Bruecke aus, Netz weg). Das Team sieht es sofort, nicht erst
-  nach dem letzten Backoff. Der Bon bleibt faellig: kommt die Bruecke zurueck,
-  druckt sie ihn, und die Karte wird wieder normal (CLAUDE.md §2 Regel 5).
-- Beim Wechsel auf rot: Alarm im Log und `order.handover_failed` fuer n8n.
+Rules:
+- Claiming counts as an attempt and leases the ticket for `LEASE_SECONDS`. If
+  no acknowledgement comes, it is due again afterwards. The bridge recognizes
+  a ticket that was already printed and does not print it twice.
+- A ticket for which a higher revision already exists is no longer delivered:
+  the kitchen should never cook an outdated state (docs/04 §confirm, contract
+  b). It counts as done, `last_error` says why.
+- `handover_state` follows only the ticket with the newest revision (contract c).
+- The card turns red as soon as the kitchen does not have the ticket: on the
+  first print error or when a due ticket was not claimed for
+  `PICKUP_TIMEOUT_SECONDS` (bridge off, network gone). The team sees it at
+  once, not only after the last backoff. The ticket stays due: if the bridge
+  comes back, it prints it, and the card becomes normal again (CLAUDE.md §2
+  rule 5).
+- On the switch to red: alarm in the log and `order.handover_failed` for n8n.
 """
 
 import logging
@@ -41,9 +42,9 @@ from api.models import AuditLog, Order, OutboxEvent, Tenant
 
 logger = get_logger("api.domain.ordering.handover")
 
-# So lange darf die Bruecke fuer Druck und Rueckmeldung brauchen.
+# This is how long the bridge may take for print and acknowledgement.
 LEASE_SECONDS = 60
-# So lange darf ein faelliger Bon unabgeholt liegen, bevor die Karte rot wird.
+# This is how long a due ticket may lie unclaimed before the card turns red.
 PICKUP_TIMEOUT_SECONDS = 60
 CLAIM_LIMIT_MAX = 10
 
@@ -65,7 +66,7 @@ def _order_id(event: OutboxEvent) -> uuid.UUID:
 
 
 def _newest_revision(session: Session, event: OutboxEvent) -> int:
-    """Hoechste Revision unter allen Bons dieser Bestellung."""
+    """Highest revision among all tickets of this order."""
     return session.scalar(
         select(cast(OutboxEvent.payload["revision"].astext, Integer))
         .where(
@@ -89,28 +90,28 @@ def _order(session: Session, event: OutboxEvent) -> Order | None:
         select(Order)
         .where(Order.id == _order_id(event), Order.tenant_id == event.tenant_id)
         .with_for_update()
-        # Nach dem Warten auf die Sperre den Stand der Datenbank, nicht den alten.
+        # After waiting for the lock, the state of the database, not the old one.
         .execution_options(populate_existing=True)
     )
 
 
 def _to_red(session: Session, event: OutboxEvent, reason: str) -> None:
-    """Karte rot, wenn dieser Bon der aktuelle ist und die Kueche ihn noch nicht hat.
+    """Card red if this ticket is the current one and the kitchen does not have it yet.
 
-    Erst die Bestellung sperren, dann die Revision pruefen: eine Korrektur, die
-    gerade committet, haelt dieselbe Sperre. Vorher gelesen, galte ein Bon als
-    aktuell, den die Korrektur eben ueberholt hat (Codex PR #143).
+    Lock the order first, then check the revision: a correction that is just
+    committing holds the same lock. Read beforehand, a ticket would count as
+    current that the correction has just superseded (Codex PR #143).
     """
     order = _order(session, event)
     if order is None or not _is_current(session, event):
         return
-    # Nur aus `pending`: `sent` hat ein anderer Bon derselben Revision schon
-    # geschafft ("Nochmal senden"), `failed` ist schon gemeldet.
+    # Only from `pending`: `sent` was already achieved by another ticket of the
+    # same revision ("Nochmal senden"), `failed` is already reported.
     if order.handover_state != PENDING:
         return
     order.handover_state = FAILED
     _audit(session, event, order, ACTION_HANDOVER_FAILED, reason)
-    # Alarm: die Kueche hat den Bon nicht, ein Mensch muss ran (docs/02 §Ausfall).
+    # Alarm: the kitchen lacks the ticket, a human has to step in (docs/02 §Ausfall).
     log(
         logger,
         logging.ERROR,
@@ -135,7 +136,7 @@ def _to_red(session: Session, event: OutboxEvent, reason: str) -> None:
 
 
 def _to_sent(session: Session, event: OutboxEvent) -> None:
-    # Reihenfolge wie in `_to_red`: Sperre vor der Revisionspruefung.
+    # Order as in `_to_red`: lock before the revision check.
     order = _order(session, event)
     if order is None or not _is_current(session, event):
         return
@@ -151,7 +152,7 @@ def _audit(
     action: str,
     reason: str | None = None,
 ) -> None:
-    """Jeder Wechsel der Karte steht im audit_log (docs/02 §7), ohne Personendaten."""
+    """Every change of the card is in audit_log (docs/02 §7), without personal data."""
     payload: dict[str, Any] = {
         "call_id": str(order.call_id),
         "event_id": str(event.id),
@@ -172,13 +173,13 @@ def _audit(
 
 
 def _supersede(event: OutboxEvent, newest: int, now: datetime) -> None:
-    """Ueberholter Bon: erledigt, ohne Druck und ohne Alarm."""
+    """Superseded ticket: done, without print and without alarm."""
     mark_sent(event, now, count_attempt=False)
     event.last_error = f"nicht gedruckt: ueberholt von Revision {newest}"
 
 
 def _local_times(session: Session, tenant_id: uuid.UUID, now: datetime) -> tuple:
-    """Zeitzone des Betriebs: der Bon zeigt Europe/Berlin, egal wo die Bruecke laeuft."""
+    """Time zone of the tenant: the ticket shows Europe/Berlin, wherever the bridge runs."""
     tz = ZoneInfo(session.scalar(select(Tenant.timezone).where(Tenant.id == tenant_id)))
     return tz, now.astimezone(tz).strftime("%H:%M")
 
@@ -186,10 +187,10 @@ def _local_times(session: Session, tenant_id: uuid.UUID, now: datetime) -> tuple
 def claim_tickets(
     session: Session, tenant_id: uuid.UUID, now: datetime, limit: int = 5
 ) -> list[dict[str, Any]]:
-    """Faellige Bons fuer die Druckbruecke, aelteste zuerst. Committet.
+    """Due tickets for the print bridge, oldest first. Commits.
 
-    SKIP LOCKED: zwei Bruecken oder ein Bon, den das Tablet gerade neu schreibt,
-    blockieren sich nicht, und kein Bon geht zweimal gleichzeitig raus.
+    SKIP LOCKED: two bridges, or a ticket the tablet is rewriting right now, do
+    not block each other, and no ticket goes out twice at the same time.
     """
     limit = max(1, min(limit, CLAIM_LIMIT_MAX))
     rows = session.scalars(
@@ -199,7 +200,7 @@ def claim_tickets(
             OutboxEvent.event_type.in_(KITCHEN),
             OutboxEvent.status == PENDING,
             OutboxEvent.next_attempt_at <= now,
-            # Ein Bon ohne Versuche mehr raeumt der Waechter ab.
+            # The watchdog clears away a ticket that has no attempts left.
             OutboxEvent.attempts < MAX_ATTEMPTS,
         )
         .order_by(OutboxEvent.created_at)
@@ -221,8 +222,8 @@ def claim_tickets(
                 "id": str(event.id),
                 "attempt": event.attempts,
                 "ticket": event.payload,
-                # Uhrzeiten schon in Ortszeit des Betriebs: die Bruecke kennt
-                # keine Zeitzone (CLAUDE.md §8, Anzeige in Europe/Berlin).
+                # Times already in the tenant's local time: the bridge knows
+                # no time zone (CLAUDE.md §8, display in Europe/Berlin).
                 "ready_time": datetime.fromisoformat(ready_at)
                 .astimezone(tz)
                 .strftime("%H:%M")
@@ -243,9 +244,9 @@ def ack_ticket(
     now: datetime,
     error: str | None = None,
 ) -> str:
-    """Rueckmeldung der Bruecke. Liefert den Stand des Bons. Committet.
+    """Acknowledgement from the bridge. Returns the state of the ticket. Commits.
 
-    Wiederholte Rueckmeldung (Netz weg nach dem Druck) aendert nichts mehr.
+    A repeated acknowledgement (network gone after the print) changes nothing any more.
     """
     event = session.scalar(
         select(OutboxEvent)
@@ -282,14 +283,14 @@ def ack_ticket(
 
 
 def sweep(session: Session, now: datetime) -> int:
-    """Waechter, laeuft im Dispatcher-Prozess. Liefert, wie viele Karten rot wurden.
+    """Watchdog, runs in the dispatcher process. Returns how many cards turned red.
 
-    Faellt die Bruecke aus, fragt niemand nach Bons, und ohne Waechter bliebe die
-    Karte gruen, waehrend die Kueche nichts weiss.
+    If the bridge fails, nobody asks for tickets, and without the watchdog the
+    card would stay green while the kitchen knows nothing.
 
-    Sperrreihenfolge wie im Tablet: erst die Bestellung, dann der Bon. Sonst
-    ueberspringt "Nochmal senden" den vom Waechter gesperrten Bon, legt einen
-    zweiten an, und der Waechter faerbt die Karte gleich danach wieder rot.
+    Lock order as on the tablet: first the order, then the ticket. Otherwise
+    "Nochmal senden" skips the ticket locked by the watchdog, creates a second
+    one, and the watchdog turns the card red again right afterwards.
     """
     cutoff = now - timedelta(seconds=PICKUP_TIMEOUT_SECONDS)
     stale = select(OutboxEvent.id).where(
@@ -297,8 +298,8 @@ def sweep(session: Session, now: datetime) -> int:
         OutboxEvent.status == PENDING,
         OutboxEvent.next_attempt_at <= cutoff,
     )
-    # Nur, was etwas zu tun gibt: eine Karte, die noch nicht rot ist, oder ein
-    # Bon ohne Versuche mehr. Eine rote Karte wird nicht alle 5 s neu gesperrt.
+    # Only what gives something to do: a card that is not red yet, or a ticket
+    # with no attempts left. A red card is not locked anew every 5 s.
     candidates = session.scalars(
         stale.join(
             Order,
@@ -315,8 +316,8 @@ def sweep(session: Session, now: datetime) -> int:
         if probe is None:
             continue
         order = _order(session, probe)
-        # Nach der Sperre der Bestellung neu lesen: das Tablet kann den Bon
-        # inzwischen neu faellig gemacht oder die Bruecke ihn gemeldet haben.
+        # Re-read after locking the order: the tablet may have made the ticket
+        # due again in the meantime, or the bridge may have reported it.
         event = session.scalar(
             stale.where(OutboxEvent.id == event_id)
             .with_for_update(skip_locked=True)

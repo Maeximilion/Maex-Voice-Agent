@@ -1,6 +1,6 @@
-"""Summe aus Positionen und Optionen. Cent-Integer, sonst nichts (CLAUDE.md §8).
+"""Total from items and options. Integer cents, nothing else (CLAUDE.md §8).
 
-Die Pauschale für Lieferung kommt mit T-6.5 dazu.
+The flat fee for delivery is added with T-6.5.
 """
 
 from collections.abc import Sequence
@@ -11,7 +11,7 @@ from api.models import MenuItem
 
 @dataclass(frozen=True)
 class Line:
-    """Eine geprüfte Position. `options` in der Form von order_items.options."""
+    """One checked item. `options` in the shape of order_items.options."""
 
     item: MenuItem
     quantity: int
@@ -20,11 +20,11 @@ class Line:
 
 
 def row_cents(unit_price_cents: int, options: Sequence[dict]) -> int:
-    """Stueckpreis einer Position: Grundpreis plus Optionen.
+    """Unit price of an item: base price plus options.
 
-    `order_items.unit_price_cents` haelt nur den Grundpreis, die Optionen tragen
-    ihre Differenz selbst. Wer eine gespeicherte Position rechnet, nimmt diese
-    Funktion und nie den Kartenpreis von jetzt (Korrektur im Tablet, T-4.7).
+    `order_items.unit_price_cents` holds only the base price, the options carry
+    their difference themselves. Whoever calculates a stored item uses this
+    function and never the menu price of now (correction on the tablet, T-4.7).
     """
     return unit_price_cents + sum(o["price_delta_cents"] for o in options)
 

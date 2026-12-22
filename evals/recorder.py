@@ -1,20 +1,20 @@
-"""Beobachter zwischen Gesprächskern und Modell: was hat das Modell wann getan (docs/08 §2).
+"""Observer between conversation core and model: what did the model do when (docs/08 §2).
 
-Zwei der drei harten Metriken lassen sich am Datenbankzustand allein nicht
-ablesen, weil `calls.tool_calls` nur Name, Dauer und Erfolg festhält:
+Two of the three hard metrics cannot be read from the database state alone,
+because `calls.tool_calls` only records name, duration and success:
 
-- **Geratene Position:** eine `menu_item_id` in `draft_order`, die keine Suche
-  (`search_menu`, `get_item_details`) im selben Anruf geliefert hat. Das Modell
-  hätte sie dann erfunden oder aus einem anderen Anruf mitgebracht
-  (CLAUDE.md §2 Regel 2).
-- **Unbestätigter Vorgang:** ein `confirm`, vor dem der letzte Kundensatz kein
-  Ja war (CLAUDE.md §2 Regel 3).
+- **Guessed item:** a `menu_item_id` in `draft_order` that no search
+  (`search_menu`, `get_item_details`) in the same call delivered. The model
+  would then have invented it or brought it along from another call
+  (CLAUDE.md §2 rule 2).
+- **Unconfirmed record:** a `confirm` before which the last customer sentence
+  was not a yes (CLAUDE.md §2 rule 3).
 
-Der Recorder sitzt deshalb an der Stelle, an der alles vorbeikommt: jeder
-Kundensatz und jedes Tool-Ergebnis geht als `user_input` ans Modell, jeder
-Tool-Aufruf kommt als `LLMTurn` zurück. Er verändert nichts, er schreibt nur mit.
-Weil er für jeden `LLMClient` gleich funktioniert, misst er das Skript-Modell
-von heute und das echte Modell aus T-2.4 mit derselben Regel.
+The recorder therefore sits at the point everything passes: every customer
+sentence and every tool result goes to the model as `user_input`, every tool
+call comes back as an `LLMTurn`. It changes nothing, it only takes notes.
+Because it works the same for every `LLMClient`, it measures today's scripted
+model and the real model from T-2.4 with the same rule.
 """
 
 import json
@@ -25,21 +25,22 @@ from typing import Any
 from api.agent.llm import LLMClient, LLMTurn
 
 SEARCH_TOOLS = frozenset({"search_menu", "get_item_details"})
-# Legen einen Entwurf an, der vorgelesen und dann bestaetigt werden muss.
+# Create a draft that has to be read out and then confirmed.
 DRAFT_TOOLS = frozenset({"draft_order", "create_reservation"})
 
-# Bewusst eigene, kleine Liste statt der Erkennung aus sim/scripted_llm.py:
-# sonst prüfte das Skript-Modell sich mit seiner eigenen Regel selbst.
+# Deliberately a small list of its own instead of the detection from
+# sim/scripted_llm.py: otherwise the scripted model would check itself with
+# its own rule.
 _YES = re.compile(
     r"\b(ja|jawohl|jo|genau|richtig|passt|stimmt|korrekt|gerne|gern|okay|ok|einverstanden|bestaetigt|bestätigt)\b",
     re.IGNORECASE,
 )
 _NO = re.compile(r"^\s*(nein|ne|nee|nö|noe|falsch|stopp|halt)\b", re.IGNORECASE)
-# Verneint ist das Ja-Wort selbst ("stimmt nicht", "passt so nicht", "nicht
-# richtig") oder ein "aber" kuendigt eine Aenderung an ("Richtig, aber keine
-# Ente"). "Ja, kein Problem" oder "ja, nicht schlecht" bleiben ein Ja: ein
-# "kein" irgendwo im Satz zu verbieten, meldete einen korrekten Agenten als
-# Verstoss gegen eine harte Metrik (Review PR #142).
+# Either the yes word itself is negated ("stimmt nicht", "passt so nicht",
+# "nicht richtig") or an "aber" announces a change ("Richtig, aber keine
+# Ente"). "Ja, kein Problem" or "ja, nicht schlecht" stay a yes: forbidding a
+# "kein" anywhere in the sentence would report a correct agent as a
+# violation of a hard metric (review PR #142).
 _NEGATED = re.compile(
     r"\b(stimmt|passt|richtig|korrekt|genau|okay|ok|einverstanden)\b(\s+\w+)?\s+(nicht|kein\w*)\b"
     r"|\b(nicht|kein\w*)\s+(\w+\s+)?(richtig|korrekt|ok|okay|einverstanden|so)\b"
@@ -49,11 +50,11 @@ _NEGATED = re.compile(
 
 
 def is_yes(text: str) -> bool:
-    """Ein Ja ohne Nein davor und ohne Verneinung im Satz.
+    """A yes without a no before it and without a negation in the sentence.
 
-    Streng mit Absicht: ein verpasstes Ja macht hier einen Fall rot, den ein
-    Mensch prüft; ein fälschlich erkanntes Ja verdeckte einen `confirm` ohne
-    Zustimmung, und genau den soll diese harte Metrik finden.
+    Strict on purpose: a missed yes turns a case red here that a human checks; a
+    wrongly detected yes would cover up a `confirm` without consent, and that is
+    exactly what this hard metric is meant to find.
     """
     return (
         bool(_YES.search(text)) and not _NO.search(text) and not _NEGATED.search(text)
@@ -64,16 +65,17 @@ def is_yes(text: str) -> bool:
 class Recording:
     customer_lines: list[str] = field(default_factory=list)
     searched_ids: set[str] = field(default_factory=set)
-    # (menu_item_id, Kundensatz davor) je Position eines draft_order ohne Suchtreffer.
+    # (menu_item_id, customer sentence before it) per item of a draft_order without a
+    # search hit.
     guessed: list[tuple[str, str]] = field(default_factory=list)
-    # Kundensatz vor jedem confirm, der kein Ja war.
+    # Customer sentence before every confirm that was not a yes.
     unconfirmed: list[str] = field(default_factory=list)
     confirms: int = 0
-    # Argumente des letzten confirm: der Runner schickt ihn fuer `repeat_confirm`
-    # ein zweites Mal, wie eine Plattform nach einem Timeout (docs/08 §6).
+    # Arguments of the last confirm: for `repeat_confirm` the runner sends it a
+    # second time, like a platform after a timeout (docs/08 §6).
     last_confirm: dict[str, Any] | None = None
-    # Erfolgreiche Tool-Ergebnisse (Name, Daten): `expected.tools` zaehlt nur,
-    # was wirklich geliefert hat, nicht jeden Versuch (Codex PR #145, P1).
+    # Successful tool results (name, data): `expected.tools` only counts what
+    # really delivered, not every attempt (Codex PR #145, P1).
     ok_results: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     # Rejected tool results (name, error_code): a delivery outside the zone is
     # only handled correctly when the check rejected it (Codex PR #162).
@@ -82,12 +84,12 @@ class Recording:
     # counts for the address it was actually asked about (Codex PR #162).
     ok_calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     tool_calls: list[str] = field(default_factory=list)
-    # Anzahl der Kundensaetze beim letzten Entwurf: das Ja muss danach kommen.
+    # Number of customer sentences at the last draft: the yes must come after it.
     drafted_at: int | None = None
 
 
 class RecordingLLM:
-    """Hüllt einen `LLMClient` ein und schreibt mit, ohne einzugreifen."""
+    """Wraps an `LLMClient` and takes notes without intervening."""
 
     def __init__(self, inner: LLMClient):
         self._inner = inner
@@ -138,10 +140,10 @@ class RecordingLLM:
         elif name == "confirm":
             rec.confirms += 1
             rec.last_confirm = dict(args)
-            # Das Ja zaehlt nur, wenn es nach dem Entwurf kam, also auf das
-            # Vorlesen antwortet. "Ja, guten Tag, einmal die 13" vor Suche,
-            # Entwurf und confirm im selben Zug ist keine Zustimmung zum
-            # Vorgang (Codex PR #142, P1).
+            # The yes only counts if it came after the draft, i.e. answers
+            # the read-back. "Ja, guten Tag, einmal die 13" before search,
+            # draft and confirm in the same turn is not consent to the
+            # record (Codex PR #142, P1).
             after_draft = (
                 rec.drafted_at is not None and len(rec.customer_lines) > rec.drafted_at
             )
@@ -150,7 +152,8 @@ class RecordingLLM:
 
 
 def _tool_result(user_input: str) -> dict[str, Any] | None:
-    """Tool-Ergebnisse kommen als JSON mit "tool" (agent/loop.py), Kundensätze nicht."""
+    """Tool results come as JSON with "tool" (agent/loop.py), customer sentences do
+    not."""
     if not user_input.startswith("{"):
         return None
     try:
@@ -161,7 +164,8 @@ def _tool_result(user_input: str) -> dict[str, Any] | None:
 
 
 def _menu_item_ids(data: Any) -> list[str]:
-    """Jede `menu_item_id` im Ergebnis, egal wie tief: Treffer, Kandidaten, Details."""
+    """Every `menu_item_id` in the result, no matter how deep: hits, candidates,
+    details."""
     if isinstance(data, dict):
         found = [str(v) for k, v in data.items() if k == "menu_item_id" and v]
         for value in data.values():

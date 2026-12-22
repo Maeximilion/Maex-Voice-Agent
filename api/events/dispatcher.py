@@ -1,13 +1,14 @@
-"""Dispatcher: leert die Outbox Richtung n8n (docs/11 §events, docs/03 §outbox).
+"""Dispatcher: empties the outbox towards n8n (docs/11 §events, docs/03 §outbox).
 
-Eigener Prozess, nie im heissen Pfad: `python -m api.jobs.cold_path` (mit dem
-Waechter fuer den Kuechenbon) oder allein `python -m api.events.dispatcher`. Faellt n8n
-aus, bleibt der Vorgang gebucht und das Ereignis wartet. Jeder Versand traegt die
-Ereignis-id als Idempotenz-Schluessel, damit ein wiederholter Zustellversuch in n8n
-nicht zu einem zweiten Vorgang fuehrt.
+A process of its own, never in the hot path: `python -m api.jobs.cold_path`
+(with the watchdog for the kitchen ticket) or alone
+`python -m api.events.dispatcher`. If n8n fails, the record stays booked and
+the event waits. Every delivery carries the event id as the idempotency key,
+so a repeated delivery attempt does not lead to a second record in n8n.
 
-Den Kuechenbon (`order.confirmed`) stellt nicht der Dispatcher zu, sondern die
-Druckbruecke im Restaurant holt ihn ab (domain/ordering/handover.py, T-4.6).
+The kitchen ticket (`order.confirmed`) is not delivered by the dispatcher;
+the print bridge in the restaurant fetches it (domain/ordering/handover.py,
+T-4.6).
 """
 
 import logging
@@ -40,7 +41,7 @@ __all__ = ["BACKOFF_SECONDS", "MAX_ATTEMPTS", "dispatch_once", "send_to_n8n"]
 
 
 class Sender(Protocol):
-    """Zustellweg. Wirft bei Misserfolg; der Rueckgabewert traegt keine Information."""
+    """Delivery path. Raises on failure; the return value carries no information."""
 
     def __call__(self, event: OutboxEvent) -> None: ...
 
@@ -57,7 +58,7 @@ class Result:
 
 
 def send_to_n8n(event: OutboxEvent, client: httpx.Client | None = None) -> None:
-    """Standard-Zustellweg: ein POST auf den n8n-Webhook, 4xx und 5xx werfen."""
+    """Default delivery path: one POST to the n8n webhook, 4xx and 5xx raise."""
     auth = None
     if settings.n8n_basic_auth_user:
         auth = (settings.n8n_basic_auth_user, settings.n8n_basic_auth_password)
@@ -70,7 +71,7 @@ def send_to_n8n(event: OutboxEvent, client: httpx.Client | None = None) -> None:
             "event_type": event.event_type,
             "payload": event.payload,
         },
-        # n8n wertet den Schluessel aus, um denselben Vorgang nicht zweimal zu verarbeiten.
+        # n8n evaluates the key so as not to process the same record twice.
         headers={"X-Idempotency-Key": str(event.id)},
         auth=auth,
         timeout=settings.n8n_timeout_seconds,
@@ -79,10 +80,10 @@ def send_to_n8n(event: OutboxEvent, client: httpx.Client | None = None) -> None:
 
 
 def _claim_due(session: Session, now: datetime) -> OutboxEvent | None:
-    """Faelliges Ereignis mit Zeilensperre holen.
+    """Fetch a due event with a row lock.
 
-    SKIP LOCKED statt Warten: laufen zwei Dispatcher, nimmt jeder andere Zeilen,
-    statt sich gegenseitig zu blockieren oder dasselbe Ereignis doppelt zu senden.
+    SKIP LOCKED instead of waiting: if two dispatchers run, each takes different
+    rows instead of blocking each other or sending the same event twice.
     """
     return session.execute(
         select(OutboxEvent)
@@ -102,7 +103,7 @@ def _on_failure(
 ) -> None:
     if mark_attempt_failed(event, f"{type(exc).__name__}: {exc}", now):
         result.failed += 1
-        # Alarm: ab hier holt das niemand mehr nach, ein Mensch muss ran (docs/02 §Ausfall).
+        # Alarm: from here on nobody retries this, a human has to step in (docs/02 §Ausfall).
         log(
             logger,
             logging.ERROR,
@@ -133,7 +134,7 @@ def dispatch_once(
     limit: int | None = None,
     now: datetime | None = None,
 ) -> Result:
-    """Arbeitet bis zu `limit` faellige Ereignisse ab, jedes in einer eigenen Transaktion."""
+    """Works through up to `limit` due events, each in a transaction of its own."""
     result = Result()
     limit = settings.dispatcher_batch if limit is None else limit
     for _ in range(limit):
@@ -144,18 +145,18 @@ def dispatch_once(
             break
         try:
             send(event)
-        except Exception as exc:  # noqa: BLE001 - jeder Zustellfehler fuehrt zum Backoff
+        except Exception as exc:  # noqa: BLE001 - every delivery error leads to the backoff
             _on_failure(event, exc, moment, result)
         else:
             mark_sent(event, moment)
             result.sent += 1
-        # Commit gibt die Zeilensperre frei; der naechste Durchlauf sieht den neuen Stand.
+        # Commit releases the row lock; the next pass sees the new state.
         session.commit()
     return result
 
 
 def run_forever(send: Sender = send_to_n8n) -> None:
-    """Endlosschleife fuer den Containerbetrieb. SIGTERM beendet nach dem laufenden Ereignis."""
+    """Endless loop for container operation. SIGTERM stops after the current event."""
     stop = False
 
     def _stop(_signum: int, _frame: FrameType | None) -> None:
@@ -183,7 +184,7 @@ def run_forever(send: Sender = send_to_n8n) -> None:
                     retried=result.retried,
                     failed=result.failed,
                 )
-        except Exception as exc:  # noqa: BLE001 - der Dispatcher darf nie sterben
+        except Exception as exc:  # noqa: BLE001 - the dispatcher must never die
             session.rollback()
             log(
                 logger,

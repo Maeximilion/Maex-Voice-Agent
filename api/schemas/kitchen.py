@@ -1,4 +1,4 @@
-"""Anfragen der Druckbruecke an /v1/kitchen (T-4.6, docs/04 §Kuechenbon)."""
+"""Requests of the print bridge to /v1/kitchen (T-4.6, docs/04 §Kuechenbon)."""
 
 import uuid
 

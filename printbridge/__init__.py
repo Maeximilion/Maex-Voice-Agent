@@ -1,5 +1,6 @@
-"""Druckbruecke im Lokal: holt Kuechenbons vom Server und druckt sie (T-4.6).
+"""Print bridge in the restaurant: fetches kitchen tickets from the server and prints
+them (T-4.6).
 
-Eigenstaendig, nur Standardbibliothek (pywin32 nur fuer die Windows-Warteschlange).
-Kennt keinen Code aus api/: sie spricht mit dem Server nur ueber HTTPS.
+Standalone, standard library only (pywin32 only for the Windows print queue).
+Knows no code from api/: it talks to the server only via HTTPS.
 """

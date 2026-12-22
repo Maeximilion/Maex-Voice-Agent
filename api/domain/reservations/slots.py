@@ -1,10 +1,11 @@
-"""check_slot: Ist der Wunschtermin frei, und wenn nicht, welche zwei Termine im selben Service?
+"""check_slot: is the requested time free, and if not, which two times in the same service?
 
-Ein Service ist ein Öffnungsfenster für `dinein` (Mittag, Abend). Buchbar ist ein Beginn
-frühestens `reservation_lead_minutes` nach Öffnung und spätestens
-`reservation_last_start_minutes` vor Schluss (T-1.14, D12). Alternativen kommen nur aus
-dem Service des Wunsches; außerhalb der Öffnung heißt es „geschlossen", nur morgens vor
-der ersten Öffnung darf ein späterer Service desselben Tages einspringen.
+A service is an opening window for `dinein` (lunch, evening). A start is
+bookable at the earliest `reservation_lead_minutes` after opening and at the
+latest `reservation_last_start_minutes` before closing (T-1.14, D12).
+Alternatives come only from the service of the request; outside opening hours
+the answer is "geschlossen", only in the morning before the first opening may
+a later service of the same day step in.
 """
 
 import uuid
@@ -32,13 +33,14 @@ from api.models import ServiceConfig, Tenant
 from api.schemas.reservations import SlotCheck
 
 MAX_ALTERNATIVES = 2
-# Eine Alternative wird ohne Tag angesagt ("halb zwei"), der Gast hoert die Deutung,
-# die dem Wunsch am naechsten liegt. Eindeutig ist sie nur unter sechs Stunden
-# Abstand: die andere Haelfte der Uhr (+-12 h) liegt dann weiter weg, jeder andere
-# Tag (+-24 h) sowieso. Sonst kaeme am Ruhetag Sonntag 21:30 als "halb zehn"
-# (Befund T-5.2, reservierung_0027) und nachts um halb eins der Mittag als "halb
-# zwei" (Review PR #152). Keine Oeffnungszeit, sondern eine Regel der Ansage.
-# Weiter weg (morgens auf den Abend) nennt der Satz die Tageszeit.
+# An alternative is announced without a day ("halb zwei"), the guest hears the
+# reading closest to the request. It is unambiguous only below six hours of
+# distance: the other half of the clock (+-12 h) is then further away, any other
+# day (+-24 h) anyway. Otherwise Sunday 21:30 would come up as "halb zehn" on the
+# closed day (finding T-5.2, reservierung_0027) and at half past midnight the
+# lunch as "halb zwei" (review PR #152). Not an opening hour but a rule of the
+# announcement. Further away (in the morning for the evening) the sentence names
+# the time of day.
 UNAMBIGUOUS = timedelta(hours=6)
 DINEIN = "dinein"
 ASK_OTHER_TIME = "Zu welcher anderen Uhrzeit passt es Ihnen?"
@@ -51,7 +53,7 @@ def check_slot(
     party_size: int,
     now: datetime | None = None,
 ) -> SlotCheck:
-    # Eine Abfrage statt zwei: der heisse Pfad braucht Zeitzone und Abstaende (D12).
+    # One query instead of two: the hot path needs time zone and margins (D12).
     row = session.execute(
         select(Tenant, ServiceConfig)
         .join(ServiceConfig, ServiceConfig.tenant_id == Tenant.id)
@@ -69,7 +71,7 @@ def check_slot(
 
     zone = ZoneInfo(tenant.timezone)
     local = reserved_for.astimezone(zone)
-    # Fenster des Vortags reichen über Mitternacht (18:00 bis 01:00), deshalb beide Tage.
+    # Windows of the previous day reach across midnight (18:00 to 01:00), hence both days.
     yesterday, today = local.date() - timedelta(days=1), local.date()
 
     hours = load_hours(session, tenant_id, yesterday, days=2)
@@ -85,7 +87,7 @@ def check_slot(
     last = timedelta(minutes=config.reservation_last_start_minutes)
 
     def startable(at: datetime, service: Window) -> bool:
-        # Die Schlusszeit selbst ist nie ein Beginn, auch bei 0 Minuten Abstand.
+        # The closing time itself is never a start, even with a margin of 0 minutes.
         opens, closes = service
         return opens + lead <= at <= closes - last and at < closes
 
@@ -109,8 +111,8 @@ def check_slot(
     if service is not None and fits(local, service):
         return SlotCheck(available=True)
 
-    # In UTC gemessen: zwei Zeiten derselben ZoneInfo zieht Python als Wandzeit ab,
-    # an der Zeitumstellung laege die Grenze sonst eine Stunde daneben.
+    # Measured in UTC: Python subtracts two times of the same ZoneInfo as wall time,
+    # at the clock change the limit would otherwise be off by one hour.
     wish_utc = local.astimezone(UTC)
 
     def distance(slot: datetime) -> timedelta:
@@ -130,9 +132,9 @@ def check_slot(
             )
         return _unavailable(chosen, say)
 
-    # Ruhetag oder geschlossener Sondertag: der Gast soll das hoeren, statt es mit
-    # anderen Uhrzeiten am selben Tag zu versuchen (Review PR #152). Nicht, wenn der
-    # Wunsch noch im Fenster des Vorabends liegt (Montag 00:30 nach Sonntag).
+    # Closed day or closed special day: the guest should hear that instead of trying
+    # other times on the same day (review PR #152). Not if the request still lies
+    # in the window of the previous evening (Monday 00:30 after Sunday).
     if not today_services:
         return _unavailable(
             [], f"Am {WEEKDAYS[local.weekday()]} haben wir leider geschlossen."
@@ -150,28 +152,29 @@ def check_slot(
                         chosen,
                     ),
                 )
-        # Der ganze Tag ist voll: das soll der Gast hoeren, nicht nur "geschlossen"
-        # und dann bei jeder genannten Uhrzeit "nichts frei" (Review PR #158).
+        # The whole day is full: the guest should hear that, not just "geschlossen"
+        # and then "nichts frei" for every time they name (review PR #158).
         return _unavailable(
             [],
             f"Um {spoken_time(local)} haben wir noch geschlossen, "
             "und an dem Tag ist leider nichts mehr frei.",
         )
 
-    # D12: zwischen zwei Services und nach dem letzten keine Alternative aus einem
-    # anderen Service, der Gast nennt selbst eine Uhrzeit.
+    # D12: between two services and after the last one no alternative from
+    # another service, the guest names a time themselves.
     return _unavailable(
         [], f"Um {spoken_time(local)} haben wir leider geschlossen. {ASK_OTHER_TIME}"
     )
 
 
 def _is_morning(local: datetime, services: list[Window], today: list[Window]) -> bool:
-    """Vor der ersten Öffnung des Tages und näher an ihr als am letzten Schluss davor.
+    """Before the day's first opening and closer to it than to the previous closing.
 
-    Dienstag 01:00 nach einem Montagabend bis 01:00 ist Nacht, kein Morgen (D12).
-    Ohne Fenster am Vortag (Ruhetag) zählt Mitternacht als letzter Schluss, sonst
-    wäre 01:00 nach dem Ruhetag ein Morgen (Review PR #158). Gerechnet in UTC wie
-    `distance`, sonst läge die Grenze an der Zeitumstellung eine Stunde daneben.
+    Tuesday 01:00 after a Monday evening until 01:00 is night, not morning (D12).
+    Without a window on the previous day (closed day) midnight counts as the last
+    closing, otherwise 01:00 after the closed day would be a morning (review PR
+    #158). Calculated in UTC like `distance`, otherwise the limit would be off by
+    one hour at the clock change.
     """
     wish = local.astimezone(UTC)
     first_open = today[0][0].astimezone(UTC)
@@ -202,8 +205,8 @@ def _unavailable(chosen: list[datetime], say: str) -> SlotCheck:
 
 def _say_full(wish: datetime, alternatives: list[datetime]) -> str:
     if not alternatives:
-        # Nicht "an dem Tag": gesucht wird nur im Abstand, in dem die Ansage
-        # eindeutig ist; ein Termin weiter weg kann noch frei sein (Review PR #152).
+        # Not "an dem Tag": the search only covers the distance in which the
+        # announcement is unambiguous; a time further away may still be free (PR #152).
         return f"Um {spoken_time(wish)} ist leider nichts frei, auch nicht kurz davor oder danach."
     return _say_with_options(
         f"Um {spoken_time(wish)} ist leider voll.", wish, alternatives
@@ -220,7 +223,7 @@ def _say_with_options(
 
 
 def _spoken_options(wish: datetime, alternatives: list[datetime]) -> list[str]:
-    """Ab sechs Stunden Abstand mit Tageszeit, gleiche Tageszeit nur einmal."""
+    """From six hours of distance with the time of day, each time of day only once."""
     parts, previous = [], None
     for slot in alternatives:
         if abs(slot.astimezone(UTC) - wish.astimezone(UTC)) < UNAMBIGUOUS:

@@ -1,8 +1,8 @@
-"""POST /v1/kitchen/claim und /v1/kitchen/ack. Duenne Huelle um domain/ordering/handover.
+"""POST /v1/kitchen/claim and /v1/kitchen/ack. Thin wrapper around domain/ordering/handover.
 
-Eigenes Token (`KITCHEN_BRIDGE_TOKEN`), gebunden an einen Betrieb
-(`KITCHEN_BRIDGE_TENANT_ID`): die Bruecke steht auf einem Rechner im Lokal und
-soll nur die Bons ihres Betriebs abholen, keine Tools des Agenten rufen.
+A token of its own (`KITCHEN_BRIDGE_TOKEN`), bound to one tenant
+(`KITCHEN_BRIDGE_TENANT_ID`): the bridge sits on a machine in the restaurant
+and should only fetch the tickets of its tenant, not call the agent's tools.
 """
 
 import uuid
@@ -24,7 +24,7 @@ router = APIRouter(prefix="/v1/kitchen", dependencies=[Depends(require_kitchen_t
 
 
 def _own_tenant(tenant_id: uuid.UUID) -> None:
-    """Der Betrieb kommt aus der Konfiguration des Tokens, die Anfrage muss passen."""
+    """The tenant comes from the configuration of the token, the request must match."""
     if str(tenant_id) != settings.kitchen_bridge_tenant_id:
         raise Unauthorized("unauthorized")
 

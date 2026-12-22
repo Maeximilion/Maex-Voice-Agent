@@ -1,13 +1,13 @@
-"""Reservierungsbeginn relativ zur Oeffnung (T-1.14, D12).
+"""Reservation start relative to opening (T-1.14, D12).
 
-Frühester Beginn `reservation_lead_minutes` nach Öffnung, spätester
-`reservation_last_start_minutes` vor Schluss, je Service-Fenster. Gilt nur für
-Reservierungen, nicht für Abholung oder Lieferung (Annahme D12). Defaults sind
-die Werte von Maxi (27.09.2026): Mittag 11-14 buchbar 11:30-13:30 im 30-min-Raster.
+Earliest start `reservation_lead_minutes` after opening, latest
+`reservation_last_start_minutes` before closing, per service window. Applies
+only to reservations, not to pickup or delivery (assumption D12). The defaults
+are Maxi's values (27.09.2026): lunch 11-14 bookable 11:30-13:30 on a 30-min grid.
 
 Revision: 005
-Vorgänger: 004
-Erstellt: 2026-09-27
+Revises: 004
+Created: 2026-09-27
 """
 
 from collections.abc import Sequence

@@ -1,7 +1,8 @@
-"""Fehlerklassen der Fachlogik. Werden zentral in die Antwort-Hülle übersetzt (docs/04 §1).
+"""Error classes of the domain logic. Translated centrally into the response envelope (docs/04 §1).
 
-Fachcode wirft diese Klassen, nie HTTPException. Der Agent liest jede Antwort vor,
-deshalb tragen Fehler einen Code, eine Meldung fürs Log und optional einen Satz (say).
+Domain code raises these classes, never HTTPException. The agent reads every
+response aloud, so errors carry a code, a message for the log and optionally a
+sentence (say).
 """
 
 ERROR_CODES = (
@@ -18,7 +19,7 @@ ERROR_CODES = (
 
 class AppError(Exception):
     code: str = "service_unavailable"
-    # 200, damit die Voice-Plattform die Antwort dem Agenten vorlegt statt sie zu verwerfen.
+    # 200, so the voice platform hands the response to the agent instead of discarding it.
     status: int = 200
 
     def __init__(self, message: str, say: str | None = None, status: int | None = None):

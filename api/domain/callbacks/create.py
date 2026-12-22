@@ -1,8 +1,8 @@
-"""create_callback: Rückruf-Aufgabe für das Team anlegen (docs/04 §create_callback).
+"""create_callback: create a callback task for the team (docs/04 §create_callback).
 
-Der Rückruf ist der Ausweg aus jeder Sackgasse: verstanden hat der Agent nichts,
-der Gast will einen Menschen, es geht um eine Beschwerde. Die Aufgabe landet in
-der Datenbank, das Team sieht sie in der Oberfläche, n8n bekommt das Ereignis.
+The callback is the way out of every dead end: the agent understood nothing,
+the guest wants a human, it is about a complaint. The task ends up in the
+database, the team sees it in the interface, n8n gets the event.
 """
 
 import uuid
@@ -43,9 +43,9 @@ def create_callback(
         raise InvalidInput("summary: darf nicht leer sein")
     phone = normalize_phone(req.phone)
 
-    # Ein Anruf, ein offener Rückruf: löst der Agent nach einem Zeitüberlauf ein
-    # zweites Mal aus, bekommt das Team keinen zweiten Zettel. Deshalb traegt der
-    # Zustand die Idempotenz und nicht ein Schlüssel (wie in domain/confirm.py).
+    # One call, one open callback: if the agent triggers a second time after a
+    # timeout, the team does not get a second slip. That is why the state carries
+    # the idempotency and not a key (as in domain/confirm.py).
     _lock_call(session, req.tenant_id, req.call_id)
     open_task = _open_for_call(session, req)
     if open_task is not None:
@@ -78,7 +78,7 @@ def create_callback(
         session,
         tenant_id=req.tenant_id,
         event_type=CALLBACK_CREATED,
-        # Vollständig, damit n8n den Rückruf ohne zweite Abfrage melden kann.
+        # Complete, so n8n can report the callback without a second query.
         payload={
             "callback_id": str(callback.id),
             "call_id": str(req.call_id),
@@ -92,22 +92,22 @@ def create_callback(
 
 
 def _lock_call(session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID) -> None:
-    """Prüfen und Anlegen laufen je Anruf nacheinander.
+    """Check and create run one after the other per call.
 
-    Eine Sperre auf die *Rückruf*-Zeile reicht nicht: beim ersten Rückruf gibt es
-    sie noch nicht, und zwei gleichzeitige Aufrufe finden beide nichts und legen
-    beide an. Die Zeile des Anrufs waere sperrbar (sie existiert), doch die
-    Advisory-Sperre sagt genau das, was gemeint ist — dieser Anruf wird gerade
-    bearbeitet — ohne eine fremde Zeile dafuer zu belegen, und sie ist im Repo
-    bereits etabliert (domain/reservations/create.py).
+    A lock on the *callback* row is not enough: for the first callback it does
+    not exist yet, and two simultaneous calls both find nothing and both create
+    one. The row of the call would be lockable (it exists), but the advisory lock
+    says exactly what is meant — this call is being processed right now — without
+    occupying a foreign row for it, and it is already established in the repo
+    (domain/reservations/create.py).
 
-    Vertrag dieser Sperre, an den sich jeder kuenftige Schreibpfad auf callbacks
-    halten muss:
-    - wer einen Rückruf anlegt, haelt vorher diese Sperre fuer denselben Anruf,
-    - die Datenbank faehrt READ COMMITTED (api/db.py), sonst sieht der Wartende
-      den fremden Commit nicht und legt trotzdem ein zweites Mal an.
-    Ein partieller Unique-Index waere der haertere Riegel; er kommt, sobald es
-    einen zweiten Schreibpfad gibt (siehe docs/01_STATUS.md, Offene Punkte).
+    Contract of this lock, which every future write path on callbacks must
+    honour:
+    - whoever creates a callback holds this lock for the same call beforehand,
+    - the database runs READ COMMITTED (api/db.py), otherwise the waiter does not
+      see the foreign commit and creates a second one anyway.
+    A partial unique index would be the harder bolt; it comes as soon as there is
+    a second write path (see docs/01_STATUS.md, open points).
     """
     session.execute(
         text("SELECT pg_advisory_xact_lock(hashtext(:key)::bigint)"),
@@ -116,7 +116,7 @@ def _lock_call(session: Session, tenant_id: uuid.UUID, call_id: uuid.UUID) -> No
 
 
 def _open_for_call(session: Session, req: CreateCallbackRequest) -> Callback | None:
-    """Offener Rückruf desselben Anrufs. Die Sperre hält bereits, siehe _lock_call."""
+    """Open callback of the same call. The lock is already held, see _lock_call."""
     return session.execute(
         select(Callback)
         .where(

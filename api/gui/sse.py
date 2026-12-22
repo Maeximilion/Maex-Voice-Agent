@@ -1,18 +1,17 @@
-"""Ereignisstrom der Betriebsansicht (docs/11 §gui, docs/06 §1 Regel 5: live, ohne Nachladen).
+"""Event stream of the operations view (docs/11 §gui, docs/06 §1 rule 5: live, without reloading).
 
-Der Strom schickt keine Daten, nur ein Signal: "an der Spalte Heute hat sich etwas
-geändert" (`today`), "die Kopfzeile ist umgeschaltet" (`header`), "an den
-offenen Rückrufen hat sich etwas geändert" (`callbacks`), "an den neuen
-Bestellungen" (`orders`) oder "ein Gericht ist aus oder wieder da" (`dishes`,
-T-4.8). Die Seite
-holt das Fragment danach selbst. Das hält die Nutzlast klein und die Darstellung
-an genau einer Stelle - im Jinja2-Template.
+The stream sends no data, only a signal: "something changed in the column
+Heute" (`today`), "the header was switched" (`header`), "something changed in
+the open callbacks" (`callbacks`), "in the new orders" (`orders`) or "a dish
+is out or back again" (`dishes`, T-4.8). The page then fetches the fragment
+itself. That keeps the payload small and the presentation in exactly one
+place - the Jinja2 template.
 
-Warum abfragen statt LISTEN/NOTIFY: Reservierungen entstehen nicht nur in diesem
-Prozess. sim/ schreibt aus dem Terminal, der Dispatcher läuft eigenständig, später
-kommt die Telefonie dazu. Ein prozessinterner Kanal würde diese Buchungen nie
-sehen. Die Abfrage ist eine Zeile Aggregat auf einem Index (docs/03
-ix_reservations_tenant_reserved_for), das trägt eine Handvoll Tablets.
+Why polling instead of LISTEN/NOTIFY: reservations are not only created in
+this process. sim/ writes from the terminal, the dispatcher runs on its own,
+later the telephony joins. An in-process channel would never see these
+bookings. The query is one row of aggregate on an index (docs/03
+ix_reservations_tenant_reserved_for), that carries a handful of tablets.
 """
 
 import asyncio
@@ -35,10 +34,10 @@ from api.domain.status.config import config_change_token
 logger = get_logger("api.gui.sse")
 
 POLL_SECONDS = 2.0
-# Ohne Lebenszeichen schliesst ein Reverse-Proxy den Strom nach einer stillen
-# Minute; der Browser verbindet dann neu und die GUI blinkt (docs/13 §Caddy).
+# Without a sign of life a reverse proxy closes the stream after one silent
+# minute; the browser then reconnects and the GUI flickers (docs/13 §Caddy).
 HEARTBEAT_SECONDS = 15.0
-# Der Browser wartet nach einem Abbruch so lange, bevor er neu verbindet.
+# After a drop the browser waits this long before it reconnects.
 RETRY_MS = 3000
 
 
@@ -63,13 +62,12 @@ def _dishes_token(session: Session, tenant_id: uuid.UUID) -> str:
 
 
 def _tokens(tenant_id: uuid.UUID, tz_name: str) -> dict[str, str]:
-    """Ein Fingerabdruck je Bereich der Seite, in der Reihenfolge der Ereignisse.
+    """One fingerprint per area of the page, in the order of the events.
 
-    Alle in einer Sitzung: die Abfragen lesen denselben Mandanten und
-    haengen nicht voneinander ab. Je eine eigene Sitzung waeren vier Entnahmen
-    aus dem Pool je Takt und Tablet - bei vier Tablets und zwei Sekunden Takt
-    sechs pro Sekunde, nur um festzustellen, dass sich nichts geaendert hat
-    (Review PR #117).
+    All in one session: the queries read the same tenant and do not depend on
+    each other. A session each would be four checkouts from the pool per tick
+    and tablet - with four tablets and a two-second tick six per second, just to
+    find out that nothing has changed (review PR #117).
     """
     session = SessionLocal()
     try:
@@ -96,9 +94,9 @@ async def today_event_stream(
     yield f"retry: {RETRY_MS}\n\n"
     last: dict[str, str] = {}
     last_send = time.monotonic()
-    # Nach einem Aussetzer haengt die gelbe Leiste im Browser fest, bis ein
-    # Ereignis kommt. Ohne dieses Merkmal waere das erst die naechste echte
-    # Aenderung - der Betrieb saehe eine Stoerung, die laengst vorbei ist.
+    # After a dropout the yellow bar is stuck in the browser until an
+    # event comes. Without this flag that would only be the next real
+    # change - the team would see a disruption that is long over.
     failed = False
     ticks = 0
     while max_ticks is None or ticks < max_ticks:
@@ -108,8 +106,8 @@ async def today_event_stream(
         try:
             tokens = await asyncio.to_thread(_tokens, tenant_id, tz_name)
         except SQLAlchemyError as exc:
-            # Kein Abbruch: die Seite zeigt die gelbe Leiste (docs/06 §5) und der
-            # naechste Durchlauf holt sie wieder weg, ohne Neuverbindung.
+            # No abort: the page shows the yellow bar (docs/06 §5) and the
+            # next pass takes it away again, without reconnecting.
             logger.warning("Datenbank fuer den Ereignisstrom nicht erreichbar: %s", exc)
             failed = True
             last_send = time.monotonic()
@@ -118,8 +116,8 @@ async def today_event_stream(
             recovered = failed
             failed = False
             sent = False
-            # Beim Verbinden einmal senden: was waehrend einer Trennung
-            # gebucht oder umgeschaltet wurde, ist damit sofort auf dem Tablet.
+            # Send once on connect: whatever was booked or switched during a
+            # disconnect is on the tablet at once that way.
             for name, token in tokens.items():
                 if token != last.get(name) or recovered:
                     last[name] = token

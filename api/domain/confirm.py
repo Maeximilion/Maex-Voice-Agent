@@ -1,7 +1,7 @@
-"""confirm: der einzige Übergang von draft nach confirmed (docs/04 §confirm).
+"""confirm: the only transition from draft to confirmed (docs/04 §confirm).
 
-Generisch über beide Vorgangsarten; die Bestellung liegt in
-`domain/ordering/confirm.py` (Abholcode, Übergabe je Modus).
+Generic across both kinds of record; the order lives in
+`domain/ordering/confirm.py` (pickup code, handover per mode).
 """
 
 from sqlalchemy import select
@@ -20,9 +20,9 @@ SAY_CANCELLED = (
     "Diese Reservierung wurde bereits storniert. Ich verbinde Sie mit dem Restaurant."
 )
 
-# Der Vorgang ist nach dem ersten confirm bestätigt; jeder weitere Aufruf liest
-# denselben Zustand. Deshalb trägt die Zustandsmaschine die Idempotenz, nicht der
-# idempotency_key: er wandert nur ins Protokoll (docs/04 §Gemeinsame Regeln).
+# The record is confirmed after the first confirm; every further call reads
+# the same state. That is why the state machine carries the idempotency, not the
+# idempotency_key: it only goes into the log (docs/04 §Gemeinsame Regeln).
 CONFIRMED = Confirmation(status="confirmed", handover="queued", pickup_code=None)
 
 
@@ -41,17 +41,17 @@ def confirm(session: Session, req: ConfirmRequest) -> Confirmation:
 
 
 def _confirm_reservation(session: Session, req: ConfirmRequest) -> Confirmation:
-    # Zeilensperre bis zum Ende der Transaktion: zwei gleichzeitige Aufrufe auf
-    # denselben Entwurf dürfen nicht zweimal in die Outbox schreiben.
+    # Row lock until the end of the transaction: two simultaneous calls on the
+    # same draft must not write to the outbox twice.
     reservation = session.execute(
         select(Reservation).where(Reservation.id == req.entity_id).with_for_update(),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
 
-    # Der Anruf muss derselbe sein wie beim Entwurf: das "Ja" gehört dem Gast, der
-    # gerade in der Leitung ist (CLAUDE.md §2 Regel 3). Sonst bestätigt ein Anruf den
-    # Tisch eines anderen Gastes, und Audit-Zeile und Outbox-Payload nennen zwei
-    # verschiedene Anrufe.
+    # The call must be the same as for the draft: the "yes" belongs to the guest who
+    # is on the line right now (CLAUDE.md §2 rule 3). Otherwise one call confirms
+    # another guest's table, and audit row and outbox payload name two different
+    # calls.
     if (
         reservation is None
         or reservation.tenant_id != req.tenant_id
@@ -64,7 +64,7 @@ def _confirm_reservation(session: Session, req: ConfirmRequest) -> Confirmation:
         raise Conflict("Reservierung ist storniert", say=SAY_CANCELLED)
 
     if reservation.status == "confirmed":
-        # Nichts zu schreiben; commit gibt nur die Sperre frei.
+        # Nothing to write; commit only releases the lock.
         session.commit()
         return CONFIRMED
 
@@ -86,7 +86,7 @@ def _confirm_reservation(session: Session, req: ConfirmRequest) -> Confirmation:
         session,
         tenant_id=req.tenant_id,
         event_type=RESERVATION_CONFIRMED,
-        # Vollständig, damit der Versand im kalten Pfad ohne zweite Abfrage auskommt.
+        # Complete, so the delivery in the cold path gets by without a second query.
         payload={
             "reservation_id": str(reservation.id),
             "call_id": str(reservation.call_id),

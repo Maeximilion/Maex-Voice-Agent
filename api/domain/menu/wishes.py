@@ -1,27 +1,29 @@
-"""Wunsch zu einer Position: vom Gericht trennen und einordnen (T-4.10, D8).
+"""Wish for an item: separate it from the dish and classify it (T-4.10, D8).
 
-"die 23 ohne Karotten" fand vorher nichts - der Wunsch lief mit in die Suche.
-Hier wird er abgetrennt und eingeordnet, bevor der Agent etwas zusagt:
+"die 23 ohne Karotten" used to find nothing - the wish ran into the search
+along with the dish. Here it is cut off and classified before the agent
+promises anything:
 
-- `note`: Weglassen ("ohne Karotten", "keine Zwiebeln"). Ein Hinweis fuer die
-  Kueche, ohne Preis.
-- `option`: was als Option des Gerichts auf der Karte steht ("mit Nudeln statt
-  Reis"). Gruppe, Name, Aufpreis und Begruendung kommen aus `item_options`,
-  nie vom Modell (CLAUDE.md §2 Regel 1).
-- `allergy`: eine eigene Allergie ist kein Wunsch. Sie geht als Hinweis im
-  festen Wortlaut an die Kueche (E14), ohne Zusage, dass das Gericht frei davon
-  ist (CLAUDE.md §9). Eine Frage nach den Allergenen eines Gerichts ist keine
-  eigene Allergie, sondern der Allergenpfad (`get_item_details`).
-- `unknown`: alles andere. Was die Karte nicht kennt, bietet der Agent am
-  Telefon nicht an (Entscheidung D8, 24.09.2026).
-- `open`: noch nicht entscheidbar - bei mehreren Treffern fuer das Gericht oder
-  wenn die Option in mehreren Gruppen steht (`groups`); der Agent fragt.
+- `note`: leaving something out ("ohne Karotten", "keine Zwiebeln"). A note
+  for the kitchen, without a price.
+- `option`: what is on the menu as an option of the dish ("mit Nudeln statt
+  Reis"). Group, name, surcharge and reason come from `item_options`,
+  never from the model (CLAUDE.md §2 rule 1).
+- `allergy`: an allergy of the guest's own is not a wish. It goes to the
+  kitchen as a note in fixed wording (E14), without a promise that the dish is
+  free of it (CLAUDE.md §9). A question about the allergens of a dish is not
+  an own allergy but the allergen path (`get_item_details`).
+- `unknown`: everything else. What the menu does not know, the agent does not
+  offer on the phone (decision D8, 24.09.2026).
+- `open`: not decidable yet - with several hits for the dish or when the
+  option is in several groups (`groups`); the agent asks.
 
-Weglassen zusammen mit einer Zugabe ("ohne Zwiebeln, dafür mit Nudeln") wird
-nie zur freien Notiz: die Zugabe ist Option oder unbekannt, das Weglassen kommt
-als `note` mit. Sonst bekaeme die Kueche eine Zugabe ohne Preis (Review PR #139).
+An omission together with an addition ("ohne Zwiebeln, dafür mit Nudeln")
+never becomes a free note: the addition is an option or unknown, the omission
+comes along as `note`. Otherwise the kitchen would get an addition without a
+price (review PR #139).
 
-Reine Funktionen ohne Datenbank.
+Pure functions without a database.
 """
 
 import re
@@ -29,15 +31,15 @@ import re
 from api.domain.menu.numberwords import fold, parse_cardinal
 from api.schemas.menu import OptionGroup, Wish
 
-# Nach fold() (ä -> ae).
+# After fold() (ä -> ae).
 _REMOVE = frozenset({"ohne", "kein", "keine", "keinen", "keinem"})
 _ADD = frozenset({"mit", "extra"})
 _INSTEAD = frozenset({"statt", "anstatt"})
 _LEAD_FILLER = frozenset({"bitte", "aber", "und", "dann", "dafuer"})
-# Verbindet Teile eines Wunsches, ohne selbst etwas zu wuenschen.
+# Connects parts of a wish without wishing for anything itself.
 _GLUE = frozenset({"gern", "gerne", "dazu", "noch", "als", "die", "der", "das", "den"})
 _ARTICLES = frozenset({"ein", "eine", "einen", "einem", "einer"})
-# Womit ein Satzteil zur eigenen Allergie beginnt, auch ohne Komma davor.
+# What a clause about an own allergy begins with, even without a comma before it.
 _CLAUSE_OPENERS = frozenset({"ich", "wir", "mein", "meine", "meinem", "meiner"})
 
 _WORD = re.compile(r"[^\W_]+")
@@ -46,22 +48,22 @@ _TRAILING_GLUE = re.compile(
     r"(?:[\s,]+(?:aber|und|dafür|dafuer|dann|bitte))+[\s,]*$", re.IGNORECASE
 )
 _TRAILING_PLEASE = re.compile(r"[\s,]*bitte[\s.!?]*$", re.IGNORECASE)
-# Eine Menge gehoert zur Position, nie in den Hinweis ("zweimal", "2 x").
+# A quantity belongs to the item, never in the note ("zweimal", "2 x").
 _TIMES = re.compile(r"[\s,]*\b(\w+?)mal\b", re.IGNORECASE)
 _COUNTED = re.compile(r"[\s,]*\b\d+\s*(?:x|portionen?|stück|stueck)\b", re.IGNORECASE)
 
 
-# Fester Wortlaut des Kuechenhinweises (E14, Maxi 24.09.2026): wird beim
-# Vorlesen wiederholt, nie mit der Zusage, das Gericht sei frei davon.
+# Fixed wording of the kitchen note (E14, Maxi 24.09.2026): it is repeated in
+# the read-back, never with the promise that the dish is free of it.
 ALLERGY_NOTE = "WICHTIG: Keine {ingredient}. Grund: Allergie"
-# Die Zutaten reichen bis zum naechsten Satzteil: "gegen Erdnuesse und Sesam" sind
-# zwei (Codex PR #139, P1), "gegen Sesam und dann noch eine Cola" ist eine.
-# Der Rest steht im Lookahead: so findet die Suche auch die naechste Wendung
+# The ingredients reach up to the next clause: "gegen Erdnuesse und Sesam" are
+# two (Codex PR #139, P1), "gegen Sesam und dann noch eine Cola" is one.
+# The rest is in the lookahead: this way the search also finds the next phrase
 # ("allergisch gegen X und allergisch gegen Y", Codex PR #139, P1).
 _REST = r"(?=(.+)$)"
 _INGREDIENT = (
-    # "ich bin gegen Nuesse allergisch" - ohne ein zweites "gegen" darin, sonst
-    # verschluckte die erste Wendung die zweite.
+    # "ich bin gegen Nuesse allergisch" - without a second "gegen" inside it,
+    # otherwise the first phrase would swallow the second.
     re.compile(r"gegen\s+((?:(?!\bgegen\b)[^.;!?])+?)\s+allergisch", re.IGNORECASE),
     # "allergisch gegen Sesam", "Allergie gegen Sellerie"
     re.compile(
@@ -72,14 +74,14 @@ _INGREDIENT = (
     # "ich vertrage keine Erdnuesse"
     re.compile(r"vertr(?:a|ä|ae)g\w*\s+(?:keine[nm]?|kein)\s+" + _REST, re.IGNORECASE),
 )
-# "Erdnussallergie", "Erdnuss-Allergie" und der Wortanfang in "Nuss- und
-# Sesamallergie": jede gilt, nicht nur die erste (Codex PR #139, P1).
+# "Erdnussallergie", "Erdnuss-Allergie" and the word stem in "Nuss- und
+# Sesamallergie": each one counts, not only the first (Codex PR #139, P1).
 _COMPOUND = re.compile(
     r"(\w+?)-?(?:allergie|intoleranz|unvertr(?:ä|ae)glichkeit)"
     r"|(\w+)-(?=\s*(?:,|und|oder|sowie)\s)",
     re.IGNORECASE,
 )
-# Nach einem "und" oder Komma beginnt hier ein neuer Satzteil, keine Zutat mehr.
+# After an "und" or a comma a new clause begins here, no longer an ingredient.
 _CLAUSE_WORDS = (
     frozenset(
         {"dann", "noch", "ich", "wir", "bitte", "aber", "dazu", "auch", "ausserdem"}
@@ -88,15 +90,15 @@ _CLAUSE_WORDS = (
     | frozenset({"die", "der", "das", "den", "einmal"})
 )
 _PIECE = re.compile(r"[^\W_]+|[,.;!?]")
-# Kein Allergen, nur die Art der Allergie: "Nahrungsmittelallergie" - dann bleibt
-# "Wogegen?" offen (Review PR #139).
+# Not an allergen, only the kind of allergy: "Nahrungsmittelallergie" - then
+# "Wogegen?" stays open (review PR #139).
 _GENERIC_STEMS = frozenset(
     {"nahrungsmittel", "lebensmittel", "essens", "speise", "kreuz", "kontakt"}
 )
-# Bestaetigung nach der Zutat ("Sesam, ja genau") beendet die Liste (Review PR #139).
+# A confirmation after the ingredient ("Sesam, ja genau") ends the list (PR #139).
 _AFFIRMATIONS = frozenset({"ja", "genau", "richtig", "stimmt", "sicher"})
-# Unsicherheit oder Ablehnung ist keine Zutat: "weiss ich nicht", "nein", "keine
-# Ahnung" - dann bleibt die Frage offen (Codex PR #139, P1).
+# Uncertainty or refusal is not an ingredient: "weiss ich nicht", "nein", "keine
+# Ahnung" - then the question stays open (Codex PR #139, P1).
 _NO_INGREDIENT = frozenset(
     {"nein", "ja", "nicht", "nichts", "weiss", "ahnung", "egal", "vielleicht"}
     | {"unsicher", "sicher", "genau", "irgendwas", "irgendwelche"}
@@ -108,24 +110,24 @@ def _words(text: str) -> list[str]:
 
 
 def _is_allergy(word: str) -> bool:
-    """Eine eigene Allergie. "Allergene" ist die Frage nach dem Gericht und
-    gehoert in den Allergenpfad, nicht hierher (Review PR #139)."""
-    # "allergiefrei", "allergenfrei": die Frage nach dem Gericht (Codex PR #139).
+    """An allergy of the guest's own. "Allergene" is the question about the dish
+    and belongs in the allergen path, not here (review PR #139)."""
+    # "allergiefrei", "allergenfrei": the question about the dish (Codex PR #139).
     if word.startswith("allergen") or word.endswith("frei"):
         return False
     return (
         "allerg" in word
         or "unvertraeglich" in word
-        # "Laktoseintoleranz" ist Allergie-Rede wie in docs/17 (Codex PR #139).
+        # "Laktoseintoleranz" is allergy talk as in docs/17 (Codex PR #139).
         or "intoleran" in word
         or word.startswith(("vertrag", "vertraeg"))
     )
 
 
 def _mentions_allergy(words: list[str], i: int) -> bool:
-    """Ist das Wort an Stelle i eine eigene Allergie? "vertrage" nur mit
-    Verneinung danach: "ich vertrage keine Erdnuesse", nicht "ich vertrage
-    alles" (Review PR #139)."""
+    """Is the word at position i an own allergy? "vertrage" only with a
+    negation after it: "ich vertrage keine Erdnuesse", not "ich vertrage
+    alles" (review PR #139)."""
     word = words[i]
     if word.startswith(("vertrag", "vertraeg")):
         return any(w in _REMOVE or w == "nicht" for w in words[i + 1 : i + 3])
@@ -133,9 +135,9 @@ def _mentions_allergy(words: list[str], i: int) -> bool:
 
 
 def _ingredient(text: str) -> str | None:
-    """Die Zutaten, wie der Gast sie sagt: "Erdnussallergie" -> "Erdnuss",
-    "allergisch gegen Sesam" -> "Sesam", mehrere in Reihenfolge ("Milch und
-    Nuss"). None: nicht erkennbar, nachfragen."""
+    """The ingredients as the guest says them: "Erdnussallergie" -> "Erdnuss",
+    "allergisch gegen Sesam" -> "Sesam", several in order ("Milch und
+    Nuss"). None: not recognizable, ask back."""
     found: list[tuple[int, str]] = []
     for pattern in _INGREDIENT:
         for match in pattern.finditer(text):
@@ -161,7 +163,7 @@ def _ingredient(text: str) -> str | None:
     return ", ".join(pieces[:-1]) + " und " + pieces[-1]
 
 
-# Kein Wortanfang einer Allergie: was davor steht, gehoert zum Satz.
+# Not a word stem of an allergy: what precedes it belongs to the sentence.
 _NOT_STEM = (
     _ARTICLES
     | _CLAUSE_WORDS
@@ -173,9 +175,9 @@ _WORD_AT = re.compile(r"[^\W_]+|,")
 
 
 def _stems_before(head: str) -> list[tuple[int, str]]:
-    """Die Wortanfaenge vor "...allergie", die die Erkennung ohne Bindestrich
-    schreibt: "Erdnuss und Sesamallergie", "Milch, Ei und Nussallergie" (Codex
-    PR #139, P1). Rueckwaerts, je ein Wort hinter "und", "oder" oder Komma."""
+    """The word stems before "...allergie" that the recognition writes without a
+    hyphen: "Erdnuss und Sesamallergie", "Milch, Ei und Nussallergie" (Codex
+    PR #139, P1). Backwards, one word each behind "und", "oder" or a comma."""
     tokens = list(_WORD_AT.finditer(head))
     stems: list[tuple[int, str]] = []
     i = len(tokens) - 1
@@ -193,13 +195,13 @@ def _stems_before(head: str) -> list[tuple[int, str]]:
     return stems
 
 
-# "und auch Sesam", "und noch Sesam": das Beiwort beendet die Liste nicht, wenn
-# eine Zutat folgt (Codex PR #139, P1).
+# "und auch Sesam", "und noch Sesam": the adverb does not end the list if
+# an ingredient follows (Codex PR #139, P1).
 _LIST_MODIFIERS = frozenset({"auch", "noch", "zudem", "ausserdem", "zusaetzlich"})
 
 
 def _ends_list(word: str | None) -> bool:
-    """Beginnt mit diesem Wort nach "und" oder Komma ein neuer Satzteil?"""
+    """Does a new clause begin with this word after "und" or a comma?"""
     return (
         word is None
         or word in ",.;!?"
@@ -213,7 +215,7 @@ def _ends_list(word: str | None) -> bool:
 
 
 def _until_new_clause(rest: str) -> str:
-    """Die Zutaten bis zum naechsten Satzteil, mit "und" und Komma dazwischen."""
+    """The ingredients up to the next clause, with "und" and commas in between."""
     pieces = _PIECE.findall(rest)
     words = [fold(p) for p in pieces]
     kept: list[str] = []
@@ -222,7 +224,7 @@ def _until_new_clause(rest: str) -> str:
         if i in skip:
             continue
         word = words[i]
-        # Eine weitere Allergie-Wendung zaehlt fuer sich, nicht als Zutat.
+        # A further allergy phrase counts on its own, not as an ingredient.
         if piece in ".;!?" or word == "bitte" or _is_allergy(word):
             break
         if piece == "," or word in ("und", "sowie", "oder"):
@@ -241,18 +243,18 @@ def _until_new_clause(rest: str) -> str:
 
 
 def _adds(words: list[str], i: int) -> bool:
-    """Beginnt hier eine Zugabe? "extra" direkt nach "ohne" gehoert zum
-    Weglassen: "ohne extra Kaese" ist keine Zugabe (Codex PR #139)."""
+    """Does an addition begin here? "extra" directly after "ohne" belongs to the
+    omission: "ohne extra Kaese" is not an addition (Codex PR #139)."""
     if words[i] not in _ADD:
         return False
     return not (words[i] == "extra" and i > 0 and words[i - 1] in _REMOVE)
 
 
 def _starts(words: list[str]) -> list[int]:
-    """Wo ein Wunsch beginnen kann, in Reihenfolge: an "ohne", "kein", "mit",
-    "extra"; bei "statt" ein Wort davor; bei einer Allergie am Anfang ihres
-    Satzteils - am Komma oder, ohne Komma, bei "ich", "wir", "mein" (Codex PR
-    #139). Nach einer Allergie beginnt kein weiterer Wunsch."""
+    """Where a wish can begin, in order: at "ohne", "kein", "mit", "extra"; for
+    "statt" one word before it; for an allergy at the start of its clause - at
+    the comma or, without a comma, at "ich", "wir", "mein" (Codex PR #139).
+    After an allergy no further wish begins."""
     starts: list[int] = []
     for i, word in enumerate(words):
         if word in _REMOVE or _adds(words, i):
@@ -272,11 +274,11 @@ def _starts(words: list[str]) -> list[int]:
 
 
 def wish_candidates(text: str) -> list[tuple[str, str, str]]:
-    """Jede moegliche Trennung in Gericht, Wunsch und dessen ersten Satzteil, von
-    vorn. Die Suche nimmt die erste, deren Satzteil nicht zum Namen gehoert:
-    "Sommerrollen mit Garnelen ohne Koriander" - "mit Garnelen" ist Name,
-    "ohne Koriander" der Wunsch (Codex PR #139). Eine Menge im Wunsch bleibt
-    nicht darin ("ohne Zwiebeln, zweimal"), sie gehoert zur Position."""
+    """Every possible split into dish, wish and its first clause, from the
+    front. The search takes the first one whose clause does not belong to the
+    name: "Sommerrollen mit Garnelen ohne Koriander" - "mit Garnelen" is the
+    name, "ohne Koriander" the wish (Codex PR #139). A quantity in the wish does
+    not stay in it ("ohne Zwiebeln, zweimal"), it belongs to the item."""
     tokens = list(_TOKEN.finditer(text))
     words = [fold(t.group()) for t in tokens]
     starts = [i for i in _starts(words) if i > 0]
@@ -286,8 +288,8 @@ def wish_candidates(text: str) -> list[tuple[str, str, str]]:
         dish = text[:at].strip(" ,.;")
         wish = _clean(text[at:])
         end = tokens[starts[n + 1]].start() if n + 1 < len(starts) else len(text)
-        # "mit Salami, aber" - das Bindewort vor dem naechsten Wunsch gehoert
-        # nicht zum Satzteil, sonst traefe es den Namen nie (Codex PR #139).
+        # "mit Salami, aber" - the conjunction before the next wish does not
+        # belong to the clause, otherwise it would never hit the name (Codex PR #139).
         segment = _TRAILING_GLUE.sub("", _clean(text[at:end]))
         if dish and wish:
             candidates.append((dish, wish, segment))
@@ -299,7 +301,7 @@ def _clean(text: str) -> str:
 
 
 def _drop_quantity(text: str) -> str:
-    """Nur echte Mengen: "zweimal", "einmal", "2 x" - nicht "normal"."""
+    """Real quantities only: "zweimal", "einmal", "2 x" - not "normal"."""
     text = _COUNTED.sub("", text)
     return _TIMES.sub(
         lambda m: (
@@ -312,7 +314,7 @@ def _drop_quantity(text: str) -> str:
 
 
 def classify_wish(text: str, groups: list[OptionGroup]) -> Wish:
-    """Der Wunsch zu einem feststehenden Gericht, gegen dessen Optionen."""
+    """The wish for a settled dish, against its options."""
     text = _clean(text)
     words = _words(text)
     if any(_mentions_allergy(words, i) for i in range(len(words))):
@@ -332,15 +334,15 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish:
         return classify_wish(addition, groups).model_copy(update={"note": removal})
     addition, removal = _split_removal(text)
     if removal is not None:
-        # "mit Nudeln ohne Zwiebeln": die Option und der Hinweis, wie umgekehrt
-        # (Codex PR #139). Nur eine sichere Option nimmt den Hinweis mit.
+        # "mit Nudeln ohne Zwiebeln": the option and the note, as the other way
+        # round (Codex PR #139). Only a safe option takes the note along.
         wish = classify_wish(addition, groups)
         if wish.kind != "option" or wish.note:
-            # Die Zugabe wird abgelehnt, das Weglassen bleibt - wie in "ohne
-            # Zwiebeln, dafuer mit Pommes" (Review PR #139).
+            # The addition is rejected, the omission stays - as in "ohne
+            # Zwiebeln, dafuer mit Pommes" (review PR #139).
             return Wish(text=addition, kind="unknown", note=removal)
         return wish.model_copy(update={"text": text, "note": removal})
-    # Bei "Nudeln statt Reis" gilt, was vor "statt" steht.
+    # For "Nudeln statt Reis" what precedes "statt" counts.
     cut = next((i for i, w in enumerate(words) if w in _INSTEAD), len(words))
     wanted = set(words[:cut])
     matches = [
@@ -352,8 +354,8 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish:
     if not matches:
         return Wish(text=text, kind="unknown")
     if len({option.name for _, option, _ in matches}) == 1 and len(matches) > 1:
-        # Dieselbe Option in zwei Gruppen (Reis als Beilage und als Extra): nie
-        # selbst waehlen, nachfragen (Review PR #139).
+        # The same option in two groups (rice as a side and as an extra): never
+        # choose ourselves, ask back (review PR #139).
         return Wish(
             text=text,
             kind="open",
@@ -363,8 +365,8 @@ def classify_wish(text: str, groups: list[OptionGroup]) -> Wish:
     if len(matches) != 1:
         return Wish(text=text, kind="unknown")
     group, option, used = matches[0]
-    # Was die Option nicht erklaert, darf nicht still wegfallen: "mit Nudeln und
-    # Pommes" ist kein "mit Nudeln" (Codex PR #139).
+    # What the option does not explain must not silently drop out: "mit Nudeln und
+    # Pommes" is not "mit Nudeln" (Codex PR #139).
     if wanted - used - _ADD - _LEAD_FILLER - _GLUE:
         return Wish(text=text, kind="unknown")
     return Wish(
@@ -411,10 +413,10 @@ def _split_removal(text: str) -> tuple[str, str | None]:
 
 
 def _names(option: str, group: str, wanted: set[str]) -> set[str]:
-    """Die Woerter des Wunsches, die die Option nennen - leer, wenn sie es nicht
-    tun. Als eigenes Wort ("mit Erdnuss") oder zusammengesetzt mit dem
-    Gruppennamen ("Erdnusssauce" = Erdnuss + Sauce). Kein beliebiger
-    Wortanfang: "Reisnudeln" ist nicht die Option Reis."""
+    """The words of the wish that name the option - empty if they do not. As a
+    word of its own ("mit Erdnuss") or compounded with the group name
+    ("Erdnusssauce" = Erdnuss + Sauce). Not an arbitrary word stem:
+    "Reisnudeln" is not the option Reis."""
     words = _words(option)
     if set(words) <= wanted:
         return set(words)
@@ -423,16 +425,16 @@ def _names(option: str, group: str, wanted: set[str]) -> set[str]:
 
 
 def open_wish(text: str) -> Wish:
-    """Bei mehreren Treffern: Weglassen und Allergie stehen schon fest, eine
-    Option erst, wenn der Gast das Gericht gewaehlt hat."""
+    """With several hits: omission and allergy are already settled, an option
+    only once the guest has chosen the dish."""
     wish = classify_wish(text, [])
     if wish.kind in ("note", "allergy"):
         return wish
     return Wish(text=_clean(text), kind="open")
 
 
-# Womit ein Satzteil zur eigenen Allergie anfangen kann, bevor das Allergie-Wort
-# kommt: "und einer Sesamallergie", "ich bin gegen Sesam allergisch".
+# What a clause about an own allergy can start with before the allergy word
+# comes: "und einer Sesamallergie", "ich bin gegen Sesam allergisch".
 _ALLERGY_LEAD = (
     _ARTICLES
     | _CLAUSE_OPENERS
@@ -441,8 +443,8 @@ _ALLERGY_LEAD = (
 
 
 def opens_with_allergy(text: str) -> bool:
-    """Beginnt der Teil mit einer eigenen Allergie statt mit einem Gericht?
-    Dann gehoert er zur Position davor (Codex PR #139, P1)."""
+    """Does the part begin with an own allergy instead of a dish? Then it
+    belongs to the item before it (Codex PR #139, P1)."""
     for word in _words(text):
         if word in _ALLERGY_LEAD:
             continue
@@ -451,9 +453,9 @@ def opens_with_allergy(text: str) -> bool:
 
 
 def has_number(wish: str) -> bool:
-    """Steht eine Zahl im Wunsch ("mit 2 Soßen")? Dann gilt Regel A: eine zweite
-    Zahl neben der Nummer wird nachgefragt, nie als Wunsch abgetrennt. Artikel
-    ("ohne eine Zwiebel") zaehlen nicht."""
+    """Is there a number in the wish ("mit 2 Soßen")? Then rule A applies: a
+    second number next to the card number is asked about, never cut off as a
+    wish. Articles ("ohne eine Zwiebel") do not count."""
     return any(
         w.isdigit() or (w not in _ARTICLES and parse_cardinal(w) is not None)
         for w in _words(wish)
@@ -461,17 +463,17 @@ def has_number(wish: str) -> bool:
 
 
 def names_it(name: str, wish: str) -> bool:
-    """Gehoert der "Wunsch" zum Namen des Gerichts? "mit Garnelen" in
-    "Sommerrollen mit Garnelen" ist kein Wunsch, sondern der Name - auch mit
-    Satzzeichen im Namen ("Sommerrollen (mit Garnelen)", Review PR #139)."""
+    """Does the "wish" belong to the name of the dish? "mit Garnelen" in
+    "Sommerrollen mit Garnelen" is not a wish but the name - even with
+    punctuation in the name ("Sommerrollen (mit Garnelen)", review PR #139)."""
     words = _words(wish)
-    # "ohne Garnelen" gehoert nie zum Namen, auch wenn die Garnelen darin stehen:
-    # es ist genau der Hinweis fuer die Kueche (Codex PR #139).
+    # "ohne Garnelen" never belongs to the name, even if the prawns are in it:
+    # it is exactly the note for the kitchen (Codex PR #139).
     lead = next((w for w in words if w not in _LEAD_FILLER), None)
     if lead in _REMOVE:
         return False
-    # Der Satzteil steht so im Namen, samt "mit": "extra Garnelen" nennt die
-    # Garnelen aus "Sommerrollen mit Garnelen", ist aber ein Wunsch (Codex PR
+    # The clause is in the name like this, including "mit": "extra Garnelen"
+    # names the prawns from "Sommerrollen mit Garnelen" but is a wish (Codex PR
     # #139).
     said = [w for w in words if w not in _LEAD_FILLER]
     named = _words(name)

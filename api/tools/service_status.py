@@ -1,4 +1,4 @@
-"""POST /v1/tools/get_service_status. Dünne Hülle um domain.status."""
+"""POST /v1/tools/get_service_status. Thin wrapper around domain.status."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

@@ -1,10 +1,10 @@
-"""Die Druckbruecke: Bons abholen, drucken, zurueckmelden (T-4.6).
+"""The print bridge: fetch tickets, print, report back (T-4.6).
 
-    python -m printbridge            # Dauerbetrieb
-    python -m printbridge --once     # ein Durchlauf, zum Ausprobieren
-    python -m printbridge --test     # Probebon ohne Server, nur mit Drucker
+    python -m printbridge            # continuous operation
+    python -m printbridge --once     # one pass, for trying out
+    python -m printbridge --test     # test ticket without server, printer only
 
-Einstellungen aus der Umgebung (printbridge/README.md):
+Settings from the environment (printbridge/README.md):
 MAEX_SERVER_URL, MAEX_KITCHEN_TOKEN, MAEX_TENANT_ID, MAEX_PRINTER,
 MAEX_PRINTER_WIDTH (48), MAEX_STATE_FILE, MAEX_INTERVAL_SECONDS (2).
 """
@@ -53,12 +53,12 @@ def run_once(
     width: int = DEFAULT_WIDTH,
     clock: Callable[[], datetime] = local_now,
 ) -> int:
-    """Ein Durchlauf. Liefert die Zahl der gedruckten Bons.
+    """One pass. Returns the number of printed tickets.
 
-    Erst drucken, dann ins Protokoll, dann zurueckmelden: faellt die Meldung aus,
-    kommt der Bon nach der Leihfrist wieder und wird am Protokoll erkannt. Eine
-    gescheiterte Meldung haelt die uebrigen Bons nicht auf - die Kueche bekommt
-    alles, was schon abgeholt ist; der Fehler kommt am Ende.
+    First print, then the log, then report back: if the report fails, the ticket
+    comes again after the lease and is recognized by the log. A failed report
+    does not hold up the remaining tickets - the kitchen gets everything that is
+    already claimed; the error comes at the end.
     """
     printed = 0
     lost: list[ServerError] = []
@@ -85,15 +85,15 @@ def run_once(
                 "print_time": claimed.get("print_time"),
             }
             printer.send(render(view, width, clock()))
-        except Exception as exc:  # noqa: BLE001 - jeder Druckfehler wird gemeldet
+        except Exception as exc:  # noqa: BLE001 - every print error is reported
             logger.error("Druck fehlgeschlagen: %s", exc)
             ack(claimed["id"], False, str(exc))
             continue
         try:
             log.record(order_id, revision)
         except OSError as exc:
-            # Gedruckt ist gedruckt: trotzdem melden, sonst kaeme der Bon nach
-            # der Leihfrist ein zweites Mal aus dem Drucker.
+            # Printed is printed: report anyway, otherwise the ticket would come
+            # out of the printer a second time after the lease.
             logger.error("Druckprotokoll nicht geschrieben: %s", exc)
         ack(claimed["id"], True)
         printed += 1
@@ -134,8 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     while True:
         try:
             run_once(server, printer, log, width)
-        except Exception as exc:  # noqa: BLE001 - die Bruecke darf nie sterben
-            # Server weg: der Waechter auf dem Server macht die Karte rot.
+        except Exception as exc:  # noqa: BLE001 - the bridge must never die
+            # Server gone: the watchdog on the server turns the card red.
             logger.error("Durchlauf abgebrochen: %s", exc)
         if args.once:
             return 0

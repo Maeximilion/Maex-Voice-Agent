@@ -1,11 +1,12 @@
-"""Reservierungen des laufenden Betriebstags (docs/06 §3, Spalte "Heute").
+"""Reservations of the current business day (docs/06 §3, column "Heute").
 
-Nur lesend. Die Betriebsansicht zeigt ausschliesslich bestätigte Reservierungen:
-ein Entwurf ist nach CLAUDE.md §2 Regel 3 keine Buchung und darf auf dem Tablet
-nicht wie eine aussehen.
+Read-only. The operations view shows confirmed reservations exclusively: per
+CLAUDE.md §2 rule 3 a draft is not a booking and must not look like one on the
+tablet.
 
-Der Tag ist der Betriebstag aus core/time.py, nicht der Kalendertag: eine
-Reservierung um 00:30 gehört zum Abend davor, so wie Küche und Kasse rechnen.
+The day is the business day from core/time.py, not the calendar day: a
+reservation at 00:30 belongs to the evening before, the way kitchen and till
+count.
 """
 
 import uuid
@@ -41,7 +42,7 @@ def list_today(
     tz_name: str,
     now: datetime | None = None,
 ) -> list[TodayReservation]:
-    """Bestätigte Reservierungen des Betriebstags, nach Uhrzeit aufsteigend."""
+    """Confirmed reservations of the business day, ascending by time."""
     start, end = _window(tz_name, now)
     rows = session.scalars(
         select(Reservation)
@@ -68,13 +69,13 @@ def today_change_token(
     tz_name: str,
     now: datetime | None = None,
 ) -> str:
-    """Billiger Fingerabdruck derselben Menge für den Ereignisstrom (gui/sse.py).
+    """Cheap fingerprint of the same set for the event stream (gui/sse.py).
 
-    Anzahl plus jüngstes updated_at: eine neue, geänderte oder stornierte
-    Reservierung verändert mindestens einen der beiden Werte. Bewusst über die
-    Datenbank statt über einen prozessinternen Kanal, weil auch sim/ und später
-    die Telefonie in eigenen Prozessen schreiben - die Tablet-Ansicht muss deren
-    Buchungen genauso sehen wie die der API.
+    Count plus the most recent updated_at: a new, changed or cancelled
+    reservation alters at least one of the two values. Deliberately via the
+    database instead of an in-process channel, because sim/ and later the
+    telephony write from their own processes too - the tablet view must see their
+    bookings just like those of the API.
     """
     start, end = _window(tz_name, now)
     count, newest = session.execute(

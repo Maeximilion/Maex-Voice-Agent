@@ -1,7 +1,7 @@
-"""Verbindung der Bruecke zum Server: /v1/kitchen/claim und /v1/kitchen/ack (docs/04 §Kuechenbon).
+"""Connection of the bridge to the server: /v1/kitchen/claim and /v1/kitchen/ack (docs/04 §Kuechenbon).
 
-Die Bruecke ruft nur hinaus, der Server nie hinein: im Router des Restaurants
-muss kein Port offen sein.
+The bridge only calls out, the server never in: no port has to be open in
+the restaurant's router.
 """
 
 import json
@@ -14,7 +14,7 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class ServerError(Exception):
-    """Server nicht erreichbar oder Antwort mit ok=false."""
+    """Server not reachable or response with ok=false."""
 
 
 class Server:
@@ -27,7 +27,7 @@ class Server:
         opener: Callable[..., Any] = urllib.request.urlopen,
     ):
         parts = urlsplit(base_url)
-        # Das Token reist in jeder Anfrage mit: nie ueber unverschluesseltes HTTP ins Netz.
+        # The token travels in every request: never onto the network via unencrypted HTTP.
         if parts.scheme != "https" and parts.hostname not in LOCAL_HOSTS:
             raise ValueError("Server-Adresse muss mit https:// beginnen")
         if not token:

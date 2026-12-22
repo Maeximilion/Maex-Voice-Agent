@@ -1,4 +1,4 @@
-"""Antwortdaten von get_service_status (docs/04)."""
+"""Response data of get_service_status (docs/04)."""
 
 from datetime import datetime
 
@@ -19,5 +19,5 @@ class ServiceStatus(BaseModel):
     delivery_wait_minutes: int
     sold_out: list[SoldOutItem] = Field(default_factory=list)
     call_mode: str
-    # Vorlesesatz gehört in die Hülle, nicht in data.
+    # The read-aloud sentence belongs in the envelope, not in data.
     say: str | None = Field(default=None, exclude=True)

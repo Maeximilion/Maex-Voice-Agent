@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Offene Befunde der Projektpflege in genau einem Issue sammeln.
+"""Collect open findings of the project maintenance in exactly one issue.
 
-Zweck : Die taegliche Projektpflege korrigiert, was sie darf, und meldet den Rest in
-        der Job-Zusammenfassung - die liest niemand von selbst. Dieses Skript pflegt
-        daraus ein einziges Issue: anlegen, wenn etwas offen ist, taeglich
-        aktualisieren, schliessen, wenn nichts mehr offen ist. Erwaehnt wird nur bei
-        neuen Befunden, nicht jeden Tag fuer dieselben.
-Aufruf: python scripts/decision_issue.py BEFUNDE.json [--dry-run]
-        BEFUNDE.json schreibt scripts/project_report.py --findings-json.
-Umgeb.: GITHUB_TOKEN       der eingebaute Token der Action. Bewusst nicht der PAT:
-                           eine Erwaehnung vom eigenen Konto loest bei GitHub keine
-                           Benachrichtigung aus, eine von github-actions schon.
-        GITHUB_REPOSITORY  owner/name, in einer Action automatisch gesetzt
-        DECISION_MENTION   wer erwaehnt wird, Vorgabe @<Repo-Eigentuemer>
-Abhaeng.: nur Standardbibliothek.
+Purpose: The daily project maintenance corrects what it may and reports the rest in
+         the job summary - nobody reads that on their own. From it this script
+         maintains a single issue: create it when something is open, update it
+         daily, close it when nothing is open any more. A mention only happens for
+         new findings, not every day for the same ones.
+Usage  : python scripts/decision_issue.py BEFUNDE.json [--dry-run]
+         BEFUNDE.json is written by scripts/project_report.py --findings-json.
+Env    : GITHUB_TOKEN       the built-in token of the action. Deliberately not the
+                            PAT: a mention from one's own account triggers no
+                            notification at GitHub, one from github-actions does.
+         GITHUB_REPOSITORY  owner/name, set automatically in an action
+         DECISION_MENTION   who is mentioned, default @<repo owner>
+Deps   : standard library only.
 """
 
 from __future__ import annotations
@@ -32,18 +32,18 @@ API_URL = "https://api.github.com"
 LABEL = "projektpflege"
 TITLE = "Projektpflege: offene Entscheidungen"
 INTRO = "Die taegliche Projektpflege hat Punkte, die sie nicht selbst entscheiden kann."
-# Die Schluessel der gemeldeten Befunde stehen unsichtbar im Issue. Nur so erkennt
-# der naechste Lauf, was neu ist, ohne eigenen Speicher.
+# The keys of the reported findings are stored invisibly in the issue. Only this
+# way does the next run recognize what is new, without storage of its own.
 KEYS_MARKER = re.compile(r"<!-- projektpflege-keys: ([0-9a-f,]*) -->")
 
 
 class IssueError(RuntimeError):
-    """Das Issue liess sich nicht lesen oder schreiben."""
+    """The issue could not be read or written."""
 
 
 @dataclass
 class Plan:
-    """Was mit dem Issue passieren soll. action: none, create, update, reopen oder close."""
+    """What should happen to the issue. action: none, create, update, reopen or close."""
 
     action: str
     body: str | None = None
@@ -51,13 +51,13 @@ class Plan:
 
 
 def finding_keys(findings: dict[str, list[dict]]) -> dict[str, str]:
-    """Stabiler Schluessel je Befund und Eintrag, Wert ist die Anzeigezeile.
+    """Stable key per finding and entry, the value is the display line.
 
-    Gehasht, weil Titel beliebigen Text enthalten und den HTML-Kommentar sprengen
-    koennten. Die Identitaet traegt die ID des Board-Eintrags: die URL allein reicht
-    nicht, denn zwei Kopien desselben Issues teilen sie - genau das ist eine Dopplung,
-    und eine dritte Kopie muss als neu gelten. Ohne ID (ein Issue, das auf dem Board
-    fehlt) die URL, bei Entwuerfen ohne URL das Label.
+    Hashed, because titles contain arbitrary text and could break the HTML
+    comment. The identity is carried by the ID of the board entry: the URL alone
+    is not enough, because two copies of the same issue share it - exactly that is
+    a duplicate, and a third copy must count as new. Without an ID (an issue that
+    is missing on the board) the URL, for drafts without a URL the label.
     """
     keys = {}
     for heading, entries in findings.items():
@@ -103,11 +103,12 @@ def plan(
     mention: str,
     closed: bool = False,
 ) -> Plan:
-    """Die ganze Entscheidung, ohne Netz.
+    """The whole decision, without network.
 
-    existing_body=None heisst: es gab nie ein Issue. closed=True heisst: es gibt eins,
-    aber es ist zu. Dann wird es wieder geoeffnet statt neu angelegt - sonst sammelte
-    jeder Zyklus aus "erledigt" und "wieder etwas offen" ein Issue mehr.
+    existing_body=None means: there never was an issue. closed=True means: there
+    is one, but it is closed. Then it is reopened instead of created anew -
+    otherwise every cycle of "done" and "something open again" would pile up one
+    more issue.
     """
     if not findings:
         if existing_body is None or closed:
@@ -117,8 +118,8 @@ def plan(
         )
 
     if closed:
-        # Beim Schliessen galt alles als erledigt. Was wiederkommt, ist wieder neu und
-        # wird erwaehnt, auch wenn sein Schluessel noch im alten Text steht.
+        # On closing everything counted as done. What comes back is new again and
+        # is mentioned, even if its key is still in the old text.
         current = finding_keys(findings)
         listing = "\n".join(f"- {current[key]}" for key in sorted(current))
         return Plan(
@@ -128,8 +129,8 @@ def plan(
         )
 
     if existing_body is None:
-        # Nur beim Anlegen steht die Erwaehnung im Text. Bei spaeteren Aenderungen des
-        # Texts nicht - wer bei jeder Aktualisierung erwaehnt wird, liest bald gar nichts mehr.
+        # The mention is in the text only on creation. Not on later changes of the
+        # text - whoever is mentioned on every update soon reads nothing at all.
         return Plan("create", body=render_body(findings, f"{mention} {INTRO}"))
 
     body = render_body(findings, INTRO)
@@ -177,7 +178,7 @@ def apply(repo: str, token: str, issue: dict | None, todo: Plan) -> str:
         try:
             rest("POST", f"{base}/labels", token, {"name": LABEL, "color": "ededed"})
         except IssueError as exc:
-            # 422: das Label gibt es schon. Jeder andere Fehler ist echt.
+            # 422: the label already exists. Any other error is real.
             if "422" not in str(exc):
                 raise
         created = rest(
@@ -190,10 +191,10 @@ def apply(repo: str, token: str, issue: dict | None, todo: Plan) -> str:
 
     assert issue is not None
     number = issue["number"]
-    # Erst erwaehnen, dann den Text schreiben. Der Text traegt die Schluessel dessen, was
-    # als gemeldet gilt. Schrieben wir ihn zuerst und scheiterte danach der Kommentar,
-    # hielte der naechste Lauf die Punkte fuer gemeldet und erwaehnte nie. So herum
-    # gibt es im Fehlerfall hoechstens eine doppelte Erwaehnung - die kleinere Panne.
+    # Mention first, then write the text. The text carries the keys of what counts
+    # as reported. If we wrote it first and the comment failed afterwards, the next
+    # run would consider the points reported and never mention them. This way round
+    # there is at most a duplicate mention on failure - the smaller mishap.
     if todo.comment:
         rest("POST", f"{base}/issues/{number}/comments", token, {"body": todo.comment})
     if todo.body is not None:
@@ -224,8 +225,8 @@ def main() -> int:
 
     token = os.environ.get("GITHUB_TOKEN", "")
     repo = os.environ.get("GITHUB_REPOSITORY", "")
-    # Auch der Probelauf braucht den Token: ohne das bestehende Issue zu lesen, saehe er
-    # immer "create" oder "none", nie das "update", "reopen" oder "close" des echten Laufs.
+    # The dry run needs the token too: without reading the existing issue it would
+    # always see "create" or "none", never the "update", "reopen" or "close" of the real run.
     if not repo or not token:
         print(
             "GITHUB_TOKEN und GITHUB_REPOSITORY muessen gesetzt sein, auch fuer --dry-run.",
@@ -240,15 +241,15 @@ def main() -> int:
     try:
         issues = rest(
             "GET",
-            # state=all: auch ein geschlossenes Issue wird wiedergefunden und wieder
-            # geoeffnet. Neueste zuerst, damit genau eines gilt.
+            # state=all: a closed issue is found again too and reopened.
+            # Newest first, so exactly one counts.
             f"/repos/{repo}/issues?state=all&labels={LABEL}&sort=created&direction=desc&per_page=5",
             token,
         )
-        # Pull Requests tragen dieselbe Liste, ein Issue hat kein pull_request-Feld.
+        # Pull requests are in the same list, an issue has no pull_request field.
         issue = next((i for i in issues if "pull_request" not in i), None)
-        # Ein Issue mit leerem Text liefert body = null. Das ist nicht dasselbe wie
-        # "kein Issue" und darf nicht zu einem zweiten Issue fuehren.
+        # An issue with empty text returns body = null. That is not the same as
+        # "no issue" and must not lead to a second issue.
         todo = plan(
             (issue.get("body") or "") if issue else None,
             findings,

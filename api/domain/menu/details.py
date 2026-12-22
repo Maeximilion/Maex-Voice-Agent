@@ -1,16 +1,16 @@
-"""get_item_details: Optionen, Beschreibung und Allergene zu einem Gericht (T-4.4, docs/04).
+"""get_item_details: options, description and allergens of a dish (T-4.4, docs/04).
 
-Die Allergen-Regel ist die harte Stelle: **unbekannt ist nicht "keine"**. Ohne
-gepflegte Zeile in `item_allergens` gibt es keine Auskunft, sondern den Satz aus
-dem Code und den Rueckruf durch das Team (docs/05 §3 Allergie, CLAUDE.md §9).
-Der Agent formuliert hier nichts selbst. Der Satz haengt an `allergen_question`:
-dasselbe Tool beantwortet auch Fragen nach Optionen, und die duerfen nicht mit
-einem Rueckruf enden.
+The allergen rule is the hard part: **unknown is not "none"**. Without a
+maintained row in `item_allergens` there is no information, but the sentence
+from the code and the callback by the team (docs/05 §3 Allergie, CLAUDE.md §9).
+The agent phrases nothing itself here. The sentence depends on
+`allergen_question`: the same tool also answers questions about options, and
+those must not end in a callback.
 
-Das Gericht kommt ueber die `menu_item_id`, die `search_menu` geliefert hat -
-ein anderer Weg in die Karte existiert fuer den Agenten nicht (CLAUDE.md §2
-Regel 2). Inaktive Gerichte liefert auch dieses Tool nicht, ausverkaufte schon,
-mit demselben Satz wie die Suche.
+The dish comes via the `menu_item_id` that `search_menu` delivered - no other
+way into the menu exists for the agent (CLAUDE.md §2 rule 2). This tool does
+not return inactive dishes either, sold-out ones it does, with the same
+sentence as the search.
 """
 
 import uuid
@@ -68,14 +68,13 @@ def get_item_details(
 def _say(
     allergens: Allergens, item: MenuItem, sold_out: bool, allergen_question: bool
 ) -> str | None:
-    """Die fehlende Allergen-Auskunft wiegt schwerer als "heute aus".
+    """The missing allergen information outweighs "sold out today".
 
-    Aber nur, wenn ueberhaupt nach Allergenen gefragt wurde: dasselbe Tool
-    beantwortet auch Fragen nach Optionen und Beschreibung (docs/04). Ohne diese
-    Unterscheidung bekaeme "Welche Saucen gibt es zur Wan-Tan-Suppe?" den Satz
-    zum Rueckruf statt einer Antwort - und das Team einen Rueckruf, den niemand
-    wollte. Die Absicht kann nur der Anrufer kennen, deshalb steht sie im
-    Request und nicht hier.
+    But only if allergens were asked about at all: the same tool also answers
+    questions about options and description (docs/04). Without this distinction
+    "Welche Saucen gibt es zur Wan-Tan-Suppe?" would get the callback sentence
+    instead of an answer - and the team a callback nobody wanted. Only the
+    caller can know the intent, so it is in the request and not here.
     """
     if allergen_question and not allergens.known:
         return SAY_ALLERGENS_UNKNOWN
@@ -92,13 +91,13 @@ def _allergens(
     ).all()
     if not rows:
         return Allergens(known=False)
-    # Reihenfolge der LMIV-Liste, nicht die des Imports: vorgelesen wird immer gleich.
+    # Order of the LMIV list, not that of the import: it is always read out the same.
     codes = sorted(
         (row.allergen_code for row in rows), key=lambda code: ALLERGEN_CODES.index(code)
     )
-    # Ortsdatum, nicht UTC-Datum (CLAUDE.md §8): ein Nachweis vom 19.09. um
-    # 00:30 Ortszeit steht als 18.09. 22:30 UTC in der Zeile und waere sonst
-    # einen Tag zu alt gemeldet.
+    # Local date, not UTC date (CLAUDE.md §8): a proof from 19.09. at 00:30 local
+    # time is stored as 18.09. 22:30 UTC in the row and would otherwise be
+    # reported one day too old.
     tenant = session.get(Tenant, tenant_id)
     zone = tz(tenant.timezone if tenant else None)
     return Allergens(

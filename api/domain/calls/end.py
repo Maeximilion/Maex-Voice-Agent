@@ -1,9 +1,9 @@
-"""end_call: Anruf-Log schließt (docs/03 §calls, docs/04 §Endpunkte).
+"""end_call: call log closes (docs/03 §calls, docs/04 §Endpunkte).
 
-Zustands-Idempotenz wie bei domain/confirm.py: ein zweiter /end für denselben
-Anruf (Plattform-Retry) liest nur das bereits geschriebene Ergebnis, statt es zu
-überschreiben — sonst könnte ein verspätet eintreffendes "error" ein korrektes
-"completed" verdrängen.
+State idempotency as in domain/confirm.py: a second /end for the same call
+(platform retry) only reads the outcome already written instead of
+overwriting it — otherwise a late-arriving "error" could displace a correct
+"completed".
 """
 
 from datetime import datetime
@@ -21,8 +21,8 @@ def end_call(
     session: Session, req: EndCallRequest, now: datetime | None = None
 ) -> CallEnded:
     now = now or utcnow()
-    # Zeilensperre bis Transaktionsende, wie in domain/confirm.py: zwei gleichzeitige
-    # /end-Aufrufe (Plattform-Retry) duerfen das Ergebnis nur einmal schreiben.
+    # Row lock until the end of the transaction, as in domain/confirm.py: two
+    # simultaneous /end calls (platform retry) may write the outcome only once.
     call = session.execute(
         select(Call).where(Call.id == req.call_id).with_for_update(),
         execution_options={"populate_existing": True},

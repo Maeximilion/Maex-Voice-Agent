@@ -1,25 +1,25 @@
-"""Eingaben absichtlich verrauschen (docs/11 §sim), um die Verstaendnis-Leiter zu testen.
+"""Garble input on purpose (docs/11 §sim) to test the understanding ladder.
 
-Ziel ist nicht Realismus, sondern Wiederholbarkeit: dieselbe Saat ergibt denselben
-verrauschten Satz. Ohne das waere ein Fehlschlag der Leiter (docs/05 §2) nicht
-reproduzierbar und damit kein Testfall, sondern eine Anekdote.
+The goal is not realism but repeatability: the same seed yields the same
+garbled sentence. Without that a failure of the ladder (docs/05 §2) would not
+be reproducible and thus not a test case but an anecdote.
 """
 
 import random
 
-# Kurze Woerter bleiben unberuehrt: aus "ja" wird durch einen Dreher kein
-# missverstandenes Wort, sondern Unsinn, den kein Mensch so ausspricht.
+# Short words stay untouched: a swap does not turn "ja" into a
+# misunderstood word but into nonsense no human pronounces like that.
 MIN_WORD_LENGTH = 4
 
 
 def swap(word: str, rng: random.Random) -> str:
-    """Buchstabendreher: der haeufigste Fehler der Spracherkennung bei Namen."""
+    """Letter swap: the most frequent error of the speech recognition with names."""
     i = rng.randrange(len(word) - 1)
     return word[:i] + word[i + 1] + word[i] + word[i + 2 :]
 
 
 def truncate(word: str, rng: random.Random) -> str:
-    """Abgeschnittenes Wort: passiert, wenn die Erkennung zu frueh abbricht."""
+    """Cut-off word: happens when the recognition stops too early."""
     return word[: rng.randrange(2, len(word))]
 
 
@@ -32,10 +32,10 @@ OPERATIONS = (swap, truncate, drop)
 
 
 def noisy_text(text: str, level: float, rng: random.Random | None = None) -> str:
-    """Verrauscht im Mittel `level` der langen Woerter (0.0 bis 1.0).
+    """Garbles on average `level` of the long words (0.0 to 1.0).
 
-    Gibt nie eine leere Zeichenkette zurueck: ein Zug ohne jeden Inhalt waere kein
-    verrauschter Kundenzug mehr, sondern gar keiner.
+    Never returns an empty string: a turn without any content would no longer be
+    a garbled customer turn but none at all.
     """
     if level <= 0:
         return text

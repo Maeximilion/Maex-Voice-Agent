@@ -1,4 +1,4 @@
-"""POST /v1/tools/create_callback. Dünne Hülle um domain.callbacks."""
+"""POST /v1/tools/create_callback. Thin wrapper around domain.callbacks."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

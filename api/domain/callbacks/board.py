@@ -1,7 +1,7 @@
-"""Rückrufe für die Spalte "Rückrufe" der Betriebsansicht (docs/06 §3, T-3.4).
+"""Callbacks for the column "Rückrufe" of the operations view (docs/06 §3, T-3.4).
 
-Offene Rückrufe lesen, einen als erledigt markieren. Beschwerden stehen immer
-oben, danach der älteste zuerst: wer am längsten wartet, wird zuerst angerufen.
+Read open callbacks, mark one as done. Complaints always stand on top, after
+them the oldest first: whoever has waited longest is called first.
 """
 
 import uuid
@@ -56,11 +56,11 @@ def list_open(session: Session, tenant_id: uuid.UUID) -> list[OpenCallback]:
 
 
 def open_change_token(session: Session, tenant_id: uuid.UUID) -> str:
-    """Fingerabdruck der offenen Rückrufe für den Ereignisstrom (gui/sse.py).
+    """Fingerprint of the open callbacks for the event stream (gui/sse.py).
 
-    Über die Menge der offenen ids, nicht über updated_at: das setzt nur das
-    ORM, ein rohes UPDATE in der Datenbank bliebe sonst auf den Tablets
-    unsichtbar (Befund Codex PR #111 an der Kopfzeile).
+    Over the set of open ids, not over updated_at: only the ORM sets that, a raw
+    UPDATE in the database would otherwise stay invisible on the tablets
+    (finding Codex PR #111 on the header).
     """
     ids = cast(Callback.id, Text)
     count, digest = session.execute(
@@ -82,10 +82,10 @@ def mark_done(
     callback_id: uuid.UUID,
     actor: str = ACTOR_TABLET,
 ) -> Callback:
-    """Rückruf erledigt. Zweimal getippt oder an zwei Tablets: ein Eintrag.
+    """Callback done. Tapped twice or on two tablets: one entry.
 
-    Keine Rückfrage (docs/06 §1 Regel 6: nur Löschen und Stornieren fragen nach);
-    erledigt ist erledigt, der Datensatz bleibt für Auswertung und Audit.
+    No confirmation prompt (docs/06 §1 rule 6: only deleting and cancelling ask);
+    done is done, the record stays for evaluation and audit.
     """
     callback = session.scalars(
         select(Callback)
@@ -112,6 +112,6 @@ def mark_done(
                 payload={"call_id": str(callback.call_id), "reason": callback.reason},
             )
         )
-    # Auch ohne Aenderung: commit gibt die Sperre frei.
+    # Even without a change: commit releases the lock.
     session.commit()
     return callback

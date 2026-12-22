@@ -1,10 +1,10 @@
-"""Stufe 1: tenants, service_config, opening_hours, special_days, capacity, reservations, calls, callbacks, outbox, audit_log.
+"""Stage 1: tenants, service_config, opening_hours, special_days, capacity, reservations, calls, callbacks, outbox, audit_log.
 
-Quelle: docs/03_DATA_MODEL.md §Migrationsreihenfolge. Per autogenerate erzeugt und durchgesehen.
+Source: docs/03_DATA_MODEL.md §Migrationsreihenfolge. Created via autogenerate and reviewed.
 
 Revision: 001
-Vorgänger:
-Erstellt: 2026-09-16 19:12:17.569237
+Revises:
+Created: 2026-09-16 19:12:17.569237
 """
 
 from collections.abc import Sequence

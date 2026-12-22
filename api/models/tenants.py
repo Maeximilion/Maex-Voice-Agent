@@ -1,4 +1,4 @@
-"""Mandant, Live-Schalter, Öffnungszeiten, Sondertage, Kapazität (docs/03 Stufe 1)."""
+"""Tenant, live switches, opening hours, special days, capacity (docs/03 stage 1)."""
 
 import uuid
 from datetime import date, time
@@ -68,8 +68,8 @@ class ServiceConfig(Timestamps, Base):
     max_call_seconds: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="420"
     )
-    # Reservierungsbeginn je Service-Fenster: frühestens so viele Minuten nach
-    # Öffnung, spätestens so viele vor Schluss (T-1.14, D12). Nur Reservierungen.
+    # Reservation start per service window: at the earliest this many minutes after
+    # opening, at the latest this many before closing (T-1.14, D12). Reservations only.
     reservation_lead_minutes: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="15"
     )

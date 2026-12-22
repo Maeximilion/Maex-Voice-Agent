@@ -1,11 +1,11 @@
-"""Bestellungen (docs/03 Stufe 2). confirm ist der einzige Weg von draft nach confirmed.
+"""Orders (docs/03 stage 2). confirm is the only path from draft to confirmed.
 
-Beträge in Cent, von Code berechnet, nie vom Modell (CLAUDE.md §2 Regel 1). Die
-Datenbank hält zusätzlich fest, dass die Summe stimmt - ein Rechenfehler im
-Code soll an der Tabelle scheitern, nicht auf dem Bon landen.
+Amounts in cents, calculated by code, never by the model (CLAUDE.md §2 rule 1).
+The database additionally enforces that the total is right - an arithmetic
+error in the code should fail at the table, not end up on the ticket.
 
-`customer_id` ist bis Migration 004 ein Feld ohne Fremdschlüssel: `customers`
-gibt es erst in Stufe 3. `address_id` kommt mit 004 (docs/03
+`customer_id` is a field without a foreign key until migration 004: `customers`
+only exists from stage 3. `address_id` comes with 004 (docs/03
 §Migrationsreihenfolge).
 """
 
@@ -48,9 +48,9 @@ class Order(UUIDPrimaryKey, TenantScoped, Timestamps, SoftDelete, Base):
             "total_cents = items_total_cents + delivery_fee_cents",
             name="ck_orders_total",
         ),
-        # Spalte "Neue Bestellungen" und Tagesbericht lesen je Mandant nach Zeit.
+        # The column "Neue Bestellungen" and the daily report read per tenant by time.
         Index("ix_orders_tenant_created", "tenant_id", "created_at"),
-        # Ziel des zusammengesetzten Fremdschluessels aus order_items.
+        # Target of the composite foreign key from order_items.
         UniqueConstraint("id", "tenant_id", name="uq_orders_id_tenant"),
     )
 
@@ -67,24 +67,23 @@ class Order(UUIDPrimaryKey, TenantScoped, Timestamps, SoftDelete, Base):
         Integer, nullable=False, server_default="0"
     )
     total_cents: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Zugesagte Zeit. Im Entwurf kann sie noch fehlen.
+    # Promised time. In a draft it may still be missing.
     ready_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
     idempotency_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
-    # Abholcode ("A17"), den confirm liefert (docs/04 confirm) und den das Team
-    # am Tresen liest (docs/06 §3). Erst ab confirm gesetzt.
+    # Pickup code ("A17") that confirm returns (docs/04 confirm) and that the team
+    # reads at the counter (docs/06 §3). Only set from confirm onwards.
     pickup_code: Mapped[str | None] = mapped_column(Text)
-    # Übergabe an Küche/Kasse. Ein Entwurf wird nicht übergeben, deshalb leer.
+    # Handover to kitchen/till. A draft is not handed over, hence empty.
     handover_state: Mapped[str | None] = mapped_column(Text)
 
 
 class OrderItem(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
-    """Eine Position. Ohne menu_item_id keine Position (CLAUDE.md §2 Regel 2).
+    """One item. Without a menu_item_id there is no item (CLAUDE.md §2 rule 2).
 
-    Zwei Eltern, ein Mandant: Bestellung und Gericht werden je über (id,
-    tenant_id) referenziert, sonst prüft die Datenbank beide Schlüssel einzeln
-    und nimmt ein Gericht von Mandant B in eine Bestellung von Mandant A
-    (Befund Codex PR #114).
+    Two parents, one tenant: order and dish are each referenced via (id,
+    tenant_id), otherwise the database checks both keys separately and accepts a
+    dish of tenant B in an order of tenant A (finding Codex PR #114).
     """
 
     __tablename__ = "order_items"
@@ -110,10 +109,10 @@ class OrderItem(UUIDPrimaryKey, TenantScoped, Timestamps, Base):
     )
     menu_item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Preis zum Bestellzeitpunkt, eingefroren: eine spätere Preisänderung auf der
-    # Karte ändert keine bestätigte Bestellung.
+    # Price at the time of ordering, frozen: a later price change on the menu
+    # does not change a confirmed order.
     unit_price_cents: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Gewählte Optionen mit Preisdifferenz, z. B. [{"group": "Fleisch",
+    # Chosen options with price difference, e.g. [{"group": "Fleisch",
     # "option": "Huhn", "price_delta_cents": 0}].
     options: Mapped[list] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")

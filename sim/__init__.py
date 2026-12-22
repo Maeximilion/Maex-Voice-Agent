@@ -1,7 +1,9 @@
-"""Das Text-Telefon (docs/11 §sim): Gespraeche ohne Telefon und ohne Sprachplattform.
+"""The text phone (docs/11 §sim): conversations without a phone and without a voice
+platform.
 
-`cli.py` fuehrt ein Gespraech im Terminal, `replay.py` spielt ein Transkript aus
-`evals/cases/` ab, `noise.py` verrauscht Eingaben absichtlich. Beide Eingaenge
-benutzen `api/agent/` direkt und schreiben in die lokale Datenbank, damit der
-Durchstich ohne Telefon prueffbar ist: Terminal -> Agent -> Fachlogik -> DB.
+`cli.py` holds a conversation in the terminal, `replay.py` plays back a
+transcript from `evals/cases/`, `noise.py` garbles input on purpose. Both
+entry points use `api/agent/` directly and write to the local database, so
+the through-cut without a phone is testable: terminal -> agent -> domain
+logic -> DB.
 """

@@ -1,4 +1,4 @@
-"""Audit-Log: jeder Schreibvorgang landet hier (docs/02 §7)."""
+"""Audit log: every write ends up here (docs/02 §7)."""
 
 import uuid
 from datetime import datetime

@@ -1,12 +1,11 @@
-"""Schreibt jeden `/v1/tools/*`-Aufruf mit Dauer und Ergebnis in `calls.tool_calls`
+"""Writes every `/v1/tools/*` call with duration and result into `calls.tool_calls`
 (docs/03 §calls, docs/04 §Gemeinsame Regeln: "Jeder Aufruf landet mit Dauer und
 Ergebnis in calls.tool_calls").
 
-Liest die call_id aus dem Request-Body statt aus dem Logging-Kontext: welche
-Middleware zuerst läuft, hängt von der Registrierungsreihenfolge in main.py ab,
-der Body dagegen ist unabhängig davon immer da. Best-effort: ein Fehler beim
-Schreiben (kaputte call_id, DB kurz weg) darf die Antwort an den Agenten nie
-verzögern oder verwerfen.
+Reads the call_id from the request body rather than from the logging context:
+which middleware runs first depends on the registration order in main.py, whereas
+the body is always there regardless. Best effort: a failure while writing (broken
+call_id, DB briefly gone) must never delay or discard the response to the agent.
 """
 
 import contextlib
@@ -24,7 +23,7 @@ from api.core.logging import get_logger, log
 from api.db import get_db
 
 TOOLS_PREFIX = "/v1/tools/"
-# ping traegt keine call_id und ist kein Fachwerkzeug (docs/04 nennt es nicht).
+# ping carries no call_id and is not a domain tool (docs/04 does not list it).
 SKIP_NAMES = {"ping"}
 
 logger = get_logger("api.tool_calls")
@@ -37,9 +36,9 @@ async def tool_call_log_middleware(
     is_tool = (
         path.startswith(TOOLS_PREFIX) and path[len(TOOLS_PREFIX) :] not in SKIP_NAMES
     )
-    # Vor call_next lesen: Starlette cacht den Body dabei auf dem Request-Objekt,
-    # sodass der Endpunkt ihn danach noch normal parsen kann. Nach call_next ist
-    # der Stream bereits verbraucht ("Stream consumed").
+    # Read before call_next: Starlette caches the body on the request object while
+    # doing so, so the endpoint can still parse it normally afterwards. After
+    # call_next the stream is already consumed ("Stream consumed").
     ids = await _ids_from_body(request) if is_tool else None
     started = time.perf_counter()
     response = await call_next(request)
@@ -47,10 +46,9 @@ async def tool_call_log_middleware(
         return response
     call_id, tenant_id = ids
 
-    # call_next liefert eine StreamingResponse, die den Inhalt der eigentlichen
-    # Antwort erst beim Durchlaufen von body_iterator preisgibt. Einmal gelesen,
-    # muss sie durch eine gleichwertige Antwort ersetzt werden, sonst bekommt der
-    # Client einen leeren Body.
+    # call_next returns a StreamingResponse that only reveals the content of the
+    # actual response while body_iterator is consumed. Once read, it has to be
+    # replaced by an equivalent response, otherwise the client gets an empty body.
     body = b"".join([chunk async for chunk in response.body_iterator])
     response = Response(
         content=body,
@@ -65,18 +63,18 @@ async def tool_call_log_middleware(
         **_outcome(body),
     }
     try:
-        # _append blockiert synchron auf der DB; im Event-Loop wuerde das jeden
-        # anderen gleichzeitigen Tool-Aufruf ausbremsen, deshalb in den Thread-Pool.
+        # _append blocks synchronously on the DB; in the event loop that would slow
+        # down every other concurrent tool call, hence the thread pool.
         await run_in_threadpool(_append, request, call_id, tenant_id, entry)
-    except Exception:  # noqa: BLE001 - Protokoll darf die Antwort nie kippen
+    except Exception:  # noqa: BLE001 - the log must never topple the response
         log(logger, logging.WARNING, "tool_calls nicht geschrieben", call_id=call_id)
     return response
 
 
 async def _ids_from_body(request: Request) -> tuple[str, str] | None:
-    """call_id UND tenant_id aus dem Body: ohne die Mandanten-Prüfung im WHERE
-    könnte ein Aufruf mit fremder call_id, aber eigener tenant_id, einen Eintrag in
-    den Anruf eines anderen Mandanten schreiben (Codex-Review PR #99, P1)."""
+    """call_id AND tenant_id from the body: without the tenant check in the WHERE,
+    a call with a foreign call_id but its own tenant_id could write an entry into
+    another tenant's call (Codex review PR #99, P1)."""
     try:
         payload = json.loads(await request.body())
     except (ValueError, TypeError):
@@ -101,9 +99,9 @@ def _outcome(body: bytes) -> dict:
 
 
 def _append(request: Request, call_id: str, tenant_id: str, entry: dict) -> None:
-    """Session über dieselbe get_db-Factory wie der Request, damit Tests mit eigener
-    Wegwerf-DB (dependency override) auch hier landen statt in einer unbeteiligten
-    Datenbank."""
+    """Session via the same get_db factory as the request, so tests with their own
+    throwaway DB (dependency override) end up here too instead of in an unrelated
+    database."""
     factory = request.app.dependency_overrides.get(get_db, get_db)
     gen = factory()
     session = next(gen)
@@ -117,14 +115,14 @@ def _append(request: Request, call_id: str, tenant_id: str, entry: dict) -> None
 def append_tool_call(
     session: Session, call_id: str, tenant_id: str, entry: dict
 ) -> None:
-    """Atomarer Anhang per jsonb `||`: kein Lesen-vor-Schreiben, also kein Wettlauf
-    zwischen zwei Tool-Aufrufen desselben Anrufs. tenant_id steht mit im WHERE,
-    sonst schreibt eine Anfrage mit fremder call_id aber eigener tenant_id in den
-    Anruf eines anderen Mandanten (Codex-Review PR #99, P1).
+    """Atomic append via jsonb `||`: no read-before-write, hence no race between
+    two tool calls of the same call. tenant_id is part of the WHERE, otherwise a
+    request with a foreign call_id but its own tenant_id writes into another
+    tenant's call (Codex review PR #99, P1).
 
-    Eigenständig aufrufbar, nicht nur aus der HTTP-Middleware: `agent/dispatch.py`
-    ruft `domain` direkt ohne HTTP-Umweg (docs/11 §agent) und braucht denselben
-    Eintrag in `calls.tool_calls` (docs/04 §Gemeinsame Regeln)."""
+    Callable on its own, not only from the HTTP middleware: `agent/dispatch.py`
+    calls `domain` directly without the HTTP detour (docs/11 §agent) and needs the
+    same entry in `calls.tool_calls` (docs/04 §Gemeinsame Regeln)."""
     session.execute(
         text(
             "UPDATE calls SET tool_calls = tool_calls || CAST(:entry AS jsonb) "

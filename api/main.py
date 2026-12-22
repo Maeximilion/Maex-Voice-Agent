@@ -1,8 +1,8 @@
-"""Einstiegspunkt der Agent-API.
+"""Entry point of the Agent API.
 
-Stand: Gerüst. Die Tools kommen in api/tools/ dazu, siehe docs/04_API_TOOLS.md.
-Jede Antwort folgt der Hülle aus docs/04 §1. Der Agent liest unsere Antworten vor,
-deshalb darf nie ein Stacktrace nach außen gelangen.
+State: skeleton. The tools are added in api/tools/, see docs/04_API_TOOLS.md.
+Every response follows the envelope from docs/04 §1. The agent reads our
+responses aloud, so a stack trace must never get out.
 """
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -41,7 +41,7 @@ def health() -> dict:
 
 @app.post("/v1/tools/ping", dependencies=[Depends(require_token)])
 def ping() -> JSONResponse:
-    """Beweist, dass Auth und Antwort-Hülle stehen. Wird später entfernt."""
+    """Proves that auth and the response envelope are in place. To be removed later."""
     return envelope.ok({"pong": True})
 
 
@@ -49,15 +49,15 @@ def ping() -> JSONResponse:
 def calls_start(
     body: StartCallRequest, session: Session = Depends(get_db)
 ) -> JSONResponse:
-    """Anruf-Log beginnt (docs/04 §Endpunkte). Liefert die call_id für alle
-    folgenden Tool-Aufrufe der Plattform."""
+    """Call log begins (docs/04 §Endpunkte). Returns the call_id for all
+    subsequent tool calls of the platform."""
     result = start_call(session, body)
     return envelope.ok(result.model_dump(mode="json"))
 
 
 @app.post("/v1/calls/end", dependencies=[Depends(require_token)])
 def calls_end(body: EndCallRequest, session: Session = Depends(get_db)) -> JSONResponse:
-    """Anruf-Log schließt (docs/04 §Endpunkte)."""
+    """Call log closes (docs/04 §Endpunkte)."""
     result = end_call(session, body)
     return envelope.ok(result.model_dump(mode="json"))
 

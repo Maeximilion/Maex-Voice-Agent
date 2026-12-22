@@ -1,10 +1,10 @@
-"""Kuechenbon als ESC/POS-Bytes fuer Epson-Bondrucker (getestet gegen TM-T20II-Befehlssatz).
+"""Kitchen ticket as ESC/POS bytes for Epson receipt printers (tested against the TM-T20II command set).
 
-Nur Standardbibliothek: die Bruecke laeuft auf einem Rechner im Lokal, dort soll
-nichts ausser Python noetig sein.
+Standard library only: the bridge runs on a machine in the restaurant, where
+nothing but Python should be needed.
 
-Inhalt nach Datensparsamkeit: Abholcode, Zeit, Name, Positionen mit Optionen und
-Hinweis, Summe. Keine Telefonnummer - die braucht die Kueche nicht.
+Content following data minimization: pickup code, time, name, items with
+options and note, total. No phone number - the kitchen does not need it.
 """
 
 import textwrap
@@ -16,16 +16,16 @@ ESC = b"\x1b"
 GS = b"\x1d"
 
 INIT = ESC + b"@"
-# Zeichentabelle PC858: Umlaute, scharfes S und Euro.
+# Character table PC858: umlauts, sharp S and euro.
 CODEPAGE = ESC + b"t\x13"
 ENCODING = "cp858"
 BOLD_ON, BOLD_OFF = ESC + b"E\x01", ESC + b"E\x00"
-BIG_ON, BIG_OFF = ESC + b"!\x30", ESC + b"!\x00"  # doppelt hoch und breit
+BIG_ON, BIG_OFF = ESC + b"!\x30", ESC + b"!\x00"  # double height and width
 INVERT_ON, INVERT_OFF = GS + b"B\x01", GS + b"B\x00"
 FEED = ESC + b"d\x04"
-CUT = GS + b"V\x42\x00"  # vorschieben und teilweise schneiden
+CUT = GS + b"V\x42\x00"  # feed and partial cut
 
-# 80-mm-Papier, Schrift A: 48 Zeichen je Zeile.
+# 80 mm paper, font A: 48 characters per line.
 DEFAULT_WIDTH = 48
 
 TYPES = {"pickup": "ABHOLUNG", "delivery": "LIEFERUNG"}
@@ -38,10 +38,10 @@ REASONS = {
 
 
 def printable(text: str) -> str:
-    """Auf PC858 abbilden. Was die Tabelle nicht kennt, verliert seine Akzente.
+    """Map to PC858. What the table does not know loses its accents.
 
-    "Phở Bò" wird "Pho Bo" statt "Ph? B?": die Kueche soll den Namen lesen
-    koennen. Umlaute bleiben, die kennt PC858.
+    "Phở Bò" becomes "Pho Bo" instead of "Ph? B?": the kitchen should be able to
+    read the name. Umlauts stay, PC858 knows them.
     """
     out = []
     for char in text:
@@ -81,14 +81,15 @@ def _euro(cents: int | None) -> str:
 
 
 def local_now() -> datetime:
-    """Jetzt in der Ortszeit des Rechners im Lokal (dort stimmt sie ohne Zeitzonendaten)."""
+    """Now in the local time of the machine in the restaurant (it is right there without time zone data)."""
     return datetime.now(UTC).astimezone()
 
 
 def _clock(iso: str | None) -> str | None:
     if not iso:
         return None
-    # Ortszeit des Rechners im Lokal: auch unter Windows ohne Zeitzonendaten.
+    # Local time of the machine in the restaurant: also on Windows without time zone
+    # data.
     return datetime.fromisoformat(iso).astimezone().strftime("%H:%M")
 
 
@@ -103,15 +104,16 @@ def render(
     width: int = DEFAULT_WIDTH,
     printed_at: datetime | None = None,
 ) -> bytes:
-    """Ein Eingabezettel aus dem Ereignis `order.confirmed` (docs/04 §confirm).
+    """A hand-entry slip from the event `order.confirmed` (docs/04 §confirm).
 
-    Kein Kuechenbon und kein Beleg: Quittung und Kuechenbon druckt die Kasse (TSE,
-    D2, docs/02 §2a). Der Zettel liegt am Haupt-Bondrucker, bis jemand die
-    Bestellung in die Kasse getippt hat, deshalb steht das ganz oben.
+    Not a kitchen ticket and not a receipt: the till prints receipt and kitchen
+    ticket (TSE, D2, docs/02 §2a). The slip lies at the main receipt printer
+    until someone has typed the order into the till, which is why that is at the
+    very top.
     """
     out = [INIT, CODEPAGE]
-    # Gross und invertiert zuruecksetzen, bevor die Zeile endet: sonst stehen die
-    # Steuerzeichen am Anfang der naechsten Zeile.
+    # Reset large and inverted before the line ends: otherwise the control
+    # characters are at the start of the next line.
     banner = printable(" NICHT IN KASSE ").encode(ENCODING)
     out += [BIG_ON, INVERT_ON, banner, INVERT_OFF, BIG_OFF, b"\n"]
     out.append(_line("Bitte in die Kasse eingeben."))
@@ -123,8 +125,8 @@ def render(
     kind = TYPES.get(ticket.get("type") or "", str(ticket.get("type") or "").upper())
     code = ticket.get("pickup_code") or ""
     out += [BIG_ON, _wrapped(f"{kind} {code}".strip(), width // 2), BIG_OFF]
-    # Der Server liefert die Uhrzeiten in der Ortszeit des Betriebs mit; nur
-    # ohne sie (Probebon) rechnet die Bruecke mit der Uhr ihres Rechners.
+    # The server supplies the times in the tenant's local time; only
+    # without them (test ticket) does the bridge use the clock of its machine.
     ready = ticket.get("ready_time") or _clock(ticket.get("ready_at"))
     if ready:
         out += [BOLD_ON, _line(f"Fertig um {ready}"), BOLD_OFF]
@@ -139,7 +141,7 @@ def render(
             if text:
                 out.append(_wrapped(f"+ {text}", width, indent="   "))
         if item.get("note"):
-            # Hinweise (etwa eine Allergie) fett: die Kueche darf sie nicht ueberlesen.
+            # Notes (such as an allergy) in bold: the kitchen must not overlook them.
             out += [
                 BOLD_ON,
                 _wrapped(f"! {item['note']}", width, indent="   "),

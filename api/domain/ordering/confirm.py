@@ -1,15 +1,14 @@
-"""confirm fuer Bestellungen: draft -> confirmed, Abholcode, Uebergabe je Modus (docs/04 §confirm).
+"""confirm for orders: draft -> confirmed, pickup code, handover per mode (docs/04 §confirm).
 
-Wie bei Reservierungen traegt der Zustand die Idempotenz, nicht der Schluessel:
-ein zweiter Aufruf liest `confirmed` und antwortet gleich, ohne zweites
-Ereignis.
+As with reservations the state carries the idempotency, not the key: a second
+call reads `confirmed` and answers the same, without a second event.
 
-Wohin die Bestellung danach geht, haengt am Modus (docs/02 §Modus): nur im
-Primaerbetrieb geht sie sofort an die Kueche (`order.confirmed` in die Outbox,
-`handover_state` pending). In jedem anderen Modus braucht sie die Freigabe im
-Tablet (T-4.7); bis dahin entsteht kein Ereignis, und die Antwort sagt
-`awaiting_approval`. Die Entscheidung haengt an der Zeile, nicht am Modus
-von jetzt: ein spaeterer Moduswechsel aendert die Antwort auf einen Replay nicht.
+Where the order goes afterwards depends on the mode (docs/02 §Modus): only in
+primary operation does it go to the kitchen immediately (`order.confirmed`
+into the outbox, `handover_state` pending). In every other mode it needs the
+approval on the tablet (T-4.7); until then no event is created, and the
+answer says `awaiting_approval`. The decision hangs on the row, not on the
+mode of now: a later mode change does not alter the answer to a replay.
 """
 
 from sqlalchemy import func, select, text
@@ -25,10 +24,10 @@ from api.schemas.confirm import Confirmation, ConfirmRequest
 
 ACTOR_AGENT = "agent"
 ACTION_CONFIRMED = "order.confirmed"
-# Nur hier geht eine KI-Bestellung ohne Freigabe an die Kueche (docs/02).
+# Only here does an AI order go to the kitchen without approval (docs/02).
 DIRECT_MODE = "primary"
-# Buchstabe vor der Zahl: am Tresen nicht mit einer Kartennummer zu verwechseln
-# ("A17" ist der Abholcode, "Nummer 17" ein Gericht). Format wie im Mockup.
+# Letter before the number: not to be confused with a card number at the counter
+# ("A17" is the pickup code, "Nummer 17" a dish). Format as in the mockup.
 PICKUP_PREFIX = "A"
 
 SAY_STOERUNG = "Bei mir gibt es gerade eine technische Störung. Ich verbinde Sie mit dem Restaurant."
@@ -39,15 +38,15 @@ ALREADY_CONFIRMED = ("confirmed", "approved", "handed_over")
 
 
 def confirm_order(session: Session, req: ConfirmRequest) -> Confirmation:
-    # Zeilensperre bis zum Ende der Transaktion: zwei gleichzeitige Aufrufe auf
-    # dieselbe Bestellung vergeben keinen zweiten Code und kein zweites Ereignis.
+    # Row lock until the end of the transaction: two simultaneous calls on the
+    # same order assign no second code and no second event.
     order = session.execute(
         select(Order).where(Order.id == req.entity_id).with_for_update(),
         execution_options={"populate_existing": True},
     ).scalar_one_or_none()
 
-    # Derselbe Anruf wie beim Entwurf: das Ja gehoert dem Gast in der Leitung
-    # (CLAUDE.md §2 Regel 3).
+    # The same call as for the draft: the yes belongs to the guest on the line
+    # (CLAUDE.md §2 rule 3).
     if (
         order is None
         or order.tenant_id != req.tenant_id
@@ -60,16 +59,16 @@ def confirm_order(session: Session, req: ConfirmRequest) -> Confirmation:
         raise Conflict("Bestellung ist storniert", say=SAY_CANCELLED)
 
     if order.status in ALREADY_CONFIRMED:
-        # Nichts zu schreiben; commit gibt nur die Sperre frei.
+        # Nothing to write; commit only releases the lock.
         session.commit()
         return _answer(order)
 
-    # Gemeinsame Sperre auf die Konfiguration: ein laufender Not-Aus (pause_ai
-    # sperrt die Zeile FOR UPDATE) wird abgewartet, danach gilt sein Modus.
-    # Ein einfacher Lesezugriff saehe noch primary und schickte an die Kueche,
-    # obwohl die KI im selben Moment angehalten wird (Codex PR #125, P1).
-    # FOR SHARE statt FOR UPDATE: gleichzeitige Bestaetigungen warten nicht
-    # aufeinander, nur auf Aenderungen am Modus.
+    # Shared lock on the configuration: a running emergency stop (pause_ai
+    # locks the row FOR UPDATE) is waited for, afterwards its mode applies.
+    # A plain read would still see primary and send to the kitchen although
+    # the AI is being paused at the same moment (Codex PR #125, P1).
+    # FOR SHARE instead of FOR UPDATE: simultaneous confirmations do not wait
+    # for each other, only for changes to the mode.
     config = session.execute(
         select(ServiceConfig)
         .where(ServiceConfig.tenant_id == req.tenant_id)
@@ -120,13 +119,13 @@ def _answer(order: Order) -> Confirmation:
 
 
 def _next_pickup_code(session: Session, order: Order, tz_name: str) -> str:
-    """Laufende Nummer je Mandant und Betriebstag: A1, A2, ...
+    """Running number per tenant and business day: A1, A2, ...
 
-    Der Tag kommt aus dem Anlagezeitpunkt der Bestellung, nicht aus der Uhr:
-    so zaehlen Vergabe und Zaehlung ueber dasselbe Fenster, auch wenn ein
-    Entwurf kurz vor 05:00 angelegt und danach bestaetigt wird. Die Sperre je
-    Mandant und Tag laesst zwei gleichzeitige Bestaetigungen nacheinander
-    zaehlen, sonst bekaemen beide denselben Code.
+    The day comes from the creation time of the order, not from the clock: this
+    way assignment and count run over the same window, even if a draft is
+    created shortly before 05:00 and confirmed after it. The lock per tenant and
+    day makes two simultaneous confirmations count one after the other,
+    otherwise both would get the same code.
     """
     day = business_day(order.created_at, tz_name)
     session.execute(
@@ -153,16 +152,17 @@ def order_event_payload(
     revision: int = 0,
     correction_reason: str | None = None,
 ) -> dict:
-    """Vollstaendig, damit der kalte Pfad den Bon ohne zweite Abfrage druckt.
+    """Complete, so the cold path prints the ticket without a second query.
 
-    Nummer und Name kommen aus dem Schnappschuss des Entwurfs, nicht aus der
-    Karte von jetzt: auf dem Bon steht, was dem Gast vorgelesen wurde. Nach
-    einer Korrektur im Tablet ist es der korrigierte Stand (domain/ordering/labels.py).
+    Number and name come from the snapshot of the draft, not from the menu of
+    now: the ticket shows what was read out to the guest. After a correction on
+    the tablet it is the corrected state (domain/ordering/labels.py).
 
-    `revision` zaehlt die Korrekturen: 0 ist der erste Bon, jede hoehere Zahl
-    ersetzt den vorigen (docs/04 §confirm). `correction_reason` steht nur, wenn
-    die Kueche schon einen Bon hatte (domain/ordering/ticket.py). Die Freigabe
-    im Tablet (T-4.7) schickt denselben Inhalt wie confirm im Primaerbetrieb.
+    `revision` counts the corrections: 0 is the first ticket, every higher number
+    replaces the previous one (docs/04 §confirm). `correction_reason` is only
+    present if the kitchen already had a ticket (domain/ordering/ticket.py). The
+    approval on the tablet (T-4.7) sends the same content as confirm in primary
+    operation.
     """
     rows = session.scalars(
         select(OrderItem)

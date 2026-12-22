@@ -1,4 +1,4 @@
-"""Vertrag des Rückruf-Tools (docs/04 §create_callback)."""
+"""Contract of the callback tool (docs/04 §create_callback)."""
 
 import uuid
 from typing import Literal

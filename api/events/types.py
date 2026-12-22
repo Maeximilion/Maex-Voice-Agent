@@ -1,7 +1,7 @@
-"""Ereignistypen des kalten Pfads (docs/03 §outbox, docs/11 §events).
+"""Event types of the cold path (docs/03 §outbox, docs/11 §events).
 
-Namen statt Zeichenketten im Fachcode: ein Tippfehler faellt beim Import auf und
-nicht erst an der CHECK-Bedingung der Tabelle.
+Names instead of strings in the domain code: a typo shows up at import and
+not only at the CHECK constraint of the table.
 """
 
 ORDER_CONFIRMED = "order.confirmed"
@@ -18,7 +18,7 @@ ALL = (
     DAILY_REPORT,
 )
 
-# Diese Ereignisse holt die Druckbruecke im Restaurant ab (T-4.6), nicht der
-# Dispatcher: der Server im Rechenzentrum erreicht den Drucker im Lokal nicht,
-# die Bruecke den Server schon (docs/02 §Kuechenbon).
+# These events are fetched by the print bridge in the restaurant (T-4.6), not
+# by the dispatcher: the server in the data centre cannot reach the printer in
+# the restaurant, but the bridge can reach the server (docs/02 §Kuechenbon).
 KITCHEN = (ORDER_CONFIRMED,)

@@ -1,13 +1,14 @@
-"""Kundenzug → Modell → Tool-Aufrufe → Antwort; Abbruch bei `max_call_seconds` (docs/11 §agent).
+"""Customer turn → model → tool calls → reply; abort at `max_call_seconds` (docs/11 §agent).
 
-Zwei Prüfungen laufen vor jedem Modell-Aufruf, nicht danach (docs/11 §agent:
-"escalation.py prüft vor dem Modell"): `escalation.check()` auf dem rohen
-Kundentext (Beschwerde, Mensch-Wunsch, Storno — docs/05 §4) und die
-Verständnis-Leiter (`ladder.py`, docs/05 §2), die Fehlversuche je Information
-zählt und nach drei Stufenwechseln ohne Erfolg selbst eskaliert. Bricht der
-Loop aus eigenem Antrieb ab (Zeitlimit, zu viele Tool-Hops, Leiter erschöpft),
-übernimmt er die Übergabe an das Team wirklich, statt sie dem Kunden nur
-anzukündigen (CLAUDE.md §2 Regel 5: kein Anruf geht verloren).
+Two checks run before every model call, not after it (docs/11 §agent:
+"escalation.py prüft vor dem Modell"): `escalation.check()` on the raw
+customer text (complaint, request for a human, cancellation — docs/05 §4) and
+the understanding ladder (`ladder.py`, docs/05 §2), which counts failed
+attempts per piece of information and escalates by itself after three level
+changes without success. If the loop aborts on its own initiative (time
+limit, too many tool hops, ladder exhausted), it really carries out the
+handover to the team instead of only announcing it to the customer
+(CLAUDE.md §2 rule 5: no call is lost).
 """
 
 import json
@@ -27,9 +28,9 @@ from api.agent.state import ConversationState, apply_state_patch, apply_tool_res
 from api.config import settings
 from api.schemas.callbacks import CallbackReason
 
-# Schutz gegen ein Modell, das sich zwischen Tool-Aufrufen verheddert und nie zu
-# einem Satz für den Kunden kommt: lieber sauber abbrechen als den Anruf endlos
-# im Loop stehen zu lassen.
+# Protection against a model that gets tangled up between tool calls and never
+# arrives at a sentence for the customer: better to abort cleanly than to leave
+# the call in the loop forever.
 MAX_TOOL_HOPS = 6
 SAY_TIMEOUT = "Wir sind jetzt schon eine Weile dran. Ich gebe an das Team weiter."
 SAY_STUCK = "Da komme ich gerade nicht weiter. Ich gebe an das Team weiter."
@@ -39,9 +40,9 @@ SAY_NOT_UNDERSTOOD = "Da komme ich gerade nicht weiter. Ich gebe an das Team wei
 ENDED_STAGES = frozenset({"transferred", "ended"})
 
 _CALLBACK_REASONS = frozenset(get_args(CallbackReason))
-# Fallback-Grund für Rückrufe, wenn der eigentliche Grund (z. B. "cancellation")
-# in CallbackReason gar nicht existiert (docs/03: Storno ist nur ein
-# Transfer-Grund, kein Rückruf-Grund — siehe api/schemas/transfer.py).
+# Fallback reason for callbacks when the actual reason (e.g. "cancellation")
+# does not exist in CallbackReason at all (docs/03: cancellation is only a
+# transfer reason, not a callback reason — see api/schemas/transfer.py).
 _CALLBACK_REASON_FALLBACK: CallbackReason = "human_requested"
 
 _HANDOFF_SUMMARIES = {
@@ -51,9 +52,9 @@ _HANDOFF_SUMMARIES = {
     "not_understood": "Anliegen konnte automatisch nicht geklärt werden.",
 }
 _DEFAULT_HANDOFF_SUMMARY = "Anruf konnte nicht automatisch abgeschlossen werden."
-# Deckelt die Rohtext-Beigabe zur Zusammenfassung (CreateCallbackRequest.summary
-# erlaubt bis zu 1000 Zeichen) - großzügig für eine gesprochene Äußerung, aber
-# eine harte Grenze statt eines ungeprüften Anhängens.
+# Caps the raw text added to the summary (CreateCallbackRequest.summary
+# allows up to 1000 characters) - generous for a spoken utterance, but
+# a hard limit instead of an unchecked append.
 _SUMMARY_DETAIL_MAX = 400
 
 
@@ -73,7 +74,7 @@ class ConversationLoop:
         *,
         max_call_seconds: int | None = None,
         now: datetime | None = None,
-        clock: Callable[[], float] = time.monotonic,  # austauschbar für Tests
+        clock: Callable[[], float] = time.monotonic,  # swappable for tests
     ):
         self._session = session
         self._llm = llm
@@ -92,11 +93,11 @@ class ConversationLoop:
             return self._handoff(state, SAY_ESCALATION, reason=reason, detail=user_text)
 
         pending_input = user_text
-        # Ein Feld zählt höchstens einmal je Kundenzug: ohne das könnte ein Modell,
-        # das denselben Fehlversuch über mehrere Tool-Hops hinweg noch einmal
-        # meldet (erst beim Tool-Aufruf, dann noch einmal in der Antwort), die
-        # Leiter mit weniger als den vorgesehenen zwei echten Kundenversuchen je
-        # Stufe hochtreiben (Codex-Review PR #102, P2).
+        # A field counts at most once per customer turn: without that, a model
+        # that reports the same failed attempt again across several tool hops
+        # (first with the tool call, then once more in the reply) could drive the
+        # ladder up with fewer than the intended two real customer attempts per
+        # level (Codex review PR #102, P2).
         reported_failures: set[str] = set()
         for _ in range(MAX_TOOL_HOPS):
             if self._clock() - self._started > self._max_call_seconds:
@@ -126,7 +127,7 @@ class ConversationLoop:
 
             if turn.tool_call is None:
                 say = turn.say
-                assert say is not None  # LLMTurn garantiert genau eins von beidem
+                assert say is not None  # LLMTurn guarantees exactly one of the two
                 return TurnResult(
                     state=state, say=[say], ended=state.stage in ENDED_STAGES
                 )
@@ -141,8 +142,8 @@ class ConversationLoop:
         data = state.to_prompt_json()
         hints = self._ladder.active_levels()
         if hints:
-            # Sagt dem Modell, auf welcher Verständnis-Stufe eine Information
-            # gerade steht (docs/05 §2), ohne den Verlauf mitzuschicken.
+            # Tells the model which understanding level a piece of information
+            # is currently on (docs/05 §2), without sending the history along.
             data["ladder"] = hints
         return data
 
@@ -158,16 +159,15 @@ class ConversationLoop:
         reason: str = "not_understood",
         detail: str | None = None,
     ) -> TurnResult:
-        """Übergabe wirklich ausführen statt nur anzukündigen: erst versuchen, live zu
-        verbinden; ist niemand erreichbar und kennen wir eine Rufnummer, stattdessen
-        einen Rückruf anlegen. Ohne bekannte Rufnummer bleibt nur der ehrliche
-        Fallback-Satz — raten (CLAUDE.md §2 Regel 2) ist keine Option.
+        """Really carry out the handover instead of only announcing it: first try to
+        connect live; if nobody is reachable and we know a phone number, create a
+        callback instead. Without a known phone number only the honest fallback
+        sentence remains — guessing (CLAUDE.md §2 rule 2) is not an option.
 
-        `detail` ist der auslösende Kundenzug: ohne ihn bekäme das Team bei einer
-        Vorab-Eskalation (kein Modell-Aufruf) nur eine feste Floskel statt der
-        eigentlichen Bitte ("Reservierung morgen 18 Uhr auf Müller stornieren"),
-        obwohl sonst nirgends ein Transkript gespeichert ist (Codex-Review
-        PR #102, P2)."""
+        `detail` is the triggering customer turn: without it the team would, on an
+        upfront escalation (no model call), only get a fixed phrase instead of the
+        actual request ("Reservierung morgen 18 Uhr auf Müller stornieren"), although
+        no transcript is stored anywhere else (Codex review PR #102, P2)."""
         transfer = self._dispatch(state, "transfer_to_team", {"reason": reason})
         apply_tool_result(state, "transfer_to_team", transfer)
         if transfer.ok and transfer.data.get("available"):
@@ -207,15 +207,15 @@ def _handoff_summary(reason: str, detail: str | None) -> str:
 
 
 def _tool_result_as_input(name: str, result: ToolResult) -> str:
-    """Ergebnis dem Modell als nächster Zug zurückgeben, ohne echten Kundeninput."""
+    """Hand the result back to the model as the next turn, without customer input."""
     if result.ok:
         payload = {"tool": name, "ok": True, "data": result.data}
     else:
         payload = {"tool": name, "ok": False, "error_code": result.error_code}
     if result.say:
-        # Die vorgeschriebene Formulierung heikler Fälle (ausverkauft, außerhalb
-        # der Zone, ...) kommt aus dem Code, nicht vom Modell (docs/05 §5) - ohne
-        # sie hier weiterzugeben, müsste das Modell aus dem bloßen error_code
-        # selbst improvisieren.
+        # The prescribed wording of delicate cases (sold out, outside the
+        # zone, ...) comes from the code, not from the model (docs/05 §5) -
+        # without passing it on here, the model would have to improvise by
+        # itself from the bare error_code.
         payload["say"] = result.say
     return json.dumps(payload, default=str, ensure_ascii=False)

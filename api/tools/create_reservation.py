@@ -1,4 +1,4 @@
-"""POST /v1/tools/create_reservation. Dünne Hülle um domain.reservations."""
+"""POST /v1/tools/create_reservation. Thin wrapper around domain.reservations."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

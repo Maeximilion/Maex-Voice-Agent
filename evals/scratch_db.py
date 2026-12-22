@@ -1,9 +1,9 @@
-"""Wegwerf-Datenbanken auf dem Server aus DATABASE_URL: für Tests und Eval-Läufe.
+"""Throwaway databases on the server from DATABASE_URL: for tests and eval runs.
 
-Beide dürfen die Entwicklungs- oder Betriebsdaten nie berühren. Eine eigene
-Datenbank je Lauf, frisch migriert, danach gelöscht. Früher in
-`api/tests/conftest.py`; hier, damit `evals/runner.py` denselben Weg nimmt, ohne
-aus dem Testpaket zu importieren.
+Neither may ever touch the development or production data. One database of
+its own per run, freshly migrated, deleted afterwards. Formerly in
+`api/tests/conftest.py`; here, so that `evals/runner.py` takes the same path
+without importing from the test package.
 """
 
 import uuid
@@ -26,10 +26,10 @@ def alembic_config(url: str) -> Config:
 
 
 def create_scratch_db(prefix: str = "maex_test", template: str | None = None) -> str:
-    """Neue leere Datenbank, oder eine Kopie von `template` (URL einer migrierten DB).
+    """New empty database, or a copy of `template` (URL of a migrated DB).
 
-    Die Kopie per TEMPLATE dauert Millisekunden, Alembic von 001 an fast eine halbe
-    Sekunde; das war rund 90 % der Testzeit (CI-Analyse 03.10.2026).
+    The copy via TEMPLATE takes milliseconds, Alembic from 001 on almost half a
+    second; that was around 90 % of the test time (CI analysis 03.10.2026).
     """
     base_url = make_url(settings.database_url)
     name = f"{prefix}_{uuid.uuid4().hex[:8]}"
@@ -38,7 +38,7 @@ def create_scratch_db(prefix: str = "maex_test", template: str | None = None) ->
     with admin.connect() as conn:
         conn.execute(text(f'CREATE DATABASE "{name}"{copy}'))
     admin.dispose()
-    # str(URL) maskiert das Passwort als "***", deshalb explizit rendern.
+    # str(URL) masks the password as "***", hence render explicitly.
     return base_url.set(database=name).render_as_string(hide_password=False)
 
 

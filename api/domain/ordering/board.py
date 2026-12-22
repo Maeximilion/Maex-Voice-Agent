@@ -1,19 +1,19 @@
-"""Spalte "Neue Bestellungen" der Betriebsansicht (docs/06 §3, T-4.7).
+"""Column "Neue Bestellungen" of the operations view (docs/06 §3, T-4.7).
 
-In der Spalte steht eine Bestellung, solange das Team etwas tun muss:
-- bestaetigt (`confirmed`) am laufenden Betriebstag und noch nicht mit "Passt"
-  abgehakt, oder
-- wartet noch auf die Freigabe (`confirmed`, kein `handover_state`), ohne
-  Tagesgrenze: die Kueche hat nichts, bis jemand "Passt" tippt, oder
-- rot: Uebergabe an die Kueche fehlgeschlagen (`handover_state = failed`), auch
-  nach "Passt" und ueber 05:00 hinaus - bis sie gelingt (docs/06 §3). Sonst
-  hat die Kueche keinen Bon und niemand merkt es (CLAUDE.md §2 Regel 5).
+An order is in the column as long as the team has something to do:
+- confirmed (`confirmed`) on the current business day and not yet ticked off
+  with "Passt", or
+- still waiting for approval (`confirmed`, no `handover_state`), without a day
+  boundary: the kitchen has nothing until someone taps "Passt", or
+- red: handover to the kitchen failed (`handover_state = failed`), even
+  after "Passt" and beyond 05:00 - until it succeeds (docs/06 §3). Otherwise
+  the kitchen has no ticket and nobody notices (CLAUDE.md §2 rule 5).
 
-Rote Karten zuerst, danach die aelteste: wer am laengsten wartet, kommt zuerst.
+Red cards first, then the oldest: whoever has waited longest comes first.
 
-"Passt" (`approve_order`) setzt `approved`. Ausserhalb von `primary` wartet die
-Bestellung bis dahin ohne Bon (domain/ordering/confirm.py) - dann ist "Passt"
-die Freigabe an die Kueche. Korrekturen stehen in `correction.py`.
+"Passt" (`approve_order`) sets `approved`. Outside `primary` the order waits
+until then without a ticket (domain/ordering/confirm.py) - then "Passt" is
+the release to the kitchen. Corrections are in `correction.py`.
 """
 
 import uuid
@@ -47,7 +47,7 @@ class BoardLine:
     number: str
     name: str
     quantity: int
-    # Gewaehlte Optionen in Worten ("Erdnuss"), die Gruppe steht nicht auf dem Bon.
+    # Chosen options in words ("Erdnuss"), the group is not on the ticket.
     options: list[str]
     note: str | None
 
@@ -63,16 +63,16 @@ class BoardOrder:
     phone: str
     total_cents: int
     ready_at: datetime | None
-    # None: wartet auf Freigabe im Tablet · pending/sent: Kueche hat oder
-    # bekommt den Bon · failed: Kueche nicht erreicht.
+    # None: waiting for approval on the tablet · pending/sent: the kitchen has
+    # or gets the ticket · failed: kitchen not reached.
     handover_state: str | None
-    # Grund der juengsten Korrektur im Tablet, sonst None.
+    # Reason of the most recent correction on the tablet, otherwise None.
     corrected: str | None
     lines: list[BoardLine]
 
 
 def _window(tz_name: str, now: datetime | None) -> tuple[datetime, datetime]:
-    """Betriebstag wie beim Abholcode: gezaehlt wird nach dem Anlagezeitpunkt."""
+    """Business day as for the pickup code: counted by the time of creation."""
     return business_day_bounds_utc(business_day(now, tz_name), tz_name)
 
 
@@ -86,11 +86,11 @@ def _filters(tenant_id: uuid.UUID, start: datetime, end: datetime) -> tuple:
                 Order.created_at >= start,
                 Order.created_at < end,
             ),
-            # Ohne Tagesgrenze: wartet auf Freigabe, die Kueche hat noch nichts.
-            # Um 05:00 verschwaende sonst der einzige Knopf, der sie schickt
+            # Without a day boundary: waiting for approval, the kitchen has nothing
+            # yet. At 05:00 the only button that sends it would otherwise vanish
             # (Codex PR #140).
             and_(Order.status == CONFIRMED, Order.handover_state.is_(None)),
-            # Ohne Tagesgrenze: ein fehlender Bon wird um 05:00 nicht besser.
+            # Without a day boundary: a missing ticket does not get better at 05:00.
             and_(
                 Order.status.in_((CONFIRMED, APPROVED)),
                 Order.handover_state == FAILED,
@@ -180,12 +180,12 @@ def new_orders_change_token(
     tz_name: str,
     now: datetime | None = None,
 ) -> str:
-    """Fingerabdruck der Spalte fuer den Ereignisstrom (gui/sse.py).
+    """Fingerprint of the column for the event stream (gui/sse.py).
 
-    Je Bestellung id, Status, Uebergabe-Zustand, Summe und updated_at. Die
-    ersten vier sieht der Strom auch nach einem rohen UPDATE in der Datenbank
-    (Befund Codex PR #111); updated_at faengt eine Korrektur, die die Summe
-    gleich laesst - `apply_correction` setzt es dafuer ausdruecklich.
+    Per order id, status, handover state, total and updated_at. The stream sees
+    the first four even after a raw UPDATE in the database (finding Codex PR
+    #111); updated_at catches a correction that leaves the total the same -
+    `apply_correction` sets it explicitly for that.
     """
     start, end = _window(tz_name, now)
     row = func.concat_ws(
@@ -231,11 +231,11 @@ def approve_order(
     order_id: uuid.UUID,
     actor: str = ACTOR_TABLET,
 ) -> Order:
-    """ "Passt". Zweimal getippt oder an zwei Tablets: ein Eintrag, ein Bon.
+    """ "Passt". Tapped twice or on two tablets: one entry, one ticket.
 
-    Wartet die Bestellung noch auf die Freigabe (kein handover_state), geht sie
-    jetzt an die Kueche. Hat die Kueche den Bon schon (primary), bleibt es beim
-    Abhaken. Eine rote Karte hakt "Passt" nicht ab: sie braucht "Nochmal senden".
+    If the order is still waiting for approval (no handover_state), it now goes
+    to the kitchen. If the kitchen already has the ticket (primary), it is only
+    ticked off. "Passt" does not tick off a red card: it needs "Nochmal senden".
     """
     order = _locked(session, tenant_id, order_id)
     if order.status == APPROVED:
@@ -271,10 +271,10 @@ def resend_order(
     order_id: uuid.UUID,
     actor: str = ACTOR_TABLET,
 ) -> Order:
-    """ "Nochmal senden" auf einer roten Karte (docs/06 §3). Nur bei `failed`."""
+    """ "Nochmal senden" on a red card (docs/06 §3). Only for `failed`."""
     order = _locked(session, tenant_id, order_id)
     if order.handover_state != FAILED or order.status not in (CONFIRMED, APPROVED):
-        # Anderes Tablet war schneller oder die Seite ist alt: nichts zu tun.
+        # Another tablet was faster or the page is stale: nothing to do.
         session.commit()
         return order
     send_ticket(session, order)

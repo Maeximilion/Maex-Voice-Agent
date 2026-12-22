@@ -1,4 +1,4 @@
-"""Alle Tool-Endpunkte unter /v1/tools, jeder nur mit Token erreichbar."""
+"""All tool endpoints under /v1/tools, each reachable only with a token."""
 
 from fastapi import APIRouter, Depends
 

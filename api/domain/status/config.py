@@ -1,12 +1,12 @@
-"""Live-Schalter des Betriebs: service_config lesen und schreiben (docs/11 §domain/status).
+"""Live switches of the restaurant: read and write service_config (docs/11 §domain/status).
 
-Die Kopfzeile der Betriebsansicht (docs/06 §3) schaltet hier: KI pausieren und
-wieder einschalten, Lieferung an und aus, Wartezeit je Service ändern. Jede Änderung
-schreibt audit_log mit dem Wert davor und danach, damit sich später nachlesen
-lässt, wer um 18:05 die Lieferung abgestellt hat.
+The header of the operations view (docs/06 §3) switches here: pause the AI
+and switch it back on, delivery on and off, change the wait time per service.
+Every change writes audit_log with the value before and after, so it can be
+looked up later who turned off delivery at 18:05.
 
-Jede Funktion sperrt die Zeile (`FOR UPDATE`). Zwei Tablets, die gleichzeitig
-"Wartezeit +15" tippen, ergeben +30 und nicht zweimal denselben Wert +15.
+Every function locks the row (`FOR UPDATE`). Two tablets tapping
+"Wartezeit +15" at the same time give +30 and not twice the same value +15.
 """
 
 import uuid
@@ -23,15 +23,15 @@ ACTION_DELIVERY = "service_config.delivery_changed"
 ACTION_WAIT = "service_config.wait_changed"
 
 PAUSED = "paused"
-# Wohin "KI einschalten" zurückkehrt, wenn nicht nachlesbar ist, was vor der
-# Pause galt: der Modus, in dem die KI nie selbst abnimmt (docs/03 Default).
+# Where "KI einschalten" returns to when what applied before the pause cannot
+# be looked up: the mode in which the AI never picks up itself (docs/03 default).
 RESUME_FALLBACK = "shadow"
-# Obergrenze gegen Dauertippen: mehr als drei Stunden sagt die KI keinem Gast an.
+# Upper limit against endless tapping: the AI never announces more than three hours.
 MAX_WAIT_MINUTES = 180
-# Untergrenze beim Senken: schneller als zehn Minuten verspricht die KI nichts,
-# auch wenn jemand mehrmals "-15" tippt (Annahme 26.09.2026, T-3.6).
+# Lower limit when lowering: the AI promises nothing faster than ten minutes,
+# even if someone taps "-15" several times (assumption 26.09.2026, T-3.6).
 MIN_WAIT_MINUTES = 10
-# Service in der Kopfzeile -> Feld in service_config.
+# Service in the header -> field in service_config.
 WAIT_FIELDS = {
     "pickup": "pickup_wait_minutes",
     "delivery": "delivery_wait_minutes",
@@ -65,10 +65,10 @@ def _audit(
 
 
 def _mode_before_pause(session: Session, tenant_id: uuid.UUID) -> str:
-    """Letzter Modus vor der jüngsten Pause, aus dem audit_log.
+    """Last mode before the most recent pause, from audit_log.
 
-    Bewusst ohne eigene Spalte: die Pause schreibt ohnehin `from` ins Log, eine
-    zweite Kopie derselben Tatsache in service_config koennte davon abweichen.
+    Deliberately without a column of its own: the pause writes `from` into the log
+    anyway, a second copy of the same fact in service_config could deviate from it.
     """
     payload = session.scalars(
         select(AuditLog.payload)
@@ -89,7 +89,7 @@ def _mode_before_pause(session: Session, tenant_id: uuid.UUID) -> str:
 def pause_ai(
     session: Session, tenant_id: uuid.UUID, actor: str = ACTOR_TABLET
 ) -> ServiceConfig:
-    """Not-Aus: ab dem nächsten Anruf nimmt die KI nicht mehr ab. Ohne Rückfrage."""
+    """Emergency stop: from the next call on the AI no longer picks up. No prompt."""
     config = _locked(session, tenant_id)
     if config.call_mode != PAUSED:
         _audit(
@@ -100,7 +100,7 @@ def pause_ai(
             {"from": config.call_mode, "to": PAUSED},
         )
         config.call_mode = PAUSED
-    # Auch ohne Aenderung: commit gibt die Sperre frei.
+    # Even without a change: commit releases the lock.
     session.commit()
     return config
 
@@ -108,7 +108,7 @@ def pause_ai(
 def resume_ai(
     session: Session, tenant_id: uuid.UUID, actor: str = ACTOR_TABLET
 ) -> ServiceConfig:
-    """Hebt die Pause auf und stellt den Modus von davor wieder her."""
+    """Lifts the pause and restores the mode from before."""
     config = _locked(session, tenant_id)
     if config.call_mode == PAUSED:
         target = _mode_before_pause(session, tenant_id)
@@ -121,7 +121,7 @@ def resume_ai(
 def set_delivery(
     session: Session, tenant_id: uuid.UUID, enabled: bool, actor: str = ACTOR_TABLET
 ) -> ServiceConfig:
-    """Lieferung an oder aus. Zustand statt Umschalten: doppelt getippt bleibt es aus."""
+    """Delivery on or off. State instead of toggle: tapped twice it stays off."""
     config = _locked(session, tenant_id)
     if config.delivery_enabled != enabled:
         _audit(
@@ -143,11 +143,11 @@ def change_wait(
     minutes: int,
     actor: str = ACTOR_TABLET,
 ) -> ServiceConfig:
-    """Ändert die Wartezeit eines Service um `minutes`, zwischen Unter- und Obergrenze.
+    """Changes the wait time of a service by `minutes`, between lower and upper limit.
 
-    Abholung und Lieferung getrennt (T-3.6, docs/06 §3): ist nur der Fahrer
-    unterwegs, bleibt die Abholzeit, wie sie ist. An einer Grenze angekommen,
-    ändert ein weiterer Tap nichts und schreibt nichts.
+    Pickup and delivery separately (T-3.6, docs/06 §3): if only the driver is on
+    the road, the pickup time stays as it is. Once at a limit, a further tap
+    changes nothing and writes nothing.
     """
     field = WAIT_FIELDS.get(service)
     if field is None:
@@ -156,8 +156,8 @@ def change_wait(
         raise InvalidInput("Wartezeit ändert sich um 0 Minuten nicht")
     config = _locked(session, tenant_id)
     before = getattr(config, field)
-    # Die Grenze gilt nur in Tipp-Richtung: steht in der DB schon weniger als die
-    # Untergrenze, macht "-15" daraus nicht mehr (und "+15" über 180 nicht weniger).
+    # The limit applies only in the tap direction: if the DB already holds less than
+    # the lower limit, "-15" does not make it more (and "+15" above 180 not less).
     if minutes < 0:
         after = max(before + minutes, min(MIN_WAIT_MINUTES, before))
     else:
@@ -176,12 +176,12 @@ def change_wait(
 
 
 def config_change_token(session: Session, tenant_id: uuid.UUID) -> str:
-    """Fingerabdruck der Kopfzeile für den Ereignisstrom (gui/sse.py).
+    """Fingerprint of the header for the event stream (gui/sse.py).
 
-    Die angezeigten Werte selbst, nicht nur updated_at: das setzt allein das ORM
-    (onupdate), ein rohes UPDATE in der Datenbank laesst es stehen und die Tablets
-    blieben auf dem alten Stand. updated_at bleibt dabei, damit auch eine
-    Aenderung hin und wieder zurueck innerhalb eines Takts ein Signal gibt.
+    The displayed values themselves, not only updated_at: only the ORM sets that
+    (onupdate), a raw UPDATE in the database leaves it untouched and the tablets
+    would stay on the old state. updated_at stays in, so that a change there and
+    back again within one tick also gives a signal.
     """
     row = session.execute(
         select(

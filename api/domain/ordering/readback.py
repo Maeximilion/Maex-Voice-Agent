@@ -1,4 +1,4 @@
-"""Der Vorlesetext, deterministisch aus dem Entwurf. Der Agent liest ihn wörtlich vor."""
+"""The read-back text, deterministic from the draft. The agent reads it out verbatim."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -9,10 +9,10 @@ from api.models import Order
 
 @dataclass(frozen=True)
 class SpokenLine:
-    """Was von einer Position vorgelesen wird.
+    """What is read out of an item.
 
-    Nummer und Name sind der Stand der Karte beim Anlegen, nicht der aktuelle:
-    ein Replay nach einem Import sagt dasselbe Gericht (Codex PR #124).
+    Number and name are the state of the menu at creation, not the current one:
+    a replay after an import says the same dish (Codex PR #124).
     """
 
     number: str
@@ -23,13 +23,13 @@ class SpokenLine:
 
 
 def readback(order: Order, lines: Sequence[SpokenLine]) -> str:
-    """Bezug für "in etwa N Minuten" ist der Anlagezeitpunkt, nicht die Uhr:
-    derselbe Schlüssel liefert denselben Satz."""
+    """The reference for "in etwa N Minuten" is the creation time, not the clock:
+    the same key yields the same sentence."""
     satz = " ".join(_spoken_line(line) for line in lines)
     satz += f" Macht {spoken_euro(order.total_cents)}"
     if order.ready_at is not None:
-        # Abrunden: ready_at ist aufgerundet, die Differenz liegt in
-        # [Wartezeit, Wartezeit + 1 Minute) und ergibt so genau die Wartezeit.
+        # Round down: ready_at is rounded up, the difference lies in
+        # [wait time, wait time + 1 minute) and thus yields exactly the wait time.
         minutes = int((order.ready_at - order.created_at).total_seconds() // 60)
         satz += f", abholbereit in etwa {minutes} Minuten"
     return satz + f", auf den Namen {order.customer_name}. Passt das so?"
@@ -47,7 +47,7 @@ def _spoken_line(line: SpokenLine) -> str:
 
 
 def spoken_times(n: int) -> str:
-    """1 → "einmal", 2 → "zweimal". Über zwölf als Ziffer, das liest die Stimme sauber."""
+    """1 → "einmal", 2 → "zweimal". Above twelve as digits, the voice reads that cleanly."""
     if n == 1:
         return "einmal"
     word = COUNTS.get(n)

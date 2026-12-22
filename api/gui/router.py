@@ -1,11 +1,11 @@
-"""Seiten und HTMX-Fragmente der Betriebsansicht (docs/06 §3, docs/11 §gui).
+"""Pages and HTMX fragments of the operations view (docs/06 §3, docs/11 §gui).
 
-Die GUI ist eine Eingangsschicht: sie darf `domain/` benutzen, enthält aber selbst
-keine Fachlogik (docs/11 §1). Was hier steht, ist Auswahl und Darstellung.
+The GUI is an entry layer: it may use `domain/` but contains no domain logic
+itself (docs/11 §1). What is here is selection and presentation.
 
-Zugang: in Stufe 1 schützt der Reverse-Proxy den Pfad `/gui/*` (Basic-Auth oder
-VPN, docs/13 §Caddy), nicht die Anwendung. Deshalb hängt hier bewusst keine
-Token-Abhängigkeit - ein Browser schickt keinen Bearer-Kopf mit.
+Access: in stage 1 the reverse proxy protects the path `/gui/*` (basic auth
+or VPN, docs/13 §Caddy), not the application. That is why there is
+deliberately no token dependency here - a browser sends no bearer header.
 """
 
 import uuid
@@ -43,13 +43,13 @@ logger = get_logger("api.gui.router")
 
 NO_TENANT = "Keine Betriebsdaten gefunden. Bitte das Team benachrichtigen."
 SWITCH_FAILED = "Umschalten hat nicht geklappt. Bitte nochmal tippen."
-# Die Knoepfe der Kopfzeile (docs/06 §3). Nur diese Schritte kommen vom Tablet.
+# The buttons of the header (docs/06 §3). Only these steps come from the tablet.
 WAIT_STEP = 15
-# Adresse in der Kopfzeile -> Service in service_config (T-3.6).
+# Address in the header -> service in service_config (T-3.6).
 WAIT_SERVICES = {"abholung": "pickup", "lieferung": "delivery"}
 
-# Der Punkt der Kopfzeile: Farbe allein reicht nie, der Text steht daneben
-# (docs/06 §1 Regel 4, §3 Kopfzeile).
+# The dot of the header: colour alone is never enough, the text is next to it
+# (docs/06 §1 rule 4, §3 Kopfzeile).
 MODE_LABELS = {
     "primary": ("ok", "KI nimmt an"),
     "overflow": ("warn", "KI springt ein"),
@@ -59,12 +59,12 @@ MODE_LABELS = {
 
 
 def _tenant(session: Session) -> Tenant | None:
-    """Stufe 1 fährt einen Mandanten. Der älteste ist er (wie in sim/session.py)."""
+    """Stage 1 runs one tenant. The oldest one is it (as in sim/session.py)."""
     return session.scalars(select(Tenant).order_by(Tenant.created_at)).first()
 
 
 def _tenant_snapshot() -> tuple[uuid.UUID | None, str]:
-    """Mandant und Zeitzone in einer eigenen, sofort geschlossenen Session."""
+    """Tenant and time zone in a session of its own, closed immediately."""
     session = SessionLocal()
     try:
         tenant = _tenant(session)
@@ -93,7 +93,7 @@ def _today_rows(session: Session, tenant: Tenant) -> list[dict]:
     ]
 
 
-# Anlass des Rückrufs in Worten des Teams (docs/06 §1 Regel 2), nie der Code-Wert.
+# Reason for the callback in the team's words (docs/06 §1 rule 2), never the code value.
 CALLBACK_LABELS = {
     "complaint": ("danger", "Beschwerde"),
     "not_understood": ("warn", "Nicht verstanden"),
@@ -128,7 +128,7 @@ def _order_rows(session: Session, tenant: Tenant) -> list[dict]:
 
 
 def _header(session: Session, tenant: Tenant) -> dict:
-    """Werte der Kopfzeile, immer frisch aus service_config."""
+    """Values of the header, always fresh from service_config."""
     config = session.get(ServiceConfig, tenant.id)
     base = {
         "tenant": tenant,
@@ -154,12 +154,12 @@ def _header(session: Session, tenant: Tenant) -> dict:
 
 
 def _require_htmx(hx_request: str | None = Header(default=None)) -> None:
-    """Schreibende Taps nur von der eigenen Seite.
+    """Writing taps only from our own page.
 
-    Der Proxy schuetzt /gui/* mit Basic-Auth, und die schickt der Browser auch bei
-    einem Formular von einer fremden Seite mit. Einen eigenen Kopf wie HX-Request
-    darf eine fremde Seite ohne CORS-Freigabe nicht setzen - das genuegt hier als
-    Schutz gegen untergeschobene Klicks, ohne Token im Formular.
+    The proxy protects /gui/* with basic auth, and the browser sends that along
+    even with a form from a foreign page. A foreign page may not set a custom
+    header like HX-Request without CORS clearance - that is enough here as
+    protection against forged clicks, without a token in the form.
     """
     if hx_request != "true":
         raise HTTPException(status_code=403, detail="Nur aus der Betriebsansicht")
@@ -168,7 +168,7 @@ def _require_htmx(hx_request: str | None = Header(default=None)) -> None:
 def _switch(
     request: Request, session: Session, change: Callable[[uuid.UUID], object]
 ) -> HTMLResponse:
-    """Einen Schalter umlegen und die neue Kopfzeile zurueckgeben."""
+    """Flip a switch and return the new header."""
     tenant = _tenant(session)
     if tenant is None:
         return templates.TemplateResponse(
@@ -193,7 +193,7 @@ def _switch(
 @router.get("", response_class=HTMLResponse, include_in_schema=False)
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def betrieb(request: Request, session: Session = Depends(get_db)) -> HTMLResponse:
-    """Betriebsansicht fürs Tablet."""
+    """Operations view for the tablet."""
     tenant = _tenant(session)
     if tenant is None:
         return templates.TemplateResponse(
@@ -216,7 +216,7 @@ def betrieb(request: Request, session: Session = Depends(get_db)) -> HTMLRespons
 def heute_fragment(
     request: Request, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Nur die Liste der Spalte "Heute". Holt die Seite nach jedem Ereignis."""
+    """Only the list of the column "Heute". The page fetches it after every event."""
     tenant = _tenant(session)
     if tenant is None:
         return templates.TemplateResponse(
@@ -233,7 +233,7 @@ def heute_fragment(
 def kopfzeile_fragment(
     request: Request, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Nur die Kopfzeile. Holt die Seite nach jedem Ereignis "header"."""
+    """Only the header. The page fetches it after every "header" event."""
     tenant = _tenant(session)
     if tenant is None:
         return templates.TemplateResponse(
@@ -251,7 +251,7 @@ def kopfzeile_fragment(
     dependencies=[Depends(_require_htmx)],
 )
 def ki_pausieren(request: Request, session: Session = Depends(get_db)) -> HTMLResponse:
-    """Not-Aus: ein Tap, keine Rueckfrage (docs/06 §3)."""
+    """Emergency stop: one tap, no confirmation prompt (docs/06 §3)."""
     return _switch(request, session, lambda t: switches.pause_ai(session, t))
 
 
@@ -264,7 +264,7 @@ def ki_pausieren(request: Request, session: Session = Depends(get_db)) -> HTMLRe
 def ki_einschalten(
     request: Request, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Rueckfrage stellt der Knopf selbst (hx-confirm), hier wird nur geschaltet."""
+    """The button asks for confirmation itself (hx-confirm), here it only switches."""
     return _switch(request, session, lambda t: switches.resume_ai(session, t))
 
 
@@ -309,7 +309,7 @@ def wartezeit(
 def rueckrufe_fragment(
     request: Request, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Nur die Liste der Spalte "Rückrufe". Holt die Seite nach jedem Ereignis."""
+    """Only the list of the column "Rückrufe". The page fetches it after every event."""
     tenant = _tenant(session)
     if tenant is None:
         return templates.TemplateResponse(
@@ -331,11 +331,11 @@ def rueckrufe_fragment(
 def rueckruf_erledigt(
     request: Request, callback_id: uuid.UUID, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Erledigt: die Karte verschwindet, die Spalte kommt neu zurueck.
+    """Done: the card disappears, the column comes back fresh.
 
-    Ein Rueckruf, den es nicht (mehr) gibt, ist kein Fehler fuer das Team - ein
-    anderes Tablet war schneller oder die Seite ist alt. Die frische Liste ist
-    dann genau die richtige Antwort.
+    A callback that does not exist (any more) is not an error for the team -
+    another tablet was faster or the page is stale. The fresh list is then
+    exactly the right answer.
     """
     tenant = _tenant(session)
     if tenant is None:
@@ -354,10 +354,10 @@ def rueckruf_erledigt(
     )
 
 
-# --- Spalte "Neue Bestellungen" (T-4.7) ---------------------------------------------
+# --- Column "Neue Bestellungen" (T-4.7) ---------------------------------------------
 
 ORDER_FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
-# Nach dem Speichern holt app.js die Spalte neu, die Korrektur schliesst sich.
+# After saving, app.js fetches the column again, the correction closes.
 ORDERS_CHANGED = "bestellungen-geaendert"
 
 
@@ -384,18 +384,18 @@ def _orders_fragment(
 def orders_fragment(
     request: Request, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Nur die Spalte "Neue Bestellungen". Holt die Seite nach jedem Ereignis."""
+    """Only the column "Neue Bestellungen". The page fetches it after every event."""
     return _orders_fragment(request, session, _tenant(session))
 
 
 def _order_tap(
     request: Request, session: Session, change: Callable[[uuid.UUID], object]
 ) -> HTMLResponse:
-    """Passt oder Nochmal senden: die Spalte kommt frisch zurueck.
+    """Passt or Nochmal senden: the column comes back fresh.
 
-    Eine Bestellung, die es nicht mehr gibt oder die ein anderes Tablet schon
-    abgehakt hat, ist fuer das Team kein Fehler - die frische Spalte zeigt den
-    Stand. Nur ein echter Widerspruch (Passt auf roter Karte) bekommt eine Zeile.
+    An order that no longer exists or that another tablet has already ticked off
+    is not an error for the team - the fresh column shows the state. Only a real
+    contradiction (Passt on a red card) gets a line.
     """
     tenant = _tenant(session)
     if tenant is None:
@@ -420,7 +420,7 @@ def _order_tap(
 def approve_order_tap(
     request: Request, order_id: uuid.UUID, session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Keine Rueckfrage: nur Loeschen und Stornieren fragen nach (docs/06 §1 Regel 6)."""
+    """No confirmation prompt: only deleting and cancelling ask (docs/06 §1 rule 6)."""
     return _order_tap(
         request, session, lambda t: order_board.approve_order(session, t, order_id)
     )
@@ -441,11 +441,11 @@ def resend_order_tap(
 
 
 async def _form(request: Request) -> dict[str, str]:
-    """Formularfelder eines HTMX-Taps (application/x-www-form-urlencoded).
+    """Form fields of an HTMX tap (application/x-www-form-urlencoded).
 
-    Mit der Standardbibliothek statt ueber Form(): das braeuchte python-multipart
-    als zusaetzliche Abhaengigkeit, nur um drei Textfelder zu lesen. Async, damit
-    der Koerper im Event-Loop gelesen wird und der Endpunkt selbst synchron bleibt.
+    With the standard library instead of Form(): that would need python-multipart
+    as an additional dependency just to read three text fields. Async, so the
+    body is read in the event loop and the endpoint itself stays synchronous.
     """
     body = (await request.body()).decode("utf-8", errors="replace")
     return {k: v[-1] for k, v in parse_qs(body, keep_blank_values=True).items()}
@@ -464,7 +464,7 @@ def _correction_panel(
         try:
             context.update(orders_view.edit_lines(plan, edit))
         except AppError as exc:
-            # Stand passt nicht zu den Positionen: Meldung statt Fehler 500.
+            # State does not match the items: a message instead of an error 500.
             context["message"], status = exc.say, 409
     return templates.TemplateResponse(
         request, "fragments/korrektur.html", context, status
@@ -503,7 +503,7 @@ def correction_preview(
     form: dict[str, str] = Depends(_form),
     session: Session = Depends(get_db),
 ) -> HTMLResponse:
-    """Ein Tap in der Korrektur: anwenden, neu rechnen, Karte zurueck. Schreibt nichts."""
+    """One tap in the correction: apply, recalculate, card back. Writes nothing."""
     tenant = _tenant(session)
     if tenant is None:
         return _correction_panel(request, order_id, None, None, NO_TENANT, 503)
@@ -514,7 +514,7 @@ def correction_preview(
             session, tenant.id, order_id, edit.request()
         )
     except AppError as exc:
-        # Veralteter oder kaputter Stand: nichts raten, neu oeffnen lassen.
+        # Stale or broken state: guess nothing, have it reopened.
         return _correction_panel(
             request, order_id, None, None, exc.say or ORDER_FAILED, 409
         )
@@ -530,7 +530,7 @@ def correction_preview(
             session, tenant.id, order_id, edit.request()
         )
     except AppError as exc:
-        # Der Tap passt nicht (Menge, Auswahl): der alte Stand bleibt, mit Zeile.
+        # The tap does not fit (quantity, choice): the old state stays, with a line.
         return _correction_panel(
             request,
             order_id,
@@ -554,7 +554,7 @@ def correction_save(
     form: dict[str, str] = Depends(_form),
     session: Session = Depends(get_db),
 ) -> HTMLResponse:
-    """Mit Grund speichern. Danach schliesst die Korrektur und die Spalte laedt neu."""
+    """Save with a reason. Afterwards the correction closes and the column reloads."""
     tenant = _tenant(session)
     if tenant is None:
         return _correction_panel(request, order_id, None, None, NO_TENANT, 503)
@@ -585,7 +585,7 @@ def correction_save(
 # --- "Gericht aus" (T-4.8) --------------------------------------------------------
 
 DISH_FAILED = "Das hat nicht geklappt. Bitte nochmal tippen."
-# Nach dem Tap holt app.js die Kopfzeile neu: die Zahl an der Kachel stimmt sofort.
+# After the tap app.js refetches the header: the number on the tile is right at once.
 DISHES_CHANGED = "gerichte-geaendert"
 DISH_STATES = {"aus": True, "wieder-da": False}
 
@@ -618,7 +618,7 @@ def _dish_list(
 
 @router.get("/gericht-aus", response_class=HTMLResponse, include_in_schema=False)
 def dishes_open(request: Request, session: Session = Depends(get_db)) -> HTMLResponse:
-    """Der Kasten "Gericht aus" mit Suchfeld und allen aktiven Gerichten."""
+    """The box "Gericht aus" with search field and all active dishes."""
     return _dish_list(
         request, session, _tenant(session), "", "fragments/gericht_aus.html"
     )
@@ -630,7 +630,7 @@ def dishes_open(request: Request, session: Session = Depends(get_db)) -> HTMLRes
 def dishes_fragment(
     request: Request, q: str = "", session: Session = Depends(get_db)
 ) -> HTMLResponse:
-    """Nur die Liste, gefiltert nach dem Suchfeld."""
+    """Only the list, filtered by the search field."""
     return _dish_list(request, session, _tenant(session), q)
 
 
@@ -647,10 +647,10 @@ def dish_switch(
     form: dict[str, str] = Depends(_form),
     session: Session = Depends(get_db),
 ) -> HTMLResponse:
-    """Ein Tap: heute aus oder wieder da. Die Liste kommt frisch zurueck.
+    """One tap: out today or back again. The list comes back fresh.
 
-    Ein Gericht, das es nicht (mehr) gibt, ist fuer das Team kein Fehler - die
-    frische Liste zeigt den Stand. Nur ein Datenbankfehler bekommt eine Zeile.
+    A dish that does not exist (any more) is not an error for the team - the
+    fresh list shows the state. Only a database error gets a line.
     """
     if state not in DISH_STATES:
         raise HTTPException(status_code=404)
@@ -675,14 +675,13 @@ def dish_switch(
 
 @router.get("/events", include_in_schema=False)
 def events(request: Request) -> StreamingResponse:
-    """Ereignisstrom für die Live-Aktualisierung.
+    """Event stream for the live update.
 
-    Bewusst ohne die Session der Anfrage: die wird erst nach dem Ende der
-    Antwort geschlossen, und dieser Strom bleibt stundenlang offen. Jedes
-    Tablet wuerde sonst eine Verbindung aus dem Pool binden und ein paar
-    Geraete den heissen Pfad blockieren. Der Mandant wird einmal in einer
-    kurzlebigen Session aufgeloest, danach holt sich jeder Takt des Stroms
-    seine eigene (gui/sse.py).
+    Deliberately without the session of the request: that is only closed after
+    the end of the response, and this stream stays open for hours. Otherwise
+    every tablet would tie up a connection from the pool and a few devices would
+    block the hot path. The tenant is resolved once in a short-lived session,
+    after that every tick of the stream gets its own (gui/sse.py).
     """
     tenant_id, tz_name = _tenant_snapshot()
     if tenant_id is None:
@@ -692,7 +691,7 @@ def events(request: Request) -> StreamingResponse:
     return StreamingResponse(
         today_event_stream(request, tenant_id, tz_name),
         media_type="text/event-stream",
-        # Ein puffernder Proxy haelt Ereignisse sonst zurueck, bis genug
-        # Bytes zusammen sind - die Live-Ansicht waere dann nicht live.
+        # A buffering proxy otherwise holds events back until enough
+        # bytes have accumulated - the live view would not be live then.
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )

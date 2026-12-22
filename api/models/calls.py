@@ -1,4 +1,4 @@
-"""Anruf-Log und Rückrufe (docs/03 Stufe 1)."""
+"""Call log and callbacks (docs/03 stage 1)."""
 
 import uuid
 from datetime import date, datetime

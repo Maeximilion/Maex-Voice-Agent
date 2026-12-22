@@ -1,21 +1,21 @@
-"""Anrufprotokoll auswerten: Baseline fuer C1 und Entwuerfe fuer Eval-Faelle (docs/17).
+"""Evaluate the call log: baseline for C1 and drafts for eval cases (docs/17).
 
-Aufruf:
+Usage:
     python -m scripts.call_log imports/anrufprotokoll.csv
     python -m scripts.call_log imports/anrufprotokoll.csv --cases imports/eval_entwuerfe/
     python -m scripts.call_log imports/anrufprotokoll.csv --frist-tage 90 [--loeschen]
 
-Das Protokoll fuehrt das Team von Hand, ohne Tonaufnahme: Anliegen, Ergebnis und
-die woertlichen Kundensaetze, nie Namen oder Telefonnummern. Solange der
-Rechts-Check (docs/09) offen ist, ist das die einzige Quelle echter Anrufe.
-Die Datei liegt in imports/ (im .gitignore), die Entwuerfe ebenso. Ein Entwurf
-enthaelt keinen echten Kundensatz (DSFA M15): das Team stellt die Saetze mit
-eigenen Worten nach, erst dann wandert der Fall nach evals/cases/.
+The team keeps the log by hand, without audio recording: request, outcome and
+the verbatim customer sentences, never names or phone numbers. As long as the
+legal check (docs/09) is open, this is the only source of real calls.
+The file lives in imports/ (in .gitignore), and so do the drafts. A draft
+contains no real customer sentence (DSFA M15): the team re-enacts the
+sentences in its own words, only then does the case move to evals/cases/.
 
-Exit-Code: 0 ausgewertet, 1 Pruef-Fehler in der Datei (auch: nicht UTF-8),
-2 Datei nicht gefunden oder nicht lesbar, Zielordner in evals/cases/ oder
-ID-Verzeichnis (.call_log_ids.json) unlesbar.
-Ohne Datenbank und ohne Netz.
+Exit code: 0 evaluated, 1 validation error in the file (also: not UTF-8),
+2 file not found or not readable, target folder in evals/cases/ or
+ID index (.call_log_ids.json) unreadable.
+Without a database and without network.
 """
 
 import argparse
@@ -51,8 +51,8 @@ COLUMNS = (
 REQUIRED = ("date", "time", "intent", "outcome")
 FREE_TEXT = ("phrases", "items", "problems")
 
-# Anliegen, wie das Team sie schreibt, und der Wert in `expected.intent` (docs/08).
-# Frage und Sonstiges haben kein pruefbares Ergebnis und werden kein Eval-Fall.
+# Requests as the team writes them, and the value in `expected.intent` (docs/08).
+# Frage and Sonstiges have no checkable outcome and do not become an eval case.
 INTENTS = {
     "reservierung": "reservation",
     "abholung": "pickup",
@@ -62,8 +62,8 @@ INTENTS = {
     "sonstiges": None,
 }
 OUTCOMES = ("erledigt", "rueckruf", "abgelehnt", "abgebrochen")
-# Kuerzel vom Druckbogen (docs/vorlagen/anrufprotokoll_druck.html), damit beim
-# Abtippen niemand ausschreiben muss.
+# Abbreviations from the printed sheet (docs/vorlagen/anrufprotokoll_druck.html),
+# so nobody has to write them out when typing it up.
 INTENT_SHORT = {
     "r": "reservierung",
     "a": "abholung",
@@ -79,50 +79,50 @@ OUTCOME_SHORT = {
     "ab": "abgebrochen",
 }
 WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
-# Laenger telefoniert niemand eine Bestellung; alles darueber ist ein Tippfehler.
+# Nobody spends longer on the phone for an order; anything above is a typo.
 MAX_MINUTES = 240
-# Hierhin wandern durchgesehene Faelle; der Entwurfslauf raeumt seinen Ordner
-# leer und darf deshalb nie dorthin schreiben.
+# Reviewed cases move here; the draft run empties its folder and must
+# therefore never write there.
 EVAL_CASES = Path(__file__).resolve().parents[1] / "evals" / "cases"
-# Name und Rufnummer stehen nie im Protokoll, der Agent braucht beide vor
-# `confirm`. Ein bestaetigter Fall bekommt deshalb erfundene Werte: den
-# Platzhalter-Namen der Evals und die Beispielnummer aus docs/08 §1.
+# Name and phone number are never in the log, the agent needs both before
+# `confirm`. A confirmed case therefore gets invented values: the placeholder
+# name of the evals and the example number from docs/08 §1.
 SYNTHETIC_CALLER_ID = "+497215551234"
 SYNTHETIC_NAME_TURN = "Auf den Namen Mueller."
-# Ein bestaetigter Fall endet fest mit einem klaren Ja; ob der letzte Satz im
-# Protokoll eines war ("Danke" ist keines), bleibt offen.
+# A confirmed case always ends with a clear yes; whether the last sentence in
+# the log was one ("Danke" is not), stays open.
 SYNTHETIC_YES_TURN = "Ja, das passt."
 SYNTHETIC_ADDRESS_TURN = "Die Adresse ist Musterstrasse 1 in 12345 Musterstadt."
 
-# Sechs Ziffern in Folge, auch mit Leerzeichen, Schraegstrich, Bindestrich oder
-# Klammer dazwischen, sind fast immer eine Telefonnummer. Ein Punkt zaehlt nur
-# direkt zwischen zwei Ziffern (0176.123.45.67): "am 25.09. 19 Uhr" ist ein
-# Datum ohne Jahr, wie docs/17 es empfiehlt. Mengen und Kartennummern ("2x 23",
-# "die 147") bleiben darunter. Ein Datum mit Jahr (24.09.2026) schlaegt an:
-# lieber einmal zu oft als eine Nummer zu wenig.
+# Six digits in a row, even with a space, slash, hyphen or bracket in between,
+# are almost always a phone number. A dot only counts directly between two
+# digits (0176.123.45.67): "am 25.09. 19 Uhr" is a date without a year, as
+# docs/17 recommends. Quantities and card numbers ("2x 23", "die 147") stay
+# below that. A date with a year (24.09.2026) triggers: better once too often
+# than one number too few.
 _PHONE = re.compile(r"\d(?:(?:[\s/()-]|\.(?=\d))*\d){5,}")
 _DATE = re.compile(r"(\d{1,2})\.(\d{1,2})\.(\d{4})")
-# Auch diktiert: "mueller at gmx punkt de", "mueller @ gmx.de", "(at)".
-# Jede Domain mit beliebig vielen Stufen und jeder Endung ab zwei Buchstaben
-# (mail.example.de, example.io). Ein "@" zwischen zwei Wortzeichen reicht allein.
+# Dictated too: "mueller at gmx punkt de", "mueller @ gmx.de", "(at)".
+# Any domain with any number of levels and any ending of two letters or more
+# (mail.example.de, example.io). An "@" between two word characters suffices alone.
 _DOT = r"\s*(?:\.|\bpunkt\b|\bdot\b)\s*"
 _EMAIL = re.compile(
     r"\w@\w|[\w.+-]+\s*(?:@|\(at\)|\bat\b)\s*[\w-]+"
     rf"(?:{_DOT}[\w-]+)*{_DOT}[a-z]{{2,}}\b"
 )
-# DSFA M8: eine Allergie als Merkmal einer Person ist ein Gesundheitsdatum. Eine
-# Liste von Personenwoertern wird nie vollstaendig ("er", "der Kunde", ...),
-# deshalb ist jedes "Allergi..." rot; die Frage zum Gericht heisst "Allergene"
-# ("welche Allergene hat die 23?"), das trifft das Muster nicht.
+# DSFA M8: an allergy as an attribute of a person is health data. A list of
+# person words never becomes complete ("er", "der Kunde", ...), so every
+# "Allergi..." is red; the question about the dish says "Allergene"
+# ("welche Allergene hat die 23?"), which does not match the pattern.
 _HEALTH = re.compile(r"allergi|unvertraeglich|intoleran")
-# Strasse mit Hausnummer. Ein Stadtteil ("in die Weststadt") bleibt erlaubt.
-# Auch mit Bindestrich oder getrennt ("Kaiser-Str. 12", "Kaiser Strasse 12a"),
-# ohne Endung nach einer Ortspraeposition ("Am Stadtgarten 5", "an der Alten
-# Post 12"), das Wort Hausnummer und eine Postleitzahl vor einem Ort. Eine Zahl
-# vor Uhr, Personen, mal und aehnlichem ist keine Hausnummer.
-# Das Wort direkt vor einer Zahl ist kein Strassenname, wenn es ein Artikel,
-# eine Zeit- oder Mengenangabe ist: "am Freitag die 23", "am Samstag gegen
-# 19.30", "um halb acht". Sonst waere jede zweite Bestellung eine Adresse.
+# Street with house number. A district ("in die Weststadt") stays allowed.
+# Also with a hyphen or written apart ("Kaiser-Str. 12", "Kaiser Strasse 12a"),
+# without a suffix after a local preposition ("Am Stadtgarten 5", "an der Alten
+# Post 12"), the word Hausnummer and a postcode before a place. A number
+# before Uhr, Personen, mal and the like is not a house number.
+# The word directly before a number is not a street name if it is an article,
+# a time or a quantity: "am Freitag die 23", "am Samstag gegen
+# 19.30", "um halb acht". Otherwise every second order would be an address.
 _NOT_STREET = (
     r"(?:der|die|das|den|dem|des|ein|eine|einen|um|gegen|ab|bis|ca|circa|etwa"
     r"|halb|viertel|fuer|mit|und|oder|je|nur|noch|so|heute|morgen|abend|mittag"
@@ -131,13 +131,13 @@ _NOT_STREET = (
     r"|september|oktober|november|dezember|nr|nummer|menue|karte|speisekarte"
     r"|gericht|bestellung|bestellen)"
 )
-# "Nr." oder "Nummer" hinter einem moeglichen Strassennamen faellt vor der
-# Adresspruefung weg: "Hauptstrasse Nr. 12" wird "hauptstrasse 12". Hinter
-# einem Wort aus _NOT_STREET bleibt es stehen: "zum Abholen Nummer 12" und
-# "im Menue Nummer 12" sind Nummern der Karte.
+# "Nr." or "Nummer" behind a possible street name is dropped before the
+# address check: "Hauptstrasse Nr. 12" becomes "hauptstrasse 12". Behind a
+# word from _NOT_STREET it stays: "zum Abholen Nummer 12" and
+# "im Menue Nummer 12" are numbers of the menu.
 _NR = re.compile(rf"\b(?!{_NOT_STREET}\s)([a-z-]+\.?)\s+(?:nr\.?|nummer)\s*(?=\d)")
 
-# Nach der Zahl: keine Uhrzeit, kein Datum ("19.30", "25.09."), keine Menge.
+# After the number: no time, no date ("19.30", "25.09."), no quantity.
 _NOT_HOUSE_NO = (
     r"(?![.:]\d)"
     r"(?!\s*(?:uhr|personen|leute|leuten|min|minuten|mal|x\b|euro|stueck|:))"
@@ -145,9 +145,9 @@ _NOT_HOUSE_NO = (
 _ADDRESS = re.compile(
     r"\b[\w-]*(?:strasse|str\.|weg|platz|allee|gasse|ring|damm|ufer|markt|hof"
     r"|chaussee|steig|stieg|pfad|wall|graben|anger|zeile|promenade|kai)\s*\d+"
-    # Nach einem Hinweiswort bis zum naechsten Satzzeichen ist eine Zahl hinter
-    # einem Namen eine Hausnummer ("meine Adresse ist Lindenblick 4"). Das Komma
-    # trennt: "Lieferung nach Weststadt, zwei Pizza".
+    # After a cue word up to the next punctuation mark, a number behind a name
+    # is a house number ("meine Adresse ist Lindenblick 4"). The comma
+    # separates: "Lieferung nach Weststadt, zwei Pizza".
     r"|\b(?:adresse|wohne|wohnen|wohnt|liefern an|lieferung an|bringen an"
     rf"|liefern nach|lieferung nach)\b[^|.!?,;]{{0,40}}?\b(?!{_NOT_STREET}\s)"
     rf"[a-z-]+\s+\d{{1,4}}[a-z]?\b{_NOT_HOUSE_NO}"
@@ -170,18 +170,18 @@ class Entry:
     phrases: list[str]
     items: str
     problems: str
-    # Reihenfolge unter verschiedenen Anrufen derselben Minute, fuer die ID.
+    # Order among different calls of the same minute, for the ID.
     ordinal: int = 0
 
 
 def _norm(value: str) -> str:
-    """Kleinschreibung, Umlaute wie auf der Tastatur ohne Umlaut."""
+    """Lowercase, umlauts as on a keyboard without umlauts."""
     return fold(value.strip())
 
 
 def _cardinal(token: str) -> int | None:
-    """Zahlwort als Zahl, auch ab tausend: der Zahlenleser der Karte endet bei
-    999, eine Hausnummer nicht ("tausend", "zweitausenddrei")."""
+    """Number word as a number, also from a thousand up: the number reader of the
+    menu ends at 999, a house number does not ("tausend", "zweitausenddrei")."""
     head, sep, tail = token.partition("tausend")
     if not sep:
         return parse_cardinal(token)
@@ -194,18 +194,18 @@ def _cardinal(token: str) -> int | None:
 
 
 def _numbers_as_digits(text: str) -> str:
-    """Zahlwoerter als Ziffern, fuer die Adresspruefung: "Hauptstrasse zwoelf"
-    wird "hauptstrasse 12". Artikel ("eine Pizza") bleiben Woerter, sonst
-    saehe "am Freitag eine Pizza" wie eine Hausnummer aus. Getrennt geschriebene
-    Zahlen der Spracherkennung ("ein und zwanzig", "hundert drei") werden erst
-    zusammengezogen; dann zaehlt auch ein Artikel als Teil der Zahl."""
+    """Number words as digits, for the address check: "Hauptstrasse zwoelf"
+    becomes "hauptstrasse 12". Articles ("eine Pizza") stay words, otherwise
+    "am Freitag eine Pizza" would look like a house number. Numbers the speech
+    recognition writes apart ("ein und zwanzig", "hundert drei") are joined
+    first; then an article counts as part of the number too."""
 
     def digits(match: re.Match[str]) -> str:
         tokens = match.group(0).split()
         out = []
         i = 0
         while i < len(tokens):
-            # Laengste Folge ab i, die zusammen eine Zahl ist, hoechstens fuenf Woerter.
+            # Longest sequence from i that together is a number, five words at most.
             for j in range(min(len(tokens), i + 5), i + 1, -1):
                 value = _cardinal("".join(tokens[i:j]))
                 if value is not None:
@@ -223,15 +223,15 @@ def _numbers_as_digits(text: str) -> str:
 
 
 def _spoken_phone(text: str) -> bool:
-    """Eine diktierte Nummer: "null sieben zwei eins ..." oder in Zweiergruppen
-    "null sieben einundzwanzig ...". Zaehlt die Ziffern einer Folge von
-    Zahlwoertern; Artikel ("eine Pizza") unterbrechen die Folge. Ziffern zaehlen
-    erst mit, wenn schon ein Zahlwort in der Folge steht, sonst waere jedes
-    Datum ohne Jahr eine Nummer (dafuer ist _PHONE da)."""
+    """A dictated number: "null sieben zwei eins ..." or in groups of two
+    "null sieben einundzwanzig ...". Counts the digits of a sequence of number
+    words; articles ("eine Pizza") interrupt the sequence. Digits only count
+    once a number word is already in the sequence, otherwise every date without
+    a year would be a number (that is what _PHONE is for)."""
     digits = 0
     spoken = False
-    # Ein Komma, Semikolon oder | trennt zwei Zahlen ("hundertzwanzig,
-    # hundertdreissig" sind zwei Nummern der Karte, docs/17).
+    # A comma, semicolon or | separates two numbers ("hundertzwanzig,
+    # hundertdreissig" are two numbers of the menu, docs/17).
     for token in re.findall(r"[a-z0-9]+|[,;|]", fold(text)):
         if token.isdigit():
             count = len(token) if spoken else 0
@@ -251,7 +251,8 @@ def _spoken_phone(text: str) -> bool:
 
 
 def _parse_date(value: str) -> date:
-    # Vierstelliges Jahr Pflicht: "24.09.26" waere sonst still das Jahr 26.
+    # A four-digit year is mandatory: "24.09.26" would otherwise silently be the year
+    # 26.
     match = _DATE.fullmatch(value.strip())
     if not match:
         raise ValueError(value)
@@ -267,20 +268,20 @@ def _parse_time(value: str) -> tuple[int, int]:
 
 
 def parse(text: str) -> tuple[list[Entry], list[str]]:
-    """Liest das Protokoll (UTF-8, Semikolon) und prueft jede Zeile.
+    """Reads the log (UTF-8, semicolon) and checks every row.
 
-    Gibt die gueltigen Eintraege und die Fehler zurueck. Eine Zeile mit Fehler
-    faellt ganz heraus; ein Datenschutz-Treffer macht die Datei rot, damit
-    niemand eine Nummer uebersieht.
+    Returns the valid entries and the errors. A row with an error drops out
+    entirely; a privacy hit turns the file red, so nobody overlooks a number.
     """
-    # Excel speichert UTF-8 mit BOM; ohne Abschneiden hiesse die erste Spalte anders.
+    # Excel saves UTF-8 with a BOM; without cutting it off the first column would have a
+    # different name.
     reader = csv.DictReader(io.StringIO(text.lstrip("\ufeff")), delimiter=";")
     header = [_norm(h) for h in (reader.fieldnames or [])]
     missing = [c for c in COLUMNS if c not in header]
     if missing:
         return [], [f"Spalten fehlen: {', '.join(missing)}"]
-    # Genau die bekannten Spalten, jede einmal: eine Zusatzspalte ("phone")
-    # wuerde sonst nie auf Nummern, Adressen und Allergien geprueft.
+    # Exactly the known columns, each once: an extra column ("phone")
+    # would otherwise never be checked for numbers, addresses and allergies.
     unknown = [h or "(leer)" for h in header if h not in COLUMNS]
     if unknown:
         return [], [f"Unbekannte Spalten: {', '.join(unknown)}, bitte entfernen"]
@@ -292,15 +293,15 @@ def parse(text: str) -> tuple[list[Entry], list[str]]:
     entries: list[Entry] = []
     errors: list[str] = []
     for raw in reader:
-        # line_num statt Zaehler: DictReader ueberspringt Leerzeilen, und eine
-        # Excel-Zelle mit Zeilenumbruch belegt mehrere Zeilen. Gemeldet wird die
-        # letzte Zeile des Eintrags, bei einzeiligen Eintraegen genau die richtige.
+        # line_num instead of a counter: DictReader skips blank lines, and an
+        # Excel cell with a line break occupies several lines. The last line of
+        # the entry is reported, for single-line entries exactly the right one.
         line = reader.line_num
         row = {k: (v or "").strip() for k, v in raw.items() if k in COLUMNS}
-        # Vor der Leerzeilen-Pruefung: ";;;;;;;;07215551234" hat acht leere
-        # Spalten, der Wert im neunten Feld darf trotzdem nicht ungeprueft bleiben.
+        # Before the blank-line check: ";;;;;;;;07215551234" has eight empty
+        # columns, the value in the ninth field must still not stay unchecked.
         if raw.get(None):  # type: ignore[call-overload]
-            # Ein Semikolon im Freitext verschiebt jede Spalte dahinter still.
+            # A semicolon in the free text silently shifts every column behind it.
             errors.append(
                 f"Zeile {line}: mehr Felder als Spalten, Semikolon im Text? "
                 "In items und problems Komma verwenden"
@@ -347,10 +348,10 @@ def parse(text: str) -> tuple[list[Entry], list[str]]:
         if row["duration_min"]:
             try:
                 duration = float(row["duration_min"].replace(",", "."))
-                # float() nimmt auch nan, inf und Negatives; ein Wert davon
-                # verdirbt den Mittelwert der ganzen Baseline.
-                # Oben begrenzt: 1e308 ist endlich, eine eingefuegte Telefonnummer
-                # auch, und beide verderben die Baseline.
+                # float() also accepts nan, inf and negatives; one such value
+                # spoils the mean of the whole baseline.
+                # Capped at the top: 1e308 is finite, so is a pasted phone number,
+                # and both spoil the baseline.
                 if not math.isfinite(duration) or not 0 <= duration <= MAX_MINUTES:
                     raise ValueError(row["duration_min"])
             except ValueError:
@@ -374,7 +375,7 @@ def parse(text: str) -> tuple[list[Entry], list[str]]:
                 + ", ".join(OUTCOMES)
             )
             continue
-        # Satzgrenze: | oder ein Zeilenumbruch in der Zelle (Alt+Enter in Excel).
+        # Sentence boundary: | or a line break in the cell (Alt+Enter in Excel).
         phrases = [p.strip() for p in re.split(r"[|\n]", row["phrases"]) if p.strip()]
         entries.append(
             Entry(
@@ -394,9 +395,8 @@ def parse(text: str) -> tuple[list[Entry], list[str]]:
 
 
 def _with_ordinals(entries: list[Entry]) -> list[Entry]:
-    """Zaehlt verschiedene Anrufe derselben Minute durch. Eine doppelt
-    abgetippte Zeile ist derselbe Anruf und faellt weg, sonst zaehlte die
-    Baseline ihn zweimal."""
+    """Numbers different calls of the same minute. A row typed up twice is the
+    same call and drops out, otherwise the baseline would count it twice."""
     seen: dict[tuple, list[tuple]] = {}
     out = []
     for e in entries:
@@ -424,7 +424,7 @@ def _share(counter: Counter[str], total: int) -> str:
 
 
 def report(entries: list[Entry]) -> str:
-    """Baseline fuer C1: Menge, Anliegen, Ergebnis, Dauer, Stoßzeiten."""
+    """Baseline for C1: volume, request, outcome, duration, peak times."""
     if not entries:
         return "Keine Eintraege."
     total = len(entries)
@@ -446,8 +446,8 @@ def report(entries: list[Entry]) -> str:
     lines.append(
         "Je Stunde: " + " · ".join(f"{h} Uhr {hours[h]}" for h in sorted(hours))
     )
-    # Mittel je Tag, nicht Summe: in 15 Tagen kommt ein Wochentag dreimal vor,
-    # die anderen zweimal, und die Summe zeigte eine Stosszeit, die keine ist.
+    # Mean per day, not sum: in 15 days one weekday occurs three times, the
+    # others twice, and the sum would show a peak time that is none.
     weekdays = Counter(e.day.weekday() for e in entries)
     span = (days[-1] - days[0]).days + 1
     occurs = Counter((days[0] + timedelta(n)).weekday() for n in range(span))
@@ -466,12 +466,11 @@ def report(entries: list[Entry]) -> str:
 
 
 def case_id(entry: Entry, salt: str = "") -> str:
-    """ID des Anrufs: Datum, Minute und Reihenfolge in dieser Minute. Nicht aus
-    der Zeilennummer (Zeile 2 kommt jede Woche wieder) und nicht aus dem
-    Wortlaut (ein korrigierter Tippfehler wuerde den durchgesehenen Fall
-    verwaisen lassen). Das lokale Salz verhindert, dass sich aus einer ID in
-    evals/cases/ die Anrufzeit zurueckrechnen und mit der Anrufliste des
-    Routers abgleichen laesst."""
+    """ID of the call: date, minute and order within that minute. Not from the
+    line number (line 2 comes back every week) and not from the wording (a
+    corrected typo would orphan the reviewed case). The local salt prevents the
+    call time from being calculated back from an ID in evals/cases/ and matched
+    against the call list of the router."""
     key = (
         f"{salt}|{entry.day.isoformat()} {entry.hour:02d}:{entry.minute:02d}"
         f"|{entry.ordinal}"
@@ -480,11 +479,11 @@ def case_id(entry: Entry, salt: str = "") -> str:
 
 
 def to_case(entry: Entry, salt: str = "") -> dict | None:
-    """Entwurf eines Eval-Falls (docs/08 §1) oder None, wenn nichts pruefbar ist.
+    """Draft of an eval case (docs/08 §1) or None if nothing is checkable.
 
-    Erwartet wird nur, was das Protokoll sicher hergibt: Anliegen, bestaetigt
-    oder nicht, eskaliert oder nicht. Positionen mit Kartennummer traegt der
-    Mensch bei der Durchsicht nach, `review` sagt was.
+    Only what the log reliably yields is expected: request, confirmed or not,
+    escalated or not. Items with a card number are added by the human during
+    review, `review` says what.
     """
     if not entry.phrases:
         return None
@@ -498,9 +497,9 @@ def to_case(entry: Entry, salt: str = "") -> dict | None:
     if not escalated:
         expected["confirmed"] = entry.outcome == "erledigt"
     expected["escalated"] = escalated
-    # DSFA M15 und CLAUDE.md §8: echte Kundensaetze kommen nie ins Git. Der
-    # Entwurf traegt nur den Aufbau des Falls; die Saetze stellt das Team mit
-    # eigenen Worten nach (source handcrafted). Der Wortlaut bleibt in der CSV.
+    # DSFA M15 and CLAUDE.md §8: real customer sentences never go into git. The
+    # draft only carries the structure of the case; the team re-enacts the
+    # sentences in its own words (source handcrafted). The wording stays in the CSV.
     review = [
         f"transcript nachstellen: {len(entry.phrases)} Kundensaetze mit eigenen "
         "Worten, gleiches Anliegen, nie den Wortlaut aus dem Protokoll",
@@ -521,7 +520,7 @@ def to_case(entry: Entry, salt: str = "") -> dict | None:
         case["caller_id"] = SYNTHETIC_CALLER_ID
         turns = [SYNTHETIC_NAME_TURN, SYNTHETIC_YES_TURN]
         if entry.intent == "lieferung":
-            # Adressen stehen nie im Protokoll, confirm braucht aber eine.
+            # Addresses are never in the log, but confirm needs one.
             turns.insert(0, SYNTHETIC_ADDRESS_TURN)
             review.insert(
                 0,
@@ -546,20 +545,20 @@ def write_cases(
     salt: str = "",
     known: dict[str, dict[str, str]] | None = None,
 ) -> int:
-    """Schreibt die Entwuerfe neu. Gleiche Datei, gleiches Ergebnis: alte
-    Entwuerfe dieses Scripts fliegen vorher raus, sonst bliebe nach einer
-    korrigierten Zeile der ueberholte Fall neben dem neuen liegen.
+    """Rewrites the drafts. Same file, same result: old drafts of this script
+    are thrown out first, otherwise after a corrected row the outdated case
+    would stay next to the new one.
 
-    Geloescht wird nur, was noch ein Feld `review` traegt, also ein
-    unbearbeiteter Entwurf; ein durchgesehener Fall und fremde Dateien bleiben.
-    Ein Fall, dessen ID schon in evals/cases/ liegt, wird nicht neu entworfen:
-    sonst ueberschriebe das naechste Verschieben den durchgesehenen Fall."""
+    Only what still carries a field `review` is deleted, i.e. an unprocessed
+    draft; a reviewed case and foreign files stay. A case whose ID is already in
+    evals/cases/ is not drafted again: otherwise the next move would overwrite
+    the reviewed case."""
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("protokoll_*.json"):
         try:
             draft = json.loads(stale.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            # Liegen lassen, nicht still: vielleicht ist es ein halb bearbeiteter Fall.
+            # Leave it, not silently: maybe it is a half-processed case.
             print(f"Entwurf nicht lesbar, bitte pruefen: {stale.name}", file=sys.stderr)
             continue
         if isinstance(draft, dict) and "review" in draft:
@@ -568,8 +567,8 @@ def write_cases(
     written: set[Path] = set()
     for entry in entries:
         case = to_case(entry, salt)
-        # Vor dem None-Zweig: eine Zeile, die nach einer Korrektur keinen Fall
-        # mehr ergibt (zum Beispiel jetzt "frage"), muss ihren Fall melden.
+        # Before the None branch: a row that no longer yields a case after a
+        # correction (for example now "frage") must report its case.
         cid = case_id(entry, salt).removeprefix("protokoll_")
         reviewed = done.get(cid)
         if known is not None:
@@ -597,8 +596,8 @@ def write_cases(
             continue
         path = folder / f"{case['id']}_{entry.intent}.json"
         if path in written or path.exists():
-            # Doppelt: dieselbe Zeile zweimal abgetippt (gleiche Minute, gleicher
-            # Wortlaut). Vorhanden: nach dem Aufraeumen oben ein durchgesehener Fall.
+            # Duplicate: the same row typed up twice (same minute, same wording).
+            # Existing: after the clean-up above, a reviewed case.
             continue
         path.write_text(
             json.dumps(case, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -611,9 +610,9 @@ def write_cases(
 
 
 def _fingerprint(entry: Entry, salt: str) -> str:
-    """Inhalt der Zeile, nur fuer das lokale Verzeichnis. Die ID haengt an der
-    Reihenfolge in der Minute; ein nachgetragener Anruf davor verschiebt sie.
-    Aendert sich der Inhalt hinter einer durchgesehenen ID, faellt das so auf."""
+    """Content of the row, only for the local index. The ID depends on the
+    order within the minute; a call added later before it shifts it. If the
+    content behind a reviewed ID changes, it shows up this way."""
     body = json.dumps(
         [
             entry.intent,
@@ -634,11 +633,10 @@ def _reconcile(
     done: dict[str, Path],
     known: dict[str, dict[str, str]],
 ) -> None:
-    """Jeder durchgesehene Fall, dessen ID im lokalen Verzeichnis steht, braucht
-    eine Zeile in der CSV. Keine Datumsgrenze: faellt der einzige Anruf am Rand
-    des Zeitraums weg, laege sein Datum sonst ausserhalb. Abgelaufene IDs hat
-    --loeschen schon aus dem Verzeichnis entfernt (_forget_before), sie sind
-    kein Alarm."""
+    """Every reviewed case whose ID is in the local index needs a row in the
+    CSV. No date limit: if the only call at the edge of the period drops out, its
+    date would otherwise lie outside. --loeschen has already removed expired IDs
+    from the index (_forget_before), they are no alarm."""
     current = {case_id(e, salt).removeprefix("protokoll_") for e in entries}
     for cid, path in sorted(done.items()):
         if cid in known and cid not in current:
@@ -650,10 +648,10 @@ def _reconcile(
 
 
 def _report_orphans(entries: list[Entry], salt: str, done: dict[str, Path]) -> None:
-    """Die ID haengt an der Reihenfolge in der Minute. Faellt ein Anruf einer
-    Minute weg, rutscht der naechste nach vorn, und der durchgesehene Fall des
-    letzten Platzes hat keine Zeile mehr: fuer jede Minute im Protokoll die
-    Plaetze hinter dem letzten belegten pruefen und melden."""
+    """The ID depends on the order within the minute. If a call of a minute
+    drops out, the next one moves forward, and the reviewed case of the last
+    place no longer has a row: for every minute in the log, check and report the
+    places behind the last occupied one."""
     last: dict[tuple, Entry] = {}
     for e in entries:
         key = (e.day, e.hour, e.minute)
@@ -672,9 +670,9 @@ def _report_orphans(entries: list[Entry], salt: str, done: dict[str, Path]) -> N
 
 
 def _report_correction(case: dict, reviewed: Path) -> None:
-    """Ein durchgesehener Fall wird nie ueberschrieben, eine spaetere Korrektur
-    der Zeile darf aber nicht still bleiben: Abweichungen im Ergebnis melden.
-    items fehlen im Entwurf und traegt der Mensch nach, sie zaehlen nicht."""
+    """A reviewed case is never overwritten, but a later correction of the row
+    must not stay silent: report deviations in the outcome. items are missing in
+    the draft and are added by the human, they do not count."""
     try:
         existing = json.loads(reviewed.read_text(encoding="utf-8")).get("expected", {})
     except (OSError, ValueError, AttributeError):
@@ -682,8 +680,8 @@ def _report_correction(case: dict, reviewed: Path) -> None:
     if not isinstance(existing, dict):
         print(f"Fall nicht lesbar, bitte pruefen: {reviewed}", file=sys.stderr)
         return
-    # Beide Seiten: auch ein Feld, das die Korrektur entfernt (intent bei einer
-    # Beschwerde), zaehlt. Nur die Kernfelder; items traegt der Mensch nach.
+    # Both sides: a field the correction removes (intent for a complaint) counts
+    # too. Only the core fields; items are added by the human.
     core = ("intent", "confirmed", "escalated")
     changed = [k for k in core if existing.get(k) != case["expected"].get(k)]
     if changed:
@@ -698,10 +696,10 @@ _SALT = re.compile(r"[0-9a-f]{32}")
 
 
 def _salt(csv_file: Path) -> str:
-    """Lokales Salz fuer die Fall-IDs, neben der CSV (imports/, im .gitignore).
-    Einmal angelegt, danach wiederverwendet, damit IDs stabil bleiben. Ein
-    leeres oder kaputtes Salz bricht ab (ValueError): leer waeren die IDs
-    wieder berechenbar, ein neues aenderte alle IDs."""
+    """Local salt for the case IDs, next to the CSV (imports/, in .gitignore).
+    Created once, reused afterwards, so IDs stay stable. An empty or broken
+    salt aborts (ValueError): empty, the IDs would be computable again, a new
+    one would change all IDs."""
     path = csv_file.with_name(".call_log_salt")
     try:
         if not path.exists():
@@ -715,10 +713,10 @@ def _salt(csv_file: Path) -> str:
 
 
 def _load_known(path: Path) -> dict[str, dict[str, str]]:
-    """Lokales Verzeichnis ID -> Anrufdatum und Fingerabdruck der Zeile, neben
-    der CSV (imports/, ignoriert). Fehlt es, ist es leer. Ist es unlesbar, bricht
-    der Lauf ab (ValueError): ein leeres Verzeichnis an seiner Stelle wuerde die
-    IDs geloeschter Anrufe fuer immer vergessen."""
+    """Local index ID -> call date and fingerprint of the row, next to the CSV
+    (imports/, ignored). If it is missing, it is empty. If it is unreadable, the
+    run aborts (ValueError): an empty index in its place would forget the IDs of
+    deleted calls forever."""
     if not path.exists():
         return {}
     try:
@@ -729,11 +727,11 @@ def _load_known(path: Path) -> dict[str, dict[str, str]]:
         raise ValueError("kein JSON-Objekt")
     known: dict[str, dict[str, str]] = {}
     for cid, value in data.items():
-        # Aeltere Form: nur das Datum.
+        # Older form: only the date.
         entry = {"day": value} if isinstance(value, str) else value
         if not isinstance(entry, dict) or not isinstance(entry.get("day"), str):
             raise ValueError(f"Eintrag {cid} ohne Datum")
-        # _forget_before vergleicht Texte: nur ein echtes Datum in einer Form.
+        # _forget_before compares texts: only a real date in one form.
         try:
             entry["day"] = date.fromisoformat(entry["day"]).isoformat()
         except ValueError:
@@ -743,12 +741,12 @@ def _load_known(path: Path) -> dict[str, dict[str, str]]:
 
 
 def _replace(path: Path, text: str, encoding: str = "utf-8") -> None:
-    """Erst eine Kopie daneben schreiben, dann tauschen: ein abgebrochener Lauf
-    (Platte voll, Strom weg) hinterlaesst keine leere oder halbe Datei."""
+    """Write a copy next to it first, then swap: an aborted run (disk full,
+    power gone) leaves no empty or half file behind."""
     tmp = path.with_name(path.name + ".tmp")
-    # Rechte der alten Datei behalten (eine CSV mit 0600 bliebe sonst nicht
-    # privat); neue Dateien (Salz, Verzeichnis) nur fuer den Eigentuemer. Die
-    # Kopie ist ab dem Anlegen privat, erst dann kommt der Inhalt hinein.
+    # Keep the permissions of the old file (a CSV with 0600 would otherwise not
+    # stay private); new files (salt, index) only for the owner. The copy is
+    # private from creation on, only then does the content go in.
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
     try:
         tmp.unlink(missing_ok=True)
@@ -768,25 +766,25 @@ def _save_known(path: Path, known: dict[str, dict[str, str]]) -> None:
 def _forget_before(
     known: dict[str, dict[str, str]], cutoff: date
 ) -> dict[str, dict[str, str]]:
-    """Mit der Loeschfrist fallen auch die IDs geloeschter Anrufe aus dem
-    Verzeichnis."""
+    """With the retention period the IDs of deleted calls drop out of the
+    index as well."""
     return {k: v for k, v in known.items() if v["day"] >= cutoff.isoformat()}
 
 
 def _today() -> date:
-    """Heute in Ortszeit; die Tests setzen das Datum fest."""
+    """Today in local time; the tests pin the date."""
     return datetime.now(ZoneInfo("Europe/Berlin")).date()
 
 
 def purge(text: str, cutoff: date) -> str:
-    """Das Protokoll ohne Eintraege vor `cutoff` (Loeschfrist, DSFA D12).
+    """The log without entries before `cutoff` (retention period, DSFA D12).
 
-    Arbeitet auf den Zeilen der CSV, damit alles andere unveraendert bleibt.
-    Nur fuer eine Datei, die `parse` ohne Fehler gelesen hat."""
+    Works on the lines of the CSV, so everything else stays unchanged.
+    Only for a file that `parse` has read without errors."""
     rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff")), delimiter=";"))
     header, body = rows[0], rows[1:]
     at = [_norm(h) for h in header].index("date")
-    # Leerzeilen, auch nur aus Leerzeichen, ueberspringt parse; hier ebenso.
+    # parse skips blank lines, even ones made of spaces only; the same here.
     keep = [
         r for r in body if any(c.strip() for c in r) and _parse_date(r[at]) >= cutoff
     ]
@@ -798,17 +796,18 @@ def purge(text: str, cutoff: date) -> str:
 
 
 def _retention_days(value: int | None) -> int | None:
-    """Frist aus --frist-tage, sonst CALL_LOG_RETENTION_DAYS aus Umgebung oder
-    .env (ueber die Settings der API, wie jede andere Einstellung), sonst keine.
-    Settings frisch bauen: die Umgebung kann sich seit dem Import geaendert haben."""
+    """Period from --frist-tage, otherwise CALL_LOG_RETENTION_DAYS from the
+    environment or .env (via the settings of the API, like any other setting),
+    otherwise none. Build the settings fresh: the environment may have changed
+    since the import."""
     if value is not None:
         return value
     return Settings().call_log_retention_days
 
 
 def _inside_eval_cases(folder: Path) -> bool:
-    """evals/cases/ selbst oder ein Ordner darin, ohne Ruecksicht auf Gross- und
-    Kleinschreibung: auf macOS ist evals/Cases derselbe Ordner."""
+    """evals/cases/ itself or a folder inside it, regardless of upper and lower
+    case: on macOS evals/Cases is the same folder."""
     target = [part.casefold() for part in folder.resolve().parts]
     suite = [part.casefold() for part in EVAL_CASES.resolve().parts]
     return target[: len(suite)] == suite
@@ -876,7 +875,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 2
-    # Vor jedem Schreiben: ein unlesbares Verzeichnis bleibt, wie es ist.
+    # Before every write: an unreadable index stays as it is.
     known_path = args.file.with_name(".call_log_ids.json")
     try:
         known = _load_known(known_path)
@@ -911,8 +910,8 @@ def main(argv: list[str] | None = None) -> int:
                 _replace(args.file, purge(text, cutoff), encoding="utf-8-sig")
                 entries = [e for e in entries if e.day >= cutoff]
                 print(f"Geloescht: {len(old)} Eintraege aus {args.file}")
-            # Auch ohne alte Zeilen: eine von Hand entfernte Zeile laeuft im
-            # Verzeichnis sonst nie ab.
+            # Even without old rows: a row removed by hand would otherwise never
+            # expire in the index.
             kept = _forget_before(known, cutoff)
             if kept != known:
                 known = kept

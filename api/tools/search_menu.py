@@ -1,4 +1,4 @@
-"""POST /v1/tools/search_menu. Dünne Hülle um domain.menu.search (docs/04)."""
+"""POST /v1/tools/search_menu. Thin wrapper around domain.menu.search (docs/04)."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

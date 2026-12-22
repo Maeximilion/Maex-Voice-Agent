@@ -1,4 +1,4 @@
-"""SQLAlchemy-Modelle. Alle Tabellen importieren, damit Base.metadata vollständig ist."""
+"""SQLAlchemy models. Import all tables so that Base.metadata is complete."""
 
 from api.models.audit import AuditLog
 from api.models.base import Base

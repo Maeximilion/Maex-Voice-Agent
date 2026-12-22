@@ -1,17 +1,17 @@
-"""Regelbasierter Ersatz für das Modell, bis T-2.4 ein echtes anbindet.
+"""Rule-based stand-in for the model until T-2.4 connects a real one.
 
-`api/agent/llm.py` hält die Schnittstelle (`LLMClient`) und ein Testdouble für die
-Loop-Unit-Tests bereit; das hier ist der skriptfähige Fake für `sim/`, den sein
-Docstring ankündigt. Er versteht die Abläufe aus `prompts/system_v2.md`: Status
-abfragen, dann entweder Reservierungsangaben einsammeln, `check_slot`,
-`create_reservation`, vorlesen, auf ein Ja hin `confirm` - oder eine Abholung
+`api/agent/llm.py` provides the interface (`LLMClient`) and a test double for
+the loop unit tests; this is the scriptable fake for `sim/` that its
+docstring announces. It understands the flows from `prompts/system_v2.md`:
+query the status, then either collect the reservation details, `check_slot`,
+`create_reservation`, read back, `confirm` on a yes - or a pickup
 (`sim/scripted_order.py`).
 
-Er ist ausdrücklich **kein** Sprachmodell: er rät nichts, er erkennt Muster. Wo er
-nichts erkennt, meldet er einen Fehlversuch (`understanding_failure`) und überlässt
-die Leiter `agent/ladder.py`. Fachdaten (Öffnung, Kapazität, Vorlesesatz) kommen
-auch hier ausschließlich aus den Tool-Ergebnissen, nie aus diesem Modul
-(CLAUDE.md §2 Regel 1).
+It is explicitly **not** a language model: it guesses nothing, it recognizes
+patterns. Where it recognizes nothing, it reports a failed attempt
+(`understanding_failure`) and leaves the ladder to `agent/ladder.py`.
+Business data (opening, capacity, read-back sentence) comes exclusively from
+the tool results here too, never from this module (CLAUDE.md §2 rule 1).
 """
 
 import json
@@ -26,7 +26,7 @@ from api.domain.menu.normalize import normalize_query
 from api.domain.menu.numberwords import parse_cardinal
 from sim.scripted_order import PickupScript
 
-# Reihenfolge, in der gefragt wird. Entspricht den Pflichtfeldern von
+# Order in which the questions are asked. Matches the required fields of
 # CreateReservationRequest (api/schemas/reservations.py).
 SLOT_ORDER = ("party_size", "reserved_for", "guest_name", "phone")
 
@@ -45,16 +45,16 @@ SAY_CONFIRMED = "Ist notiert. Vielen Dank für den Anruf und bis dann."
 SAY_ASK_AGAIN = "Was soll ich ändern?"
 SAY_HANDOVER = "Ich gebe an das Team weiter."
 
-# Anliegen, die dieses Skript nicht selbst kann: Lieferung (Version 2 noch nicht),
-# Allergene und das Vorlesen der Karte (dafuer ist ein echtes Modell noetig).
+# Requests this script cannot handle itself: delivery (not yet in version 2),
+# allergens and reading out the menu (that needs a real model).
 OUT_OF_SCOPE = ("speisekarte", "liefer", "allergi", "karte")
-# Waehrend einer Bestellung faellt "Karte" natuerlich ("die 23 von der Karte").
-# Die Frage nach Allergenen geht ans Team; die eigene Allergie ("ich habe eine
-# Erdnussallergie") ist ein Hinweis zur Position (E14, Codex PR #139).
+# During an order "Karte" comes up naturally ("die 23 von der Karte").
+# The question about allergens goes to the team; an own allergy ("ich habe
+# eine Erdnussallergie") is a note on the item (E14, Codex PR #139).
 OUT_OF_SCOPE_IN_ORDER = ("liefer", "allergen", "allergiefrei")
 PICKUP = ("abhol", "mitnehmen")
-# "bestellen" allein ist keine Abholung: "einen Tisch bestellen" ist eine
-# Reservierung (Codex PR #130, P1). Nur ohne Wort aus der Reservierung.
+# "bestellen" alone is not a pickup: "einen Tisch bestellen" is a
+# reservation (Codex PR #130, P1). Only without a word from the reservation.
 ORDER_WORD = ("bestell",)
 RESERVATION_WORDS = ("tisch", "reserv", "platz", "personen")
 SUMMARY_OUT_OF_SCOPE = "Anliegen außerhalb dessen, was die KI selbst kann."
@@ -76,16 +76,17 @@ _PARTY_NOUN = re.compile(
     r"\b(?:personen|person|leute|gäste|gast|mann)\b", re.IGNORECASE
 )
 _PARTY_TABLE = re.compile(r"tisch\s+für\s+([\wäöüß]+)", re.IGNORECASE)
-# Gross- und Kleinschreibung nur fuer die Einleitung ignorieren: der Name selbst
-# muss gross anfangen, sonst wuerde "auf morgen" den Namen "morgen" ergeben.
+# Ignore upper and lower case only for the lead-in: the name itself must
+# start with a capital, otherwise "auf morgen" would yield the name "morgen".
 _NAME = re.compile(
     r"(?i:auf den namen|mein name ist|name ist|ich heiße|ich heisse|auf)\s+"
     r"([A-ZÄÖÜ][^\s,.;!?]{1,40})"
 )
-# Mindestens sieben Ziffern, damit Uhrzeit ("19:30") und Datum ("22.09.") nicht als
-# Rufnummer durchgehen. Der Punkt fehlt deshalb bewusst in der Zeichenklasse.
-# Nur die eindeutigen Einleitungen eines Namens. Das nackte "auf" von _NAME ist in
-# einem Gerichtnamen eine Praeposition ("Ente auf Reis") (Codex PR #133, P2).
+# At least seven digits, so a time ("19:30") and a date ("22.09.") do not pass
+# as a phone number. That is why the dot is deliberately missing from the
+# character class.
+# Only the unambiguous lead-ins of a name. The bare "auf" of _NAME is a
+# preposition in a dish name ("Ente auf Reis") (Codex PR #133, P2).
 _NAME_CLAUSE = re.compile(
     r"(?i:auf den namen|mein name ist|name ist|ich heiße|ich heisse)\s+"
     r"[A-ZÄÖÜ][^\s,.;!?]{1,40}"
@@ -99,10 +100,11 @@ _DATE = re.compile(r"\b(\d{1,2})\.\s*(\d{1,2})\.(\d{4})?")
 
 
 class ScriptedLLM:
-    """Ein Objekt je Anruf: `sim/` baut es zusammen mit dem Gesprächszustand auf.
+    """One object per call: `sim/` builds it together with the conversation state.
 
-    `now` und `timezone` kommen von außen, damit ein Replay denselben Satz zweimal
-    gleich versteht ("morgen um 19 Uhr" ist sonst vom Kalender des Rechners abhängig).
+    `now` and `timezone` come from outside, so a replay understands the same
+    sentence the same way twice ("morgen um 19 Uhr" otherwise depends on the
+    calendar of the machine).
     """
 
     def __init__(self, *, now: datetime, timezone: str):
@@ -110,15 +112,15 @@ class ScriptedLLM:
         self._zone = ZoneInfo(timezone)
         self._status_checked = False
         self._greeted = False
-        # Das zuletzt gehoerte Anliegen ausserhalb von Version 1, bis der Rueckruf
-        # steht (Codex-Review PR #104, P1).
+        # The request outside version 1 heard last, until the callback is in
+        # place (Codex review PR #104, P1).
         self._out_of_scope_request: str | None = None
-        # Abholung, sobald der Gast sie nennt; die letzte Suchanfrage, weil das
-        # Tool-Ergebnis sie nicht mitliefert.
+        # Pickup as soon as the guest mentions it; the last search query, because
+        # the tool result does not carry it.
         self._pickup: PickupScript | None = None
         self._last_query = ""
-        # "Ich moechte die 23 zum Abholen": der erste Satz nennt schon ein Gericht.
-        # Er wird nach der Statusabfrage gesucht, die Begruessung davor gesprochen
+        # "Ich moechte die 23 zum Abholen": the first sentence already names a dish.
+        # It is searched after the status query, the greeting is spoken before it
         # (Codex PR #130, P2).
         self._opening_query: str | None = None
         self._opening_prefix: str | None = None
@@ -145,9 +147,12 @@ class ScriptedLLM:
 
         stems = OUT_OF_SCOPE_IN_ORDER if self._pickup else OUT_OF_SCOPE
         if _mentions_stem(text, stems) or self._out_of_scope_request:
-            # Vor der Statusabfrage, sonst verschluckt der erste Zug den Sonderfall.
-            # Und gemerkt, bis der Rückruf steht: der nächste Zug enthält oft nur noch
-            # die Rufnummer und träfe kein Stichwort mehr (Codex-Review PR #104, P1).
+            # Before the status query, otherwise the first turn swallows the special
+            # case.
+            # And remembered until the callback is in place: the next turn often
+            # contains
+            # only the phone number and would hit no keyword any more (Codex review PR
+            # #104, P1).
             self._out_of_scope_request = self._out_of_scope_request or text
             return self._out_of_scope(slots, patch)
 
@@ -159,8 +164,9 @@ class ScriptedLLM:
                 self._opening_query = _opening_dish(text)
 
         if not self._status_checked:
-            # Öffnung und Erreichbarkeit kennt nur die Datenbank (CLAUDE.md §2 Regel 1),
-            # deshalb steht der Status vor jeder Zusage am Anfang des Gesprächs.
+            # Only the database knows opening and availability (CLAUDE.md §2 rule 1),
+            # which is why the status comes at the start of the conversation, before any
+            # promise.
             self._status_checked = True
             return LLMTurn(
                 tool_call=ToolCall("get_service_status"), state_patch=patch or None
@@ -168,11 +174,11 @@ class ScriptedLLM:
 
         if self._pickup is not None:
             if started_pickup:
-                # Abholung erst nach der Statusabfrage genannt ("Guten Tag", dann
-                # "die 23 zum Abholen"): wie im ersten Satz nur das Gericht suchen,
-                # "zum Abholen" verdeckte sonst die 23 (Codex PR #130, P2). Ohne
-                # Gericht die Frage nach der Bestellung, das Gesagte (Name,
-                # Nummer) bleibt im state_patch (Review PR #133).
+                # Pickup only mentioned after the status query ("Guten Tag", then
+                # "die 23 zum Abholen"): as in the first sentence search only the
+                # dish, "zum Abholen" would otherwise hide the 23 (Codex PR #130,
+                # P2). Without a dish the question about the order, what was said
+                # (name, number) stays in the state_patch (review PR #133).
                 dish = _opening_dish(text)
                 if dish is None:
                     return self._pickup.start(patch=patch)
@@ -194,7 +200,8 @@ class ScriptedLLM:
         slots: dict[str, Any],
         patch: dict[str, Any],
     ) -> LLMTurn:
-        """Vom Entwurf zur Buchung führt nur ein klares Ja (CLAUDE.md §2 Regel 3)."""
+        """Only a clear yes leads from the draft to the booking (CLAUDE.md §2 rule
+        3)."""
         reservation_id = state.get("reservation_id")
         zustimmung = _mentions_word(text, YES) and not _mentions_word(text, NO)
         if zustimmung and reservation_id:
@@ -205,10 +212,10 @@ class ScriptedLLM:
                 state_patch=patch or None,
             )
         if patch:
-            # Korrektur beim Vorlesen ("Nein, wir sind fünf"): der bestehende Entwurf
-            # trägt noch die alte Zahl, und ein späteres Ja bestätigte genau die
-            # (Codex-Review PR #104, P1). Deshalb ein neuer Entwurf mit neuem
-            # Vorlesesatz; der alte bleibt als Entwurf liegen und wird nie bestätigt.
+            # Correction during the read-back ("Nein, wir sind fünf"): the existing
+            # draft still carries the old number, and a later yes would confirm exactly
+            # that (Codex review PR #104, P1). Hence a new draft with a new read-back
+            # sentence; the old one stays behind as a draft and is never confirmed.
             return self._next_step(slots, patch=patch)
         return LLMTurn(say=SAY_ASK_AGAIN, state_patch=patch or None)
 
@@ -243,11 +250,11 @@ class ScriptedLLM:
             return self._after_opening_search(result, slots)
         if not result.get("ok"):
             if name == "search_menu" and self._pickup is not None:
-                # War es die Antwort auf eine Rueckfrage, gilt die Frage weiter.
+                # If it was the answer to a question back, the question still applies.
                 reopened = self._pickup.on_search_failed(say)
                 if reopened is not None:
                     return reopened
-                # Was vor einer nachgeholten Suche verstanden wurde, geht mit.
+                # What was understood before a search made up later goes along.
                 say = _join(self._pickup.take_carry(), say)
             return self._after_failure(name, say)
         if name == "create_callback":
@@ -276,7 +283,7 @@ class ScriptedLLM:
         if name == "check_slot":
             if data.get("available"):
                 return LLMTurn(tool_call=ToolCall("create_reservation", _draft(slots)))
-            # Alternativen stehen im vorgeschriebenen Satz aus dem Code (docs/05 §5).
+            # Alternatives are in the prescribed sentence from the code (docs/05 §5).
             return LLMTurn(say=say or "Zu der Zeit ist leider nichts frei.")
         if name == "create_reservation":
             return LLMTurn(say=data["readback"])
@@ -287,10 +294,11 @@ class ScriptedLLM:
     def _after_opening_search(
         self, result: dict[str, Any], slots: dict[str, Any]
     ) -> LLMTurn:
-        """Die Suche mit dem Gericht aus dem ersten Satz, die Begruessung davor.
-        Gesucht wird nur, wenn der Satz ein Gericht nennt (`_opening_dish`); findet
-        die Suche es nicht, hoert der Gast das ("Schnitzel" gibt es nicht), statt
-        nur gefragt zu werden, was er bestellen moechte (Codex PR #133, P2)."""
+        """The search with the dish from the first sentence, the greeting before it.
+        A search only happens if the sentence names a dish (`_opening_dish`); if the
+        search does not find it, the guest hears that ("Schnitzel" does not exist)
+        instead of only being asked what they would like to order (Codex PR #133,
+        P2)."""
         assert self._pickup is not None
         prefix, self._opening_prefix = self._opening_prefix or None, None
         if not result.get("ok"):
@@ -306,9 +314,9 @@ class ScriptedLLM:
         return turn
 
     def _after_failure(self, name: str | None, say: str | None) -> LLMTurn:
-        """Ein Fehlschlag mit vorgeschriebenem Satz geht an den Kunden zurück, der
-        dann etwas anderes vorschlagen kann. Ohne Satz bleibt nur die echte Übergabe
-        an das Team, nie eine erfundene Auskunft (CLAUDE.md §2 Regeln 2 und 5)."""
+        """A failure with a prescribed sentence goes back to the customer, who can
+        then suggest something else. Without a sentence only the real handover to the
+        team remains, never invented information (CLAUDE.md §2 rules 2 and 5)."""
         if say:
             return LLMTurn(say=say)
         if name == "transfer_to_team":
@@ -334,8 +342,8 @@ class ScriptedLLM:
             return LLMTurn(
                 say=say,
                 state_patch=patch or None,
-                # Nichts verstanden, obwohl gefragt war: das zählt die Leiter
-                # (docs/05 §2), nicht dieses Modul.
+                # Nothing understood although a question was asked: the ladder
+                # counts that (docs/05 §2), not this module.
                 understanding_failure=None if understood else missing,
             )
         return LLMTurn(
@@ -350,8 +358,8 @@ class ScriptedLLM:
         )
 
     def _greeting_once(self) -> str | None:
-        """Die Pflicht-Offenlegung als KI steht im ersten Satz (prompts/system_v1.md),
-        danach nie wieder."""
+        """The mandatory disclosure as an AI is in the first sentence
+        (prompts/system_v1.md), never again after that."""
         if self._greeted:
             return None
         self._greeted = True
@@ -376,12 +384,12 @@ class ScriptedLLM:
         return patch
 
     def _reserved_for(self, text: str, slots: dict[str, Any]) -> str | None:
-        """Nur mit Uhrzeit: ein Tag allein reicht für keine Reservierung, und geraten
-        wird nicht (CLAUDE.md §2 Regel 2). Ohne Tagesangabe gilt der schon genannte
-        Tag - auf eine Alternative antwortet der Gast nur mit der Uhrzeit ("dann
-        halb acht"), und ohne den gemerkten Tag buchte das den Abend auf heute um
-        (Codex-Review PR #104, P1). Ist noch kein Tag genannt, gilt heute, sofern die
-        Zeit noch kommt, sonst morgen."""
+        """Only with a time: a day alone is not enough for a reservation, and there
+        is no guessing (CLAUDE.md §2 rule 2). Without a day the day already named
+        applies - to an alternative the guest answers with the time only ("dann halb
+        acht"), and without the remembered day that would rebook the evening onto
+        today (Codex review PR #104, P1). If no day has been named yet, today
+        applies if the time is still ahead, otherwise tomorrow."""
         clock = _clock(text)
         if clock is None:
             return None
@@ -389,9 +397,9 @@ class ScriptedLLM:
         local_now = self._now.astimezone(self._zone)
         day = _day(text, local_now)
         if day is None and _DATE.search(text):
-            # Ein genanntes, aber unmoegliches Datum ("am 31.02.") ist nicht
-            # verstanden. Es stillschweigend durch den heutigen Tag zu ersetzen waere
-            # geraten (CLAUDE.md §2 Regel 2), also gilt die Zeit als unverstanden.
+            # A date that was named but is impossible ("am 31.02.") is not
+            # understood. Silently replacing it with today would be a guess
+            # (CLAUDE.md §2 rule 2), so the time counts as not understood.
             return None
         day = day or self._known_day(slots.get("reserved_for"))
         if day is None:
@@ -406,7 +414,7 @@ class ScriptedLLM:
         ).isoformat()
 
     def _known_day(self, reserved_for: Any) -> date | None:
-        """Der Tag aus einer bereits genannten Wunschzeit, in der Zeitzone des Betriebs."""
+        """The day from a requested time already named, in the tenant's time zone."""
         if not isinstance(reserved_for, str):
             return None
         try:
@@ -420,7 +428,7 @@ def _draft(slots: dict[str, Any]) -> dict[str, Any]:
 
 
 def _as_tool_result(text: str) -> dict[str, Any] | None:
-    """`agent/loop.py` gibt Tool-Ergebnisse als JSON-Zeile zurück statt als Kundenzug."""
+    """`agent/loop.py` returns tool results as a JSON line instead of a customer turn."""
     try:
         parsed = json.loads(text)
     except (ValueError, TypeError):
@@ -431,23 +439,23 @@ def _as_tool_result(text: str) -> dict[str, Any] | None:
 
 
 def _mentions_stem(text: str, stems: tuple[str, ...]) -> bool:
-    """Teilstueck-Treffer, gewollt: "liefer" deckt Lieferung, liefern, geliefert ab."""
+    """Substring match, intended: "liefer" covers Lieferung, liefern, geliefert."""
     lowered = text.lower()
     return any(stem in lowered for stem in stems)
 
 
 def _mentions_word(text: str, words: tuple[str, ...]) -> bool:
-    """Ganze Woerter: "ja" darf nicht in "Januar" oder "Jana" treffen, sonst gilt ein
-    Nachdenken als Zustimmung und bucht den Entwurf (Codex-Review PR #104, P1)."""
+    """Whole words: "ja" must not match in "Januar" or "Jana", otherwise thinking
+    aloud counts as consent and books the draft (Codex review PR #104, P1)."""
     lowered = text.lower()
     return any(re.search(rf"\b{re.escape(word)}\b", lowered) for word in words)
 
 
 def _number_before(text: str, noun: re.Pattern[str]) -> int | None:
-    """Die Zahl unmittelbar vor einem Wort wie "Personen". Geprüft werden die
-    letzten drei Wörter davor, weil eine Zahl auch auseinandergeschrieben kommt
-    ("drei und zwanzig"); `parse_cardinal` verlangt, dass der ganze Ausschnitt
-    eine Zahl ist, und lehnt "wir sind" von selbst ab."""
+    """The number directly before a word like "Personen". The last three words
+    before it are checked, because a number also comes written apart ("drei und
+    zwanzig"); `parse_cardinal` requires the whole excerpt to be a number and
+    rejects "wir sind" by itself."""
     match = noun.search(text)
     if match is None:
         return None
@@ -473,7 +481,7 @@ def _phone(text: str) -> str | None:
     for match in _PHONE.finditer(text):
         raw = match.group(1).strip()
         if sum(character.isdigit() for character in raw) >= 7:
-            # Normalisiert wird in domain/customers/phone.py, nicht hier.
+            # Normalization happens in domain/customers/phone.py, not here.
             return raw
     return None
 
@@ -489,14 +497,14 @@ def _clock(text: str) -> tuple[int, int] | None:
     match = _TIME_HALF.search(text)
     if match:
         hour = parse_cardinal(match.group(1))
-        # "halb acht" ist 19:30, nicht 20:30 - und am Telefon abends gemeint.
+        # "halb acht" is 19:30, not 20:30 - and on the phone the evening is meant.
         return _valid_clock((hour - 1) % 24, 30) if hour else None
     return None
 
 
-# Unter dieser Stunde ist die Abendangabe gemeint: "um sieben" heißt 19 Uhr, "halb
-# acht" 19:30. Ab elf bleibt die Zahl stehen, sonst würde aus dem Mittagstisch um
-# 11:30 die Nacht um 23:30.
+# Below this hour the evening is meant: "um sieben" means 19:00, "halb acht"
+# 19:30. From eleven on the number stands, otherwise the lunch table at
+# 11:30 would become the night at 23:30.
 PM_BELOW_HOUR = 11
 
 
@@ -514,8 +522,8 @@ def _day(text: str, local_now: datetime) -> date | None:
         try:
             return date(year, int(match.group(2)), int(match.group(1)))
         except ValueError:
-            # "am 31.02." ist ein zu erwartender Erkennungsfehler: nicht verstanden,
-            # kein Absturz mitten im Gespräch (Codex-Review PR #104, P2).
+            # "am 31.02." is a recognition error to be expected: not understood,
+            # no crash in the middle of the conversation (Codex review PR #104, P2).
             return None
     if "übermorgen" in lowered:
         return (local_now + timedelta(days=2)).date()
@@ -530,8 +538,8 @@ def _day(text: str, local_now: datetime) -> date | None:
     return None
 
 
-# Was im ersten Satz nur die Abholung ankuendigt, nicht das Gericht. Ein echtes
-# Modell gaebe search_menu nur das Gericht; das Skript streicht den Rest.
+# What in the first sentence only announces the pickup, not the dish. A real
+# model would give search_menu only the dish; the script strikes the rest.
 _PICKUP_WORDS = re.compile(
     r"\b(?:zu[mr]\s+)?(?:abholen|mitnehmen)\b|\bbestell\w*|\b(?:et)?was\b|\bgerne?\b|\b(?:guten\s+(?:tag|abend|morgen)|hallo|moin)\b",
     re.IGNORECASE,
@@ -547,19 +555,19 @@ def _wants_pickup(text: str) -> bool:
 
 
 def _opening_dish(text: str) -> str | None:
-    """Das Gericht aus dem Satz, der die Abholung ankuendigt ("Ich moechte die 23
-    zum Abholen" -> "Ich moechte die 23"), oder None, wenn er keins nennt. Name
-    und Rufnummer im selben Satz sind kein Gericht: sie kommen in den
-    state_patch, nicht in die Suche (Review PR #133)."""
+    """The dish from the sentence that announces the pickup ("Ich moechte die 23
+    zum Abholen" -> "Ich moechte die 23"), or None if it names none. Name and
+    phone number in the same sentence are not a dish: they go into the
+    state_patch, not into the search (review PR #133)."""
     rest = _PICKUP_WORDS.sub(" ", text)
     rest = _PHONE.sub(_drop_phone, _NAME_CLAUSE.sub(" ", rest)).strip(" .,!?")
     return rest if normalize_query(rest) or re.search(r"\d", rest) else None
 
 
 def _drop_phone(match: re.Match[str]) -> str:
-    """Nur eine echte Rufnummer (sieben Ziffern, wie in `_phone`) faellt weg. Nach
-    dem Streichen von "zum Abholen bestellen" stehen Leerzeichen hinter der 13, und
-    "13    " sah sonst aus wie eine Nummer (Eval-Suite T-5.2)."""
+    """Only a real phone number (seven digits, as in `_phone`) is dropped. After
+    striking "zum Abholen bestellen" there are spaces behind the 13, and "13    "
+    otherwise looked like a number (eval suite T-5.2)."""
     raw = match.group(1)
     return " " if sum(c.isdigit() for c in raw) >= 7 else match.group(0)
 

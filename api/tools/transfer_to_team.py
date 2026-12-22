@@ -1,4 +1,4 @@
-"""POST /v1/tools/transfer_to_team. Dünne Hülle um domain.callbacks.transfer."""
+"""POST /v1/tools/transfer_to_team. Thin wrapper around domain.callbacks.transfer."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

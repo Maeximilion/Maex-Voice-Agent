@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
-"""Assignee und Label fuer Pull Requests nachtragen, wo sie fehlen.
+"""Add assignee and label to pull requests where they are missing.
 
-Zweck : Jeder Pull Request bekommt den Repo-Eigentuemer als Assignee und ein
-        Typ-Label aus seinem Titel (Conventional Commits: feat -> feature,
-        fix -> bug, ...). Das deckt auch alte Pull Requests und solche von Bots ab.
-        Gesetzt wird nur, was fehlt; vorhandene Labels bleiben, ein zweiter Lauf
-        aendert nichts.
-Aufruf: python scripts/pr_metadata.py [--dry-run]
-Umgeb.: GITHUB_TOKEN       Token mit Schreibrecht auf Issues und Pull Requests;
-                           in der Action der eingebaute
-        GITHUB_REPOSITORY  owner/name, in einer Action automatisch gesetzt
-Abhaeng.: nur Standardbibliothek.
+Purpose: Every pull request gets the repo owner as assignee and a type label
+         from its title (Conventional Commits: feat -> feature, fix -> bug, ...).
+         That also covers old pull requests and those from bots. Only what is
+         missing is set; existing labels stay, a second run changes nothing.
+Usage  : python scripts/pr_metadata.py [--dry-run]
+Env    : GITHUB_TOKEN       token with write access to issues and pull requests;
+                            in the action the built-in one
+         GITHUB_REPOSITORY  owner/name, set automatically in an action
+Deps   : standard library only.
 """
 
 from __future__ import annotations
@@ -25,8 +24,8 @@ import urllib.request
 
 API_URL = "https://api.github.com"
 
-# Conventional-Commit-Typ -> vorhandenes Typ-Label des Repos. Nur Labels, die es gibt:
-# ein unbekanntes legte GitHub beim Setzen stillschweigend neu an.
+# Conventional Commit type -> existing type label of the repo. Only labels that exist:
+# GitHub would silently create an unknown one when setting it.
 TYPE_LABELS = {
     "feat": "feature",
     "fix": "bug",
@@ -42,18 +41,18 @@ TYPE_PREFIX = re.compile(r"^(?P<type>[a-z]+)(\([^)]*\))?!?:")
 
 
 class MetadataError(RuntimeError):
-    """GitHub liess sich nicht lesen oder schreiben."""
+    """GitHub could not be read or written."""
 
 
 def derive_label(title: str) -> str | None:
-    """Das Typ-Label aus dem Titel. None, wenn der Titel keinen bekannten Typ traegt -
-    lieber kein Label als ein geratenes."""
+    """The type label from the title. None if the title carries no known type -
+    better no label than a guessed one."""
     match = TYPE_PREFIX.match(title.strip())
     return TYPE_LABELS.get(match.group("type")) if match else None
 
 
 def missing(pull: dict, owner: str) -> dict[str, list[str]]:
-    """Was an einem Pull Request fehlt. Leer, wenn nichts zu tun ist."""
+    """What is missing on a pull request. Empty if there is nothing to do."""
     change: dict[str, list[str]] = {}
     if not pull.get("assignees"):
         change["assignees"] = [owner]
@@ -126,7 +125,7 @@ def main() -> int:
             print(f"#{pull['number']}: {summary}")
             if args.dry_run:
                 continue
-            # Labels und Assignees laufen bei Pull Requests ueber die Issue-Schnittstelle.
+            # For pull requests, labels and assignees go through the issue endpoint.
             base = f"/repos/{repo}/issues/{pull['number']}"
             if "assignees" in change:
                 rest(

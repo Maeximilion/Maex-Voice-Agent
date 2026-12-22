@@ -1,4 +1,4 @@
-"""POST /v1/tools/confirm. Dünne Hülle um domain.confirm."""
+"""POST /v1/tools/confirm. Thin wrapper around domain.confirm."""
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse

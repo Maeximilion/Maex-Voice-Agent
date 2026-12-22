@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Version, Datum und Changelog-Zeile in docs/01_STATUS.md automatisch fortschreiben."""
+"""Automatically advance version, date and changelog line in docs/01_STATUS.md."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ HEADER_RE = re.compile(
     r"(Status:\s*)(\d{2}\.\d{2}\.\d{4})(.*?Status version:\s*)(\d+)\.(\d+)\.(\d+)"
 )
 CHANGELOG_RE = re.compile(r"(## Changelog\n\n)")
-# Das Datum in der Doku ist Ortszeit, nicht UTC (CLAUDE.md §8).
+# The date in the docs is local time, not UTC (CLAUDE.md §8).
 BERLIN = ZoneInfo("Europe/Berlin")
 
 

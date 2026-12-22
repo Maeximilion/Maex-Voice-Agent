@@ -1,20 +1,21 @@
-"""Bon fuer die Kueche in die Outbox legen, ohne dass ein alter Stand einen neuen ueberholt.
+"""Put a ticket for the kitchen into the outbox without an old state overtaking a new one.
 
-Drei Wege schicken eine Bestellung an die Kueche: `confirm` im Primaerbetrieb,
-"Passt" im Tablet (Freigabe, T-4.7) und eine Korrektur, nachdem die Kueche den
-Bon schon hat. Der Dispatcher stellt nach `next_attempt_at` zu, nicht nach
-Bestellung: haengt der erste Bon im Backoff und die Korrektur ist sofort
-faellig, kaeme der alte Stand nach dem neuen an und die Kueche kocht das
-falsche Gericht (Design-Review T-4.7).
+Three paths send an order to the kitchen: `confirm` in primary operation,
+"Passt" on the tablet (approval, T-4.7) and a correction after the kitchen
+already has the ticket. The dispatcher delivers by `next_attempt_at`, not by
+order: if the first ticket hangs in backoff and the correction is due at once,
+the old state would arrive after the new one and the kitchen cooks the wrong
+dish (design review T-4.7).
 
-Deshalb:
-- Ein Bon, den noch niemand zu senden versucht hat (`pending`, `attempts = 0`),
-  wird ueberschrieben statt ergaenzt. Dieselbe Ereignis-id heisst ein Bon, und
-  der traegt den neuesten Stand.
-- Sonst entsteht ein neues Ereignis. Jeder Bon traegt `revision` (Anzahl der
-  Korrekturen); die Kueche verwirft eine Revision, die kleiner ist als eine schon
-  gedruckte (Vertrag fuer T-4.6, docs/04 §confirm). Einen Bon mit Versuchen
-  anzufassen waere falsch: n8n kann ihn schon haben und entdoppelt ueber die id.
+Therefore:
+- A ticket nobody has tried to send yet (`pending`, `attempts = 0`) is
+  overwritten instead of supplemented. The same event id means one ticket, and
+  it carries the newest state.
+- Otherwise a new event is created. Every ticket carries `revision` (number of
+  corrections); the kitchen discards a revision that is smaller than one
+  already printed (contract for T-4.6, docs/04 §confirm). Touching a ticket
+  with attempts would be wrong: n8n may already have it and deduplicates via
+  the id.
 """
 
 from sqlalchemy import func, select
@@ -28,7 +29,7 @@ from api.models import AuditLog, Order, OutboxEvent
 
 
 def revision(session: Session, order: Order) -> int:
-    """Wie oft das Team die Positionen korrigiert hat."""
+    """How often the team has corrected the items."""
     return session.scalar(
         select(func.count(AuditLog.id)).where(
             AuditLog.tenant_id == order.tenant_id,
@@ -42,14 +43,14 @@ def revision(session: Session, order: Order) -> int:
 def send_ticket(
     session: Session, order: Order, correction_reason: str | None = None
 ) -> OutboxEvent:
-    """Aktuellen Stand der Bestellung an die Kueche. Committet nicht.
+    """Current state of the order to the kitchen. Does not commit.
 
-    `correction_reason` nur, wenn die Kueche schon einen Bon hatte: dann
-    druckt sie "KORREKTUR". Eine Bestellung, die das Team vor der Freigabe
-    korrigiert, ist fuer die Kueche ein erster Bon.
+    `correction_reason` only if the kitchen already had a ticket: then it prints
+    "KORREKTUR". An order the team corrects before approval is a first ticket
+    for the kitchen.
     """
-    # SKIP LOCKED: eine Zeile, die der Dispatcher gerade sendet, ist unterwegs
-    # und darf nicht mehr umgeschrieben werden - dann eben ein neues Ereignis.
+    # SKIP LOCKED: a row the dispatcher is sending right now is on its way and
+    # must not be rewritten any more - then a new event it is.
     unsent = session.scalars(
         select(OutboxEvent)
         .where(
@@ -65,8 +66,8 @@ def send_ticket(
     current = revision(session, order)
     if unsent:
         event = unsent[-1]
-        # Die Kueche hat diesen Bon nie gesehen: war er ein erster Bon, bleibt
-        # er einer, auch wenn inzwischen korrigiert wurde.
+        # The kitchen has never seen this ticket: if it was a first ticket, it
+        # stays one, even if a correction happened in the meantime.
         reason = correction_reason if event.payload.get("correction_reason") else None
         event.payload = order_event_payload(session, order, current, reason)
         event.next_attempt_at = func.now()
