@@ -924,8 +924,8 @@ exploit, which sanitising in a sealed container addresses.
   `docker stop` ends it with SIGKILL after the grace period, as before. Where the kernel has
   Landlock ABI 6 (Linux 6.12) the child cannot signal it at all. The child can start no process
   that outlives it. A service whose own resource limits were changed (`prlimit`) ends itself and
-  Compose restarts it with fresh ones. A file that was begun three times without a result, because
-  the service ended each time, is refused on the next start, so it cannot hold up the queue.
+  Compose restarts it with fresh ones. A file during which the service ended three times is
+  refused on the next start, so it cannot hold up the queue.
   The child re-encodes each image to PNG from its pixels alone (EXIF, ICC, text chunks
   and every other piece of metadata dropped, at most 50 million pixels, more is refused as a
   decompression bomb) and rasterises each PDF page at 200 dpi under the same pixel cap; the PDF's

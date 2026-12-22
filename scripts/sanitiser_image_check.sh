@@ -72,10 +72,7 @@ def one_round():
     print(f"sanitiser_image_check: the child {sent.stdout.strip()} {sent.stderr[-500:]}")
     if sent.returncode != 0:
         sys.exit("sanitiser_image_check: the child was not held as expected")
-    check(process_once(root))
-
-
-def check(handled):
+    handled = process_once(root)
     results = [json.loads(p.read_text()) for p in (intake / "out").glob("*.json")]
     pages = sorted(p.name.rsplit("-", 1)[1] for p in (intake / "out").glob("*.png"))
     print(f"sanitiser_image_check: handled {handled}, results {results}, pages {pages}")

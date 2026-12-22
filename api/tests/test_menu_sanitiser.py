@@ -468,14 +468,15 @@ def test_a_file_that_keeps_ending_the_service_is_refused_on_the_next_start(
             sanitiser.process_once(tmp_path)
         assert not (intake / "out" / f"{deadly.name}.json").exists()
 
-    assert sanitiser.process_once(tmp_path) == 2
+    assert sanitiser.process_once(tmp_path) == 1
 
     assert _out(intake) == sorted(
         [f"{deadly.name}.json", f"{waiting.name}-1.png", f"{waiting.name}.json"]
     )
     assert _answer(intake, deadly) == {"refused": sanitiser.UNREADABLE}
     assert _answer(intake, waiting) == {"pages": 1}
-    assert f"{deadly.name} ended the service" in capsys.readouterr().err
+    logged = capsys.readouterr().err
+    assert deadly.name in logged and "the service ended 3 times" in logged
 
 
 def test_a_file_interrupted_once_is_still_sanitised(tmp_path, monkeypatch):
@@ -493,6 +494,22 @@ def test_a_file_interrupted_once_is_still_sanitised(tmp_path, monkeypatch):
 
     assert sanitiser.process_once(tmp_path) == 1
     assert _out(intake) == [f"{src.name}-1.png", f"{src.name}.json"]
+
+
+def test_a_full_disk_the_service_outlives_uses_up_no_try(tmp_path, monkeypatch):
+    intake = _intake(tmp_path)
+    src = _put(intake, _jpeg_with_exif())
+
+    def full(*args):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as during:
+        during.setattr(sanitiser, "_write_result", full)
+        for _ in range(sanitiser.TRIES + 1):
+            assert sanitiser.process_once(tmp_path) == 0
+
+    assert sanitiser.process_once(tmp_path) == 1
+    assert _answer(intake, src) == {"pages": 1}
 
 
 def test_the_service_restarts_when_its_own_limits_were_changed(tmp_path, monkeypatch):

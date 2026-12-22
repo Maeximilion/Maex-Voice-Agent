@@ -20,7 +20,7 @@ per intake under INTAKE_ROOT, every name a random id the dashboard chose:
                                  (as <file>.part first, renamed when complete)
     <intake>/out/<file>-<n>.png  page n (from 1) of that file, re-encoded here
     <intake>/out/<file>.json     written last: {"pages": n} or {"refused": why}
-    <intake>/out/<file>.tries    a byte per start of the file, gone with its result
+    <intake>/out/<file>.tries    a byte per try, gone once the service outlived one
 
 What the child writes on stdout, each frame a 4-byte big-endian length and its
 bytes: first the result as JSON, {"pages": n} or {"refused": why}, then for
@@ -72,9 +72,9 @@ CHILD_MEMORY = 1024 * 1024 * 1024
 PAGE_BYTES = 64 * 1024 * 1024
 CHILD_OUTPUT = 256 * 1024 * 1024
 RESULT_BYTES = 4096
-# A file the service began this often without coming to its result (each time the
-# service itself ended) is refused: it must not hold up the queue for ever. More
-# than one, as a `docker stop` or a reboot in the middle of a file counts too.
+# A file in which the service itself ended this often is refused: it must not hold
+# up the queue for ever. More than one, as a `docker stop` or a reboot in the
+# middle of a file counts too.
 TRIES = 3
 
 KINDS = {
@@ -438,16 +438,10 @@ def handle(src: Path, timeout: float = CHILD_SECONDS + 15) -> dict[str, object]:
     out = src.parent.parent / "out"
     out.mkdir(exist_ok=True)
     _drop_pages(out, file_id)
-    with (out / f"{file_id}.tries").open("ab") as tries:
-        tries.write(b".")
-        begun = tries.tell()
-    result = None
-    if begun > TRIES:
-        _say(f"{file_id} ended the service {TRIES} times, refused without a child")
-    else:
-        pages_left = PAGES_PER_INTAKE - _pages_used(out, file_id)
-        result = _run_child(src, out, file_id, pages_left, timeout)
-    result = result or {"refused": UNREADABLE}
+    pages_left = PAGES_PER_INTAKE - _pages_used(out, file_id)
+    result = _run_child(src, out, file_id, pages_left, timeout) or {
+        "refused": UNREADABLE
+    }
     if "refused" in result:
         _drop_pages(out, file_id)
     _write_result(out, file_id, result)
@@ -458,7 +452,6 @@ def _write_result(out: Path, file_id: str, result: dict[str, object]) -> None:
     written = out / f"{file_id}.json.part"
     written.write_text(json.dumps(result))
     written.replace(out / f"{file_id}.json")
-    (out / f"{file_id}.tries").unlink(missing_ok=True)
 
 
 def waiting(root: Path) -> list[Path]:
@@ -479,11 +472,21 @@ def waiting(root: Path) -> list[Path]:
     return [src for _, _, src in sorted(found)]
 
 
+def _begin(tries: Path) -> None:
+    tries.parent.mkdir(exist_ok=True)
+    with tries.open("ab") as counted:
+        counted.write(b".")
+        if counted.tell() > TRIES:
+            raise RuntimeError(f"the service ended {TRIES} times during this file")
+
+
 def process_once(root: Path = ROOT) -> int:
     handled = 0
     limits = _own_limits()
     for src in waiting(root):
+        tries = src.parent.parent / "out" / f"{src.name}.tries"
         try:
+            _begin(tries)
             handle(src)
             handled += 1
         except FileNotFoundError:
@@ -501,6 +504,7 @@ def process_once(root: Path = ROOT) -> int:
         # a hard limit never comes back: only a restart by Compose brings it.
         if _own_limits() != limits:
             sys.exit(f"sanitiser restarts: its limits changed during {src.name}")
+        tries.unlink(missing_ok=True)
     return handled
 
 
