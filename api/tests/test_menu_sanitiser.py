@@ -11,9 +11,12 @@ import importlib.util
 import io
 import json
 import os
+import resource
+import signal
 import struct
 import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -355,6 +358,166 @@ def test_without_landlock_the_child_refuses_rather_than_parse(tmp_path):
     (size,) = struct.unpack(">I", done.stdout[:4])
     assert json.loads(done.stdout[4 : 4 + size]) == {"refused": sanitiser.NOT_CONFINED}
     assert len(done.stdout) == 4 + size
+
+
+# --- the service outlives its child (#1322 V1) --------------------------------------
+
+SIGNALS_ITS_PARENT = """
+import importlib.util, json, os, signal, sys
+spec = importlib.util.spec_from_file_location("s", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+abi = module.confine()
+try:
+    os.kill(os.getppid(), signal.SIGCONT)
+    seen = "sent"
+except PermissionError:
+    seen = "denied"
+sys.stdout.write(json.dumps([abi, seen]))
+"""
+
+
+def test_a_confined_child_can_signal_its_parent_only_before_landlock_abi_6():
+    """SIGCONT does nothing to a running process, so the test process is a safe
+    target; the kernel refuses every signal or none. Below ABI 6 the parent's own
+    SIG_IGN and its place as PID 1 hold (the test below, and
+    scripts/sanitiser_image_check.sh)."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            SIGNALS_ITS_PARENT,
+            str(ROOT / "deploy" / "sanitiser" / "sanitiser.py"),
+        ],
+        capture_output=True,
+        check=True,
+    )
+
+    abi, seen = json.loads(done.stdout)
+    assert seen == ("denied" if abi >= 6 else "sent")
+
+
+def _answer(intake: Path, src: Path) -> dict[str, object]:
+    result = intake / "out" / f"{src.name}.json"
+    deadline = time.monotonic() + 30
+    while not result.exists():
+        assert time.monotonic() < deadline, "the service gave no answer"
+        time.sleep(0.05)
+    return json.loads(result.read_text())
+
+
+def test_the_running_service_ignores_an_interrupt(tmp_path):
+    intake = _intake(tmp_path)
+    before = _put(intake, _jpeg_with_exif())
+    service = subprocess.Popen(
+        [sys.executable, "-I", str(ROOT / "deploy" / "sanitiser" / "sanitiser.py")],
+        env={**os.environ, "INTAKE_ROOT": str(tmp_path)},
+    )
+    try:
+        assert _answer(intake, before) == {"pages": 1}
+        service.send_signal(signal.SIGINT)
+        after = _put(intake, _jpeg_with_exif())
+        assert _answer(intake, after) == {"pages": 1}
+        assert service.poll() is None
+    finally:
+        service.kill()
+        service.wait()
+
+
+def test_a_child_may_start_no_process():
+    """A process the child left behind would keep its stdout and stderr open
+    after the child is killed, and the parent would wait for their end for ever."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import resource as r; print(r.getrlimit(r.RLIMIT_NPROC))",
+        ],
+        preexec_fn=sanitiser._limits,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    assert done.stdout == "(0, 0)\n"
+
+
+def test_a_file_that_keeps_ending_the_service_is_refused_on_the_next_start(
+    tmp_path, monkeypatch, capsys
+):
+    """Each start of the service that dies in the same file counts; then the
+    file is refused without a child and the queue goes on."""
+    intake = _intake(tmp_path)
+    deadly, waiting = _put(intake, _jpeg_with_exif()), _put(intake, _jpeg_with_exif())
+    os.utime(deadly, ns=(1_000_000_000, 1_000_000_000))
+    real = sanitiser._run_child
+
+    class Died(BaseException):
+        """Stands in for the end of the whole service."""
+
+    def run_child(src, *args):
+        if src == deadly:
+            raise Died
+        return real(src, *args)
+
+    monkeypatch.setattr(sanitiser, "_run_child", run_child)
+    for _ in range(sanitiser.TRIES):
+        with pytest.raises(Died):
+            sanitiser.process_once(tmp_path)
+        assert not (intake / "out" / f"{deadly.name}.json").exists()
+
+    assert sanitiser.process_once(tmp_path) == 2
+
+    assert _out(intake) == sorted(
+        [f"{deadly.name}.json", f"{waiting.name}-1.png", f"{waiting.name}.json"]
+    )
+    assert _answer(intake, deadly) == {"refused": sanitiser.UNREADABLE}
+    assert _answer(intake, waiting) == {"pages": 1}
+    assert f"{deadly.name} ended the service" in capsys.readouterr().err
+
+
+def test_a_file_interrupted_once_is_still_sanitised(tmp_path, monkeypatch):
+    """A `docker stop` or a reboot in the middle of a file costs it nothing."""
+    intake = _intake(tmp_path)
+    src = _put(intake, _jpeg_with_exif())
+
+    def stopped(*args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as during:
+        during.setattr(sanitiser, "_run_child", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            sanitiser.process_once(tmp_path)
+
+    assert sanitiser.process_once(tmp_path) == 1
+    assert _out(intake) == [f"{src.name}-1.png", f"{src.name}.json"]
+
+
+def test_the_service_restarts_when_its_own_limits_were_changed(tmp_path, monkeypatch):
+    """A process of the same user may lower the parent's limits (prlimit), and
+    no process gets a hard limit back: only a restart does. The next file is
+    left for the restarted service."""
+    intake = _intake(tmp_path)
+    first, second = _put(intake, _jpeg_with_exif()), _put(intake, _jpeg_with_exif())
+    os.utime(first, ns=(1_000_000_000, 1_000_000_000))
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    real = sanitiser.handle
+
+    def handle(src, *args):
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft - 1, hard))
+        return real(src, *args)
+
+    monkeypatch.setattr(sanitiser, "handle", handle)
+    try:
+        with pytest.raises(SystemExit, match="limits"):
+            sanitiser.process_once(tmp_path)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+    assert (intake / "out" / f"{first.name}.json").exists()
+    assert not (intake / "out" / f"{second.name}.json").exists()
 
 
 # --- what the parent takes from a child ---------------------------------------------

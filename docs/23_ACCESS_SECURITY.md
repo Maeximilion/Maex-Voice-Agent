@@ -916,7 +916,17 @@ exploit, which sanitising in a sealed container addresses.
   A parser taken over therefore reaches no other customer's intake and plants nothing on the
   volume. Where the kernel has no Landlock the child refuses the file with that reason instead of
   parsing it unconfined; Docker's default seccomp profile allows the calls (ABI 3 measured on
-  kernel 6.6, and `scripts/sanitiser_image_check.sh` runs the sealed image in CI). It re-encodes each image to PNG from its pixels alone (EXIF, ICC, text chunks
+  kernel 6.6, and `scripts/sanitiser_image_check.sh` runs the sealed image in CI).
+  **A child taken over cannot stop the service for everyone (#1322 V1, 22.12.2026):** both run as
+  one user in one container, so the child may signal the service. The service is PID 1 (`init:
+  false` in Compose), and the kernel drops every signal from inside the container that PID 1 does
+  not handle, SIGKILL too; it ignores SIGINT, the only one Python handles, and adds no handler, so
+  `docker stop` ends it with SIGKILL after the grace period, as before. Where the kernel has
+  Landlock ABI 6 (Linux 6.12) the child cannot signal it at all. The child can start no process
+  that outlives it. A service whose own resource limits were changed (`prlimit`) ends itself and
+  Compose restarts it with fresh ones. A file that was begun three times without a result, because
+  the service ended each time, is refused on the next start, so it cannot hold up the queue.
+  The child re-encodes each image to PNG from its pixels alone (EXIF, ICC, text chunks
   and every other piece of metadata dropped, at most 50 million pixels, more is refused as a
   decompression bomb) and rasterises each PDF page at 200 dpi under the same pixel cap; the PDF's
   forms are never initialised, so no script runs, and no form, attachment or link is kept. It also

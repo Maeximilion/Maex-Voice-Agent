@@ -66,6 +66,10 @@ def test_the_container_is_sealed_as_compose_seals_the_service(tmp_path):
     )["services"]["sanitiser"]
     assert args[args.index("--user") + 1] == compose["user"]
     assert args[args.index("--memory") + 1] == compose["mem_limit"]
+    # The service stays PID 1, which no signal from inside the container ends
+    # (#1322 V1); said outright, as the Docker daemon may default to an init.
+    assert compose["init"] is False and "command" not in compose
+    assert "--init=false" in args
     assert "-v" not in args and "--volume" not in args
     image = args.index("maex-sanitiser:ci")
     assert args[image + 1 : image + 3] == ["python", "-I"]
