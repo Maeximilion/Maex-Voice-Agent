@@ -174,7 +174,7 @@ is its `outcome`: only `hangup` lets the dialplan end the call, after `transfer`
 Not in the session, by design: the end of an utterance. That is the ear's (`Heard(final=True)`),
 from an engine's own endpoint or from the silence detector of its adapter; the orders run of
 13.10.2026 says that silence must not be shorter than 700 ms (§11), and the adapter of T-10.5 waits
-for 704 ms (§6), unless `VOICE_TURN_END_SECONDS` (§7, #1104 L4) shortens it for a latency run (19.12.2026: no gain, docs/22). The silence timeout and the sample rate are arguments of the session; the timeout
+for 704 ms (§6), unless `VOICE_TURN_END_SECONDS` (§7, #1104 L4) shortens it in dev or test (19.12.2026: no gain, docs/22); elsewhere `voice` does not start with less. The silence timeout and the sample rate are arguments of the session; the timeout
 is `VOICE_SILENCE_SECONDS` (§7).
 
 **Built with T-1.11 (14.10.2026): the line on Asterisk's media channel** (`MediaLine` in
@@ -647,7 +647,7 @@ Built with T-1.11: the tenant is `TENANT_NAME` (exactly one of that name in the 
 `VOICE_MEDIA_TOKEN` (at least 32 characters outside dev and test); `VOICE_NUMBER`, the AI
 telephone's own number; `VOICE_EAR` and `VOICE_MOUTH` (`whisper` and `piper`, the engines of T-10.5, or `fake`, the drill
 pair, refused outside dev and test); `VOICE_EAR_DEVICE` (`cuda` or `cpu`); `VOICE_MOUTH_VOICE`
-(the voice's file, D4; empty for the adapter's own, `thorsten` medium); `VOICE_SILENCE_SECONDS` (8, an assumption); `VOICE_TURN_END_SECONDS` (0.7, 0.4 to 1.5: the ear's silence before a turn ends; L4 of #1104, Maxi 18.12.2026: a setting so a latency run can try 0.5 s, the default unchanged until a run shows how many callers a shorter one cuts); `VOICE_LEFT_MIN_RING_SECONDS` (5, 0 to 30, Maxi's decision, #1062: the ringing a caller who left before a team leg answered needs for a card; the same for the AI's own leg while `voice` holds its answer for the model, #1182). `voice` does not
+(the voice's file, D4; empty for the adapter's own, `thorsten` medium); `VOICE_SILENCE_SECONDS` (8, an assumption); `VOICE_TURN_END_SECONDS` (0.7, 0.4 to 1.5: the ear's silence before a turn ends; L4 of #1104, Maxi 18.12.2026: a setting so a latency run could try 0.5 s; that run showed no gain, docs/22, so the default stays; below 0.7 `voice` does not start outside dev and test and logs a warning at start in them, since a shorter pause after a "Ja" would then confirm before the caller's correction, #1322 V2; 0.7 s narrows that and does not rule it out, docs/24); `VOICE_LEFT_MIN_RING_SECONDS` (5, 0 to 30, Maxi's decision, #1062: the ringing a caller who left before a team leg answered needs for a card; the same for the AI's own leg while `voice` holds its answer for the model, #1182). `voice` does not
 start without any of them, without a model (`LLM_*`), with a model whose host is not in `VOICE_MODEL_HOSTS` (bare host names; default `localhost,127.0.0.1,::1,host.docker.internal`, the workbench's own model server; checked in every `ENV`, and the model clients take no proxy from the environment, #1158), or with the team on its own number. `LLM_WARM_UP_AFTER_SECONDS` (0, off; #1105)
 wakes a model server of our own at the start of a call the AI takes, once the model has not
 answered for that long (§4): two minutes less than the server's idle time. A model that answered

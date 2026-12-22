@@ -33,6 +33,7 @@ from api.telephony import router as router_module
 from api.telephony import watchdog as voice_watchdog
 from api.telephony.adapters import speech_engines, tts_piper
 from api.telephony.adapters.fake_speech import FakeEar, FakeMouth
+from api.telephony.adapters.stt_whisper import TURN_END_SECONDS
 from api.telephony.app import Voice, create_app, voice_from_settings
 from api.telephony.handler import ANNOUNCEMENTS, GREETING, CallHandler
 from api.telephony.router import _write
@@ -1219,6 +1220,9 @@ def startable(monkeypatch, tmp_path):
         "llm_base_url": "http://model.invalid",
         "llm_model": "test",
         "voice_model_hosts": "model.invalid",
+        # Refused outside dev and test, whatever the developer's .env says.
+        "voice_ear_measure": False,
+        "voice_turn_end_seconds": TURN_END_SECONDS,
         "env": "test",
     }.items():
         monkeypatch.setattr(settings, name, value)
@@ -1266,14 +1270,19 @@ def test_outside_dev_and_test_the_drill_engines_and_a_short_token_are_refused(
         voice_from_settings()
 
 
-@pytest.mark.parametrize("env", ["prod", "staging"])
-def test_outside_dev_and_test_the_ear_measure_is_refused(startable, env):
-    """`VOICE_EAR_MEASURE` logs what every caller said, one line per utterance
-    for the journal's 14 days: the team's own test calls only (#678, #888 S13)."""
+def real_callers(startable, env: str) -> None:
+    """A stack outside dev and test, with the token and engines it must have."""
     startable.setattr(settings, "env", env)
     startable.setattr(settings, "voice_media_token", "x" * 32)
     startable.setattr(settings, "voice_ear", "whisper")
     startable.setattr(settings, "voice_mouth", "piper")
+
+
+@pytest.mark.parametrize("env", ["prod", "staging"])
+def test_outside_dev_and_test_the_ear_measure_is_refused(startable, env):
+    """`VOICE_EAR_MEASURE` logs what every caller said, one line per utterance
+    for the journal's 14 days: the team's own test calls only (#678, #888 S13)."""
+    real_callers(startable, env)
     startable.setattr(settings, "voice_ear_measure", True)
     with pytest.raises(RuntimeError, match="VOICE_EAR_MEASURE"):
         voice_from_settings()
@@ -1287,6 +1296,44 @@ def test_in_dev_the_ear_measure_passes_the_start_check(startable):
     # Past the check of the flag: the next refusal is the missing model.
     with pytest.raises(LLMError):
         voice_from_settings()
+
+
+@pytest.mark.parametrize("env", ["prod", "staging"])
+@pytest.mark.parametrize("seconds", [0.4, 0.69])
+def test_outside_dev_and_test_a_short_turn_end_is_refused(startable, env, seconds):
+    """A caller who says "Ja" to the read-back and pauses before the correction
+    would have confirmed after a shorter pause (hard rule 3, #1322 V2)."""
+    real_callers(startable, env)
+    startable.setattr(settings, "voice_turn_end_seconds", seconds)
+    with pytest.raises(RuntimeError, match="VOICE_TURN_END_SECONDS"):
+        voice_from_settings()
+
+
+@pytest.mark.parametrize("seconds", [TURN_END_SECONDS, 1.5])
+def test_outside_dev_and_test_the_measured_turn_end_or_longer_passes(
+    startable, caplog, seconds
+):
+    real_callers(startable, "prod")
+    startable.setattr(settings, "voice_turn_end_seconds", seconds)
+    startable.setattr(settings, "llm_base_url", "")
+    # Past the check: the next refusal is the missing model.
+    with pytest.raises(LLMError):
+        voice_from_settings()
+    assert "VOICE_TURN_END_SECONDS" not in caplog.text
+
+
+def test_in_dev_a_short_turn_end_is_logged_and_passes(startable, caplog):
+    """A shorter turn end can be tried on the workbench. It takes the team's test
+    calls from outside with `ENV=dev`, so the log names the risk to the yes."""
+    startable.setattr(settings, "env", "dev")
+    startable.setattr(settings, "voice_turn_end_seconds", 0.5)
+    startable.setattr(settings, "llm_base_url", "")
+    with pytest.raises(LLMError):
+        voice_from_settings()
+    [warned] = [r for r in caplog.records if "VOICE_TURN_END_SECONDS" in r.message]
+    assert warned.levelname == "WARNING"
+    assert "a yes can confirm before their correction" in warned.message
+    assert warned.extra == {"seconds": 0.5, "floor": TURN_END_SECONDS}
 
 
 def test_outside_dev_and_test_a_claude_model_is_refused(startable):
@@ -1610,6 +1657,17 @@ def stand_in_engines(monkeypatch, tmp_path):
     monkeypatch.setattr(stt_whisper, "silero", silero)
     monkeypatch.setattr(tts_piper, "piper", piper)
     return runs
+
+
+def test_the_ear_ends_the_turn_after_the_setting(stand_in_engines, monkeypatch):
+    """The start check guards the value the ear really uses (#1322 V2)."""
+    from api.telephony.adapters.stt_whisper import SegmentingEar, _windows
+
+    for seconds in (0.5, TURN_END_SECONDS):
+        monkeypatch.setattr(settings, "voice_turn_end_seconds", seconds)
+        ear = speech_engines._whisper(voice_watchdog.Watchdog())()
+        assert isinstance(ear, SegmentingEar)
+        assert ear._turn_end == _windows(seconds)
 
 
 def test_each_engine_has_run_once_before_the_service_answers(stand_in_engines):

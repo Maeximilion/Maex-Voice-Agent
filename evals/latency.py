@@ -530,6 +530,7 @@ def environment(sha: str) -> dict[str, Any]:
         "llm_model": settings.llm_model,
         "llm_reasoning_effort": settings.llm_reasoning_effort,
         "ear_device": settings.voice_ear_device,
+        "turn_end_seconds": settings.voice_turn_end_seconds,
         "mouth_voice": settings.voice_mouth_voice or "default",
     }
 
