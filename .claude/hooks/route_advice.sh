@@ -11,8 +11,12 @@
 # is the only router here. The keyword lists are a heuristic: tune them below.
 # Umlauts fold and match as letters only in a UTF-8 locale; the hook's own may be empty.
 export LC_ALL=C.UTF-8
+# The exact IDs of the table; a new model release changes them here and in CLAUDE.md, in one PR.
+opus_id=claude-opus-5-6 sonnet_id=claude-sonnet-5-6 haiku_id=claude-haiku-5-5 fable_id=claude-fable-5-2
 # A stall is the only way to xhigh (Maxi, 2026-11-11): the same failure survived two fix attempts.
 stall='(two|2|zwei) (fix.?)?(attempts|versuche)|still fail[a-z]* after|\b([3-9](rd|th)|[1-9][0-9]+(st|nd|rd|th)|[a-z]+(teenth|tieth)|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|dritte[nr]?|vierte[nr]?|fünfte[nr]?) (fix.?)?(attempt|try|versuch)'
+# A security audit runs at xhigh (Maxi, 2026-12-22); a fix that came out of one does not.
+audit='\b(run|do|start|perform|make|starte|mach) (the |a |an |ein |das )?((next|due|scoped|full|component) )?(security|sicherheits)[- ]?audit\b'
 # Hard-rule code (the table's "xhigh triggers", name kept): Opus, and never Sonnet work.
 hard='migration|alembic|\bprices?\b|\bpreis|\btotals?\b|delivery.?zone|liefer.?zone|opening.?hours|öffnungszeit|availability|verfügbar|allergen|menu_item_id|(speech|spoken|utterance|transcript)[- ]?to[- ]?(menu|item)|menu[- ]?item matching|match(ing|es)? (speech|what the caller says|a spoken)|confirm[a-z]* (the |an? )?(order|booking|reservation|draft)|(order|booking|reservation) confirm|draft.?to.?confirmed|\bconfirm(\(|`| step| tool| logic| function| handles)|bestätig[a-z]* (die |der )?(bestellung|reservierung)|escalat|eskal|transfer|outage|hang.?up|auflegen|callbacks?|rückruf|calls? (should |must |is |gets? )?(be )?(ended|terminated|dropped|hung up)|\b(end|terminate|drop)(s|ing)? (the |a |an )?([a-z]+ )?calls?\b|(call|phone|transfer) fallback|fallback (to|for) (the )?(team|phone|call|human)|drafts? (orders?|status|state|bookings?|reservations?|transactions?|expir[a-z]*|lifecycle|cleanup)|drafts? ?(->|→|to) ?confirmed|(order|booking|reservation)s? drafts?|delivery.?fees?|discounts?|rabatt|\btax(es)?\b|steuer|coupons?|gutschein|surcharges?|zuschlag|refunds?|erstattung|\btips?\b|gratuit|trinkgeld|reschedul|umbuch|liefer.?gebühr|\bfees?\b|(reservation|booking)s? (conflict|check|rule|logic|capacity|slot|overlap)|double.?book|(bookings?|reservations?) (should |must |can )?(be |are |is |gets? )?(accepted|rejected|cancell?ed|created|declined|rescheduled|moved)|\b(accept|reject|cancel|decline)(s|ing|ed)? (a |an |the )?(bookings?|reservations?)|(booking|reservation) (acceptance|cancell?ation|creation)|überbuch|\bcapacity\b|orders? (are |is |gets? |becomes? )?confirmed|(becomes?|turns?) confirmed'
 # Hooks here are this project's hooks (.claude/hooks), never React or other framework hooks.
@@ -157,7 +161,9 @@ else
   if grep -qiE "$search" <<<"$lower" \
     && ! sed -E 's/\b(where|which|that|wherever) ([a-z_]+ ){1,3}(write|update|change|add|create|edit|remove|delete|build)s?\b//g' <<<"$lower" \
       | grep -qiE "$change"; then
-    want=claude-haiku-5-5 effort=medium
+    want=$haiku_id effort=medium
+  # Before the docs: an audit is asked for by its docs section.
+  elif grep -qiE "$audit" <<<"$lower"; then want=$opus_id effort=xhigh
   # Docs-only: no code path and no implementation area (domain, agent/, code, logic,
   # matching, ...); a mixed docs and code task takes the higher setting below.
   # The topic of a doc ("the telephony docs") and a typo fix in it are not code work.
@@ -165,31 +171,31 @@ else
     && ! sed -E 's#[^ ]*\.md\b##g; s#\bdocs/[^ ]*##g; s#[a-z_-]+ (docs?|documentation)\b##g
         s#\bfix(es|ing)? (a |the )?(typos?|wording|spelling|links?|sections?|grammar|formatting)\b##g' <<<"$lower" \
       | grep -qiE "$codepath|$opus|alembic|migrations/|$impl" && ! code_clause "$lower"; then
-    want=claude-sonnet-5-5 effort=medium
+    want=$sonnet_id effort=medium
   # A menu or data import is import work, also when it carries prices or allergens.
   elif grep -qiE "$dataimport" <<<"$lower" \
     && ! grep -qiE "$codepath|$opus|$impl" <<<"$lower" && ! code_clause "$lower"; then
-    want=claude-sonnet-5-5 effort=medium
+    want=$sonnet_id effort=medium
   # A file or data transfer is not a call transfer, and how a price looks is not what it is,
   # whichever comes first ("price badge", "badge color for the price").
   elif sed -E 's/\b(file|data|byte|upload|download)[ -]?transfers?\b//g
       s/\b(prices?|fees?|totals?|allergens?|availability|capacity|opening.?hours|öffnungszeiten|delivery.?zones?|zones?|outages?) (typography|banners?|pages?|views?|forms?|filters?|selectors?|titles?|headings?|tabs?|buttons?|cards?|font|colou?r|layout|label|display|style|styling|alignment|badges?|icons?|column|text|pages?|views?|forms?|filters?|selectors?|titles?|headings?|tabs?|buttons?|cards?)\b//g
       s/\b(typography|banners?|pages?|views?|forms?|filters?|selectors?|titles?|headings?|tabs?|buttons?|cards?|font|colou?r|layout|label|display|style|styling|alignment|badges?|icons?|column|text|pages?|views?|forms?|filters?|selectors?|titles?|headings?|tabs?|buttons?|cards?)( [a-z]+){0,2} (for|of) (the |an? )?(prices?|fees?|totals?|allergens?|availability|capacity|opening.?hours|öffnungszeiten|delivery.?zones?|zones?|outages?)\b//g' \
       <<<"$topic" | grep -qiE "$hard|$stall"; then
-    want=claude-opus-5-5 effort=high
+    want=$opus_id effort=high
     grep -qiE "$stall" <<<"$topic" && effort=xhigh
-  elif grep -qiE "$opus" <<<"$topic"; then want=claude-opus-5-5 effort=high
+  elif grep -qiE "$opus" <<<"$topic"; then want=$opus_id effort=high
   # Sonnet work only when no other code path or implementation work is named (api/gui/ and
   # templates are Sonnet's own).
   # Docs-only prompts were taken above, so a docs mention left here sits next to other work.
   elif sed -E 's#[^ ]*\.md\b##g; s#\bdocs/[^ ]*##g; s#\b(readme|docs?)\b##g' <<<"$topic" | grep -qiE "$sonnet" \
     && ! sed -E 's#\bapi/gui/[^ ]*##g; s#[^ ]*\.(html|j2|css|md)\b##g; s#tests? for (the )?existing code##g' <<<"$topic" \
       | grep -qiE "$codepath|$impl" && ! code_clause "$topic"; then
-    want=claude-sonnet-5-5 effort=medium
+    want=$sonnet_id effort=medium
   else
     # No keyword: the table's default, only for a prompt that asks for work.
     grep -qiE "$change|$work" <<<"$lower" || exit 0
-    want=claude-opus-5-5 effort=high
+    want=$opus_id effort=high
   fi
 fi
 
@@ -236,7 +242,7 @@ if [ -z "$model" ]; then
   exit 0
 fi
 # A Fable session asked for by name keeps Fable, at the table's effort for it.
-[ -n "${fable_named-}" ] && [ "$(family "$model")" = 4 ] && want=claude-fable-5-2 effort=high
+[ -n "${fable_named-}" ] && [ "$(family "$model")" = 4 ] && want=$fable_id effort=high
 
 want_f=$(family "$want") have_f=$(family "$model")
 # The exact routed model, a suffix such as [1m] allowed. An unknown effort counts as a

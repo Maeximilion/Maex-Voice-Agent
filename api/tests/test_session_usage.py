@@ -13,8 +13,8 @@ assert _SPEC is not None and _SPEC.loader is not None
 su = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(su)
 
-OPUS = "claude-opus-5-5"
-SONNET = "claude-sonnet-5-5"
+OPUS = "claude-opus-5-6"
+SONNET = "claude-sonnet-5-6"
 
 
 def reply(mid, model, inp=1, write=0, read=0, out=10, hour=0):

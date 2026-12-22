@@ -276,9 +276,9 @@ Kinds of audit: **full** covers every exposed area and **scoped** every exposed 
 
 ### How it runs
 
-- Model Opus 5.5 at `xhigh`: the audit judges the fate of a call and the outage path (`CLAUDE.md`, "Model Routing"). Read-only subagents may split the scope; every finding is checked in the code by the main session before it is recorded.
+- Model Opus 5.6 at `xhigh`: the audit judges the fate of a call and the outage path (`CLAUDE.md`, "Model Routing"). Read-only subagents may split the scope; every finding is checked in the code by the main session before it is recorded.
 - Scoped: the files `bash scripts/audit_due.sh` lists as changed since the baseline, plus what they call. Full and component: the whole checklist on the areas or the component named.
-- Findings go to the open hardening issue (#252, or its successor) as one comment: severity, file and line, scenario, proposed fix. Severity: P1 reachable from outside the host, or able to lose or misroute a call, cost money or leak secrets or personal data; P2 needs another weakness first; P3 a note. A P1 becomes its own task before the trigger that called for the audit is passed.
+- Findings go to the open hardening issue (linked in the last row of the audit log below; once that issue is closed, a new one) as one comment: severity, file and line, scenario, proposed fix. Severity: P1 reachable from outside the host, or able to lose or misroute a call, cost money or leak secrets or personal data; P2 needs another weakness first; P3 a note. A P1 becomes its own task before the trigger that called for the audit is passed.
 - One row per audit in the log below, with its kind. The baseline is the last row of kind full or scoped. The Commit column holds the commit on `main` the audit read, never a feature-branch commit: a squash merge removes that one, and the script refuses a commit that is not on `main`.
 
 ### Checklist

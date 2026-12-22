@@ -7,6 +7,7 @@ in CI a missing tool is a failure.
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -30,7 +31,7 @@ def run(tmp_path, request):
 
     def _run(
         prompt,
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         effort="medium",
         sid=None,
         level=None,
@@ -78,20 +79,38 @@ def message(out):
     return out["systemMessage"]
 
 
+def test_the_hook_and_the_routing_table_name_the_same_models():
+    hook, table = (
+        HOOK.read_text("utf-8"),
+        (HOOK.parents[2] / "CLAUDE.md").read_text("utf-8"),
+    )
+    ids = dict(re.findall(r"\b(opus|sonnet|haiku|fable)_id=(\S+)", hook))
+    assert sorted(ids) == ["fable", "haiku", "opus", "sonnet"]
+    # The hook takes a Route line only with an ID that stands in backticks in CLAUDE.md.
+    assert [i for i in ids.values() if f"`{i}`" not in table] == []
+
+
+def test_a_security_audit_runs_at_xhigh_but_a_fix_from_one_does_not(run):
+    audit = run("Run the scoped security audit of docs/09", "claude-opus-5-6", "high")
+    assert "claude-opus-5-6 at effort xhigh" in message(audit)
+    fix = "Fix the token finding of the security audit in api/core"
+    assert run(fix, "claude-opus-5-6", "high") is None
+
+
 def test_default_work_gets_opus_high(run):
     out = run(HOOKS_PROMPT)
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
     assert "decision" not in out
 
 
 def test_trigger_words_go_to_opus_high(run):
-    out = run("Fix the migration for the delivery zone", "claude-opus-5-5", "medium")
+    out = run("Fix the migration for the delivery zone", "claude-opus-5-6", "medium")
     assert "effort high" in message(out)
 
 
 def test_gui_work_gets_sonnet_medium_and_a_stronger_session_a_thread(run):
-    out = run("Adjust the GUI template for the order list", "claude-opus-5-5", "high")
-    assert "claude-sonnet-5-5 at effort medium" in message(out)
+    out = run("Adjust the GUI template for the order list", "claude-opus-5-6", "high")
+    assert "claude-sonnet-5-6 at effort medium" in message(out)
     assert "fresh thread" in message(out)
 
 
@@ -120,56 +139,56 @@ def test_slash_commands_without_their_own_check_are_routed(run):
 
 def test_full_model_id_is_compared(run):
     out = run(HOOKS_PROMPT, model="claude-opus-4-6", effort="high")
-    assert "claude-opus-5-5 at effort high" in message(out)
-    assert run(HOOKS_PROMPT, "claude-opus-5-5[1m]", "high", sid="suffix") is None
+    assert "claude-opus-5-6 at effort high" in message(out)
+    assert run(HOOKS_PROMPT, "claude-opus-5-6[1m]", "high", sid="suffix") is None
 
 
 def test_claude_code_effort_variable_is_read(run):
     out = run(
-        "Fix the migration downgrade", "claude-opus-5-5", effort="", level="medium"
+        "Fix the migration downgrade", "claude-opus-5-6", effort="", level="medium"
     )
     assert "effort medium" in message(out)
 
 
 def test_unknown_effort_is_asked_about_only_for_xhigh(run):
-    assert run(HOOKS_PROMPT, "claude-opus-5-5", effort="") is None
+    assert run(HOOKS_PROMPT, "claude-opus-5-6", effort="") is None
     out = run(
         "This is the third attempt to fix the migration downgrade",
-        "claude-opus-5-5",
+        "claude-opus-5-6",
         "",
         sid="x",
     )
     assert "effort unknown" in message(out)
 
 
-BRIEF = "Route: claude-sonnet-5-5 medium\nUpdate the GUI screen for the migration."
+BRIEF = "Route: claude-sonnet-5-6 medium\nUpdate the GUI screen for the migration."
 
 
 def test_route_line_that_matches_the_thread_is_silent(run):
     # The brief names "migration", which alone would ask for Opus.
-    assert run(BRIEF, "claude-sonnet-5-5", "medium") is None
+    assert run(BRIEF, "claude-sonnet-5-6", "medium") is None
 
 
 def test_mismatch_stops_once_then_carries_on_then_is_silent(run):
-    first = run(BRIEF, "claude-opus-5-5", "xhigh")
-    assert "the brief asks for claude-sonnet-5-5 at effort medium" in message(first)
+    first = run(BRIEF, "claude-opus-5-6", "xhigh")
+    assert "the brief asks for claude-sonnet-5-6 at effort medium" in message(first)
     context = first["hookSpecificOutput"]["additionalContext"]
     assert "do not start the task" in context
-    assert "ROUTE-MISMATCH want=claude-sonnet-5-5 medium" in context
-    assert "have=claude-opus-5-5 xhigh" in context
+    assert "ROUTE-MISMATCH want=claude-sonnet-5-6 medium" in context
+    assert "have=claude-opus-5-6 xhigh" in context
     # The resend still on the wrong setting: no second stop, no loop.
-    second = run(BRIEF, "claude-opus-5-5", "xhigh")
+    second = run(BRIEF, "claude-opus-5-6", "xhigh")
     assert "carry on" in second["hookSpecificOutput"]["additionalContext"]
-    assert run(BRIEF, "claude-opus-5-5", "xhigh") is None
+    assert run(BRIEF, "claude-opus-5-6", "xhigh") is None
 
 
 def test_switched_thread_gets_the_resent_brief_without_a_note(run):
-    assert run(BRIEF, "claude-opus-5-5", "xhigh") is not None
-    assert run(BRIEF, "claude-sonnet-5-5", "medium") is None
+    assert run(BRIEF, "claude-opus-5-6", "xhigh") is not None
+    assert run(BRIEF, "claude-sonnet-5-6", "medium") is None
 
 
 def test_route_line_is_read_after_a_wrapper_tag(run):
-    out = run(f"<brief>\n{BRIEF}\n</brief>", "claude-opus-5-5", "high")
+    out = run(f"<brief>\n{BRIEF}\n</brief>", "claude-opus-5-6", "high")
     assert "routing check" in message(out)
 
 
@@ -179,33 +198,33 @@ APP_BRIEF = "Background (from the session that started this one):\nDocs.\n\nTask
 
 @pytest.mark.parametrize("reminder", ["", REMINDER, REMINDER * 2])
 def test_route_line_is_read_behind_the_desktop_app_wrapper(run, reminder):
-    out = run(reminder + APP_BRIEF + BRIEF, "claude-opus-5-5", "xhigh")
+    out = run(reminder + APP_BRIEF + BRIEF, "claude-opus-5-6", "xhigh")
     context = out["hookSpecificOutput"]["additionalContext"]
-    assert "ROUTE-MISMATCH want=claude-sonnet-5-5 medium" in context
+    assert "ROUTE-MISMATCH want=claude-sonnet-5-6 medium" in context
 
 
 def test_route_line_in_the_app_background_is_only_text(run):
     prompt = REMINDER + APP_BRIEF.replace("Docs.", BRIEF) + "Fix a typo."
-    assert run(prompt, "claude-opus-5-5", "xhigh") is None
+    assert run(prompt, "claude-opus-5-6", "xhigh") is None
 
 
 def test_a_task_line_in_the_app_background_is_no_boundary(run):
     background = "Task:\nRoute: claude-haiku-5-5 medium\nDocs."
     prompt = REMINDER + APP_BRIEF.replace("Docs.", background) + BRIEF
-    assert run(prompt, "claude-sonnet-5-5", "medium") is None
+    assert run(prompt, "claude-sonnet-5-6", "medium") is None
 
 
 def test_route_line_further_down_is_only_text(run):
     prompt = f"Update this hook, the fixture reads:\nRoute: claude-haiku-5-5 medium\n{HOOKS_PROMPT}"
     out = run(prompt, "claude-haiku-5-5", effort="")
-    assert "routing advice: this prompt fits claude-opus-5-5" in message(out)
+    assert "routing advice: this prompt fits claude-opus-5-6" in message(out)
 
 
 def test_a_haiku_route_runs_at_its_default_medium(run):
     brief = "Route: claude-haiku-5-5 medium\nFind every caller of confirm."
     assert run(brief, "claude-haiku-5-5", "medium") is None
     assert run(brief, "claude-haiku-5-5", effort="", sid="unknown") is None
-    out = run(brief, "claude-sonnet-5-5", sid="other")
+    out = run(brief, "claude-sonnet-5-6", sid="other")
     assert "routing check" in message(out)
     context = out["hookSpecificOutput"]["additionalContext"]
     assert "ROUTE-MISMATCH want=claude-haiku-5-5 medium" in context
@@ -219,24 +238,24 @@ def test_a_haiku_route_runs_at_its_default_medium(run):
     ],
 )
 def test_booking_decisions_are_opus_work(run, prompt):
-    assert "effort high" in message(run(prompt, "claude-opus-5-5", "medium"))
+    assert "effort high" in message(run(prompt, "claude-opus-5-6", "medium"))
 
 
 def test_running_tests_is_not_a_lookup(run):
     assert run("Find and run the existing tests for the GUI") is None
     out = run(
-        "Find the deployment config and deploy it", "claude-opus-5-5", "high", sid="d"
+        "Find the deployment config and deploy it", "claude-opus-5-6", "high", sid="d"
     )
     assert out is None
 
 
 def test_speech_to_menu_matching_is_opus_work(run):
-    out = run("Fix speech-to-menu item matching", "claude-opus-5-5", "medium")
+    out = run("Fix speech-to-menu item matching", "claude-opus-5-6", "medium")
     assert "effort high" in message(out)
 
 
 def test_docs_next_to_unnamed_work_takes_the_default(run):
-    out = run("Update README and refactor authentication", "claude-opus-5-5", "high")
+    out = run("Update README and refactor authentication", "claude-opus-5-6", "high")
     assert out is None
     assert run("Update README with the new setup steps", sid="r") is None
 
@@ -249,7 +268,7 @@ def test_docs_next_to_unnamed_work_takes_the_default(run):
     ],
 )
 def test_confirmation_wording_is_opus_work(run, prompt):
-    assert "effort high" in message(run(prompt, "claude-opus-5-5", "medium"))
+    assert "effort high" in message(run(prompt, "claude-opus-5-6", "medium"))
 
 
 @pytest.mark.parametrize(
@@ -264,13 +283,13 @@ def test_docs_named_after_an_area_stay_on_sonnet(run, prompt):
 
 
 def test_docs_next_to_a_code_fix_take_the_default(run):
-    out = run("Update README and fix authentication", "claude-opus-5-5", "high")
+    out = run("Update README and fix authentication", "claude-opus-5-6", "high")
     assert out is None
 
 
 def test_an_unknown_model_id_is_a_malformed_route(run):
     brief = "Route: claude-sonet-5-5 medium\nUpdate the GUI."
-    out = run(brief, "claude-opus-5-5", "high")
+    out = run(brief, "claude-opus-5-6", "high")
     assert "Route line is not" in message(out)
 
 
@@ -278,7 +297,7 @@ def test_the_model_is_read_from_a_transcript_attachment(run, tmp_path):
     transcript = tmp_path / "t.jsonl"
     line = {
         "type": "attachment",
-        "attachment": {"type": "model", "identity": {"modelId": "claude-sonnet-5-5"}},
+        "attachment": {"type": "model", "identity": {"modelId": "claude-sonnet-5-6"}},
     }
     transcript.write_text(json.dumps(line) + "\n")
     out = run(BRIEF, model="", transcript_path=str(transcript))
@@ -290,34 +309,34 @@ def test_the_model_is_read_from_a_transcript_attachment(run, tmp_path):
     [
         (
             "This is the fifth attempt to fix authentication",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "high",
             "xhigh",
         ),
-        ("Fix the discount calculation", "claude-opus-5-5", "medium", "effort high"),
-        ("Run the unit test suite", "claude-sonnet-5-5", "medium", None),
+        ("Fix the discount calculation", "claude-opus-5-6", "medium", "effort high"),
+        ("Run the unit test suite", "claude-sonnet-5-6", "medium", None),
         (
             "Import the menu CSV and refactor authentication",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "high",
             None,
         ),
         (
             "Update the GUI labels and fix authentication",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "high",
             None,
         ),
-        ("Read the application logs", "claude-sonnet-5-5", "medium", "haiku"),
-        ("Fix README", "claude-sonnet-5-5", "medium", None),
+        ("Read the application logs", "claude-sonnet-5-6", "medium", "haiku"),
+        ("Fix README", "claude-sonnet-5-6", "medium", None),
         (
             "Don't use Fable for this gate review",
             "claude-fable-5-2",
             "high",
-            "opus-5-5",
+            "opus-5-6",
         ),
-        ("Apply the requested review changes", "claude-sonnet-5-5", "medium", None),
-        ("Resolve the review findings", "claude-sonnet-5-5", "medium", None),
+        ("Apply the requested review changes", "claude-sonnet-5-6", "medium", None),
+        ("Resolve the review findings", "claude-sonnet-5-6", "medium", None),
     ],
 )
 def test_round_13_wording(run, prompt, model, effort, expected):
@@ -331,33 +350,33 @@ def test_round_13_wording(run, prompt, model, effort, expected):
 @pytest.mark.parametrize(
     "prompt, model, effort, expected",
     [
-        ("Run pytest", "claude-sonnet-5-5", "medium", None),
+        ("Run pytest", "claude-sonnet-5-6", "medium", None),
         (
             "Change the availability page title in the GUI",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
         (
             "This is the 13th attempt to fix authentication",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "high",
             "xhigh",
         ),
-        ("Fix the tip calculation", "claude-opus-5-5", "medium", "effort high"),
+        ("Fix the tip calculation", "claude-opus-5-6", "medium", "effort high"),
         (
             "Change how bookings are rescheduled",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "medium",
             "effort high",
         ),
         (
             "Optimize authentication",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
-            "opus-5-5 at effort high",
+            "opus-5-6 at effort high",
         ),
-        ("Go ahead with it", "claude-sonnet-5-5", "medium", None),
+        ("Go ahead with it", "claude-sonnet-5-6", "medium", None),
     ],
 )
 def test_round_14_wording(run, prompt, model, effort, expected):
@@ -369,21 +388,21 @@ def test_round_14_wording(run, prompt, model, effort, expected):
 
 
 def test_a_resend_reads_the_model_the_switch_stored(run):
-    run("", hook_event_name="SessionStart", model="claude-opus-5-5", sid="r")
+    run("", hook_event_name="SessionStart", model="claude-opus-5-6", sid="r")
     first = run(BRIEF, model="", effort="medium", sid="r")
     assert "do not start" in first["hookSpecificOutput"]["additionalContext"]
     run(
         "",
         hook_event_name="PostModelSwitch",
         model="",
-        to_model="claude-sonnet-5-5",
+        to_model="claude-sonnet-5-6",
         sid="r",
     )
     assert run(BRIEF, model="", effort="medium", sid="r") is None
 
 
 def test_a_resend_waits_for_a_slow_model_switch(run):
-    run("", hook_event_name="SessionStart", model="claude-opus-5-5", sid="slow")
+    run("", hook_event_name="SessionStart", model="claude-opus-5-6", sid="slow")
     run(BRIEF, model="", effort="medium", sid="slow")
     # The switch lands 1.5 s after the resend starts.
     switch = threading.Timer(
@@ -393,7 +412,7 @@ def test_a_resend_waits_for_a_slow_model_switch(run):
         kwargs={
             "hook_event_name": "PostModelSwitch",
             "model": "",
-            "to_model": "claude-sonnet-5-5",
+            "to_model": "claude-sonnet-5-6",
             "sid": "slow",
         },
     )
@@ -415,20 +434,20 @@ def test_an_outage_banner_is_gui_work(run):
 
 
 def test_gui_next_to_unnamed_implementation_takes_the_default(run):
-    out = run("Update the GUI and implement authentication", "claude-opus-5-5", "high")
+    out = run("Update the GUI and implement authentication", "claude-opus-5-6", "high")
     assert out is None
 
 
 def test_a_matching_brief_resets_the_retry_count(run):
-    assert "do not start" in str(run(BRIEF, "claude-opus-5-5", "xhigh"))
-    assert run(BRIEF, "claude-sonnet-5-5", "medium") is None
+    assert "do not start" in str(run(BRIEF, "claude-opus-5-6", "xhigh"))
+    assert run(BRIEF, "claude-sonnet-5-6", "medium") is None
     # Moved back to the wrong setting later: a new episode stops again.
-    assert "do not start" in str(run(BRIEF, "claude-opus-5-5", "xhigh"))
+    assert "do not start" in str(run(BRIEF, "claude-opus-5-6", "xhigh"))
 
 
 def test_a_mere_fable_mention_is_no_request(run):
     out = run("Mention Fable in the README", "claude-fable-5-2", "high")
-    assert "claude-sonnet-5-5 at effort medium" in message(out)
+    assert "claude-sonnet-5-6 at effort medium" in message(out)
 
 
 @pytest.mark.parametrize(
@@ -446,7 +465,7 @@ def test_prompts_without_a_task_are_left_alone(run, prompt, extra):
 
 
 def test_matching_session_is_silent_and_advice_is_given_once(run):
-    assert run(HOOKS_PROMPT, "claude-opus-5-5", "high") is None
+    assert run(HOOKS_PROMPT, "claude-opus-5-6", "high") is None
     assert run(HOOKS_PROMPT, sid="again") is not None
     assert run(HOOKS_PROMPT, sid="again") is None
 
@@ -469,7 +488,7 @@ def test_sonnet_work_from_the_table_is_recognised(run, prompt):
 
 
 def test_confirm_counts_only_with_an_order_booking_or_its_code(run):
-    out = run("Change how confirm handles the order", "claude-opus-5-5", "medium")
+    out = run("Change how confirm handles the order", "claude-opus-5-6", "medium")
     assert "effort high" in message(out)
     out = run("Make sure we confirm the order only after a yes", sid="order")
     assert "effort high" in message(out)
@@ -482,23 +501,23 @@ def test_a_mixed_docs_and_code_task_keeps_the_higher_setting(run):
 
 def test_a_python_import_is_not_a_data_import(run):
     out = run("Fix the circular import in core/config.py")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
     assert run("Run the menu import for the new register export", sid="menu") is None
 
 
 @pytest.mark.parametrize(
     "brief",
     [
-        "Route: claude-opus-5-5 xhgh\nUpdate the domain code.",
-        "Route: claude-opus-5-5\nUpdate the domain code.",
-        "Route: claude-opus-5-5 high please\nUpdate the domain code.",
-        "Route: claude-opus-5-5 none\nUpdate the domain code.",
-        "Route: claude-sonnet-5-5 low\nUpdate the GUI.",
-        "Route: claude-sonnet-5-5 high\nUpdate the GUI.",
+        "Route: claude-opus-5-6 xhgh\nUpdate the domain code.",
+        "Route: claude-opus-5-6\nUpdate the domain code.",
+        "Route: claude-opus-5-6 high please\nUpdate the domain code.",
+        "Route: claude-opus-5-6 none\nUpdate the domain code.",
+        "Route: claude-sonnet-5-6 low\nUpdate the GUI.",
+        "Route: claude-sonnet-5-6 high\nUpdate the GUI.",
     ],
 )
 def test_a_malformed_route_line_is_reported(run, brief):
-    out = run(brief, "claude-opus-5-5", "high")
+    out = run(brief, "claude-opus-5-6", "high")
     assert "Route line is not" in message(out)
     assert "Carry on" in out["hookSpecificOutput"]["additionalContext"]
 
@@ -514,7 +533,7 @@ def test_a_malformed_route_line_is_reported(run, brief):
     ],
 )
 def test_hard_rule_work_reaches_opus_high(run, prompt):
-    assert "effort high" in message(run(prompt, "claude-opus-5-5", "medium"))
+    assert "effort high" in message(run(prompt, "claude-opus-5-6", "medium"))
 
 
 @pytest.mark.parametrize(
@@ -530,7 +549,7 @@ def test_gui_words_that_look_like_hard_rules_stay_on_sonnet(run, prompt):
 
 def test_existing_code_without_tests_is_not_sonnet_work(run):
     out = run("Refactor the existing code to fix authentication failures")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
 
 
 def test_a_pasted_search_stays_a_search(run):
@@ -560,17 +579,17 @@ def test_unknown_model_with_the_routed_effort_is_silent(run):
 
 
 def test_an_effort_only_match_clears_an_earlier_mismatch(run):
-    assert run(BRIEF, "claude-opus-5-5", "xhigh", sid="s") is not None
+    assert run(BRIEF, "claude-opus-5-6", "xhigh", sid="s") is not None
     assert run(BRIEF, model="", sid="s") is None
     # The same route wrong again later in the session stops once more.
-    again = run(BRIEF, "claude-opus-5-5", "xhigh", sid="s")
+    again = run(BRIEF, "claude-opus-5-6", "xhigh", sid="s")
     assert "do not start" in again["hookSpecificOutput"]["additionalContext"]
 
 
 def test_a_half_applied_switch_carries_on(run):
-    first = run(BRIEF, "claude-opus-5-5", "xhigh")
+    first = run(BRIEF, "claude-opus-5-6", "xhigh")
     assert "do not start" in first["hookSpecificOutput"]["additionalContext"]
-    second = run(BRIEF, "claude-sonnet-5-5", "xhigh")
+    second = run(BRIEF, "claude-sonnet-5-6", "xhigh")
     assert "carry on" in second["hookSpecificOutput"]["additionalContext"]
 
 
@@ -586,7 +605,7 @@ def test_every_advice_is_given_once_per_session(run):
 
 def test_a_draft_in_the_gui_is_not_the_confirm_step(run):
     assert run("Fix the draft badge color in the GUI") is None
-    out = run("Change how a draft order expires", "claude-opus-5-5", "medium", sid="x")
+    out = run("Change how a draft order expires", "claude-opus-5-6", "medium", sid="x")
     assert "effort high" in message(out)
 
 
@@ -600,8 +619,8 @@ def test_fable_asked_for_by_name_is_kept(run):
     assert run(prompt, "claude-fable-5-2", "high") is None
     # Named but not asked for: the table decides, Fable is never recommended.
     prompt = "Fix the price rounding in domain/ordering, do not switch to Fable"
-    out = run(prompt, "claude-opus-5-5", "medium", sid="opus")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    out = run(prompt, "claude-opus-5-6", "medium", sid="opus")
+    assert "claude-opus-5-6 at effort high" in message(out)
     # Withdrawn: the table decides again.
     out = run(
         "Move this GUI task off Fable and onto Sonnet",
@@ -609,7 +628,7 @@ def test_fable_asked_for_by_name_is_kept(run):
         "high",
         sid="off",
     )
-    assert "claude-sonnet-5-5 at effort medium" in message(out)
+    assert "claude-sonnet-5-6 at effort medium" in message(out)
 
 
 @pytest.mark.parametrize(
@@ -634,33 +653,33 @@ def test_a_fable_request_in_other_words_is_kept(run, prompt):
     ],
 )
 def test_call_transfer_wording_stays_opus_work(run, prompt):
-    assert "effort high" in message(run(prompt, "claude-opus-5-5", "medium"))
+    assert "effort high" in message(run(prompt, "claude-opus-5-6", "medium"))
 
 
 def test_transfer_counts_only_for_a_call(run):
     assert run("Fix file transfer progress in the GUI") is None
     out = run(
-        "Fix the call transfer to the team phone", "claude-opus-5-5", "medium", sid="c"
+        "Fix the call transfer to the team phone", "claude-opus-5-6", "medium", sid="c"
     )
     assert "effort high" in message(out)
 
 
 def test_a_route_line_without_a_space_after_the_colon_is_read(run):
-    brief = "Route:claude-sonnet-5-5 medium\nUpdate the GUI screen."
-    assert run(brief, "claude-sonnet-5-5", "medium") is None
+    brief = "Route:claude-sonnet-5-6 medium\nUpdate the GUI screen."
+    assert run(brief, "claude-sonnet-5-6", "medium") is None
 
 
 def test_a_wrapper_closed_on_the_route_line_is_still_a_route(run):
-    brief = "<brief>Route: claude-sonnet-5-5 medium</brief>\nUpdate the GUI."
-    out = run(brief, "claude-opus-5-5", "high")
-    assert "the brief asks for claude-sonnet-5-5" in message(out)
+    brief = "<brief>Route: claude-sonnet-5-6 medium</brief>\nUpdate the GUI."
+    out = run(brief, "claude-opus-5-6", "high")
+    assert "the brief asks for claude-sonnet-5-6" in message(out)
 
 
 def test_umlauts_fold_without_a_locale(run):
     # German prompt input: the keyword lists match Maxi's German prompts.
     out = run(
         "Öffnungszeiten für Montag im Code korrigieren bitte",
-        "claude-opus-5-5",
+        "claude-opus-5-6",
         "medium",
         lang="",
     )
@@ -668,20 +687,20 @@ def test_umlauts_fold_without_a_locale(run):
 
 
 def test_an_unknown_effort_stops_an_xhigh_thread_once_only(run):
-    brief = "Route: claude-opus-5-5 xhigh\nFix the migration downgrade."
-    first = run(brief, "claude-opus-5-5", effort="")
+    brief = "Route: claude-opus-5-6 xhigh\nFix the migration downgrade."
+    first = run(brief, "claude-opus-5-6", effort="")
     assert "do not start" in first["hookSpecificOutput"]["additionalContext"]
-    second = run(brief, "claude-opus-5-5", effort="")
+    second = run(brief, "claude-opus-5-6", effort="")
     assert "carry on" in second["hookSpecificOutput"]["additionalContext"]
     assert (
-        run("Route: claude-opus-5-5 high\nFix it.", "claude-opus-5-5", "", sid="h")
+        run("Route: claude-opus-5-6 high\nFix it.", "claude-opus-5-6", "", sid="h")
         is None
     )
 
 
 def test_the_live_effort_wins_over_the_start_variable(run):
-    assert run(BRIEF, "claude-sonnet-5-5", "medium", level="high") is None
-    out = run(BRIEF, "claude-sonnet-5-5", "", level="high", effort_in="medium", sid="o")
+    assert run(BRIEF, "claude-sonnet-5-6", "medium", level="high") is None
+    out = run(BRIEF, "claude-sonnet-5-6", "", level="high", effort_in="medium", sid="o")
     assert out is None
 
 
@@ -690,62 +709,62 @@ def test_the_live_effort_wins_over_the_start_variable(run):
     [
         (
             "Fix the allergen badge color in the GUI",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
         (
             "Fix the GUI badge color for allergen status",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
-        ("Import the menu prices from CSV", "claude-sonnet-5-5", "medium", None),
+        ("Import the menu prices from CSV", "claude-sonnet-5-6", "medium", None),
         (
             "Import the menu from CSV and fix the allergen matching",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "medium",
             "effort high",
         ),
         (
             "Update the GUI template and refactor api/core/auth.py",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "high",
             None,
         ),
         (
             "Fix the GUI template api/gui/templates/orders.html",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
         (
             "Inspect the logs for yesterday's failed call",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             "haiku",
         ),
         (
             "Update the reservation status transition handler",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "high",
             None,
         ),
         (
             "Fix the availability badge color in the GUI",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
         (
             "Align the opening hours label in the GUI",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
         (
             "Fix when an unanswered call should be ended",
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "medium",
             "effort high",
         ),
@@ -757,17 +776,17 @@ def test_the_live_effort_wins_over_the_start_variable(run):
         ),
         (
             "Update the project status after this task",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
             None,
         ),
-        ("Find where we write menu_item_id", "claude-sonnet-5-5", "medium", "haiku"),
-        ("Fix the price typography in the GUI", "claude-sonnet-5-5", "medium", None),
+        ("Find where we write menu_item_id", "claude-sonnet-5-6", "medium", "haiku"),
+        ("Fix the price typography in the GUI", "claude-sonnet-5-6", "medium", None),
         (
             "Refactor authentication",
-            "claude-sonnet-5-5",
+            "claude-sonnet-5-6",
             "medium",
-            "opus-5-5 at effort high",
+            "opus-5-6 at effort high",
         ),
     ],
 )
@@ -780,7 +799,7 @@ def test_lookups_looks_and_short_tasks(run, prompt, model, effort, expected):
 
 
 def test_a_model_switch_without_a_model_forgets_the_old_one(run):
-    run("", hook_event_name="SessionStart", model="claude-opus-5-5", sid="s")
+    run("", hook_event_name="SessionStart", model="claude-opus-5-6", sid="s")
     run("", hook_event_name="PostModelSwitch", model="", sid="s")
     assert "not known" in message(run(BRIEF, model="", effort="high", sid="s"))
 
@@ -788,7 +807,7 @@ def test_a_model_switch_without_a_model_forgets_the_old_one(run):
 def test_a_docs_file_named_after_an_opus_area_stays_on_sonnet(run):
     assert run("Update docs/13_DEPLOYMENT.md to fix a typo please") is None
     out = run("Fix the voice greeting template so callers hear it", sid="v")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
 
 
 @pytest.mark.parametrize(
@@ -799,7 +818,7 @@ def test_a_docs_file_named_after_an_opus_area_stays_on_sonnet(run):
     ],
 )
 def test_the_draft_lifecycle_is_opus_work(run, prompt):
-    assert "effort high" in message(run(prompt, "claude-opus-5-5", "medium"))
+    assert "effort high" in message(run(prompt, "claude-opus-5-6", "medium"))
 
 
 def test_a_debugging_question_is_not_a_lookup(run):
@@ -819,7 +838,7 @@ def test_a_debugging_question_is_not_a_lookup(run):
 )
 def test_a_leading_fix_outside_gui_or_docs_keeps_the_default(run, prompt):
     # Issue #332 point 1: the mixed task takes the higher setting in either order.
-    assert run(prompt, "claude-opus-5-5", "high") is None
+    assert run(prompt, "claude-opus-5-6", "high") is None
 
 
 @pytest.mark.parametrize(
@@ -861,7 +880,7 @@ def test_hard_rule_work_next_to_sonnet_work_keeps_opus(run):
     out = run("Update the project status after the migration and fix the downgrade")
     assert "effort high" in message(out)
     out = run("Fix the review comments on domain/ordering.py", sid="path")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
     # Writing findings is the review itself, not a fix of existing feedback.
     out = run("Write review findings on migration", sid="write")
     assert "effort high" in message(out)
@@ -878,7 +897,7 @@ Open: seed script for the usability test.
 # The form /handover writes since 12.11.2026: the block opens with the heading
 # and names the command that resumes it last.
 HANDOVER_START = """## Handover 12.11.2026 - #671 - model switch
-Route: claude-sonnet-5-5 medium
+Route: claude-sonnet-5-6 medium
 Where: branch fix/671-migration-downgrade, PR #671, head abc1234, all pushed
 Next: 1. Wait for the review of the head. 2. Fix the migration downgrade finding.
 Start with /ship 671
@@ -901,26 +920,26 @@ Start with /ship 671
 )
 def test_prompts_without_a_task_of_their_own_get_no_advice(run, prompt):
     # Issue #578: state text, task ids and routing questions are no task to classify.
-    assert run(prompt, "claude-sonnet-5-5", "medium") is None
+    assert run(prompt, "claude-sonnet-5-6", "medium") is None
 
 
 def test_a_routing_question_that_asks_for_work_is_still_routed(run):
     out = run("Which model? Fix the migration downgrade first")
     assert "effort high" in message(out)
     out = run("Why does the model router fail in the hooks?", sid="router")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
     out = run(
         "Does the data model in docs/03 cover allergens?", sid="data", effort="high"
     )
-    assert "claude-sonnet-5-5 at effort medium" in message(out)
+    assert "claude-sonnet-5-6 at effort medium" in message(out)
 
 
 def test_the_default_needs_a_prompt_that_asks_for_work(run):
     assert run("the session from yesterday looked fine to me") is None
     out = run("Review the diff of the last pull request", sid="review")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
     out = run("Please work on issue 578 now", sid="work")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
 
 
 @pytest.mark.parametrize(
@@ -931,14 +950,14 @@ def test_the_default_needs_a_prompt_that_asks_for_work(run):
     ],
 )
 def test_only_a_stall_reaches_xhigh(run, prompt):
-    assert "effort xhigh" in message(run(prompt, "claude-opus-5-5", "high"))
+    assert "effort xhigh" in message(run(prompt, "claude-opus-5-6", "high"))
 
 
 def test_hard_rule_work_is_silent_on_opus_high_and_xhigh_is_told_to_go_down(run):
     prompt = "Fix the migration for the delivery zone"
-    assert run(prompt, "claude-opus-5-5", "high") is None
-    out = run(prompt, "claude-opus-5-5", "xhigh", sid="down")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert run(prompt, "claude-opus-5-6", "high") is None
+    out = run(prompt, "claude-opus-5-6", "xhigh", sid="down")
+    assert "claude-opus-5-6 at effort high" in message(out)
     assert "switching down" in message(out)
 
 
@@ -964,4 +983,4 @@ def test_a_fable_session_asked_for_by_name_is_told_to_leave_xhigh(run):
 
 def test_confirmed_orders_next_to_gui_work_stay_opus_work(run):
     out = run("Change when orders are confirmed in the GUI")
-    assert "claude-opus-5-5 at effort high" in message(out)
+    assert "claude-opus-5-6 at effort high" in message(out)
