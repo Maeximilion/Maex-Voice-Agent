@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -9,12 +10,22 @@ from api.main import app
 client = TestClient(app)
 # The clock of the dispatcher heartbeat tests.
 NOW = datetime(2026, 12, 13, 3, 0, tzinfo=UTC)
+# All a stranger learns from a 503 (#1322 A1).
+DOWN = (503, {"status": "down"})
+
+
+def causes(caplog) -> list[str]:
+    """What the log says is wrong: the operator's only source of it."""
+    return [
+        r.extra["cause"]
+        for r in caplog.records
+        if r.levelno == logging.ERROR and r.getMessage().startswith("health: ")
+    ]
 
 
 def test_health_antwortet():
     r = client.get("/health")
-    assert r.status_code == 200
-    assert r.json()["status"] == "ok"
+    assert (r.status_code, r.json()) == (200, {"status": "ok"})
 
 
 def test_tool_ohne_token_abgelehnt():
@@ -108,7 +119,7 @@ def test_the_api_description_is_served_in_development_only(path):
     assert client.get(path).status_code == 404
 
 
-def test_health_is_down_without_its_database():
+def test_health_is_down_without_its_database(caplog):
     """The uptime check and the container's healthcheck read /health, and only
     it would see a dead customer database: a constant "ok" alarmed nobody
     (#1130 finding 19, docs/02 section 5)."""
@@ -133,8 +144,8 @@ def test_health_is_down_without_its_database():
         app.dependency_overrides.pop(health_db)
         dead.dispose()
 
-    assert r.status_code == 503
-    assert r.json()["status"] == "database_down"
+    assert (r.status_code, r.json()) == DOWN
+    assert causes(caplog) == ["database_down"]
 
 
 def test_health_asks_the_database_once_in_a_few_seconds(monkeypatch):
@@ -167,7 +178,7 @@ def test_health_asks_the_database_once_in_a_few_seconds(monkeypatch):
         own.dispose()
 
     assert [r.status_code for r in (first, second, third)] == [200, 200, 200]
-    assert first.json() == second.json() == {"status": "ok", "env": config.env}
+    assert first.json() == second.json() == {"status": "ok"}
     assert len(probes) == 2
 
 
@@ -185,7 +196,7 @@ def test_a_running_probe_leaves_the_others_the_last_answer(monkeypatch):
     own = create_engine(config.database_url)
     event.listen(own, "before_cursor_execute", lambda *args: probes.append(1))
     monkeypatch.setattr(main, "monotonic", lambda: 1000.0)
-    monkeypatch.setattr(main, "_health_seen", [(own, 0.0, "database_down")])
+    monkeypatch.setattr(main, "_health_seen", [(own, 0.0, False)])
 
     def own_database():
         with Session(own) as session:
@@ -203,7 +214,7 @@ def test_a_running_probe_leaves_the_others_the_last_answer(monkeypatch):
         app.dependency_overrides.pop(main.health_db)
         own.dispose()
 
-    assert (held.status_code, held.json()["status"]) == (503, "database_down")
+    assert (held.status_code, held.json()) == DOWN
     assert fresh.status_code == 200
     assert len(probes) == 1
 
@@ -263,7 +274,7 @@ def heartbeat_health(migrated_db_url, monkeypatch):
 
 @pytest.mark.parametrize("ago", [None, 16, 60 * 24])
 def test_health_is_down_while_the_dispatcher_is_silent(
-    heartbeat_health, monkeypatch, ago
+    heartbeat_health, monkeypatch, caplog, ago
 ):
     """Repo audit of 13.12.2026, infra-1: a dispatcher that crash-loops or hangs
     takes the operator's alarms with it, so /health is the only one left to
@@ -271,14 +282,15 @@ def test_health_is_down_while_the_dispatcher_is_silent(
     heartbeat_health(None if ago is None else timedelta(minutes=ago))
     monkeypatch.setattr(settings, "env", "prod")
     r = client.get("/health")
-    assert (r.status_code, r.json()["status"]) == (503, "dispatcher_silent")
+    assert (r.status_code, r.json()) == DOWN
+    assert causes(caplog) == ["dispatcher_silent"]
 
 
 def test_health_is_up_with_a_recent_monitor_pass(heartbeat_health, monkeypatch):
     heartbeat_health(timedelta(minutes=14))
     monkeypatch.setattr(settings, "env", "prod")
     r = client.get("/health")
-    assert (r.status_code, r.json()["status"]) == (200, "ok")
+    assert (r.status_code, r.json()) == (200, {"status": "ok"})
 
 
 def test_a_fresh_api_gives_the_dispatcher_its_first_pass(heartbeat_health, monkeypatch):
@@ -300,7 +312,7 @@ def test_dev_and_test_run_without_a_dispatcher(heartbeat_health, monkeypatch, en
 
 
 def test_a_heartbeat_that_cannot_be_read_is_no_dead_database(
-    heartbeat_health, migrated_db_url, monkeypatch
+    heartbeat_health, migrated_db_url, monkeypatch, caplog
 ):
     """#1273: the database answers, only the heartbeat table is missing (a late
     migration, a restore from before 049). `database_down` would send the
@@ -315,11 +327,12 @@ def test_a_heartbeat_that_cannot_be_read_is_no_dead_database(
 
     r = client.get("/health")
 
-    assert (r.status_code, r.json()["status"]) == (503, "schema_behind")
+    assert (r.status_code, r.json()) == DOWN
+    assert causes(caplog) == ["schema_behind"]
 
 
 def test_a_heartbeat_read_that_fails_otherwise_stays_database_down(
-    heartbeat_health, monkeypatch
+    heartbeat_health, monkeypatch, caplog
 ):
     """#1273: only an undefined table or column means the schema is behind; a
     timeout or a lost connection after a good `select 1` is no migration."""
@@ -335,11 +348,12 @@ def test_a_heartbeat_read_that_fails_otherwise_stays_database_down(
 
     r = client.get("/health")
 
-    assert (r.status_code, r.json()["status"]) == (503, "database_down")
+    assert (r.status_code, r.json()) == DOWN
+    assert causes(caplog) == ["database_down"]
 
 
 def test_a_heartbeat_read_refused_by_a_grant_stays_database_down(
-    heartbeat_health, monkeypatch
+    heartbeat_health, monkeypatch, caplog
 ):
     """#1287 review: a missing grant (42501) is SQLSTATE class 42 as well, but
     no migration helps it: only 42P01 and 42703 say the schema is behind."""
@@ -358,4 +372,5 @@ def test_a_heartbeat_read_refused_by_a_grant_stays_database_down(
 
     r = client.get("/health")
 
-    assert (r.status_code, r.json()["status"]) == (503, "database_down")
+    assert (r.status_code, r.json()) == DOWN
+    assert causes(caplog) == ["database_down"]

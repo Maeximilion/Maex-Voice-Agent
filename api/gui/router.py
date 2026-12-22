@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime
 from datetime import time as dt_time
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -76,6 +76,7 @@ from api.gui.session import (
     LOGIN,
     cookie_name,
     csrf_ok,
+    current_path,
     require_admin,
     require_gui_session,
     require_unlocked,
@@ -1946,7 +1947,7 @@ def settings_sheet(request: Request) -> HTMLResponse:
     """One header button for the staff's settings, so the bar keeps its rows."""
     # The language switch is a plain form: it needs the page's CSRF token and
     # the page it leads back to (the board unless the sheet was opened elsewhere).
-    current = urlparse(request.headers.get("hx-current-url", "")).path
+    current = current_path(request)
     return templates.TemplateResponse(
         request,
         "fragments/einstellungen.html",

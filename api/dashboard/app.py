@@ -507,17 +507,19 @@ def _session_ended(request: Request, refused: Exception) -> Response:
 
 def _local(path: str) -> str:
     """A path of this site, or the start page: where a step-up leads back to
-    is never another site. No backslash (a browser reads it as a slash), no
-    host, no scheme, then our own narrower rule."""
+    is never another site. No backslash (a browser reads it as a slash), our
+    own narrower rule, no host, no scheme."""
     clean = path.replace("\\", "")
+    # urlparse last: it raises ValueError on a malformed host ("//[", also with
+    # a tab between the slashes), and the checks before it refuse those (#1322).
     if (
         clean == path
-        and not urlparse(clean).netloc
-        and not urlparse(clean).scheme
         and clean.startswith("/")
         and not clean.startswith("//")
         and clean.isascii()
         and clean.isprintable()
+        and not urlparse(clean).netloc
+        and not urlparse(clean).scheme
     ):
         return clean
     return HOME
