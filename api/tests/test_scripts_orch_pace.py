@@ -220,7 +220,7 @@ def _tick_input() -> dict[str, object]:
         "working_opus": 1,
         "working_sonnet": 1,
         "ship_working": True,
-        "next_item_route": "claude-opus-5-5 high",
+        "next_item_route": "claude-opus-5-6 high",
         "next_item_trigger": False,
         "now": "2026-12-10T12:00:00Z",
     }

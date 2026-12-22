@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 21.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.24
+> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.25
 
 ---
 
@@ -141,6 +141,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 
 | Date | What |
 |---|---|
+| 22.12.2026 | **Claude Code setup moved to Opus 5.6 and Sonnet 5.6 (Maxi: check every setting, hook and rule, remove what is not needed).** The routing table, `route_advice.sh` (the four IDs in one line, a test holds them equal to `CLAUDE.md`), the commands and the Orchestrator mod name the new IDs; the effort levels are those of 5.5, not measured on 5.6 (docs/19 section 6). User settings on Windows and Ubuntu got keys for the new models: without them a session ran at `medium` and compacted near 400k tokens. Fixed on the way: the documented compaction switch for rounds had no effect, `/task` and `/gate` named a closed hardening issue, `/start` suggested the STATUS sweep at every start, `/done` still posted to the finished series #562, and gate review stages could inherit Fable. Text taken out: `docs/HISTORY.md` "Session-flow text (archive, replaced 22.12.2026 ...)". Assumption: the 300k and 450k handover thresholds stay, since window and prices are unchanged |
 | 21.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** Finished or decided and older than 14 days: only the eight changelog lines of 04.12. to 06.12.2026 (v3.1.3 to v3.1.10), moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 04.12. to 06.12.2026, 21.12.2026)". D41 and D42 are decided but only seven days old; every other row is open or active, and What's Next items 6, 7, 16 and 18 are doubtful and stay. The file stays above 60000 bytes because its rows are current. |
 | 20.12.2026 | **A phone number said in pieces is joined and the table is booked (#1104 L4, rows 9 and 10 of the G1 protocol).** The ear ends a turn at a pause, so "0721." and "5551234." never became a number. The core now asks for the rest itself before the model is asked ("Wie geht die Telefonnummer weiter?"), joins digits only behind that question, asks for the whole number anew where they are in doubt, and hands the model the turns as the one sentence they were (`state._number_heard`, `loop._guest_turn`, docs/05 §5). A group the ear took for a click is reported to the core (`on_unintelligible`) and ends the number. Two rounds of the local deep review (9 reviewers, 67 findings, the confirmed ones fixed with tests). Evals 121/121 with four new cases. Open in docs/24: only reading the number back shows a hole the ear does not report; Maxi decides, before the 20 role-play calls. |
 | 20.12.2026 | **A short answer behind a long read-back is heard again (#1104 L4 finding).** The speech detector grew dull on a quiet line: behind 12 to 30 s it took 12 % of one-word answers and 82 % of "Ja, passt so." for speech. The session now tells the ear when the agent's sentence is over (`Ear.listen`), and a fresh detector judges the answer: 73 % and 100 %, as after a short quiet (79 % and 100 %). The trial version, a restart after every 2 s of quiet, fell in the local max review: it heard a faint echo of the agent during the read-back, and a "Ja." said inside it became the answer in 108 of 162 simulated calls instead of 18. Open, rows in docs/24: a bare "Nein." heard as "Okay." (9 of 120, one synthetic voice; Maxi 19.12.2026: checked with real voices, G1 sheet section 2b) and an echo on the pilot's line. Synthetic voices only |
@@ -174,6 +175,7 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
+- **v3.8.25 · 22.12.2026:** Claude Code setup moved to Opus 5.6 and Sonnet 5.6: routing table, hook, commands, mod and user settings; outdated session steps removed
 - **v3.8.24 · 21.12.2026:** STATUS upkeep: changelog lines of 04.12. to 06.12.2026 moved to HISTORY; the rest is open or younger than 14 days
 - **v3.8.23 · 20.12.2026:** #1104 L4: a phone number said in pieces is joined, the core asks for the rest; a group the ear took for a click ends it
 - **v3.8.22 · 20.12.2026:** #1104: a short answer behind a long read-back is heard again, a fresh speech detector for every answer of the caller (Ear.listen)

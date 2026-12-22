@@ -36,7 +36,7 @@ export const WAKE_STUCK_MS = 10 * 60_000
 export const WINDOW_MS = 300 * 60_000
 export const PACE_TIMEOUT_MS = 20_000
 export const DEFAULT_STOP = 90
-export const DEFAULT_ROUTE = 'claude-opus-5-5 high'
+export const DEFAULT_ROUTE = 'claude-opus-5-6 high'
 // S2: the only program this mod runs.
 export const INTERPRETER: readonly string[] = ['py', '-3.14']
 // S1: the only tools this mod calls, each after $.tool.check said allow.
@@ -373,7 +373,7 @@ export function toReport(input: Record<string, unknown>, at: number): Orchestrat
     return 'last_release must be null or an ISO time with a timezone.'
   const route = input.next_item_route
   if (typeof route !== 'string' || !route.trim() || route.length > 100 || /[\r\n]/.test(route))
-    return 'next_item_route must be one line of 1 to 100 characters, such as "claude-opus-5-5 high".'
+    return 'next_item_route must be one line of 1 to 100 characters, such as "claude-opus-5-6 high".'
   if (typeof input.next_item_trigger !== 'boolean') return 'next_item_trigger must be true or false.'
   const reserved = finite(input.reserved)
   if (reserved === undefined || reserved < 0 || reserved > 100) return 'reserved must be week points from 0 to 100.'
@@ -796,7 +796,7 @@ const REPORT_SCHEMA = {
     working_opus: { type: 'integer', minimum: 0, description: 'Build threads on Opus working now.' },
     working_sonnet: { type: 'integer', minimum: 0, description: 'Build threads on Sonnet working now.' },
     last_release: { type: ['string', 'null'], description: 'ISO time of the last brief released, or null.' },
-    next_item_route: { type: 'string', description: 'Route of the next item, e.g. "claude-opus-5-5 high".' },
+    next_item_route: { type: 'string', description: 'Route of the next item, e.g. "claude-opus-5-6 high".' },
     next_item_trigger: { type: 'boolean', description: 'Whether the next item carries an xhigh trigger.' },
     reserved: { type: 'number', minimum: 0, description: 'Week points held for released trigger items.' },
     ship_working: { type: 'boolean', description: 'Whether the ship lane works now (default true).' },

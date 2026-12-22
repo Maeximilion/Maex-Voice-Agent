@@ -277,7 +277,7 @@ test('toReport checks each field', () => {
     working_opus: 2,
     working_sonnet: 1,
     last_release: '2026-12-10T11:52:00Z',
-    next_item_route: 'claude-sonnet-5-5 medium',
+    next_item_route: 'claude-sonnet-5-6 medium',
     next_item_trigger: false,
     reserved: 6,
   }
@@ -374,7 +374,7 @@ test('/orch on ticks: usage, pace.py with the tick JSON, one wake without asUser
     working_opus: 0,
     working_sonnet: 0,
     ship_working: true,
-    next_item_route: 'claude-opus-5-5 high',
+    next_item_route: 'claude-opus-5-6 high',
     next_item_trigger: false,
     now: '2026-12-10T12:00:00.000Z',
     pin_mode: null,
@@ -536,7 +536,7 @@ test('wakes: a change within 3 minutes waits, the latest wins; a heartbeat after
     working_opus: 1,
     working_sonnet: 0,
     last_release: null,
-    next_item_route: 'claude-opus-5-5 high',
+    next_item_route: 'claude-opus-5-6 high',
     next_item_trigger: false,
     reserved: 0,
   } as never)
