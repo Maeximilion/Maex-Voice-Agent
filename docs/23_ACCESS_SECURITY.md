@@ -923,7 +923,8 @@ exploit, which sanitising in a sealed container addresses.
   not handle, SIGKILL too; it ignores SIGINT, the only one Python handles, and adds no handler, so
   `docker stop` ends it with SIGKILL after the grace period, as before. Where the kernel has
   Landlock ABI 6 (Linux 6.12) the child cannot signal it at all. The child can start no process
-  that outlives it. A service whose own resource limits were changed (`prlimit`) ends itself and
+  that outlives it, and Compose turns System V shared memory, queues and semaphores off, which
+  would outlive it too and use up the container's memory. A service whose own resource limits were changed (`prlimit`) ends itself and
   Compose restarts it with fresh ones. A file during which the service ended three times is
   refused on the next start, so it cannot hold up the queue.
   The child re-encodes each image to PNG from its pixels alone (EXIF, ICC, text chunks

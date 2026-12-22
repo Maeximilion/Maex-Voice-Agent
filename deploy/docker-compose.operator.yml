@@ -123,6 +123,12 @@ services:
     # The service itself must be PID 1: the kernel then drops the signals an
     # exploited parser sends it (#1322 V1). Never true, whatever the daemon's default.
     init: false
+    # No System V shared memory, queues or semaphores: they outlive the child that
+    # made them and would eat the memory limit of every later one.
+    sysctls:
+      kernel.shmmni: "0"
+      kernel.msgmni: "0"
+      kernel.sem: "0 0 0 0"
     logging:
       driver: journald
     network_mode: none

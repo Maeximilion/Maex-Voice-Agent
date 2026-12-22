@@ -70,6 +70,9 @@ def test_the_container_is_sealed_as_compose_seals_the_service(tmp_path):
     # (#1322 V1); said outright, as the Docker daemon may default to an init.
     assert compose["init"] is False and "command" not in compose
     assert "--init=false" in args
+    given = {args[n + 1] for n, flag in enumerate(args) if flag == "--sysctl"}
+    assert given == {f"{name}={value}" for name, value in compose["sysctls"].items()}
+    assert set(compose["sysctls"]) == {"kernel.shmmni", "kernel.msgmni", "kernel.sem"}
     assert "-v" not in args and "--volume" not in args
     image = args.index("maex-sanitiser:ci")
     assert args[image + 1 : image + 3] == ["python", "-I"]
