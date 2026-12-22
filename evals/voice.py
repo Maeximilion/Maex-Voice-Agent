@@ -644,6 +644,7 @@ def main(argv: list[str] | None = None) -> int:
     out = {
         "model": args.model,
         "voice": args.voice,
+        "turn_end_seconds": settings.voice_turn_end_seconds,
         "answer": ANSWER,
         "summary": summary,
         "heard": heard,

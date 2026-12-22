@@ -1220,6 +1220,9 @@ def startable(monkeypatch, tmp_path):
         "llm_base_url": "http://model.invalid",
         "llm_model": "test",
         "voice_model_hosts": "model.invalid",
+        # Refused outside dev and test, whatever the developer's .env says.
+        "voice_ear_measure": False,
+        "voice_turn_end_seconds": TURN_END_SECONDS,
         "env": "test",
     }.items():
         monkeypatch.setattr(settings, name, value)
@@ -1299,7 +1302,7 @@ def test_in_dev_the_ear_measure_passes_the_start_check(startable):
 @pytest.mark.parametrize("seconds", [0.4, 0.69])
 def test_outside_dev_and_test_a_short_turn_end_is_refused(startable, env, seconds):
     """A caller who says "Ja" to the read-back and pauses before the correction
-    would have confirmed (hard rule 3, #1322 V2)."""
+    would have confirmed after a shorter pause (hard rule 3, #1322 V2)."""
     real_callers(startable, env)
     startable.setattr(settings, "voice_turn_end_seconds", seconds)
     with pytest.raises(RuntimeError, match="VOICE_TURN_END_SECONDS"):
@@ -1320,8 +1323,8 @@ def test_outside_dev_and_test_the_measured_turn_end_or_longer_passes(
 
 
 def test_in_dev_a_short_turn_end_is_logged_and_passes(startable, caplog):
-    """The latency runs of #1104 L4 start; the workbench takes outside calls
-    with `ENV=dev`, so the log says that the yes is less safe there."""
+    """A shorter turn end can be tried on the workbench. It takes the team's test
+    calls from outside with `ENV=dev`, so the log names the risk to the yes."""
     startable.setattr(settings, "env", "dev")
     startable.setattr(settings, "voice_turn_end_seconds", 0.5)
     startable.setattr(settings, "llm_base_url", "")
@@ -1329,6 +1332,7 @@ def test_in_dev_a_short_turn_end_is_logged_and_passes(startable, caplog):
         voice_from_settings()
     [warned] = [r for r in caplog.records if "VOICE_TURN_END_SECONDS" in r.message]
     assert warned.levelname == "WARNING"
+    assert "a yes can confirm before their correction" in warned.message
     assert warned.extra == {"seconds": 0.5, "floor": TURN_END_SECONDS}
 
 
@@ -1653,6 +1657,17 @@ def stand_in_engines(monkeypatch, tmp_path):
     monkeypatch.setattr(stt_whisper, "silero", silero)
     monkeypatch.setattr(tts_piper, "piper", piper)
     return runs
+
+
+def test_the_ear_ends_the_turn_after_the_setting(stand_in_engines, monkeypatch):
+    """The start check guards the value the ear really uses (#1322 V2)."""
+    from api.telephony.adapters.stt_whisper import SegmentingEar, _windows
+
+    for seconds in (0.5, TURN_END_SECONDS):
+        monkeypatch.setattr(settings, "voice_turn_end_seconds", seconds)
+        ear = speech_engines._whisper(voice_watchdog.Watchdog())()
+        assert isinstance(ear, SegmentingEar)
+        assert ear._turn_end == _windows(seconds)
 
 
 def test_each_engine_has_run_once_before_the_service_answers(stand_in_engines):

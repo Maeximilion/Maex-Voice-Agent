@@ -260,17 +260,18 @@ def voice_from_settings() -> Voice:
             "test calls under ENV=dev only (#678)"
         )
     if settings.voice_turn_end_seconds < TURN_END_SECONDS:
-        # A "Ja" to the read-back would confirm in the pause before the caller's
-        # correction (hard rule 3, #1322 V2).
+        # The shorter the turn end, the shorter the pause after a "Ja" that
+        # confirms before the caller's correction (hard rule 3, #1322 V2). The
+        # floor narrows this and does not close it (docs/24).
         if not local:
             _refuse(
-                f"VOICE_TURN_END_SECONDS below {TURN_END_SECONDS} cuts callers who "
-                "pause and is for latency runs under ENV=dev only (#1104)"
+                f"VOICE_TURN_END_SECONDS below {TURN_END_SECONDS} lets a yes confirm "
+                "before the caller's correction and is for ENV=dev and test only (#1322)"
             )
-        # The workbench takes outside calls with ENV=dev too.
+        # The workbench takes test calls from outside with ENV=dev.
         logger.warning(
             "VOICE_TURN_END_SECONDS is below the measured turn end: callers who "
-            "pause are cut",
+            "pause are cut, and a yes can confirm before their correction",
             extra={
                 "extra": {
                     "seconds": settings.voice_turn_end_seconds,
