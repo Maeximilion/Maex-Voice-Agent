@@ -15,6 +15,8 @@ export LC_ALL=C.UTF-8
 opus_id=claude-opus-5-6 sonnet_id=claude-sonnet-5-6 haiku_id=claude-haiku-5-5 fable_id=claude-fable-5-2
 # A stall is the only way to xhigh (Maxi, 2026-11-11): the same failure survived two fix attempts.
 stall='(two|2|zwei) (fix.?)?(attempts|versuche)|still fail[a-z]* after|\b([3-9](rd|th)|[1-9][0-9]+(st|nd|rd|th)|[a-z]+(teenth|tieth)|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|dritte[nr]?|vierte[nr]?|fünfte[nr]?) (fix.?)?(attempt|try|versuch)'
+# A security audit runs at xhigh (Maxi, 2026-12-22); a fix that came out of one does not.
+audit='\b(run|do|start|perform|make|starte|mach) (the |a |an |ein |das )?((next|due|scoped|full|component) )?(security|sicherheits)[- ]?audit\b'
 # Hard-rule code (the table's "xhigh triggers", name kept): Opus, and never Sonnet work.
 hard='migration|alembic|\bprices?\b|\bpreis|\btotals?\b|delivery.?zone|liefer.?zone|opening.?hours|öffnungszeit|availability|verfügbar|allergen|menu_item_id|(speech|spoken|utterance|transcript)[- ]?to[- ]?(menu|item)|menu[- ]?item matching|match(ing|es)? (speech|what the caller says|a spoken)|confirm[a-z]* (the |an? )?(order|booking|reservation|draft)|(order|booking|reservation) confirm|draft.?to.?confirmed|\bconfirm(\(|`| step| tool| logic| function| handles)|bestätig[a-z]* (die |der )?(bestellung|reservierung)|escalat|eskal|transfer|outage|hang.?up|auflegen|callbacks?|rückruf|calls? (should |must |is |gets? )?(be )?(ended|terminated|dropped|hung up)|\b(end|terminate|drop)(s|ing)? (the |a |an )?([a-z]+ )?calls?\b|(call|phone|transfer) fallback|fallback (to|for) (the )?(team|phone|call|human)|drafts? (orders?|status|state|bookings?|reservations?|transactions?|expir[a-z]*|lifecycle|cleanup)|drafts? ?(->|→|to) ?confirmed|(order|booking|reservation)s? drafts?|delivery.?fees?|discounts?|rabatt|\btax(es)?\b|steuer|coupons?|gutschein|surcharges?|zuschlag|refunds?|erstattung|\btips?\b|gratuit|trinkgeld|reschedul|umbuch|liefer.?gebühr|\bfees?\b|(reservation|booking)s? (conflict|check|rule|logic|capacity|slot|overlap)|double.?book|(bookings?|reservations?) (should |must |can )?(be |are |is |gets? )?(accepted|rejected|cancell?ed|created|declined|rescheduled|moved)|\b(accept|reject|cancel|decline)(s|ing|ed)? (a |an |the )?(bookings?|reservations?)|(booking|reservation) (acceptance|cancell?ation|creation)|überbuch|\bcapacity\b|orders? (are |is |gets? |becomes? )?confirmed|(becomes?|turns?) confirmed'
 # Hooks here are this project's hooks (.claude/hooks), never React or other framework hooks.
@@ -160,6 +162,8 @@ else
     && ! sed -E 's/\b(where|which|that|wherever) ([a-z_]+ ){1,3}(write|update|change|add|create|edit|remove|delete|build)s?\b//g' <<<"$lower" \
       | grep -qiE "$change"; then
     want=$haiku_id effort=medium
+  # Before the docs: an audit is asked for by its docs section.
+  elif grep -qiE "$audit" <<<"$lower"; then want=$opus_id effort=xhigh
   # Docs-only: no code path and no implementation area (domain, agent/, code, logic,
   # matching, ...); a mixed docs and code task takes the higher setting below.
   # The topic of a doc ("the telephony docs") and a typo fix in it are not code work.

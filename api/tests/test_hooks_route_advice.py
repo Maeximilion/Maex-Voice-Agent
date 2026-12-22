@@ -90,6 +90,13 @@ def test_the_hook_and_the_routing_table_name_the_same_models():
     assert [i for i in ids.values() if f"`{i}`" not in table] == []
 
 
+def test_a_security_audit_runs_at_xhigh_but_a_fix_from_one_does_not(run):
+    audit = run("Run the scoped security audit of docs/09", "claude-opus-5-6", "high")
+    assert "claude-opus-5-6 at effort xhigh" in message(audit)
+    fix = "Fix the token finding of the security audit in api/core"
+    assert run(fix, "claude-opus-5-6", "high") is None
+
+
 def test_default_work_gets_opus_high(run):
     out = run(HOOKS_PROMPT)
     assert "claude-opus-5-6 at effort high" in message(out)
