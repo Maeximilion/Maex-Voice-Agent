@@ -1,7 +1,7 @@
 # 01 – Project Status
 
 > **This document is updated every session.** It's the only place that shows where the project really stands.
-> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.27
+> Status: 22.12.2026 · Stage 1 (Reservation through-cut) · Next gate: **G1** · Status version: 3.8.28
 
 ---
 
@@ -142,6 +142,7 @@ Settled assumptions: `docs/HISTORY.md` sections "Made Assumptions (archive)" and
 | Date | What |
 |---|---|
 | 22.12.2026 | **`voice` refuses `VOICE_TURN_END_SECONDS` below 0.7 s outside dev and test (V2 of the security audit of 18.12.2026, part of #1322; Orchestrator round 4 item 2).** At 0.4 s a guest who says "Ja" to a read-back and pauses before the correction had confirmed (hard rule 3). The check stands beside that of `VOICE_EAR_MEASURE` in `api/telephony/app.py` and takes the floor from the adapter's measured `TURN_END_SECONDS`; with `ENV=dev` or `test` a shorter value still starts, for latency runs, and is logged as a warning, since the workbench takes outside calls too. The default 0.7 s is unchanged. |
+| 22.12.2026 | **The public `/health` names nothing internal, malformed addresses give no 500 (#1322 A1 and G1).** `/health` answers `{"status": "ok"}` or 503 `{"status": "down"}`, without `env`; `database_down`, `schema_behind` and `dispatcher_silent` stand as `cause` in the API's log, and the runbook (docs/09 section 2) names the command that shows them. The self-test (`sim/selftest.py`) asks the database itself on a 503: a database fault still ends at `database` (exit 4), a 503 with a good database at `health` (exit 3). A malformed `HX-Current-URL` leads the settings sheet back to the board, a malformed `Origin` is refused, and the dashboard's step-up (`_local`, the same class) leads home. #1322 stays open for its other findings |
 | 22.12.2026 | **Hooks cost less time on Windows, Graphify 0.9.132 (Maxi: check for performance gains).** Measured medians: the Graphify guard on every Bash, Grep, Read and Glob call 0.3 to 0.4 s down to about 0.05 s once a session has had its five notes (`graphify_guard.sh`), `route_advice.sh` 0.7 s to about 0.4 s per prompt, the two user hooks about halved, all with the same answers. The repository's Graphify skill is the version of the updated CLI |
 | 22.12.2026 | **Claude Code setup moved to Opus 5.6 and Sonnet 5.6 (Maxi: check every setting, hook and rule, remove what is not needed).** The routing table, `route_advice.sh` (the four IDs in one line, a test holds them equal to `CLAUDE.md`), the commands and the Orchestrator mod name the new IDs; the effort levels are those of 5.5, not measured on 5.6 (docs/19 section 6). User settings on Windows and Ubuntu got keys for the new models: without them a session ran at `medium` and compacted near 400k tokens. Fixed on the way: the documented compaction switch for rounds had no effect, `/task` and `/gate` named a closed hardening issue, `/start` suggested the STATUS sweep at every start, `/done` still posted to the finished series #562, and gate review stages could inherit Fable. Text taken out: `docs/HISTORY.md` "Session-flow text (archive, replaced 22.12.2026 ...)". Maxi decided the same day: `caveman` at `lite`, security audits at `xhigh`, the weekly README routine retired (docs/15), and the Fable and split trials go on until 31.01.2027 with a comparison line per use in #1171 (docs/19 "Trial data until 31.01.2027"). Assumption: the 300k and 450k handover thresholds stay, since window and prices are unchanged |
 | 21.12.2026 | **STATUS upkeep, weekly sweep (file above 60000 bytes).** Finished or decided and older than 14 days: only the eight changelog lines of 04.12. to 06.12.2026 (v3.1.3 to v3.1.10), moved unchanged to `docs/HISTORY.md` "STATUS upkeep (archive, changelog entries 04.12. to 06.12.2026, 21.12.2026)". D41 and D42 are decided but only seven days old; every other row is open or active, and What's Next items 6, 7, 16 and 18 are doubtful and stay. The file stays above 60000 bytes because its rows are current. |
@@ -177,7 +178,8 @@ Own, semantic version `MAJOR.MINOR.PATCH`, independent of the `CLAUDE.md` bundle
 
 ## Changelog
 
-- **v3.8.27 · 22.12.2026:** #1322 V2: voice refuses a turn end below 0.7 s outside dev and test, and logs a shorter one at start in dev
+- **v3.8.28 · 22.12.2026:** #1322 V2: voice refuses a turn end below 0.7 s outside dev and test, and logs a shorter one at start in dev
+- **v3.8.27 · 22.12.2026:** #1322 A1, G1: the public /health names no cause (the API's log does), a malformed address gives no 500
 - **v3.8.26 · 22.12.2026:** Hooks cost less time on Windows: the Graphify guard starts graphify only while it has notes left, one jq call per hook; Graphify 0.9.132
 - **v3.8.25 · 22.12.2026:** Claude Code setup moved to Opus 5.6 and Sonnet 5.6: routing table, hook, commands, mod and user settings; outdated session steps removed
 - **v3.8.24 · 21.12.2026:** STATUS upkeep: changelog lines of 04.12. to 06.12.2026 moved to HISTORY; the rest is open or younger than 14 days

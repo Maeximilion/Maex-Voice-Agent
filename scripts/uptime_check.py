@@ -20,7 +20,7 @@ Configuration from the environment:
   UPTIME_TIMEOUT_SECONDS   per request, default 10
   UPTIME_STATE_FILE        default ~/.local/state/maex-uptime.json
 
-A URL counts as up on HTTP 200 with the JSON body {"status": "ok", ...}. After
+A URL counts as up on HTTP 200 with the JSON body {"status": "ok"}. After
 UPTIME_FAILURES failed passes in a row one push "Server not answering" goes
 out, and one "Server answering again" on the first good pass after it. A push
 that fails is tried again on the next pass; nothing else repeats. Exit 0, 1

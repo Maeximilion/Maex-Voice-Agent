@@ -331,11 +331,13 @@ def _lock(engine) -> None:
         session.commit()
 
 
-def test_a_write_from_another_site_is_refused(client, engine):
+@pytest.mark.parametrize("origin", ["https://evil.example", "http://["])
+def test_a_write_from_another_site_is_refused(client, engine, origin):
+    """A malformed origin is another site's too, not a 500 (#1322 G1)."""
     _set_up_and_sign_in(client, engine)
     answer = client.post(
         "/gui/kopfzeile/ki-pausieren",
-        headers={**HX, "Origin": "https://evil.example"},
+        headers={**HX, "Origin": origin},
     )
     assert answer.status_code == 403
     same = client.post(
