@@ -29,7 +29,10 @@ def same_origin(request: Request) -> bool:
     if origin == "null":
         return site == "same-origin"
     if origin is not None:
-        return urlsplit(origin).netloc == request.headers.get("host", "")
+        try:
+            return urlsplit(origin).netloc == request.headers.get("host", "")
+        except ValueError:  # "http://[" and the like: no page of this site
+            return False
     return site in (None, "same-origin", "none")
 
 

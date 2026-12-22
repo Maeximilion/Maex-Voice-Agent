@@ -320,12 +320,12 @@ jobs:
                   return response.status, json.load(response)
 
           # Uvicorn needs a moment to import, Postgres a moment to start: until
-          # then /health does not answer or answers 503 database_down.
+          # then /health does not answer or answers 503.
           deadline = time.monotonic() + 60
           while True:
               try:
                   status, body = request("/health")
-                  assert status == 200 and body == {"status": "ok", "env": "test"}, body
+                  assert status == 200 and body == {"status": "ok"}, body
                   break
               except (URLError, TimeoutError, AssertionError):
                   if time.monotonic() >= deadline:
