@@ -198,7 +198,7 @@ def test_a_bad_configuration_refuses_before_any_probe(
 
 
 class _Handler(BaseHTTPRequestHandler):
-    reply: ClassVar[tuple[int, bytes]] = (200, b'{"status":"ok","env":"prod"}')
+    reply: ClassVar[tuple[int, bytes]] = (200, b'{"status":"ok"}')
     received: ClassVar[list[dict[str, Any]]] = []
     followed: ClassVar[list[str | None]] = []
 
@@ -246,7 +246,7 @@ def server() -> Iterator[str]:
 @pytest.mark.parametrize(
     ("reply", "ok"),
     [
-        ((200, b'{"status":"ok","env":"prod"}'), True),
+        ((200, b'{"status":"ok"}'), True),
         ((500, b'{"status":"ok"}'), False),
         ((200, b"<html>proxy page</html>"), False),
         ((200, b'{"status":"starting"}'), False),

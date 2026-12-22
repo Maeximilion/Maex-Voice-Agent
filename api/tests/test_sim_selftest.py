@@ -51,7 +51,7 @@ TABLES = (Call, Reservation, OutboxEvent, AuditLog, Customer)
 def healthy() -> httpx.Client:
     return httpx.Client(
         transport=httpx.MockTransport(
-            lambda _request: httpx.Response(200, json={"status": "ok", "env": "test"})
+            lambda _request: httpx.Response(200, json={"status": "ok"})
         )
     )
 
@@ -220,45 +220,39 @@ def test_an_api_that_does_not_answer_stops_at_health(stack):
     ]
 
 
-def test_an_api_without_its_database_goes_on_to_the_database_check():
-    """/health answers 503 database_down without a database (#1130): the run
-    names the database (exit 4), not the API (exit 3)."""
-    no_database = httpx.Client(
+def unhealthy() -> httpx.Client:
+    return httpx.Client(
         transport=httpx.MockTransport(
-            lambda _request: httpx.Response(
-                503, json={"status": "database_down", "env": "test"}
-            )
+            lambda _request: httpx.Response(503, json={"status": "down"})
         )
     )
+
+
+def test_an_api_without_its_database_goes_on_to_the_database_check():
+    """/health answers 503 without a database (#1130) and names no cause (#1322
+    A1): the run names the database (exit 4), not the API (exit 3)."""
     engine = create_engine("postgresql+psycopg://nobody:x@127.0.0.1:1/none")
     try:
-        code, lines = selftest_run(engine, client=no_database)
+        code, lines = selftest_run(engine, client=unhealthy())
     finally:
         engine.dispose()
 
     assert code == selftest.CODES["database"]
-    assert lines[0].endswith(" answers 503 database_down")
+    assert lines[0].endswith(" answers 503 down")
     assert lines[-1] == "not connected: database"
 
 
-def test_an_api_with_a_schema_behind_goes_on_to_the_database_check():
-    """/health answers 503 schema_behind when job_heartbeats is missing (#1273):
-    the health line says so, and the database check runs on (exit 4)."""
-    behind = httpx.Client(
-        transport=httpx.MockTransport(
-            lambda _request: httpx.Response(
-                503, json={"status": "schema_behind", "env": "test"}
-            )
-        )
-    )
-    engine = create_engine("postgresql+psycopg://nobody:x@127.0.0.1:1/none")
-    try:
-        code, lines = selftest_run(engine, client=behind)
-    finally:
-        engine.dispose()
+def test_an_unhealthy_api_with_a_good_database_stops_at_health(stack):
+    """A silent dispatcher is a 503 as well: with the database fine nothing
+    after it would fail, so the run must not end "connected" (#1322 A1)."""
+    code, lines = selftest_run(stack, client=unhealthy())
 
-    assert code == selftest.CODES["database"]
-    assert lines[0].endswith(" answers 503 schema_behind")
+    assert code == selftest.CODES["health"]
+    assert lines == [
+        f"FAIL  health: {selftest.HEALTH_URL} answers 503 down, but the database "
+        "is fine: the api's log names the cause (docs/09 section 2)",
+        "not connected: health",
+    ]
 
 
 def test_the_health_check_reads_the_real_route(stack):
@@ -269,7 +263,7 @@ def test_the_health_check_reads_the_real_route(stack):
     )
 
     assert code == 0, lines
-    assert lines[0] == "ok    health: http://testserver/health ok, env test"
+    assert lines[0] == "ok    health: http://testserver/health ok"
 
 
 def test_reservations_switched_off_fail_the_call_with_the_reason(stack):

@@ -134,6 +134,25 @@ def test_the_switch_takes_only_the_two_codes_and_needs_the_token(client, tenant_
     assert "set-cookie" not in refused.headers
 
 
+@pytest.mark.parametrize(
+    ("current", "back"),
+    [
+        ("http://testserver/gui/anrufe", "/gui/anrufe"),
+        ("http://[", "/gui/"),
+        ("//[/gui/anrufe", "/gui/"),
+        ("", "/gui/"),
+    ],
+)
+def test_the_settings_sheet_leads_back_to_a_page_of_the_view(
+    client, tenant_id, current, back
+):
+    """A malformed address gave a 500 (#1322 G1)."""
+    headers = {"HX-Request": "true", "HX-Current-URL": current}
+    page = client.get("/gui/einstellungen", headers=headers)
+    assert page.status_code == 200
+    assert f'name="next" value="{back}"' in page.text
+
+
 def test_the_sign_in_page_and_the_settings_sheet_offer_both_buttons(client, tenant_id):
     for url in ("/gui/anmelden", "/gui/einstellungen"):
         page = client.get(url, headers={"HX-Request": "true"})

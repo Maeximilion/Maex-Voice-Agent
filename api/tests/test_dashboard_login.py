@@ -1017,3 +1017,10 @@ def test_the_failures_of_addresses_are_pruned_by_an_index(operator_url):
         assert indexed()
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("path", ["//[", "http://[", "/\t/[", "//evil.example"])
+def test_a_step_up_leads_back_home_from_a_malformed_address(path):
+    """`urlparse` raises on an open bracket in the host: a 500 (#1322 G1)."""
+    assert web._local(path) == web.HOME
+    assert web._local("/customers/alpha") == "/customers/alpha"
