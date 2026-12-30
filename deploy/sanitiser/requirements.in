@@ -2,4 +2,4 @@
 # child process of deploy/sanitiser/sanitiser.py. Locked with hashes:
 #   make lock-sanitiser
 pillow==13.0.*
-pypdfium2==5.15.*
+pypdfium2==5.16.*
