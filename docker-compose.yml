@@ -385,7 +385,7 @@ services:
     # the database through the authorize endpoint) affects every older release.
     # On the 3.x line 3.5.6 or newer: the advisories of 2026-12-10 (GHSA-wmc2-39vm-5q69,
     # GHSA-crff-57pm-j5ph and three more) are fixed there, not in 3.5.4 or 3.4.5.
-    image: n8nio/n8n:3.5.6
+    image: n8nio/n8n:3.7.6
     restart: unless-stopped
     # Third-party code behind the proxy: never on `backend` with the database.
     networks: [edge]
@@ -425,7 +425,7 @@ services:
     # Push server for team notifications (D13, n8n/README.md): the n8n workflow
     # publishes, the team's devices subscribe. Nothing is forwarded to an
     # upstream relay, the messages stay on this server.
-    image: binwiederhier/ntfy:v2.38.3
+    image: binwiederhier/ntfy:v2.40.0
     restart: unless-stopped
     networks: [edge]
     # The server refuses to start with an empty user list, and with access
@@ -479,7 +479,7 @@ services:
   # the volume owned by root, and a server that ran as root before #888 S10
   # left its cache and user database owned by root. A no-op once that is right.
   push-chown:
-    image: binwiederhier/ntfy:v2.38.3
+    image: binwiederhier/ntfy:v2.40.0
     entrypoint: ["chown", "-Rh", "10003:10003", "/var/lib/ntfy"]
     volumes:
       - pushdata:/var/lib/ntfy
